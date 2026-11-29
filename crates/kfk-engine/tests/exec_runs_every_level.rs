@@ -43,13 +43,13 @@ fn a_leaf_is_a_task_with_nothing_beneath_it_and_waits_for_everything_above_it() 
         leaves(&s.descendants(root.id).unwrap(), &above).iter().map(|l| l.held).collect()
     };
     assert_eq!(held(&goal), [false, false, false]);
-    s.pause(b.id, false).unwrap();
+    s.pause(b.id, kfk_store::How::Finish).unwrap();
     assert_eq!((held(&goal), held(&b)), (vec![false, true, true], vec![true, true]));
     s.resume(b.id).unwrap();
-    s.pause(b1.id, false).unwrap();
+    s.pause(b1.id, kfk_store::How::Finish).unwrap();
     assert_eq!(held(&m), [false, true, false]);
     s.resume(b1.id).unwrap();
-    s.pause(goal.id, false).unwrap();
+    s.pause(goal.id, kfk_store::How::Finish).unwrap();
     assert_eq!((held(&goal), held(&m), held(&b)), (vec![true, true, true], vec![true, true, true], vec![true, true]));
 }
 

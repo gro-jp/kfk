@@ -8,11 +8,11 @@ fn timeouts_and_missing_binary() {
     let v = vault(&s);
     std::env::set_var("KFK_CLAUDE", fake(&s.kh, "echo good > out.txt; sleep 30"));
     let t = task(&s, "slow agent", "x", "grep -q good out.txt", "");
-    s.set_field(t.id, "timeout", "3").unwrap();
+    s.set_field(t.id, "timeout", "8").unwrap(); // long enough for the fake agent to start on a busy machine
     s.claim(t.id).unwrap();
     run_task(&s, &v, t.id).unwrap();
     let r = &s.runs_of(t.id).unwrap()[0];
-    assert!(r.note.starts_with("killed at its 3s limit; check passed"), "{}", r.note);
+    assert!(r.note.starts_with("killed at its 8s limit; check passed"), "{}", r.note);
     assert_eq!(s.task(t.id).unwrap().status, "done"); // the work was there; the check decides
 
     std::env::set_var("KFK_CLAUDE", fake(&s.kh, "echo '{\"type\":\"result\",\"result\":\"ok\",\"usage\":{}}'"));

@@ -63,8 +63,10 @@ ok "resume lets it go on" '$K task resume M-2 | grep -q "^M-2 resumed" && wait $
 $K task add "slow" --parent M-2 --class mech --spec "SLOW write good" --dod d --check 'grep -q good out.txt' >/dev/null
 $K run T-6 --detach >/dev/null
 for i in $(seq 120); do [ -n "$(sqlite3 "$KFK_HOME/kfk.db" "select pid from runs where status=\"running\" and pid is not null")" ] && break; sleep 0.5; done
-ok "pause with an agent at work asks how" '! $K task pause T-6 2>"$T/pause.err" && grep -q "1 agent(s) at work" "$T/pause.err" && grep -q -- "--stop" "$T/pause.err" && grep -q -- "--finish" "$T/pause.err"'
-ok "pause --stop ends the agent and does not count the attempt" '$K task pause T-6 --stop | grep -q "1 agent(s) stopped" && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select status||attempts||paused from tasks where label=\"T-6\"")" = todo01 ] && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select status from runs order by id desc limit 1")" = paused ]'
+AGENT=$(sqlite3 "$KFK_HOME/kfk.db" "select pid from runs where status=\"running\"")
+ok "pause with an agent at work asks how and changes nothing" '! $K task pause T-6 2>"$T/pause.err" && grep -q "1 agent(s) at work" "$T/pause.err" && grep -q -- "--stop" "$T/pause.err" && grep -q -- "--finish" "$T/pause.err" && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select status||paused from tasks where label=\"T-6\"")" = running0 ] && kill -0 $AGENT'
+ok "pause --finish lets the agent go on" '$K task pause T-6 --finish | grep -q "1 agent(s) finish the attempt" && sleep 1 && kill -0 $AGENT && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select status||paused from tasks where label=\"T-6\"")" = running1 ]'
+ok "pause --stop ends the agent and does not count the attempt" '$K task pause T-6 --stop | grep -q "1 agent(s) stopped" && ! kill -0 $AGENT 2>/dev/null && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select status||attempts||paused from tasks where label=\"T-6\"")" = todo01 ] && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select status from runs order by id desc limit 1")" = paused ]'
 $K task cancel T-6 >/dev/null; $K task done M-2 >/dev/null
 
 # rotation: o1's account reaches its limit -> diwan moves it to another account, session kept

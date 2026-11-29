@@ -3,12 +3,16 @@ use crate::prelude::*;
 
 /// the runner of one task: attempts with escalation until its check passes or the attempts run out
 pub fn run_task(s: &Store, vault: &dyn Vault, tid: i64) -> Result<()> {
-    s.set_runner(tid, std::process::id() as i64)?;
+    let me = std::process::id() as i64;
+    s.set_runner(tid, me)?;
+    // the task is this runner's while it is running under this runner's name; once it has been taken away (paused
+    // and its agent stopped, cancelled, given to another runner) there is nothing left to do here
+    let mine = |s: &Store| s.task(tid).map(|t| t.status == "running" && t.runner == Some(me));
     let mut bad: Vec<i64> = vec![];
     let mut dry: Option<f64> = None; // since when no account has had headroom
     loop {
         let t = s.task(tid)?;
-        if t.status != "running" {
+        if !mine(s)? {
             return Ok(());
         }
         let attempt_no = t.attempts + 1;
@@ -23,7 +27,7 @@ pub fn run_task(s: &Store, vault: &dyn Vault, tid: i64) -> Result<()> {
                     break (run, slot);
                 }
                 Gate::Full => std::thread::sleep(Duration::from_millis(1000)),
-                Gate::Held => return s.release(tid), // paused: the task goes back to the queue as it is
+                Gate::Held => std::thread::sleep(Duration::from_millis(1500)), // paused: wait here to be resumed
                 Gate::NoAccount => {
                     let reset = s.pool()?.iter().filter(|a| !a.off).filter_map(|a| kfk_usage::util(&a.wins, &model, now()).1).fold(None, |m: Option<f64>, r| Some(m.map_or(r, |m| m.min(r))));
                     let why = format!("no account has headroom for {model}; earliest reset {}", until(reset));
@@ -33,6 +37,10 @@ pub fn run_task(s: &Store, vault: &dyn Vault, tid: i64) -> Result<()> {
                     s.waiting(tid, &format!("waiting: {why}"))?;
                     std::thread::sleep(Duration::from_millis(2000));
                 }
+            }
+            // while it waited, the task may have been taken away
+            if !mine(s)? {
+                return Ok(());
             }
         };
         match attempt(s, vault, &t, rid, slot, &model, &effort) {

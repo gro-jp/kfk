@@ -128,12 +128,13 @@ pub fn task(c: &Ctx, cmd: Option<TaskCmd>) -> Result<i32> {
         Some(TaskCmd::Reopen { id }) => mark(&id, "todo", None),
         Some(TaskCmd::Pause { id, stop, finish }) => {
             let t = c.s.find(&id)?;
-            let busy = kfk_engine::at_work(&c.s, t.id)?;
-            if !busy.is_empty() && !stop && !finish {
-                // the owner decides at this moment, knowing what is running
-                bail!("{l} has {} agent(s) at work:\n  {}\nchoose: kfk task pause {l} --stop     stop them now; their attempts are not counted\n        kfk task pause {l} --finish   let them finish their attempts; nothing new starts", busy.len(), busy.join("\n  "), l = t.label);
+            let how = if stop { kfk_store::How::Stop } else if finish { kfk_store::How::Finish } else { kfk_store::How::IfIdle };
+            let did = kfk_engine::pause(&c.s, t.id, how)?;
+            if !did.paused {
+                // nothing was changed: the owner decides at this moment, knowing what is running
+                bail!("{}:\n  {}\nchoose: kfk task pause {l} --stop     stop them now; their attempts are not counted\n        kfk task pause {l} --finish   let them finish their attempts; nothing new starts", did.says, did.at_work.join("\n  "), l = t.label);
             }
-            println!("{}", kfk_engine::pause(&c.s, t.id, stop)?);
+            println!("{}", did.says);
             Ok(0)
         }
         Some(TaskCmd::Resume { id }) => {

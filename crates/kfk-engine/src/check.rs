@@ -3,11 +3,12 @@ use crate::prelude::*;
 
 /// run the task's check in `wd`: its exit status, output into `log`
 pub fn check(s: &Store, t: &Task, wd: &str, log: &str) -> Result<i64> {
-    check_with(s, t, wd, log, &|_| {})
+    check_with(s, t, wd, log, &|_| true)
 }
 
-/// the same, telling `started` the process id of the check once it runs
-pub fn check_with(s: &Store, t: &Task, wd: &str, log: &str, started: &dyn Fn(i64)) -> Result<i64> {
+/// the same, telling `started` the process id of the check once it runs; when that answers no, the check is stopped
+/// at once and its exit status means nothing
+pub fn check_with(s: &Store, t: &Task, wd: &str, log: &str, started: &dyn Fn(i64) -> bool) -> Result<i64> {
     let f = File::create(log)?;
     let mut p = Command::new("bash")
         .args(["-c", &t.chk])
@@ -20,7 +21,10 @@ pub fn check_with(s: &Store, t: &Task, wd: &str, log: &str, started: &dyn Fn(i64
         .stderr(f)
         .process_group(0)
         .spawn()?;
-    started(p.id() as i64);
+    if !started(p.id() as i64) {
+        kill_group(&mut p, 5);
+        return Ok(-1);
+    }
     Ok(match wait_timeout(&mut p, s.cfgi("check_timeout_s").max(1) as u64) {
         Some(rc) => rc as i64,
         None => {

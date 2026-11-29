@@ -33,6 +33,13 @@ pub fn attempt(s: &Store, vault: &dyn Vault, t: &Task, rid: i64, slot: i64, mode
         .spawn()
         .map_err(|e| anyhow!("cannot start {}: {e}", claude_bin()))?;
     s.run_pid(rid, p.id() as i64)?;
+    // A pause that stops agents ends the attempt itself and stops the process it finds recorded. It may land
+    // while the agent is still being set up, before its process is recorded: so look again now that it is.
+    let ended = |s: &Store| s.run(rid).map(|r| r.status != "running").unwrap_or(false);
+    if ended(s) {
+        kill_group(&mut p, 5);
+        return Ok(Outcome::Stopped);
+    }
     let mut note = String::new();
     if wait_timeout(&mut p, timeout).is_none() {
         note = format!("killed at its {timeout}s limit; ");
@@ -42,6 +49,11 @@ pub fn attempt(s: &Store, vault: &dyn Vault, t: &Task, rid: i64, slot: i64, mode
     fs::write(format!("{rdir}/result.md"), &o.text)?;
     s.record_windows(slot, &o.wins, model)?;
     s.run_usage(rid, &o)?;
+    // stopped by a pause: what it spent is on record; its cut-off output says nothing about the account, there is
+    // no check to run and no verdict to give
+    if ended(s) {
+        return Ok(Outcome::Stopped);
+    }
     if o.auth || (o.limited && (o.error || !o.result)) {
         if !o.wins.values().any(|w| w.status.as_deref() == Some("rejected")) {
             // nothing said which window is full: keep this account out of the choice for a while
@@ -51,13 +63,8 @@ pub fn attempt(s: &Store, vault: &dyn Vault, t: &Task, rid: i64, slot: i64, mode
         s.run_end(rid, "limit", None, &format!("{} on this account; moved to another", if o.auth { "auth rejected" } else { "usage limit" }))?;
         return Ok(Outcome::Limit);
     }
-    // a pause that stops agents ends the attempt itself: then there is no check to run and no verdict to record
-    let ended = |s: &Store| s.run(rid).map(|r| r.status != "running").unwrap_or(false);
-    if ended(s) {
-        return Ok(Outcome::Stopped);
-    }
-    // while the check runs it is the process to stop, should the ticket be paused
-    let rc = check_with(s, t, &wd, &format!("{rdir}/check.log"), &|pid| drop(s.run_pid(rid, pid)))?;
+    // while the check runs it is the process a pause stops; one that landed before the check was on record stops it here
+    let rc = check_with(s, t, &wd, &format!("{rdir}/check.log"), &|pid| s.run_pid(rid, pid).is_ok() && !ended(s))?;
     if ended(s) {
         return Ok(Outcome::Stopped);
     }

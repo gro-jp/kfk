@@ -172,6 +172,6 @@ pub enum Gate {
     Started { run: i64, slot: i64 },
     Full,
     NoAccount,
-    /// the task, or a ticket above it, is paused: no new attempt starts
+    /// the task, or a ticket above it, is paused: no new attempt begins; its runner waits to be resumed
     Held,
 }

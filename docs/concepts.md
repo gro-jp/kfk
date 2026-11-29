@@ -64,17 +64,17 @@ cancelled                   dropped; everything still open beneath it is cancell
 
 ### Paused
 
-Any ticket can be paused, whatever its status: `kfk task pause M-2`, or the button on the web view. A paused ticket
-holds itself and everything beneath it: no task there is given to an agent and no new attempt begins until
-`kfk task resume M-2`. Its status is kept, so a resumed ticket is where it was. A `kfk exec` that reaches paused
-work waits for it and carries on by itself when it is resumed.
+Any ticket can be paused, whatever its status: `kfk task pause M-2`. A paused ticket holds itself and everything
+beneath it: no task there is given to an agent and no new attempt begins until `kfk task resume M-2`. Its status
+is kept, so a resumed ticket is where it was. A `kfk exec` that reaches paused work waits for it and carries on by
+itself when it is resumed.
 
 If agents are at work beneath the ticket when you pause it, kfk tells you which, and you choose:
 
 - **stop** them now. Each attempt ends as `paused` and is not counted; the task goes back to `todo` and its
   worktree keeps what the agent had written, for the next agent to continue from.
 - let them **finish**. The attempts in flight run to their end and their checks still decide, so a task may even
-  be done while paused; a failed one gets no further attempt until the ticket is resumed.
+  be done while paused; a failed one waits, and gets its next attempt when the ticket is resumed.
 
 ### Lanes
 
