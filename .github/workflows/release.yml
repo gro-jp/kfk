@@ -1,0 +1,71 @@
+# Every change to main is built and tested, and, when that passes, released as the next version in sequence.
+# A pull request is built and tested the same way, and nothing more.
+name: build and release
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+# one at a time per branch, in the order they came: a release is stamped on top of the one before it
+concurrency:
+  group: build-and-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  test:
+    name: build, lint, test, coverage gate
+    runs-on: macos-latest   # kfk is macOS only
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools the tests need
+        run: |
+          brew install tmux
+          rustup toolchain install stable --profile minimal --component clippy --component llvm-tools-preview
+          rustup default stable
+          cargo install cargo-llvm-cov --locked
+      - name: Lint
+        run: cargo clippy --all-targets -- -D warnings
+      - name: Tests under coverage; core logic must be at 100% of lines
+        run: tests/coverage.sh
+      - name: What failed
+        if: failure()
+        run: tail -n 150 target/kfk-cov.log || true
+
+  release:
+    name: stamp the next version, tag, publish
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write   # the release commit, the tag and the release
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0   # the tags say which version comes next
+      - name: Stamp, tag and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor "$GITHUB_SHA" HEAD   # main still holds what was tested
+          last=$(git tag -l 'v[0-9]*' --sort=-v:refname | head -n 1)
+          if [ -n "$last" ] && [ -z "$(git log "$last"..HEAD --format=%s | grep -v '^Release v' || true)" ]; then
+            echo "nothing new since $last"
+            exit 0
+          fi
+          version=$(tests/release.sh next "${last:-v0.0.0}")
+          tests/release.sh stamp "$version" "$(date -u +%F)" "$(git log -1 --format=%s "$GITHUB_SHA")" > "$RUNNER_TEMP/notes.md"
+          cargo update --workspace
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -qam "Release $version"
+          git tag -a "$version" -m "kfk $version"
+          git push origin HEAD:main "$version"
+          gh release create "$version" --title "$version" --notes-file "$RUNNER_TEMP/notes.md" --verify-tag

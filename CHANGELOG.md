@@ -1,6 +1,6 @@
 # Changelog
 
-Versions are `v<0-9>.<0-99>.<0-99>`. Newest first.
+Versions are `v<0-99>.<0-99>.<0-99>`, counting up by one with every change that reaches `main`. Newest first.
 
 ## Unreleased
 
@@ -36,6 +36,10 @@ Versions are `v<0-9>.<0-99>.<0-99>`. Newest first.
   `diwan`, and the daemon writes `diwan.pid` and `log/diwan.log`. A value set for `mizan_every` is carried over,
   and a daemon started by v0.0.1 is still found: after installing, `kfk diwan stop && kfk diwan start` replaces it.
 - **Web view.** A browser tab is titled `kfk: <page>` (it was `<page> · kfk`).
+- **Every change is released by itself.** A change that reaches `main` is built, linted and tested on a macOS
+  runner, and then released as the next version in sequence (`v0.0.2`, `v0.0.3`, ... `v0.0.99`, `v0.1.0`): the
+  version is written into the tree, tagged, and published with its section of this file as the release notes.
+  Pull requests are built and tested the same way.
 
 ## v0.0.1 (2026-11-24)
 

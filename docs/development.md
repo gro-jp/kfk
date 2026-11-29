@@ -143,15 +143,41 @@ kfk up --dir /tmp/some-git-repo
 
 ## Releasing
 
-Versions are `v<0-9>.<0-99>.<0-99>`, for example `v0.0.1`. The number lives in one place, `version` under
-`[workspace.package]` in `Cargo.toml`; `kfk --version` prints it.
+Every change that reaches `main` is released, by itself, as the next version in sequence. Nobody sets a version
+by hand.
 
-1. In a pull request: set the version, run `cargo build` so `Cargo.lock` follows, and add a section to
-   [`CHANGELOG.md`](../CHANGELOG.md).
-2. After it is merged and `tests/coverage.sh` passes on `main`, tag that commit `v<version>` and publish a GitHub
-   release from the tag, with the changelog section as its notes.
+Versions are `v<0-99>.<0-99>.<0-99>`. The last number counts up with every release: `v0.0.1`, `v0.0.2`,
+`v0.0.3`. After 99 it starts again at 0 and the number before it counts up: `v0.0.99` is followed by `v0.1.0`,
+and `v0.99.99` by `v1.0.0`. The number lives in one place, `version` under `[workspace.package]` in `Cargo.toml`;
+`kfk --version` prints it.
 
-Releases are source only: install with `./install.sh` from the tagged tree.
+What happens ([`.github/workflows/release.yml`](../.github/workflows/release.yml)):
+
+1. **Every pull request, and every push to `main`,** is built on a macOS runner, linted (`cargo clippy`, warnings
+   are errors) and run through `tests/coverage.sh`: every test, and the rule that core logic is at 100% of lines.
+2. **On `main`, when that passes,** the release job takes the newest `v*` tag, works out the version after it,
+   writes it into `Cargo.toml` and `Cargo.lock`, turns the `## Unreleased` heading of
+   [`CHANGELOG.md`](../CHANGELOG.md) into `## v<version> (<date>)`, commits that as `Release v<version>`, tags
+   the commit and publishes a GitHub release whose notes are that section of the changelog.
+
+So a pull request says what it changes under `## Unreleased` and leaves the version alone. A change that wrote
+nothing there is still released, with its commit subject as the one line of its section.
+
+The release commit is made by the job, so `main` gains one commit after each merge: `git pull` before you branch
+again. Releases run one at a time, in the order the changes arrived. If the job finds nothing new since the last
+tag, it does nothing.
+
+The two steps a machine does to the tree can be run by hand, and are tested like everything else
+(`crates/kfk-cli/tests/release.rs`):
+
+```sh
+tests/release.sh next v0.0.9                  # v0.0.10
+tests/release.sh stamp v0.0.10 2026-12-01     # writes Cargo.toml and CHANGELOG.md, prints the notes
+```
+
+Releases are source only: install with `./install.sh` from the tagged tree. The runner has no PostgreSQL, so
+the log-archive checks of the end-to-end test are skipped there; run them on your own machine when you change
+`kfk-logs`.
 
 ## Layout
 
@@ -159,7 +185,9 @@ Releases are source only: install with `./install.sh` from the tagged tree.
 Cargo.toml            the workspace
 crates/               one crate per concern (see docs/architecture.md)
 roles/                cos.md, orch.md, agent.md
-tests/                e2e.sh, fake-claude, ws-type (a WebSocket client for the terminal check), coverage.sh
+tests/                e2e.sh, fake-claude, ws-type (a WebSocket client for the terminal check), coverage.sh,
+                      release.sh (the next version, and stamping it into the tree)
+.github/workflows/    release.yml: build, test and release every change to main
 docs/                 this documentation
 install.sh
 ```
