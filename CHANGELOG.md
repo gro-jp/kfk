@@ -8,6 +8,7 @@ Versions are `v<0-9>.<0-99>.<0-99>`. Newest first.
   it). `kfk mizan` is `kfk diwan`, the config key `mizan_every` is `diwan_every`, `kfk status --json` reports
   `diwan`, and the daemon writes `diwan.pid` and `log/diwan.log`. A value set for `mizan_every` is carried over,
   and a daemon started by v0.0.1 is still found: after installing, `kfk diwan stop && kfk diwan start` replaces it.
+- **Web view.** A browser tab is titled `kfk: <page>` (it was `<page> · kfk`).
 
 ## v0.0.1 (2026-11-24)
 

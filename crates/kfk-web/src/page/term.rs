@@ -32,7 +32,7 @@ pub fn shell_page(v: &ShellView) -> Markup {
                 meta charset="utf-8";
                 meta name="viewport" content="width=device-width, initial-scale=1";
                 meta name="color-scheme" content="light dark";
-                title { (v.seat) " terminal · kfk" }
+                title { "kfk: " (v.seat) " terminal" }
                 link rel="stylesheet" href="/assets/app.css";
             }
             body {
