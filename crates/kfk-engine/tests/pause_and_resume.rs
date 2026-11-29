@@ -238,3 +238,20 @@ fn processes_are_asked_together_and_only_made_to_stop_when_their_runner_vouches_
     unsafe { libc::killpg(c.id() as i32, libc::SIGKILL) };
     c.wait().unwrap();
 }
+
+#[test]
+fn a_stop_returns_only_when_the_stopped_process_has_been_collected() {
+    // The agent ends as soon as it is asked, but its runner is slow to collect it. Until then the process id still
+    // answers (`kill -0` in a script, `alive` in kfk) although nothing of its group can be signalled any more.
+    let mut agent = Command::new("sleep").arg("90").process_group(0).spawn().unwrap();
+    let pid = agent.id() as i64;
+    let began = Instant::now();
+    let runner = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(1500));
+        agent.wait().unwrap()
+    });
+    stop_groups(&[(pid, Some(std::process::id() as i64))], 60);
+    assert!(!kfk_util::alive(pid), "the stop returned while the process was still there");
+    assert!(began.elapsed() >= Duration::from_secs(1) && began.elapsed() < Duration::from_secs(50));
+    assert!(!runner.join().unwrap().success());
+}

@@ -143,15 +143,59 @@ kfk up --dir /tmp/some-git-repo
 
 ## Releasing
 
-Versions are `v<0-9>.<0-99>.<0-99>`, for example `v0.0.1`. The number lives in one place, `version` under
-`[workspace.package]` in `Cargo.toml`; `kfk --version` prints it.
+Every change that reaches `main` is released as the next version in sequence. Nobody sets a version by hand, and
+nobody edits `CHANGELOG.md`.
 
-1. In a pull request: set the version, run `cargo build` so `Cargo.lock` follows, and add a section to
-   [`CHANGELOG.md`](../CHANGELOG.md).
-2. After it is merged and `tests/coverage.sh` passes on `main`, tag that commit `v<version>` and publish a GitHub
-   release from the tag, with the changelog section as its notes.
+Versions are `v<0-99>.<0-99>.<0-99>`. The last number counts up with every release: `v0.0.1`, `v0.0.2`,
+`v0.0.3`. After 99 it starts again at 0 and the number before it counts up: `v0.0.99` is followed by `v0.1.0`,
+and `v0.99.99` by `v1.0.0`. The number is `version` under `[workspace.package]` in `Cargo.toml`; `kfk --version`
+prints it.
 
-Releases are source only: install with `./install.sh` from the tagged tree.
+**What a pull request does.** It says what it changes for a user in a new file, `changes/<any-name>.md`, written
+as it should read in the changelog (a list item, or a few). It leaves the version and `CHANGELOG.md` alone. A
+file per change means two pull requests never meet in the changelog, and what one says cannot end up under
+another's version.
+
+**What happens** ([`.github/workflows/release.yml`](../.github/workflows/release.yml)):
+
+1. **Every pull request, and every push to `main`,** is built on a macOS runner, linted (`cargo clippy`, warnings
+   are errors, `Cargo.lock` must be up to date) and run through `tests/coverage.sh`: every test, and the rule
+   that core logic is at 100% of lines.
+2. **On `main`, when that passes,** the release job takes the newest version tag, works out the version after
+   it, writes it into `Cargo.toml` and `Cargo.lock`, gathers the files in `changes/` into a new section
+   `## v<version> (<date>)` of [`CHANGELOG.md`](../CHANGELOG.md) and removes them, commits that as
+   `Release v<version>`, tags the commit, and publishes a GitHub release whose notes are that section.
+
+What to expect of it:
+
+- **One commit by the job after each release.** `main` gains `Release v<version>`: `git pull` before you branch
+  again.
+- **Only what was tested is released.** The job releases the commit its run tested, and only while that is still
+  the head of `main`. Changes merged while a run is busy are tested together by the run for the newest of them
+  and go out as one version, so merging three things within a few minutes gives one release, not three.
+- **A change that wrote nothing in `changes/`** is still released. Its section is one line per change, taken from
+  git: the title of the pull request, or the subject of a commit pushed directly.
+- **If the job fails,** nothing is half done on `main`: the commit and the tag are pushed together or not at all.
+  If it fails after that, before the release is published, the next run publishes it. Running a finished run
+  again releases nothing.
+- **A tag that is not of the form `v1.2.3`** is not a version and is ignored.
+- **The job pushes to `main` with the workflow's own token.** If `main` is ever protected (required pull
+  requests or checks), that push is refused until the rule lets the job through.
+
+The steps a machine does to the tree can be run by hand, and are tested like everything else
+(`crates/kfk-cli/tests/release.rs`):
+
+```sh
+tests/release.sh next v0.0.9                  # v0.0.10
+tests/release.sh said v0.0.9..HEAD            # one line per change in that range
+tests/release.sh stamp v0.0.10 2026-12-01     # writes Cargo.toml and CHANGELOG.md, uses up changes/, prints the notes
+tests/release.sh notes v0.0.10                # the notes of a version that is in the changelog
+```
+
+Releases are source only: install with `./install.sh` from the tagged tree. The runner has no PostgreSQL, so
+the log-archive checks of the end-to-end test are skipped there; run them on your own machine when you change
+`kfk-logs`. The runner's Rust is whatever is stable that day, so a new lint can fail a run that changed nothing:
+fix what it names.
 
 ## Layout
 
@@ -159,7 +203,10 @@ Releases are source only: install with `./install.sh` from the tagged tree.
 Cargo.toml            the workspace
 crates/               one crate per concern (see docs/architecture.md)
 roles/                cos.md, orch.md, agent.md
-tests/                e2e.sh, fake-claude, ws-type (a WebSocket client for the terminal check), coverage.sh
+tests/                e2e.sh, fake-claude, ws-type (a WebSocket client for the terminal check), coverage.sh,
+                      release.sh (the next version, and stamping it into the tree)
+changes/              what each pull request says it changes; the release job gathers these into CHANGELOG.md
+.github/workflows/    release.yml: build, test and release every change to main
 docs/                 this documentation
 install.sh
 ```

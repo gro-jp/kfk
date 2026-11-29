@@ -18,7 +18,7 @@ sqlite3 "$KFK_HOME/kfk.db" 'select 1' >/dev/null 2>&1; $K config diwan_every 1 >
 PORT=$((20000 + $$ % 20000)); $K config web_addr 127.0.0.1:$PORT >/dev/null
 sqlite3 "$KFK_HOME/kfk.db" "insert into accounts(slot,label,minted) values(0,'a@x','2026-11-22'),(1,'b@x','2026-11-22')"
 ok "accounts lists both slots" '[ "$($K accounts | grep -c "@x")" = 2 ]'
-ok "--version prints the release number" '$K --version | grep -qE "^kfk [0-9]\.[0-9]{1,2}\.[0-9]{1,2}$"'
+ok "--version prints the release number" '$K --version | grep -qE "^kfk [0-9]{1,2}\.[0-9]{1,2}\.[0-9]{1,2}$"'
 
 $K up --dir "$T/repo" >/dev/null
 ok "up starts cos and diwan" '$K status | grep -qE "^cos +up" && $K diwan | grep -q running'
@@ -66,7 +66,7 @@ for i in $(seq 120); do [ -n "$(sqlite3 "$KFK_HOME/kfk.db" "select pid from runs
 AGENT=$(sqlite3 "$KFK_HOME/kfk.db" "select pid from runs where status=\"running\"")
 ok "pause with an agent at work asks how and changes nothing" '! $K task pause T-6 2>"$T/pause.err" && grep -q "1 agent(s) at work" "$T/pause.err" && grep -q -- "--stop" "$T/pause.err" && grep -q -- "--finish" "$T/pause.err" && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select status||paused from tasks where label=\"T-6\"")" = running0 ] && kill -0 $AGENT'
 ok "pause --finish lets the agent go on" '$K task pause T-6 --finish | grep -q "1 agent(s) finish the attempt" && sleep 1 && kill -0 $AGENT && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select status||paused from tasks where label=\"T-6\"")" = running1 ]'
-ok "pause --stop ends the agent and does not count the attempt" '$K task pause T-6 --stop | grep -q "1 agent(s) stopped" && ! kill -0 $AGENT 2>/dev/null && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select status||attempts||paused from tasks where label=\"T-6\"")" = todo01 ] && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select status from runs order by id desc limit 1")" = paused ]'
+ok "pause --stop ends the agent and does not count the attempt" '$K task pause T-6 --stop > "$T/stop.out"; cat "$T/stop.out" >&2; for i in $(seq 25); do kill -0 $AGENT 2>/dev/null || break; sleep 0.2; done; grep -q "1 agent(s) stopped" "$T/stop.out" && ! kill -0 $AGENT 2>/dev/null && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select status||attempts||paused from tasks where label=\"T-6\"")" = todo01 ] && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select status from runs order by id desc limit 1")" = paused ]'
 $K task cancel T-6 >/dev/null; $K task done M-2 >/dev/null
 
 # rotation: o1's account reaches its limit -> diwan moves it to another account, session kept

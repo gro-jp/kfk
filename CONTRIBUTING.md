@@ -39,6 +39,9 @@ Please do not:
 ## Pull requests
 
 - One topic per pull request.
+- Say what changes for a user in a new file, `changes/<any-name>.md`, written as it should read in the changelog.
+  Leave the version and `CHANGELOG.md` alone: every change that reaches `main` is released as the next version,
+  and the release job writes both (see [Releasing](docs/development.md#releasing)).
 - Describe what changed and how you verified it: paste the last lines of `tests/coverage.sh`.
 - If the change affects how the fleet behaves with real Claude (role prompts, routing, rotation), say what you ran
   and what `kfk report` showed before and after.

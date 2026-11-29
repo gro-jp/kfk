@@ -23,8 +23,12 @@ pub fn at_work(s: &Store, id: i64) -> Result<Vec<String>> {
     Ok(s.at_work(id)?.iter().map(|(t, run)| line(t, run)).collect())
 }
 
+/// Something of the process group is still there: a member that runs, or the leader itself, which stays on the
+/// books after it has exited until its runner has collected it. So a stop waits, within its grace, until the
+/// process id no longer answers, which is what a script's `kill -0` and kfk's own `alive` look at.
 fn group_alive(pid: i64) -> bool {
-    unsafe { libc::killpg(pid as i32, 0) == 0 }
+    let group = unsafe { libc::killpg(pid as i32, 0) == 0 };
+    group || alive(pid)
 }
 
 /// Stop process groups: ask all of them at once, give them `grace` seconds between them, then make the ones that
