@@ -17,6 +17,9 @@ fn outcome(c: &Ctx, id: i64) -> Result<i32> {
 pub fn run(c: &Ctx, id: &str, detach: bool) -> Result<i32> {
     let t = c.s.find(id)?;
     let l = &t.label;
+    if let Some(h) = c.s.held_by(t.id)? {
+        bail!("{l} is paused{}: kfk task resume {}", if h.id == t.id { String::new() } else { format!(" (held by {})", h.label) }, h.label);
+    }
     if !c.s.claim(t.id)? {
         bail!("{l} is {}: not runnable (already claimed, or finished); kfk task show {l}", c.s.task(t.id)?.status);
     }
@@ -61,8 +64,12 @@ pub fn summary(c: &Ctx, top: &Task) -> Result<i32> {
     println!("{}", table(&["id", "status", "tries", "last model", "weighted", "result"], &rows));
     let n = kids.len() - count("cancelled");
     let all = n > 0 && count("done") == n;
-    println!("{}: {}/{n} done, {} failed, {} blocked{} | {} weighted tokens{}", top.label, count("done"), count("failed"), count("blocked"),
-             if count("todo") > 0 { format!(", {} waiting on a dependency that did not finish", count("todo")) } else { String::new() }, ktok(total),
+    let above: Vec<Task> = std::iter::once(top.clone()).chain(c.s.ancestors(top.id)?).collect();
+    let held = kfk_engine::leaves(&below, &above).iter().filter(|l| l.held && l.task.status == "todo").count();
+    let waiting = count("todo") - held.min(count("todo"));
+    println!("{}: {}/{n} done, {} failed, {} blocked{}{} | {} weighted tokens{}", top.label, count("done"), count("failed"), count("blocked"),
+             if held > 0 { format!(", {held} paused") } else { String::new() },
+             if waiting > 0 { format!(", {waiting} waiting on a dependency that did not finish") } else { String::new() }, ktok(total),
              if all { format!(" | all of it done: integrate, then kfk task done {}", top.label) } else { String::new() });
     Ok(if all { 0 } else { 3 })
 }
@@ -75,7 +82,7 @@ pub fn exec(c: &Ctx, id: &str, jobs: Option<usize>, detach: bool) -> Result<i32>
     if kids.is_empty() {
         bail!("{l} holds no task to execute: kfk task add \"...\" --parent {l} ...{}", if below.is_empty() && t.kind == "task" { format!(" (to run {l} itself: kfk run {l})") } else { String::new() });
     }
-    let bad: Vec<&str> = kids.iter().filter(|k| k.0.status == "todo" && !k.0.runnable()).map(|k| k.0.label.as_str()).collect();
+    let bad: Vec<&str> = kids.iter().filter(|k| k.task.status == "todo" && !k.task.runnable()).map(|k| k.task.label.as_str()).collect();
     if !bad.is_empty() {
         bail!("these lack a spec, a definition of done or a check: {} (kfk task set <id> spec=... dod=... check='...')", bad.join(", "));
     }

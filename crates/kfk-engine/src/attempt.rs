@@ -6,6 +6,8 @@ pub enum Outcome {
     Pass,
     Fail,
     Limit,
+    /// the attempt was ended from outside while it ran: its ticket was paused and its agent stopped
+    Stopped,
 }
 
 pub fn attempt(s: &Store, vault: &dyn Vault, t: &Task, rid: i64, slot: i64, model: &str, effort: &str) -> Result<Outcome> {
@@ -49,7 +51,16 @@ pub fn attempt(s: &Store, vault: &dyn Vault, t: &Task, rid: i64, slot: i64, mode
         s.run_end(rid, "limit", None, &format!("{} on this account; moved to another", if o.auth { "auth rejected" } else { "usage limit" }))?;
         return Ok(Outcome::Limit);
     }
-    let rc = check(s, t, &wd, &format!("{rdir}/check.log"))?;
+    // a pause that stops agents ends the attempt itself: then there is no check to run and no verdict to record
+    let ended = |s: &Store| s.run(rid).map(|r| r.status != "running").unwrap_or(false);
+    if ended(s) {
+        return Ok(Outcome::Stopped);
+    }
+    // while the check runs it is the process to stop, should the ticket be paused
+    let rc = check_with(s, t, &wd, &format!("{rdir}/check.log"), &|pid| drop(s.run_pid(rid, pid)))?;
+    if ended(s) {
+        return Ok(Outcome::Stopped);
+    }
     let verdict = if rc == 0 { "check passed".to_string() } else { format!("check exit {rc}: kfk task show {}", t.label) };
     s.run_end(rid, if rc == 0 { "pass" } else { "fail" }, Some(rc), &format!("{note}{verdict}"))?;
     Ok(if rc == 0 { Outcome::Pass } else { Outcome::Fail })

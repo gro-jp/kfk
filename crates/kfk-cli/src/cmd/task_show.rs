@@ -20,7 +20,12 @@ pub fn show(c: &Ctx, t: &Task, json: bool) -> Result<i32> {
     }
     let dash = |x: &str| if x.is_empty() { "-".to_string() } else { x.to_string() };
     let label = |id: i64| c.s.task(id).map(|x| x.label).unwrap_or_default();
-    println!("{} [{}] {}\n{} | owner {} | class {} | tries {} | in {} | deps {} | repo {}", t.label, t.status, t.title, t.kind_name(), dash(&t.owner), t.class, t.attempts, t.parent.map(label).unwrap_or_else(|| "-".into()),
+    let held = match c.s.held_by(t.id)? {
+        Some(h) if h.id == t.id => ", paused".to_string(),
+        Some(h) => format!(", held by {} (paused)", h.label),
+        None => String::new(),
+    };
+    println!("{} [{}{held}] {}\n{} | owner {} | class {} | tries {} | in {} | deps {} | repo {}", t.label, t.status, t.title, t.kind_name(), dash(&t.owner), t.class, t.attempts, t.parent.map(label).unwrap_or_else(|| "-".into()),
              dash(&t.dep_ids().into_iter().map(label).collect::<Vec<_>>().join(",")), dash(&t.repo));
     for (head, v) in [("SPEC", &t.spec), ("DONE WHEN", &t.dod), ("TEST CASES", &t.tests), ("JUDGED ON", &t.eval), ("CHECK", &t.chk), ("RESULT", &t.result)] {
         if !v.trim().is_empty() {

@@ -168,4 +168,14 @@ pub enum TaskCmd {
     Cancel { id: String, #[arg(long)] result: Option<String> },
     /// back to todo
     Reopen { id: String },
+    /// hold a ticket and everything beneath it; with agents at work there, say --stop or --finish
+    Pause {
+        id: String,
+        /// stop the agents at work beneath it now; their attempts are not counted
+        #[arg(long, conflicts_with = "finish")] stop: bool,
+        /// let them finish the attempts they are on; nothing new starts
+        #[arg(long)] finish: bool,
+    },
+    /// release a paused ticket; a waiting `kfk exec` carries on
+    Resume { id: String },
 }

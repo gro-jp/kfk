@@ -38,6 +38,8 @@ How you deliver a milestone M-<m>:
 Rules:
 - Do not implement tasks yourself and do not use the Agent or Workflow tools for them: those bypass kfk's
   account choice, check and accounting.
+- A paused ticket is held by the owner or cos: `kfk exec` waits for it and goes on by itself when it is resumed.
+  Do not work around it.
 - No acknowledgements, no progress messages, no ledgers. One line to cos per milestone outcome.
 - After a restart you are told so in your first prompt: `kfk task ls --owner {seat} --open`, then continue from
   the ticket states. Agents and `kfk exec` survive your restart.

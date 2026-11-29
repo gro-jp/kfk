@@ -29,8 +29,9 @@ impl Store {
         self.c.execute("update runs set in_tok=?1, cw_tok=?2, cr_tok=?3, out_tok=?4, cost=?5, turns=?6 where id=?7", params![p.input, p.cw, p.cr, p.out, p.cost, p.turns, id])?;
         Ok(())
     }
+    /// the end of an attempt; one that has already ended (paused, lost) keeps the end it has
     pub fn run_end(&self, id: i64, status: &str, rc: Option<i64>, note: &str) -> Result<()> {
-        self.c.execute("update runs set status=?1, check_rc=?2, ended=?3, note=?4 where id=?5", params![status, rc, now(), note, id])?;
+        self.c.execute("update runs set status=?1, check_rc=?2, ended=?3, note=?4 where id=?5 and status='running'", params![status, rc, now(), note, id])?;
         Ok(())
     }
     /// the directory of the newest earlier run of this task whose check failed

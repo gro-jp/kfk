@@ -2,6 +2,7 @@
 mod accounts;
 mod claim;
 mod config;
+mod hold;
 pub mod defaults;
 pub mod model;
 mod rows;

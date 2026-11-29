@@ -23,6 +23,7 @@ pub fn run_task(s: &Store, vault: &dyn Vault, tid: i64) -> Result<()> {
                     break (run, slot);
                 }
                 Gate::Full => std::thread::sleep(Duration::from_millis(1000)),
+                Gate::Held => return s.release(tid), // paused: the task goes back to the queue as it is
                 Gate::NoAccount => {
                     let reset = s.pool()?.iter().filter(|a| !a.off).filter_map(|a| kfk_usage::util(&a.wins, &model, now()).1).fold(None, |m: Option<f64>, r| Some(m.map_or(r, |m| m.min(r))));
                     let why = format!("no account has headroom for {model}; earliest reset {}", until(reset));
@@ -48,6 +49,7 @@ pub fn run_task(s: &Store, vault: &dyn Vault, tid: i64) -> Result<()> {
                 return s.finish(tid, "done", &format!("{br}check passed on attempt {attempt_no} ({model}/{effort}, slot {})", if slot == LOGIN { "login".into() } else { slot.to_string() }));
             }
             Ok(Outcome::Fail) => {}
+            Ok(Outcome::Stopped) => return Ok(()),
         }
     }
 }

@@ -32,6 +32,13 @@ fn the_overview_sorts_work_into_lanes_and_lists_what_needs_the_owner() {
     w.s.set_status(w.ask, "blocked", Some("needs owner")).unwrap();
     w.s.c.execute("update tasks set result='' where id=?1", [w.ask]).unwrap();
     assert!(!overview(&w.s, &Fake::default()).unwrap().needs.is_empty());
+    // a paused milestone stands in the Paused lane, and so does what it holds; resumed, it is back where it was
+    w.s.pause(w.flight, false).unwrap();
+    let paused = overview(&w.s, &Fake::default()).unwrap();
+    assert_eq!(paused.cards.iter().find(|c| c.task.id == w.flight).unwrap().lane, Lane::Paused);
+    assert_eq!(task_view(&w.s, "T-2").unwrap().card.lane, Lane::Paused);
+    w.s.resume(w.flight).unwrap();
+    assert_eq!(overview(&w.s, &Fake::default()).unwrap().cards.iter().find(|c| c.task.id == w.flight).unwrap().lane, Lane::InFlight);
     // a fleet that is down shows no node note
     let down = overview(&w.s, &Fake { up: false, ..Default::default() }).unwrap();
     assert!(!down.fleet_up && down.needs.iter().all(|n| n.who != "cos"));

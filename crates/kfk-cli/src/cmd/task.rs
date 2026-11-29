@@ -63,7 +63,7 @@ pub fn ls(c: &Ctx, a: LsArgs) -> Result<i32> {
         return Ok(0);
     }
     let max = c.s.cfgi("max_attempts");
-    let rows: Vec<Vec<String>> = v.iter().map(|t| vec![t.label.clone(), t.parent.and_then(|p| c.s.task(p).ok()).map(|p| p.label).unwrap_or_else(|| "-".into()), t.status.clone(), if t.owner.is_empty() { "-".into() } else { t.owner.clone() },
+    let rows: Vec<Vec<String>> = v.iter().map(|t| vec![t.label.clone(), t.parent.and_then(|p| c.s.task(p).ok()).map(|p| p.label).unwrap_or_else(|| "-".into()), if t.paused { format!("{} (paused)", t.status) } else { t.status.clone() }, if t.owner.is_empty() { "-".into() } else { t.owner.clone() },
         t.class.clone(), format!("{}/{}", t.attempts, t.max_attempts.unwrap_or(max)), ago(Some(t.updated), now()), t.title.chars().take(70).collect()]).collect();
     println!("{}", table(&["id", "in", "status", "owner", "class", "tries", "age", "title"], &rows));
     Ok(0)
@@ -126,5 +126,19 @@ pub fn task(c: &Ctx, cmd: Option<TaskCmd>) -> Result<i32> {
         Some(TaskCmd::Block { id, result }) => mark(&id, "blocked", result),
         Some(TaskCmd::Cancel { id, result }) => mark(&id, "cancelled", result),
         Some(TaskCmd::Reopen { id }) => mark(&id, "todo", None),
+        Some(TaskCmd::Pause { id, stop, finish }) => {
+            let t = c.s.find(&id)?;
+            let busy = kfk_engine::at_work(&c.s, t.id)?;
+            if !busy.is_empty() && !stop && !finish {
+                // the owner decides at this moment, knowing what is running
+                bail!("{l} has {} agent(s) at work:\n  {}\nchoose: kfk task pause {l} --stop     stop them now; their attempts are not counted\n        kfk task pause {l} --finish   let them finish their attempts; nothing new starts", busy.len(), busy.join("\n  "), l = t.label);
+            }
+            println!("{}", kfk_engine::pause(&c.s, t.id, stop)?);
+            Ok(0)
+        }
+        Some(TaskCmd::Resume { id }) => {
+            println!("{}", kfk_engine::resume(&c.s, c.s.find(&id)?.id)?);
+            Ok(0)
+        }
     }
 }

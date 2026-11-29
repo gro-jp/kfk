@@ -76,6 +76,7 @@ pub(crate) fn task(r: &Row) -> rusqlite::Result<Task> {
         max_attempts: r.get("max_attempts")?,
         deps: r.get("deps")?,
         status: r.get("status")?,
+        paused: r.get::<_, Option<i64>>("paused")?.unwrap_or(0) != 0,
         attempts: r.get("attempts")?,
         runner: r.get("runner")?,
         result: r.get("result")?,

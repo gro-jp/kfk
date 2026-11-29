@@ -51,18 +51,34 @@ ok "exec on the task runs its sub tasks" '$K exec T-4 | grep -q "^T-4: 2/2 done"
 ok "the agent was given the test cases" 'grep -q "^## Test cases" "$KFK_HOME"/runs/*/prompt.md && grep -q "^## Judged on" "$KFK_HOME"/runs/*/prompt.md'
 ok "the task and the goal are closed by hand" '$K task done T-4 | grep -q "^T-4 done" && $K task done G-1 | grep -q "^G-1 done"'
 
+# pause and resume: nothing under a paused ticket starts; an exec that waits for it goes on when it is resumed
+$K task add "to be paused" --kind milestone --owner o1 --spec s --dod d --check true >/dev/null
+$K task add "held" --parent M-2 --class mech --spec "write good" --dod d --check 'grep -q good out.txt' >/dev/null
+ok "pause holds a ticket and what is beneath it" '$K task pause M-2 | grep -q "^M-2 paused" && ! $K run T-5 2>/dev/null && $K task show T-5 | grep -q "held by M-2" && $K task ls --parent M-2 | grep -q "todo"'
+$K exec M-2 > "$T/exec-paused.out" 2>&1 &
+EXEC=$!; sleep 3
+ok "exec waits for paused work" '[ "$(sqlite3 "$KFK_HOME/kfk.db" "select status from tasks where label=\"T-5\"")" = todo ] && kill -0 $EXEC 2>/dev/null'
+ok "resume lets it go on" '$K task resume M-2 | grep -q "^M-2 resumed" && wait $EXEC && grep -q "^M-2: 1/1 done" "$T/exec-paused.out"'
+# with an agent at work, pause says what is running and asks; --stop ends it and the attempt is not counted
+$K task add "slow" --parent M-2 --class mech --spec "SLOW write good" --dod d --check 'grep -q good out.txt' >/dev/null
+$K run T-6 --detach >/dev/null
+for i in $(seq 120); do [ -n "$(sqlite3 "$KFK_HOME/kfk.db" "select pid from runs where status=\"running\" and pid is not null")" ] && break; sleep 0.5; done
+ok "pause with an agent at work asks how" '! $K task pause T-6 2>"$T/pause.err" && grep -q "1 agent(s) at work" "$T/pause.err" && grep -q -- "--stop" "$T/pause.err" && grep -q -- "--finish" "$T/pause.err"'
+ok "pause --stop ends the agent and does not count the attempt" '$K task pause T-6 --stop | grep -q "1 agent(s) stopped" && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select status||attempts||paused from tasks where label=\"T-6\"")" = todo01 ] && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select status from runs order by id desc limit 1")" = paused ]'
+$K task cancel T-6 >/dev/null; $K task done M-2 >/dev/null
+
 # rotation: o1's account reaches its limit -> diwan moves it to another account, session kept
 S=$(sqlite3 "$KFK_HOME/kfk.db" "select slot from seats where seat='o1'"); SID=$(sqlite3 "$KFK_HOME/kfk.db" "select sid from seats where seat='o1'")
 sqlite3 "$KFK_HOME/kfk.db" "update accounts set windows='{\"seven_day\":{\"util\":99.0,\"reset\":1999999999,\"status\":null}}' where slot=$S; insert into accounts(slot,label) values(2,'c@x')"
 echo '{"0":"tok-a","1":"tok-b","2":"tok-c"}' > "$KFK_TOKEN_FILE"
-$K task add "keep o1 busy" --owner o1 >/dev/null; sleep 4 # on its own with an owner: a milestone, M-2
+$K task add "keep o1 busy" --owner o1 >/dev/null; sleep 4 # on its own with an owner: a milestone, M-3
 ok "diwan rotated o1 to another account" '[ "$(sqlite3 "$KFK_HOME/kfk.db" "select slot from seats where seat=\"o1\"")" != "$S" ] && $K diwan | grep -q rotate'
 ok "rotation kept the session id" 'tmux -L $KFK_TMUX_SOCKET capture-pane -p -J -t "=kfk:=o1" | tr -d "\n" | grep -q -- "--resume $SID"'
 
 # a dead node is restarted; an idle orchestrator is stopped
 kill "$(sqlite3 "$KFK_HOME/kfk.db" "select pid from seats where seat='cos'")"; sleep 24
 ok "diwan restarted cos" '$K status | grep -qE "^cos +up" && $K diwan | grep -q "node-start cos"'
-$K task cancel M-2 >/dev/null; $K config orch_idle_s 2 >/dev/null; sleep 6
+$K task cancel M-3 >/dev/null; $K config orch_idle_s 2 >/dev/null; sleep 6
 ok "idle orchestrator stopped" '$K status | grep -qE "^o1 +stopped"'
 
 if [ "$PGBIN" ]; then

@@ -32,6 +32,8 @@ Rules:
   that turn on what the owner knows (priorities, budget, risk, business). Everything else you decide and record
   with `kfk task note <label> "<decision>"`. A milestone that waits on the owner is marked
   `kfk task block <label> --result "needs owner: <question>"`, which puts it in front of the owner on the web view.
+- `kfk task pause <label>` holds a ticket and everything under it; `kfk task resume <label>` lets it go on. The
+  owner does the same from the web view: leave a paused ticket alone.
 - No acknowledgements, no roll-calls, no status chatter. A message is one line that points at a ticket.
 - Numbers for the owner come from `kfk report` and `kfk status`, not from memory.
 - Accounts, seats, restarts and idle orchestrators are diwan's job (no LLM). Never run /login in this tab.

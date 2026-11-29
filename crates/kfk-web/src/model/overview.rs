@@ -79,7 +79,7 @@ pub fn node_row(s: &Store, p: &dyn Probe, seat: Seat) -> Result<NodeRow> {
 pub fn card(s: &Store, task: Task) -> Result<Card> {
     let below = s.descendants(task.id)?;
     let live: Vec<&Task> = below.iter().filter(|k| k.parent == Some(task.id) && k.status != "cancelled").collect();
-    Ok(Card { lane: lane(&task, &below), done: live.iter().filter(|k| k.status == "done").count(), total: live.len(), running: below.iter().filter(|k| k.status == "running").count(), task })
+    Ok(Card { lane: lane(&task, &below, s.held_by(task.id)?.is_some()), done: live.iter().filter(|k| k.status == "done").count(), total: live.len(), running: below.iter().filter(|k| k.status == "running").count(), task })
 }
 
 pub fn overview(s: &Store, p: &dyn Probe) -> Result<Overview> {

@@ -36,15 +36,16 @@ Refreshes itself every 4 seconds.
 - **Nodes.** cos and each orchestrator: state, model, account, how full that account is, how full the node's
   context is before it compacts, and its queue.
 - **Agents in flight.** Each running attempt: task, model, account, how long.
-- **Milestones** (and tasks that stand on their own), in six lanes:
+- **Milestones** (and tasks that stand on their own), in seven lanes, left to right:
 
   | Lane | Meaning |
   | --- | --- |
-  | Needs you | Waiting for a decision only you can make |
-  | Stuck | Failed or blocked; an orchestrator or cos has to act |
-  | In flight | Agents are working on it now |
-  | Queued | Waiting for a free agent or a dependency |
   | Planned | A goal or milestone not yet cut into tasks |
+  | Queued | Waiting for a free agent or a dependency |
+  | In flight | Agents are working on it now |
+  | Paused | Held by you until you resume it |
+  | Stuck | Failed or blocked; an orchestrator or cos has to act |
+  | Needs you | Waiting for a decision only you can make |
   | Done | Its check passed |
 
 - **Last 24 hours.** Tasks passed, weighted tokens, tokens per passed task, and the coordination share.

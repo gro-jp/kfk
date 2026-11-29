@@ -94,6 +94,8 @@ pub struct Task {
     pub max_attempts: Option<i64>,
     pub deps: String,
     pub status: String,
+    /// held by its owner: nothing under it starts until it is resumed. What it was doing is kept in `status`.
+    pub paused: bool,
     pub attempts: i64,
     pub runner: Option<i64>,
     pub result: String,
@@ -170,4 +172,6 @@ pub enum Gate {
     Started { run: i64, slot: i64 },
     Full,
     NoAccount,
+    /// the task, or a ticket above it, is paused: no new attempt starts
+    Held,
 }
