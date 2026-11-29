@@ -1,7 +1,8 @@
 # Web interface
 
-A view of the fleet: what needs you, what is running, what is stuck, what was done, and every transcript. The
-pages only show; the one way to act is the [live terminal](#terminals) on each node.
+A view of the fleet: what needs you, every goal with what is under it, what is running, what is stuck, what was
+done, and every transcript. From the pages you can also [pause and resume](#pausing-and-resuming) a ticket and
+type into a node's [live terminal](#terminals).
 It is one process inside the `kfk` binary (Axum, Maud and HTMX); there is nothing else to install and no build
 step.
 
@@ -27,35 +28,79 @@ kfk web stop && kfk web start
 
 ## Pages
 
+The top of every page links to each of them: Overview, Goals, Board, Grid, Agents, Nodes, Accounts, History.
+
 ### Overview `/`
 
 Refreshes itself every 4 seconds.
 
 - **Needs you.** Milestones blocked on a decision that only you can make, and nodes waiting on a dialog. When this is
   empty, nothing is waiting for you.
-- **Nodes.** cos and each orchestrator: state, model, account, how full that account is, how full the node's
-  context is before it compacts, and its queue.
-- **Agents in flight.** Each running attempt: task, model, account, how long.
-- **Milestones** (and tasks that stand on their own), in seven lanes, left to right:
-
-  | Lane | Meaning |
-  | --- | --- |
-  | Planned | A goal or milestone not yet cut into tasks |
-  | Queued | Waiting for a free agent or a dependency |
-  | In flight | Agents are working on it now |
-  | Paused | Held by you until you resume it |
-  | Stuck | Failed or blocked; an orchestrator or cos has to act |
-  | Needs you | Waiting for a decision only you can make |
-  | Done | Its check passed |
-
+- **Goals and milestones.** How many stand in each lane; the numbers lead to the board.
 - **Last 24 hours.** Tasks passed, weighted tokens, tokens per passed task, and the coordination share.
+
+### Goals `/goals`
+
+Every goal on one line. Click a goal to open it and see its milestones; a milestone to see its tasks; a task to see
+its sub tasks. Each line shows the ticket's kind and label, its title, its lane, how many of the tickets it holds
+are done, and who owns it. **Expand all** and **Collapse all** do what they say. What you opened stays open while
+the page refreshes (every 5 seconds) and when you come back to it in the same tab.
+
+Milestones and tasks that are not under a goal are listed below the goals. Dropped tickets are left out; the grid
+has them.
+
+### Board `/board`
+
+Every ticket of the levels you choose, as a card in the lane where it stands. The lanes read left to right:
+
+| Lane | Meaning |
+| --- | --- |
+| Planned | A goal or milestone not yet cut into tasks |
+| Queued | Waiting for a free agent or a dependency |
+| In flight | Agents are working on it now |
+| Paused | Held by you until you resume it |
+| Stuck | Failed or blocked; an orchestrator or cos has to act |
+| Needs you | Waiting for a decision only you can make |
+| Done | Its check passed |
+
+Above the board you choose how deep it goes: **Goals**, **+ Milestones** (the default), **+ Tasks**, **+ Sub
+tasks** (`/board?levels=1` to `4`). A task that stands alone, with no milestone above it, is on the board as soon
+as milestones are. A lane shows its 30 most recently changed cards and says how many more there are, with a link
+to that lane, whole, in the grid. Refreshes every 5 seconds.
+
+### Grid `/grid`
+
+Every ticket, one per row, with every field in a column, like a spreadsheet: ticket, kind, title, lane, status,
+paused, owner, what it is under, its goal and milestone, class, model, effort, tries, attempts, weighted tokens (its
+own and those of everything under it), how much of what it holds is done, dependencies, when it was created and
+last changed, and the first line of its spec, done-when, test cases, criteria and check (the whole text on hover and
+in the drawer).
+
+- Click a column heading to sort by it; click again to reverse. Labels sort as numbers do (`T-9` before `T-10`).
+- Type in the filter box to keep the rows that contain every word you typed (`paused o3`, `M-2 failed`).
+  `/grid?q=...` opens the grid with a filter already in the box, and `/grid?lane=done` (or `planned`, `queued`,
+  `flight`, `paused`, `stuck`, `needs`, `dropped`) with one lane's tickets and no others.
+- The headings and the first column stay in view while you scroll.
+- The grid does not refresh by itself, so you can read, select and copy in peace. **Reload** fetches it again.
+
+### The detail drawer
+
+Click the label or the title of a ticket anywhere (a line of the goals, a card, a row of the grid, a link in
+another ticket) and its detail opens in a drawer on the right, beside the page you are on: kind and label, what it
+is under, its lane and status, the buttons to pause or resume it, owner, class, attempts, dependencies, repository,
+spec, done-when, test cases, evaluation criteria, check, result, the tickets it holds, every attempt, and the tail
+of the last failing check. The drawer keeps itself up to date, except while you have text selected in the page and
+for a few seconds after you pressed a button, so that what the button did can be read. Close it with × or Escape.
+Hold Command or Control while you click to open the ticket's own page in a new tab instead.
 
 ### A ticket `/task/<label>`
 
-The brief (spec, done-when, test cases, what it is judged on, check), what it holds with each one's state, every
-attempt, the tail of the last failing check, the agent's last words, and the ticket's history including the
-decisions noted on it. A goal's page lists its milestones, a milestone's its tasks; click through to each.
+The same detail on a page of its own, with the ticket's history: every state change and the decisions noted on it.
 Refreshes every 5 seconds.
+
+### Agents `/agents`
+
+Each running attempt: the task, what it is under, model, account, and for how long.
 
 ### An attempt `/run/<id>`
 
@@ -64,8 +109,31 @@ output, and the full transcript.
 
 ### Nodes `/nodes` and `/node/<seat>`
 
+cos and each orchestrator: state, model, account, how full that account is, how full the node's context is before it
+compacts, its queue, a link to its terminal, and what it has spent since it first started.
+
 For one node: its **terminal**, the open work it owns, its tokens by hour over the last day, and every session it
 has had.
+
+## Pausing and resuming
+
+The drawer, and a ticket's own page, have a **Pause** button on any ticket that is not finished. Pausing holds the
+ticket and everything under it: nothing there starts until you press **Resume**. It is the same as
+[`kfk task pause`](tasks-and-checks.md#pausing) and takes effect at once.
+
+If agents are at work under the ticket, the drawer lists them and offers two buttons instead of one:
+
+- **Pause and stop them now** ends those agents immediately. Their attempts are not counted, and their tasks wait,
+  paused, with whatever the agents had written still in their worktrees.
+- **Pause when they finish** lets each agent finish the attempt it is on. Nothing new starts.
+
+A paused ticket, and what it holds, moves to the Paused lane. A ticket held by a paused ticket above it says which
+one. A ticket that was finished while paused keeps a **Resume** button, since it still holds what is under it.
+
+Who may press them: the same rule as for terminals, and a little stricter. The web view must listen on this
+machine; the request must name this machine and must come from one of kfk's own pages (the browser has to say so:
+a request that does not say where it comes from is refused). `kfk config web_actions off` removes the buttons;
+`on` (the default) brings them back. Otherwise the page shows no button and says why.
 
 ## Terminals
 
@@ -126,7 +194,9 @@ outlives Claude Code's own clean-up.
 
 ## Accessibility
 
-- Works without JavaScript; scripting only adds the periodic refresh.
+- Every page can be read without JavaScript, and every ticket link then leads to the ticket's own page. Scripting
+  adds the periodic refresh, the drawer, sorting and filtering in the grid, the memory of what is open in the
+  goals, and the buttons.
 - Semantic landmarks, a skip link, table headers with scope, labelled meters.
 - State is never shown by colour alone: every badge carries a word and a mark.
 - Follows the system light or dark setting, and reduced-motion.

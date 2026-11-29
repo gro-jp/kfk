@@ -5,7 +5,7 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 authors.workspace = true
-description = "kfk: the web interface: read-only pages and a live terminal on each node (Axum, Maud, HTMX)"
+description = "kfk: the web interface: pages on the fleet, pause and resume, and a live terminal on each node (Axum, Maud, HTMX)"
 
 [dependencies]
 anyhow = "1"

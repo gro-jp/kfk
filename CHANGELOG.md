@@ -21,6 +21,14 @@ Versions are `v<0-9>.<0-99>.<0-99>`. Newest first.
   says which and asks: `--stop` ends them now without counting their attempts, `--finish` lets them finish. The
   web board gains a **Paused** lane and now reads left to right: Planned, Queued, In flight, Paused, Stuck, Needs
   you, Done.
+- **Web view: a page for each view.** The top navigation now has Overview, Goals, Board, Grid, Agents, Nodes,
+  Accounts and History. **Goals** opens level by level, from a goal down to its sub tasks. **Board** shows the
+  levels you choose (goals; with milestones; with tasks; with sub tasks). **Grid** lists every ticket with every
+  field, sorted by a click on a heading and filtered as you type. Clicking a ticket anywhere opens its detail in a
+  **drawer** beside the page. The overview keeps what needs you, the count per lane and the day's numbers.
+- **Pause and resume from the web view.** The drawer and a ticket's page have the buttons; with agents at work
+  they show which and offer to stop them now or let them finish. Requests are accepted only from kfk's own pages
+  on this machine, and `kfk config web_actions off` removes the buttons.
 - A dependency that could never be met is refused: a ticket cannot wait for itself, for a ticket above it or for
   one beneath it. `kfk task cancel` now drops everything still open beneath a ticket, at every level.
 - **mizan is now diwan.** The layer with no LLM has a new name (Arabic: the register, and the office that keeps

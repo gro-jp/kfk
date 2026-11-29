@@ -1,5 +1,6 @@
 //! the fleet at a glance
-use crate::lane::{lane, Lane};
+use super::tree::{board, forest};
+use crate::lane::{lane, live, Lane};
 use crate::probe::Probe;
 use anyhow::Result;
 use kfk_report::Summary;
@@ -54,7 +55,8 @@ pub struct Overview {
     pub nodes: Vec<NodeRow>,
     pub agents: Vec<AgentRow>,
     pub max_agents: i64,
-    pub cards: Vec<Card>,
+    /// how many goals and milestones stand in each lane of the board, left to right
+    pub lanes: Vec<(Lane, usize)>,
     pub needs: Vec<Need>,
     pub day: Summary,
     pub now: f64,
@@ -79,27 +81,33 @@ pub fn node_row(s: &Store, p: &dyn Probe, seat: Seat) -> Result<NodeRow> {
 }
 
 pub fn card(s: &Store, task: Task) -> Result<Card> {
-    let below = s.descendants(task.id)?;
-    let live: Vec<&Task> = below.iter().filter(|k| k.parent == Some(task.id) && k.status != "cancelled").collect();
-    Ok(Card { lane: lane(&task, &below, s.held_by(task.id)?.is_some()), asks: lane(&task, &below, false) == Lane::NeedsYou, done: live.iter().filter(|k| k.status == "done").count(), total: live.len(), running: below.iter().filter(|k| k.status == "running").count(), task })
+    let all = s.descendants(task.id)?;
+    let below = live(&all);
+    let mine: Vec<&&Task> = below.iter().filter(|k| k.parent == Some(task.id)).collect();
+    Ok(Card { lane: lane(&task, &below, s.held_by(task.id)?.is_some()), asks: lane(&task, &below, false) == Lane::NeedsYou, done: mine.iter().filter(|k| k.status == "done").count(), total: mine.len(), running: below.iter().filter(|k| k.status == "running").count(), task })
 }
 
-pub fn overview(s: &Store, p: &dyn Probe) -> Result<Overview> {
-    let t = now();
-    let nodes = s.seats()?.into_iter().map(|seat| node_row(s, p, seat)).collect::<Result<Vec<_>>>()?;
+/// the agents at work now, each with the task it is on
+pub fn agents(s: &Store) -> Result<Vec<AgentRow>> {
     let mut agents = vec![];
     for run in s.running()? {
         let task = s.task(run.task).ok();
         let under = task.as_ref().and_then(|t| t.parent).and_then(|p| s.task(p).ok()).map(|p| p.label);
         agents.push(AgentRow { label: task.as_ref().map(|t| t.label.clone()).unwrap_or_default(), title: task.map(|t| t.title).unwrap_or_default(), under, run });
     }
-    // the board: milestones, and tasks that stand alone
-    let top = s.all_tasks()?.into_iter().rev().filter(|t| t.kind == "milestone" || (t.kind == "task" && t.parent.is_none()));
-    let cards = top.map(|task| card(s, task)).collect::<Result<Vec<_>>>()?;
+    Ok(agents)
+}
+
+pub fn overview(s: &Store, p: &dyn Probe) -> Result<Overview> {
+    let t = now();
+    let nodes = s.seats()?.into_iter().map(|seat| node_row(s, p, seat)).collect::<Result<Vec<_>>>()?;
+    let f = forest(s)?;
     let mut needs: Vec<Need> = nodes.iter().filter(|n| n.state == "up" && !n.seat.note.is_empty()).map(|n| Need { who: n.seat.seat.clone(), what: n.seat.note.clone(), href: format!("/node/{}", n.seat.seat) }).collect();
-    for c in cards.iter().filter(|c| c.asks && c.lane != Lane::Done && c.lane != Lane::Dropped) {
-        let ask = std::iter::once(&c.task).chain(s.descendants(c.task.id)?.iter()).find(|k| k.status == "blocked").map(|k| k.result.clone()).unwrap_or_default();
-        needs.push(Need { who: c.task.label.clone(), what: if ask.is_empty() { c.task.title.clone() } else { ask }, href: format!("/task/{}", c.task.label) });
+    // a milestone, or a task that stands alone, that waits for the owner; the question is on it or on something beneath it
+    for i in f.items.iter().rev().filter(|i| i.asks && i.lane != Lane::Done && i.lane != Lane::Dropped && (i.task.kind == "milestone" || (i.task.kind == "task" && i.parent.is_none()))) {
+        let ask = std::iter::once(&i.task).chain(s.descendants(i.task.id)?.iter()).find(|k| k.status == "blocked").map(|k| k.result.clone()).unwrap_or_default();
+        needs.push(Need { who: i.task.label.clone(), what: if ask.is_empty() { i.task.title.clone() } else { ask }, href: format!("/task/{}", i.task.label) });
     }
-    Ok(Overview { fleet_up: p.fleet_up(s), diwan: p.diwan(s), project: s.cfg("project_dir"), home: s.kh.clone(), nodes, agents, max_agents: s.cfgi("max_agents"), cards, needs, day: kfk_report::summarise(s, t - 86400.0, t)?, now: t })
+    let lanes = board(&f, 2).into_iter().map(|(l, v)| (l, v.len())).collect();
+    Ok(Overview { fleet_up: p.fleet_up(s), diwan: p.diwan(s), project: s.cfg("project_dir"), home: s.kh.clone(), nodes, agents: agents(s)?, max_agents: s.cfgi("max_agents"), lanes, needs, day: kfk_report::summarise(s, t - 86400.0, t)?, now: t })
 }

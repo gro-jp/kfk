@@ -1,24 +1,25 @@
-//! the overview: what needs the owner, the nodes, the agents, the board, the day's numbers
+//! the overview: what needs the owner, where the work stands, the day's numbers
 use super::parts::*;
-use crate::lane::{Lane, BOARD};
-use crate::model::{Card, NodeRow, Overview};
+use crate::model::{NodeRow, Overview};
 use kfk_report::Summary;
-use kfk_util::{ktok, now};
+use kfk_util::ktok;
 use maud::{html, Markup};
 
 pub fn overview_page(o: &Overview) -> Markup {
     html! {
         h1 { "Overview" }
-        div #live hx-get="/part/overview" hx-trigger="every 4s" hx-swap="innerHTML" { (overview_part(o)) }
+        div #live hx-get="/part/overview" hx-trigger="every 4s, kfk-changed from:body" hx-swap="innerHTML" { (overview_part(o)) }
     }
 }
 
 pub fn overview_part(o: &Overview) -> Markup {
+    let up = o.nodes.iter().filter(|n| n.state == "up").count();
     html! {
         p.strip {
             "Fleet " (state_badge(if o.fleet_up { "up" } else { "down" }))
             " · diwan " (state_badge(if o.diwan { "on" } else { "off" }))
-            " · agents " span.num { (o.agents.len()) " of " (o.max_agents) }
+            " · " a href="/nodes" { span.num { (up) " of " (o.nodes.len()) } " nodes up" }
+            " · " a href="/agents" { span.num { (o.agents.len()) " of " (o.max_agents) } " agents at work" }
             " · project " code { (dash(&o.project)) }
         }
         section.needs aria-live="polite" aria-labelledby="h-needs" {
@@ -26,29 +27,20 @@ pub fn overview_part(o: &Overview) -> Markup {
             @if o.needs.is_empty() { (empty("Nothing is waiting for you.")) }
             @else { ul.needlist { @for n in &o.needs { li { a.id href=(n.href) { (n.who) } " " (n.what) } } } }
         }
-        section aria-labelledby="h-nodes" { h2 #h-nodes { "Nodes" } (nodes_table(&o.nodes)) }
-        section aria-labelledby="h-agents" {
-            h2 #h-agents { "Agents in flight" }
-            @if o.agents.is_empty() { (empty("No agent is running.")) }
+        section aria-labelledby="h-lanes" {
+            h2 #h-lanes { "Goals and milestones" }
+            @if o.lanes.iter().all(|l| l.1 == 0) { (empty("No goal yet. Give cos a goal.")) }
             @else {
-                table {
-                    thead { tr { th scope="col" { "Run" } th scope="col" { "Task" } th scope="col" { "Model" } th scope="col" { "Account" } th scope="col" { "Running for" } } }
-                    tbody { @for a in &o.agents { tr {
-                        td { a.id href=(format!("/run/{}", a.run.id)) { "run " (a.run.id) } }
-                        td { (task_link(&a.label)) " " (a.title) @if let Some(u) = &a.under { " " span.muted { "in " (task_link(u)) } } }
-                        td { (a.run.model) "/" (a.run.effort) }
-                        td.num { (crate::model::account_label_short(a.run.slot)) }
-                        td.num { (dur(now() - a.run.started)) }
-                    } } }
-                }
+                div.stats.lanes { @for (lane, n) in &o.lanes { a.stat href="/board" { div.stat-v { (n) } div.stat-l { (lane_badge(*lane)) } } } }
+                p.hint { "The " a href="/goals" { "goals" } " open level by level, the " a href="/board" { "board" } " shows them by lane, and the " a href="/grid" { "grid" } " lists every ticket." }
             }
         }
-        section aria-labelledby="h-board" { h2 #h-board { "Milestones" } (board(&o.cards)) }
         section aria-labelledby="h-day" { h2 #h-day { "Last 24 hours" } (numbers(&o.day)) }
     }
 }
 
-pub fn nodes_table(nodes: &[NodeRow]) -> Markup {
+pub fn nodes_table<'a>(nodes: impl Iterator<Item = &'a NodeRow>) -> Markup {
+    let nodes: Vec<&NodeRow> = nodes.collect();
     html! {
         @if nodes.is_empty() { (empty("No node has been started yet. Start the fleet with kfk up.")) }
         @else {
@@ -64,41 +56,6 @@ pub fn nodes_table(nodes: &[NodeRow]) -> Markup {
                     td.num { (n.running) } td.num { (n.todo) } td.num { (n.blocked) }
                     td { @if n.state == "up" { a href=(format!("/shell/{}", n.seat.seat)) aria-label=(format!("Open the terminal of {}", n.seat.seat)) { "Open" } } @else { span.muted { "–" } } }
                 } } }
-            }
-        }
-    }
-}
-
-pub fn card(c: &Card) -> Markup {
-    html! {
-        li.card.{"lane-" (c.lane.slug())} {
-            div.card-top { (task_link(&c.task.label)) " " span.muted { (dash(&c.task.owner)) } " " span.card-when { (when(Some(c.task.updated))) } }
-            div.card-title { a href=(format!("/task/{}", c.task.label)) { (c.task.title) } }
-            @if c.total > 0 {
-                div.progress {
-                    span.meter role="meter" aria-label="tasks done" aria-valuemin="0" aria-valuemax=(c.total) aria-valuenow=(c.done) { span.bar.m-ok style=(format!("width:{}%", 100 * c.done / c.total)) {} }
-                    " " span.num { (c.done) "/" (c.total) } @if c.running > 0 { " · " span.num { (c.running) " running" } }
-                }
-            }
-            @if c.lane == Lane::Stuck || c.asks { @if !c.task.result.is_empty() { p.card-why { (c.task.result) } } }
-        }
-    }
-}
-
-pub fn board(cards: &[Card]) -> Markup {
-    html! {
-        @if cards.is_empty() { (empty("No milestone yet. Give cos a goal.")) }
-        @else {
-            div.board {
-                @for lane in BOARD {
-                    @let mine: Vec<&Card> = cards.iter().filter(|c| c.lane == lane).collect();
-                    section.col aria-label=(lane.label()) {
-                        h3 { (lane_badge(lane)) " " span.count { (mine.len()) } }
-                        p.hint { (lane.hint()) }
-                        @if mine.is_empty() { p.empty { "–" } }
-                        @else { ul.cards { @for c in mine.iter().take(12) { (card(c)) } } @if mine.len() > 12 { p.hint { (mine.len() - 12) " older not shown; see " a href="/history" { "History" } } } }
-                    }
-                }
             }
         }
     }

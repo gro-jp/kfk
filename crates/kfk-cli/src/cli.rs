@@ -62,7 +62,7 @@ pub enum Cmd {
     Diwan { #[arg(default_value = "status")] action: String },
     /// the PostgreSQL log archive: init | sync | status | stop | cat <path> (an archived file, back on stdout)
     Logs { #[arg(default_value = "status")] action: String, path: Option<String> },
-    /// the web interface (read-only): start | stop | status | run
+    /// the web interface: start | stop | status | run
     Web { #[arg(default_value = "status")] action: String },
     /// show or set configuration
     Config { key: Option<String>, value: Option<String> },

@@ -1,6 +1,11 @@
 //! the pages, as functions from a view model to HTML
 mod accounts;
+mod agents;
+mod board;
+mod goals;
+mod grid;
 mod history;
+mod item;
 mod layout;
 mod log;
 mod node;
@@ -11,7 +16,12 @@ mod task;
 mod term;
 
 pub use accounts::*;
+pub use agents::*;
+pub use board::*;
+pub use goals::*;
+pub use grid::*;
 pub use history::*;
+pub use item::*;
 pub use layout::*;
 pub use log::*;
 pub use node::*;

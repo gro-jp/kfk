@@ -28,7 +28,12 @@ fn small_pieces_say_what_they_mean() {
     assert!(block("Spec", " a<b ").into_string().contains("<pre>a&lt;b</pre>"));
     assert!(!stat("l", maud::html! { "v" }, "").into_string().contains("stat-n"));
     assert!(stat("l", maud::html! { "v" }, "n").into_string().contains("stat-n"));
-    assert_eq!(task_link("T-7.1").into_string(), "<a class=\"id\" href=\"/task/T-7.1\">T-7.1</a>");
+    // a ticket link leads to the ticket's page, and with the page script opens it in the drawer instead
+    assert_eq!(task_link("T-7.1").into_string(), "<a class=\"id\" href=\"/task/T-7.1\" hx-get=\"/part/item/T-7.1\" hx-target=\"#drawer-body\" hx-swap=\"innerHTML\" hx-sync=\"#drawer-body:replace\">T-7.1</a>");
+    assert!(opens("M-2", maud::html! { "the title" }, "t-title", Some("gt-M-2".into())).into_string().contains("<a id=\"gt-M-2\" class=\"t-title\" href=\"/task/M-2\""));
+    assert_eq!(kind_tag("sub").into_string(), "<span class=\"kind kind-sub\">sub task</span>");
+    assert_eq!(progress(0, 0).into_string(), "");
+    assert!(progress(1, 4).into_string().contains("width:25%") && progress(1, 4).into_string().contains("1/4"));
     assert!(empty("nothing").into_string().contains("nothing"));
 }
 

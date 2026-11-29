@@ -10,7 +10,9 @@ fn only_names_of_this_machine_are_loopback() {
     for h in ["127.0.0.1:7878", "127.0.0.1", "localhost:7878", "LOCALHOST", "[::1]:7878", "[::1]", "127.9.9.9:1"] {
         assert!(loopback_host(h), "{h}");
     }
-    for h in ["192.168.1.5:7878", "example.com", "example.com:7878", "localhost.evil.com:7878", "0.0.0.0:7878", "[2001:db8::1]:7878", "", "[", ":7878"] {
+    for h in ["192.168.1.5:7878", "example.com", "example.com:7878", "localhost.evil.com:7878", "0.0.0.0:7878", "[2001:db8::1]:7878", "", "[", ":7878",
+        // a loopback name with something else stuck to it
+        "[::1]evil.example:7878", "localhost:x@evil.example", "127.0.0.1:7878@evil.example", "localhost:78a", "[::1", "127.0.0.1:1:2"] {
         assert!(!loopback_host(h), "{h}");
     }
 }

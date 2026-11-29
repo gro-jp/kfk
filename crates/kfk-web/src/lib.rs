@@ -1,4 +1,6 @@
-//! the web interface: read-only pages on the fleet and a live terminal on each node (Axum, Maud, HTMX)
+//! the web interface: pages on the fleet, buttons to pause and resume a ticket, and a live terminal on each node
+//! (Axum, Maud, HTMX)
+pub mod act;
 pub mod lane;
 pub mod live;
 pub mod model;

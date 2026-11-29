@@ -7,8 +7,18 @@ use kfk_util::tail_lines;
 pub struct TaskView {
     pub card: Card,
     pub parent: Option<Task>,
+    /// the tickets above it, from the top down: (label, title)
+    pub above: Vec<(String, String)>,
     /// the labels of the tickets it waits for
     pub deps: Vec<String>,
+    /// the label of the paused ticket that holds it: its own, or one above it
+    pub held: Option<String>,
+    /// one line per agent at work at or under it
+    pub busy: Vec<String>,
+    /// whether the page may offer to pause and resume it; the reason when not
+    pub acts: Result<(), &'static str>,
+    /// what the last button press did
+    pub notice: String,
     pub kids: Vec<Card>,
     pub runs: Vec<Run>,
     /// (time, actor, kind, text), oldest first
@@ -18,13 +28,17 @@ pub struct TaskView {
     pub last_words: String,
 }
 
-const KINDS: [&str; 10] = ["add", "note", "done", "failed", "blocked", "cancelled", "todo", "requeued", "exec-settled", "running"];
+const KINDS: [&str; 12] = ["add", "note", "done", "failed", "blocked", "cancelled", "todo", "requeued", "exec-settled", "running", "paused", "resumed"];
 
-/// `typed` is a label as someone would write it: `M-2`, `T-3`, `T3`, `3`
-pub fn task_view(s: &Store, typed: &str) -> Result<TaskView> {
+/// `typed` is a label as someone would write it: `M-2`, `T-3`, `T3`, `3`. `local`: the server listens on a
+/// loopback address.
+pub fn task_view(s: &Store, typed: &str, local: bool) -> Result<TaskView> {
     let task = s.find(typed)?;
     let id = task.id;
     let parent = task.parent.and_then(|p| s.task(p).ok());
+    let above = s.ancestors(id)?.into_iter().rev().map(|a| (a.label, a.title)).collect();
+    let held = s.held_by(id)?.map(|h| h.label);
+    let acts = crate::act::offered(s.cfg("web_actions") != "off", local).map_err(|r| r.why());
     let deps = task.dep_ids().into_iter().filter_map(|d| s.task(d).ok()).map(|d| d.label).collect();
     let kids = s.children(id)?.into_iter().map(|k| card(s, k)).collect::<Result<Vec<_>>>()?;
     let runs = s.runs_of(id)?;
@@ -32,5 +46,5 @@ pub fn task_view(s: &Store, typed: &str) -> Result<TaskView> {
         Some(r) => tail_lines(std::fs::read_to_string(format!("{}/{file}", r.dir)).unwrap_or_default().trim(), 40, 4000),
         None => String::new(),
     };
-    Ok(TaskView { check_tail: tail("check.log"), last_words: tail("result.md"), events: s.events(Some(id), &KINDS, 200)?, card: card(s, task)?, parent, deps, kids, runs })
+    Ok(TaskView { check_tail: tail("check.log"), last_words: tail("result.md"), events: s.events(Some(id), &KINDS, 200)?, busy: kfk_engine::at_work(s, id)?, card: card(s, task)?, parent, above, deps, held, acts, notice: String::new(), kids, runs })
 }

@@ -55,9 +55,11 @@ pub fn admit(a: &Ask) -> Result<(), Deny> {
 
 /// `127.0.0.1:7878`, `localhost`, `[::1]:7878`: a name that can only mean this machine
 pub fn loopback_host(host: &str) -> bool {
-    let name = match host.strip_prefix('[') {
-        Some(v6) => v6.split(']').next().unwrap_or(""),
-        None => host.rsplit_once(':').map(|x| x.0).unwrap_or(host),
+    // the name, and what follows it: nothing, or a colon and a port
+    let (name, rest) = match host.strip_prefix('[') {
+        Some(v6) => v6.split_once(']').unwrap_or(("", "!")),
+        None => host.find(':').map(|i| host.split_at(i)).unwrap_or((host, "")),
     };
-    name.eq_ignore_ascii_case("localhost") || name.parse::<std::net::IpAddr>().map(|ip| ip.is_loopback()).unwrap_or(false)
+    let port_ok = rest.is_empty() || rest.strip_prefix(':').map(|p| p.bytes().all(|b| b.is_ascii_digit())).unwrap_or(false);
+    port_ok && (name.eq_ignore_ascii_case("localhost") || name.parse::<std::net::IpAddr>().map(|ip| ip.is_loopback()).unwrap_or(false))
 }
