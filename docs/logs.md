@@ -18,13 +18,17 @@ Archiving is incremental: only the bytes a file gained since last time are read.
 ## Set it up
 
 You need PostgreSQL's command-line tools (`initdb`, `pg_ctl`, `postgres`). Any recent version works; kfk is tested
-with 18.
+with 19.
 
 ```sh
-brew install postgresql@17                # or build from source, below
-kfk config pg_bin "$(brew --prefix postgresql@17)/bin"
+brew install postgresql@19                # or build from source, below
+kfk config pg_bin "$(brew --prefix postgresql@19)/bin"
 kfk logs init
 ```
+
+On an Intel Mac, build from source instead: Homebrew no longer ships prebuilt packages there, and a build with
+only the system's libraries cannot be broken by a later `brew upgrade` (a PostgreSQL from Homebrew stops loading
+when the ICU library it was built against is replaced).
 
 ```
 log archive ready at /Users/you/.kfk/pg (socket /Users/you/.kfk, port 54329): cluster created, server started, database created
@@ -50,12 +54,35 @@ log archive: 73 files, 26377 lines, 113 MB | oldest line 2026-10-26 | last sync 
 ### Building PostgreSQL from source
 
 ```sh
-curl -LO https://ftp.postgresql.org/pub/source/v18.7/postgresql-18.7.tar.bz2
-tar xf postgresql-18.7.tar.bz2 && cd postgresql-18.7
-./configure --prefix="$HOME/pg/18" --without-icu
+curl -LO https://ftp.postgresql.org/pub/source/v19.0/postgresql-19.0.tar.bz2
+curl -LO https://ftp.postgresql.org/pub/source/v19.0/postgresql-19.0.tar.bz2.sha256
+shasum -a 256 -c postgresql-19.0.tar.bz2.sha256
+tar xf postgresql-19.0.tar.bz2 && cd postgresql-19.0
+./configure --prefix="$HOME/pg/19" --without-icu
 make -j8 && make install
-kfk config pg_bin "$HOME/pg/18/bin"
+kfk config pg_bin "$HOME/pg/19/bin"
 ```
+
+### Moving the archive to a newer PostgreSQL
+
+A data directory belongs to the major version that made it (`cat <data home>/pg/PG_VERSION`). To move to a newer
+one, copy the archive out of the old server while it still runs, with the new version's tools:
+
+```sh
+NEW=$HOME/pg/19/bin; KH=${KFK_HOME:-$HOME/.kfk}      # the new tools; the data home
+$NEW/initdb -D $KH/pg-new -U kfk --auth=trust -E UTF8 --locale=C
+$NEW/pg_ctl -D $KH/pg-new -o "-p 54330 -c listen_addresses='' -c unix_socket_directories='$KH'" -w start
+$NEW/createdb -h $KH -p 54330 -U kfk kfk
+$NEW/pg_dump -h $KH -p 54329 -U kfk -d kfk -Fd -j 3 -f /tmp/kfk-archive
+$NEW/pg_restore -h $KH -p 54330 -U kfk -d kfk -j 3 /tmp/kfk-archive
+$NEW/pg_ctl -D $KH/pg-new -w stop
+kfk config pg_bin $NEW && kfk logs stop        # the old server stops
+mv $KH/pg $KH/pg-old && mv $KH/pg-new $KH/pg
+kfk logs sync                                  # starts the new one and archives what came in meanwhile
+```
+
+Nothing is lost in between: what the old server archived after the copy is read again from the files, from the
+position the copy had reached. Keep `pg-old` until `kfk logs` shows the line count you expect.
 
 ## Reading it back
 

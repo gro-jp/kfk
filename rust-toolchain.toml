@@ -1,0 +1,6 @@
+# The Rust every build uses: yours, and the runner's that builds and releases. To move to a newer Rust, change
+# the number in a pull request; its build says whether anything has to be fixed first.
+[toolchain]
+channel = "1.100.1"
+profile = "minimal"
+components = ["clippy", "llvm-tools-preview"]

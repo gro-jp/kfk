@@ -158,9 +158,9 @@ another's version.
 
 **What happens** ([`.github/workflows/release.yml`](../.github/workflows/release.yml)):
 
-1. **Every pull request, and every push to `main`,** is built on a macOS runner, linted (`cargo clippy`, warnings
-   are errors, `Cargo.lock` must be up to date) and run through `tests/coverage.sh`: every test, and the rule
-   that core logic is at 100% of lines.
+1. **Every pull request, and every push to `main`,** is built on a macOS runner with the Rust that
+   `rust-toolchain.toml` names, linted (`cargo clippy`, warnings are errors, `Cargo.lock` must be up to date) and
+   run through `tests/coverage.sh`: every test, and the rule that core logic is at 100% of lines.
 2. **On `main`, when that passes,** the release job takes the newest version tag, works out the version after
    it, writes it into `Cargo.toml` and `Cargo.lock`, gathers the files in `changes/` into a new section
    `## v<version> (<date>)` of [`CHANGELOG.md`](../CHANGELOG.md) and removes them, commits that as
@@ -179,8 +179,17 @@ What to expect of it:
   If it fails after that, before the release is published, the next run publishes it. Running a finished run
   again releases nothing.
 - **A tag that is not of the form `v1.2.3`** is not a version and is ignored.
-- **The job pushes to `main` with the workflow's own token.** If `main` is ever protected (required pull
-  requests or checks), that push is refused until the rule lets the job through.
+- **`main` and the version tags are protected** (two rulesets in the repository's settings, not files here):
+  - `main` cannot be force-pushed or deleted, and takes changes only through a pull request whose build
+    (`build, lint, test, coverage gate`) passed;
+  - a `v*` tag cannot be moved or deleted, and only the release job creates one.
+
+  The release job is the one exception: it pushes its commit and its tag as the repository's **release deploy
+  key**, which both rulesets let through. The private half of that key is the secret `RELEASE_DEPLOY_KEY` of the
+  environment `release`, which only runs for `main` can read. To replace the key: make a new pair
+  (`ssh-keygen -t ed25519`), add the public half under Settings, Deploy keys, with write access, store the
+  private half in that secret, and remove the old deploy key. A fork, or a repository without those rulesets,
+  needs no key: the job then pushes with its own token.
 
 The steps a machine does to the tree can be run by hand, and are tested like everything else
 (`crates/kfk-cli/tests/release.rs`):
@@ -192,10 +201,12 @@ tests/release.sh stamp v0.0.10 2026-12-01     # writes Cargo.toml and CHANGELOG.
 tests/release.sh notes v0.0.10                # the notes of a version that is in the changelog
 ```
 
-Releases are source only: install with `./install.sh` from the tagged tree. The runner has no PostgreSQL, so
-the log-archive checks of the end-to-end test are skipped there; run them on your own machine when you change
-`kfk-logs`. The runner's Rust is whatever is stable that day, so a new lint can fail a run that changed nothing:
-fix what it names.
+Releases are source only: install with `./install.sh` from the tagged tree.
+
+The build is the same everywhere. `rust-toolchain.toml` names the one Rust version that your machine and the
+runner use (rustup fetches it the first time); moving to a newer Rust is a pull request that changes that
+number. The runner installs tmux and PostgreSQL 19 with Homebrew, so the end-to-end test runs there in full,
+log archive included.
 
 ## Layout
 

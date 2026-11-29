@@ -31,7 +31,7 @@ The installer asks:
 Flags do the same without questions:
 
 ```sh
-./install.sh --prefix ~/.local --home /data/kfk --pg-bin /opt/homebrew/opt/postgresql@17/bin --yes
+./install.sh --prefix ~/.local --home /data/kfk --pg-bin /opt/homebrew/opt/postgresql@19/bin --yes
 ```
 
 What it does:
