@@ -12,7 +12,7 @@ create table if not exists tasks(id integer primary key autoincrement, parent in
   timeout_s integer, max_attempts integer, deps text default '', status text default 'todo',
   attempts integer default 0, runner integer, result text default '', created real, updated real,
   kind text default '', num integer default 0, label text default '', old text default '', tests text default '',
-  eval text default '');
+  eval text default '', paused integer default 0);
 create table if not exists runs(id integer primary key autoincrement, task integer, attempt integer, slot integer,
   model text, effort text, pid integer, status text, started real, ended real, dir text default '', wd text default '',
   check_rc integer, in_tok integer default 0, cw_tok integer default 0, cr_tok integer default 0,
@@ -36,6 +36,7 @@ pub const ADDED: &[&str] = &[
     "alter table tasks add column old text default ''",
     "alter table tasks add column tests text default ''",
     "alter table tasks add column eval text default ''",
+    "alter table tasks add column paused integer default 0",
     "create unique index if not exists tasks_label on tasks(label) where label!=''",
 ];
 

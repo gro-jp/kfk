@@ -6,7 +6,8 @@ use rusqlite::params;
 use std::collections::HashMap;
 
 impl Store {
-    /// take a task for running: exactly one caller wins. Errors when it lacks a spec, a definition of done or a check.
+    /// Take a task for running: exactly one caller wins, and nobody wins a task that is paused or under a paused
+    /// ticket. Errors when it is not a task, or lacks a spec, a definition of done or a check.
     pub fn claim(&self, id: i64) -> Result<bool> {
         self.tx(|| {
             let t = self.task(id)?;
@@ -15,6 +16,9 @@ impl Store {
             }
             if !t.runnable() {
                 bail!("{} lacks a spec, a definition of done or a check command: an agent runs only against all three", t.label);
+            }
+            if self.held_by(id)?.is_some() {
+                return Ok(false);
             }
             let n = self.c.execute("update tasks set status='running', runner=null, updated=?1, attempts=case when status='failed' then 0 else attempts end where id=?2 and status in ('todo','blocked','failed')", params![now(), id])?;
             Ok(n == 1)
@@ -26,8 +30,10 @@ impl Store {
     }
     /// the concurrency gate and the account choice in one transaction
     pub fn begin_run(&self, tid: i64, attempt: i64, model: &str, effort: &str, exclude: &[i64]) -> Result<Gate> {
-        self.c.execute_batch("begin immediate")?;
-        let r = (|| -> Result<Gate> {
+        self.tx(|| {
+            if self.task(tid).is_ok() && self.held_by(tid)?.is_some() {
+                return Ok(Gate::Held);
+            }
             let n: i64 = self.c.query_row("select count(*) from runs where status='running'", [], |r| r.get(0))?;
             if n >= self.cfgi("max_agents") {
                 return Ok(Gate::Full);
@@ -37,9 +43,7 @@ impl Store {
             let run = self.c.last_insert_rowid();
             self.c.execute("update tasks set attempts=?1, updated=?2 where id=?3", params![attempt, now(), tid])?;
             Ok(Gate::Started { run, slot })
-        })();
-        self.c.execute_batch(if r.is_ok() { "commit" } else { "rollback" })?;
-        r
+        })
     }
     /// what a running task is waiting for, shown as its result until the runner's last word
     pub fn waiting(&self, tid: i64, why: &str) -> Result<()> {

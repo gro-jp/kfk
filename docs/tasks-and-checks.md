@@ -141,6 +141,18 @@ Exit status: 0 when every task that was not cancelled is done, 3 otherwise.
 Runs are detached from your terminal and from the orchestrator that started them. They survive a closed window, a
 restarted node and `kfk down --force`.
 
+## Pausing
+
+```sh
+kfk task pause M-3            # hold the milestone and everything under it
+kfk task resume M-3           # let it go on
+```
+
+Nothing under a paused ticket starts. If agents are already at work there, `kfk task pause` lists them and asks
+which you want: `--stop` ends them now and does not count their attempts, `--finish` lets them finish the attempts
+they are on. A `kfk exec` in progress waits for paused work and carries on when it is resumed, so there is nothing
+to restart. `kfk run` on a paused task is refused and says which ticket holds it.
+
 ## When a task fails
 
 ```sh

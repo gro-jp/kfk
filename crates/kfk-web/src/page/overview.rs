@@ -80,7 +80,7 @@ pub fn card(c: &Card) -> Markup {
                     " " span.num { (c.done) "/" (c.total) } @if c.running > 0 { " · " span.num { (c.running) " running" } }
                 }
             }
-            @if c.lane == Lane::Stuck || c.lane == Lane::NeedsYou { @if !c.task.result.is_empty() { p.card-why { (c.task.result) } } }
+            @if c.lane == Lane::Stuck || c.asks { @if !c.task.result.is_empty() { p.card-why { (c.task.result) } } }
         }
     }
 }

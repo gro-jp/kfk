@@ -10,10 +10,11 @@ use kfk_web::source::log;
 fn small_pieces_say_what_they_mean() {
     assert_eq!((dur(59.0), dur(125.0), dur(3725.0), dur(-5.0)), ("0m 59s".to_string(), "2m 05s".to_string(), "1h 02m".to_string(), "0m 00s".to_string()));
     assert_eq!((dash(" "), dash("x")), ("–", "x"));
-    for (state, class) in [("up", "st-ok"), ("running", "st-go"), ("failed", "st-bad"), ("limit", "st-warn"), ("todo", "st-wait"), ("stopped", "st-off")] {
+    for (state, class) in [("up", "st-ok"), ("running", "st-go"), ("failed", "st-bad"), ("limit", "st-warn"), ("todo", "st-wait"), ("stopped", "st-off"), ("paused", "st-off")] {
         let h = state_badge(state).into_string();
         assert!(h.contains(class) && h.contains(state), "{h}");
     }
+    assert!(state_badge("paused").into_string().contains("Ⅱ")); // an attempt stopped by a pause has its own mark
     assert!(meter(None, "x").into_string().contains("unknown"));
     for (pct, class, shown) in [(12.4, "m-ok", "12%"), (85.0, "m-warn", "85%"), (99.0, "m-bad", "99%"), (250.0, "m-bad", "100%")] {
         let h = meter(Some(pct), "usage").into_string();

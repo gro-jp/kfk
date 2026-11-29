@@ -33,6 +33,8 @@ pub struct AgentRow {
 pub struct Card {
     pub task: Task,
     pub lane: Lane,
+    /// it, or something beneath it, waits for a decision of the owner; true also while it stands in Paused
+    pub asks: bool,
     pub done: usize,
     pub total: usize,
     pub running: usize,
@@ -79,7 +81,7 @@ pub fn node_row(s: &Store, p: &dyn Probe, seat: Seat) -> Result<NodeRow> {
 pub fn card(s: &Store, task: Task) -> Result<Card> {
     let below = s.descendants(task.id)?;
     let live: Vec<&Task> = below.iter().filter(|k| k.parent == Some(task.id) && k.status != "cancelled").collect();
-    Ok(Card { lane: lane(&task, &below), done: live.iter().filter(|k| k.status == "done").count(), total: live.len(), running: below.iter().filter(|k| k.status == "running").count(), task })
+    Ok(Card { lane: lane(&task, &below, s.held_by(task.id)?.is_some()), asks: lane(&task, &below, false) == Lane::NeedsYou, done: live.iter().filter(|k| k.status == "done").count(), total: live.len(), running: below.iter().filter(|k| k.status == "running").count(), task })
 }
 
 pub fn overview(s: &Store, p: &dyn Probe) -> Result<Overview> {
@@ -95,7 +97,7 @@ pub fn overview(s: &Store, p: &dyn Probe) -> Result<Overview> {
     let top = s.all_tasks()?.into_iter().rev().filter(|t| t.kind == "milestone" || (t.kind == "task" && t.parent.is_none()));
     let cards = top.map(|task| card(s, task)).collect::<Result<Vec<_>>>()?;
     let mut needs: Vec<Need> = nodes.iter().filter(|n| n.state == "up" && !n.seat.note.is_empty()).map(|n| Need { who: n.seat.seat.clone(), what: n.seat.note.clone(), href: format!("/node/{}", n.seat.seat) }).collect();
-    for c in cards.iter().filter(|c| c.lane == Lane::NeedsYou) {
+    for c in cards.iter().filter(|c| c.asks && c.lane != Lane::Done && c.lane != Lane::Dropped) {
         let ask = std::iter::once(&c.task).chain(s.descendants(c.task.id)?.iter()).find(|k| k.status == "blocked").map(|k| k.result.clone()).unwrap_or_default();
         needs.push(Need { who: c.task.label.clone(), what: if ask.is_empty() { c.task.title.clone() } else { ask }, href: format!("/task/{}", c.task.label) });
     }

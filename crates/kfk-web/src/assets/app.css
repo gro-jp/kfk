@@ -53,6 +53,7 @@ code, pre, .num, .id { font-family: var(--mono); font-size: .88em; }
 .st-warn, .lane-needs.badge { background: var(--warn-bg); color: var(--warn); }
 .st-bad, .lane-stuck.badge { background: var(--bad-bg); color: var(--bad); }
 .lane-planned.badge { background: var(--plan-bg); color: var(--plan); }
+.lane-paused.badge { background: var(--off-bg); color: var(--ink); }
 .note { color: var(--warn); font-size: .85rem; }
 
 table { border-collapse: separate; border-spacing: 0; width: 100%; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }

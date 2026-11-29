@@ -16,6 +16,11 @@ Versions are `v<0-9>.<0-99>.<0-99>`. Newest first.
   afterwards `kfk up` starts cos and the orchestrators with the new role prompts.
 - **Test cases and evaluation criteria.** Two optional fields on a ticket (`--tests`, `--eval`), shown with it and
   given to the agent. The check still decides.
+- **Pause and resume.** `kfk task pause <ticket>` holds a ticket and everything beneath it; `kfk task resume`
+  lets it go on, and a `kfk exec` that was waiting carries on by itself. With agents at work beneath it, pause
+  says which and asks: `--stop` ends them now without counting their attempts, `--finish` lets them finish. The
+  web board gains a **Paused** lane and now reads left to right: Planned, Queued, In flight, Paused, Stuck, Needs
+  you, Done.
 - A dependency that could never be met is refused: a ticket cannot wait for itself, for a ticket above it or for
   one beneath it. `kfk task cancel` now drops everything still open beneath a ticket, at every level.
 - **mizan is now diwan.** The layer with no LLM has a new name (Arabic: the register, and the office that keeps

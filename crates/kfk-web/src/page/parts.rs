@@ -14,6 +14,7 @@ pub fn state_badge(state: &str) -> Markup {
         "running" => ("go", "▶"),
         "fail" | "failed" | "dead" | "error" | "lost" => ("bad", "!"),
         "limit" | "blocked" | "down" => ("warn", "!"),
+        "paused" => ("off", "Ⅱ"),
         "todo" => ("wait", "…"),
         _ => ("off", "–"),
     };

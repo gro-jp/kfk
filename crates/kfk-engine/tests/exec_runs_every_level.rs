@@ -28,7 +28,7 @@ fn a_leaf_is_a_task_with_nothing_beneath_it_and_waits_for_everything_above_it() 
     let empty = add(&s, "a milestone not yet cut", "", Some(goal.id), &[]);
     let wants = |root: &Task| -> Vec<(String, Vec<i64>)> {
         let above: Vec<Task> = std::iter::once(root.clone()).chain(s.ancestors(root.id).unwrap()).collect();
-        leaves(&s.descendants(root.id).unwrap(), &above).into_iter().map(|(t, deps)| (t.label.clone(), deps)).collect()
+        leaves(&s.descendants(root.id).unwrap(), &above).into_iter().map(|l| (l.task.label.clone(), l.deps)).collect()
     };
     // from the goal: the milestone's dependency gates every task under it; a task that holds parts is not run itself
     assert_eq!(wants(&goal), [("T-2".to_string(), vec![outside.id]), ("T-3.1".to_string(), vec![a.id, outside.id]), ("T-3.2".to_string(), vec![b1.id, a.id, outside.id])]);
@@ -37,6 +37,20 @@ fn a_leaf_is_a_task_with_nothing_beneath_it_and_waits_for_everything_above_it() 
     assert_eq!(wants(&b), [("T-3.1".to_string(), vec![a.id, outside.id]), ("T-3.2".to_string(), vec![b1.id, a.id, outside.id])]);
     assert!(wants(&empty).is_empty() && wants(&a).is_empty());
     let _ = (d1, c1);
+    // a pause holds the ticket and whatever is beneath it, from wherever the work is run
+    let held = |root: &Task| -> Vec<bool> {
+        let above: Vec<Task> = std::iter::once(s.task(root.id).unwrap()).chain(s.ancestors(root.id).unwrap()).collect();
+        leaves(&s.descendants(root.id).unwrap(), &above).iter().map(|l| l.held).collect()
+    };
+    assert_eq!(held(&goal), [false, false, false]);
+    s.pause(b.id, kfk_store::How::Finish).unwrap();
+    assert_eq!((held(&goal), held(&b)), (vec![false, true, true], vec![true, true]));
+    s.resume(b.id).unwrap();
+    s.pause(b1.id, kfk_store::How::Finish).unwrap();
+    assert_eq!(held(&m), [false, true, false]);
+    s.resume(b1.id).unwrap();
+    s.pause(goal.id, kfk_store::How::Finish).unwrap();
+    assert_eq!((held(&goal), held(&m), held(&b)), (vec![true, true, true], vec![true, true, true], vec![true, true]));
 }
 
 #[test]

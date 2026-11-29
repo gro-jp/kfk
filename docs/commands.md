@@ -49,6 +49,8 @@ would want it. A closed pipe (`kfk task ls | head -3`) ends kfk quietly.
 | `kfk task block <id> [--result "<why>"]` | Waiting on something outside kfk. A result that starts `needs owner:` puts it under "Needs you". |
 | `kfk task cancel <id> [--result "<why>"]` | Drops it and everything still open beneath it. |
 | `kfk task reopen <id>` | Back to `todo`, attempts reset. |
+| `kfk task pause <id> [--stop \| --finish]` | Holds the ticket and everything beneath it: nothing there starts until it is resumed. If agents are at work there, it lists them and asks for `--stop` (end them now; their attempts are not counted) or `--finish` (let them finish their attempts). |
+| `kfk task resume <id>` | Releases it. A `kfk exec` that was waiting carries on. Says so if a ticket above is still paused. |
 
 In `--json` output, `id`, `parent` and `deps` are labels, so they can be passed straight back to any command.
 
@@ -77,7 +79,7 @@ In `--json` output, `id`, `parent` and `deps` are labels, so they can be passed 
 | Command | Does |
 | --- | --- |
 | `kfk run <id> [--detach]` | Runs one task or sub task until it settles: an agent per attempt, the check after each, escalation on failure. Refuses a goal, a milestone and a task that holds sub tasks. |
-| `kfk exec <id> [--jobs <n>] [--detach]` | Runs every `todo` task and sub task under a ticket (a goal, a milestone or a task with sub tasks) in dependency order, in parallel, and prints one summary. A task waits for its own dependencies and for those of every ticket above it. Refuses if one lacks a spec, a definition of done or a check. |
+| `kfk exec <id> [--jobs <n>] [--detach]` | Runs every `todo` task and sub task under a ticket (a goal, a milestone or a task with sub tasks) in dependency order, in parallel, and prints one summary. A task waits for its own dependencies and for those of every ticket above it. Paused work is waited for: the command returns once it has been resumed and has settled. Refuses if one lacks a spec, a definition of done or a check. |
 | `kfk wait <id>` | Blocks until a task settles, then prints its attempts and outcome. |
 
 ## Accounts and seats

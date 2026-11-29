@@ -2,6 +2,7 @@
 mod accounts;
 mod claim;
 mod config;
+mod hold;
 pub mod defaults;
 pub mod model;
 mod rows;
@@ -13,6 +14,7 @@ mod tasks;
 pub mod ticket;
 
 pub use defaults::DEFAULTS;
+pub use hold::{How, Paused};
 pub use model::*;
 pub use ticket::{canon, kind_for, kind_name, KINDS};
 
