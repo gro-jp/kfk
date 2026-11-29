@@ -22,9 +22,10 @@ impl Rung {
     }
 }
 
+/// a milestone touched in the period: how many of its tasks are done and what everything beneath it has cost
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
-pub struct StreamLine {
-    pub id: i64,
+pub struct MilestoneLine {
+    pub label: String,
     pub status: String,
     pub owner: String,
     pub done: i64,
@@ -44,7 +45,7 @@ pub struct Summary {
     pub cost: f64,
     pub rungs: Vec<Rung>,
     pub spend: Vec<Spend>,
-    pub streams: Vec<StreamLine>,
+    pub milestones: Vec<MilestoneLine>,
 }
 
 impl Summary {
@@ -82,14 +83,15 @@ pub fn summarise(s: &Store, since: f64, now: f64) -> Result<Summary> {
         }
     }
     let spend = s.spend_since(since)?;
-    let mut streams = vec![];
-    for t in s.tasks(&TaskFilter { streams: true, limit: 500, ..Default::default() })?.into_iter().filter(|t| t.updated > since) {
-        let kids = s.children(t.id)?;
+    let mut milestones = vec![];
+    for t in s.tasks(&TaskFilter { kind: Some("milestone".into()), limit: 500, ..Default::default() })?.into_iter().filter(|t| t.updated > since) {
+        let below = s.descendants(t.id)?;
         let mut w = 0;
-        for k in &kids {
+        for k in &below {
             w += s.runs_of(k.id)?.iter().map(|r| r.weighted()).sum::<i64>();
         }
-        streams.push(StreamLine { id: t.id, status: t.status, owner: t.owner, done: kids.iter().filter(|k| k.status == "done").count() as i64, children: kids.len() as i64, weighted: w, title: t.title });
+        let tasks: Vec<_> = below.iter().filter(|k| k.kind == "task").collect();
+        milestones.push(MilestoneLine { label: t.label, status: t.status, owner: t.owner, done: tasks.iter().filter(|k| k.status == "done").count() as i64, children: tasks.len() as i64, weighted: w, title: t.title });
     }
     Ok(Summary {
         since,
@@ -101,6 +103,6 @@ pub fn summarise(s: &Store, since: f64, now: f64) -> Result<Summary> {
         cost: runs.iter().map(|r| r.cost).sum(),
         rungs: agg.into_values().collect(),
         spend,
-        streams,
+        milestones,
     })
 }

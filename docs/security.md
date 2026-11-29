@@ -20,7 +20,7 @@ finish. It is a real trade. To reduce it:
   file your user can" means.
 - **Keep secrets out of reach.** Do not leave production credentials in the environment or the repository that
   agents work in.
-- **Review before it leaves the machine.** Have streams deliver branches or pull requests, not deploys. Tasks say
+- **Review before it leaves the machine.** Have milestones deliver branches or pull requests, not deploys. Tasks say
   "do not push" unless the spec says otherwise, but that is an instruction to a model, not a control.
 - **Write checks that cannot be gamed cheaply**, and review the diff, not just the check.
 

@@ -43,8 +43,8 @@ impl Lane {
             Lane::NeedsYou => "waiting for a decision only you can make",
             Lane::Stuck => "failed or blocked; an orchestrator or cos has to act",
             Lane::InFlight => "agents are working on it now",
-            Lane::Queued => "cut into tasks, waiting for a free agent or a dependency",
-            Lane::Planned => "handed to an orchestrator, not yet cut into tasks",
+            Lane::Queued => "waiting for a free agent or a dependency",
+            Lane::Planned => "a goal or milestone not yet cut into tasks",
             Lane::Done => "its check passed",
             Lane::Dropped => "cancelled",
         }
@@ -67,7 +67,7 @@ fn asks_owner(t: &Task) -> bool {
     t.status == "blocked" && t.result.to_lowercase().contains("needs owner")
 }
 
-/// the lane of a task; a stream takes the most urgent lane among itself and its children
+/// the lane of a ticket; one that holds others takes the most urgent lane among itself and everything beneath it
 pub fn lane(t: &Task, kids: &[Task]) -> Lane {
     let open: Vec<&Task> = kids.iter().filter(|k| k.status != "cancelled").collect();
     let any = |st: &str| open.iter().any(|k| k.status == st);
@@ -79,7 +79,7 @@ pub fn lane(t: &Task, kids: &[Task]) -> Lane {
         _ if any("running") => Lane::InFlight,
         _ if any("failed") || any("blocked") => Lane::Stuck,
         "running" => Lane::InFlight,
-        _ if t.parent.is_none() && open.is_empty() => Lane::Planned,
+        _ if matches!(t.kind.as_str(), "goal" | "milestone") && open.is_empty() => Lane::Planned,
         _ => Lane::Queued,
     }
 }

@@ -34,10 +34,15 @@ fn edges_of_an_attempt() {
         s.run_place(run, &dir, "/w").unwrap();
         s.run_end(run, "fail", Some(1), "").unwrap();
         let text = prompt(&s, &p, run + 1, "/w");
-        assert!(text.contains("the spec") && text.contains("# Task T"));
+        assert!(text.contains("the spec") && text.contains(&format!("# Task {}: p", p.label)));
+        assert!(!text.contains("## Test cases") && !text.contains("## Judged on"));
         assert_eq!(text.contains("previous attempt"), log.is_some());
         assert_eq!(text.contains("boom on line 7"), log.is_some());
     }
+    // test cases and what the work is judged on reach the agent when someone wrote them, before the check
+    let text = prompt(&s, &Task { tests: " an empty name is refused ".into(), eval: "no new dependency".into(), ..p.clone() }, 99, "/w");
+    let at = |needle: &str| text.find(needle).unwrap_or_else(|| panic!("{needle}"));
+    assert!(at("## Done when") < at("## Test cases\nan empty name is refused\n") && at("## Test cases") < at("## Judged on\nno new dependency\n") && at("## Judged on") < at("## Check"));
     std::env::remove_var("KFK_CLAUDE");
 }
 

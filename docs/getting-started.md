@@ -80,13 +80,15 @@ Give cos a goal. Good goals name the outcome and how you will know it is there:
 
 What happens next, without you:
 
-1. cos writes the stream into kfk with a spec, a definition of done and a check command.
-2. cos starts an orchestrator (`o1`) and sends it one line: `T2`.
-3. The orchestrator reads `T2`, cuts it into micro-tasks, each with its own check, and runs `kfk exec 2`.
-4. kfk starts one agent per micro-task, in parallel where the dependencies allow, each in a worktree on branch
-   `kfk/T<id>`. When an agent exits, kfk runs the task's check.
-5. The orchestrator merges the task branches as the spec says and marks the stream done. kfk runs the stream's own
-   check first and refuses if it fails.
+1. cos writes the goal into kfk (`G-1`), and under it a milestone (`M-1`) with a spec, a definition of done and a
+   check command.
+2. cos starts an orchestrator (`o1`) and sends it one line: `M-1`.
+3. The orchestrator reads `M-1`, cuts it into tasks (`T-1`, `T-2`, ...), each with its own check, and runs
+   `kfk exec M-1`.
+4. kfk starts one agent per task, in parallel where the dependencies allow, each in a worktree on branch
+   `kfk/T<n>`. When an agent exits, kfk runs the task's check.
+5. The orchestrator merges the task branches as the spec says and marks the milestone done. kfk runs the
+   milestone's own check first and refuses if it fails.
 6. cos tells you, in three lines or fewer, what was delivered.
 
 If cos needs a decision that only you can make, it asks you a question with options, and the stream appears under
@@ -110,12 +112,12 @@ agents running: 2 of 8
 ```
 
 ```sh
-kfk task ls              # every open task
-kfk task show 4          # one task: brief, attempts, the tail of a failing check
+kfk task ls              # every open ticket
+kfk task show T-4        # one task: brief, attempts, the tail of a failing check
 kfk report               # what passed, what it cost, how much was coordination
 ```
 
-Or open <http://127.0.0.1:7878>. Every stream, task, attempt and transcript is one click deep.
+Or open <http://127.0.0.1:7878>. Every goal, milestone, task, attempt and transcript is one click deep.
 
 ## 6. A task by hand
 
@@ -130,7 +132,7 @@ kfk task add "fizzbuzz script" --class mech --repo . \
 ```
 
 ```
-T1
+T-1
 ```
 
 ```sh
@@ -139,7 +141,7 @@ kfk run 1
 
 ```
   run 1 try 1: PASS | haiku/low slot login | 0m08s | 2 turns | out 1k, weighted 24k | check passed
-T1 DONE | branch kfk/T1, check passed on attempt 1 (haiku/low, slot login)
+T-1 DONE | branch kfk/T1, check passed on attempt 1 (haiku/low, slot login)
 ```
 
 The work is committed on branch `kfk/T1` in your repository. Merge it when you like.

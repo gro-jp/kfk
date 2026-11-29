@@ -1,7 +1,7 @@
-//! everything about one task
+//! everything about one ticket
 use crate::ctx::{slot_name, Ctx};
 use anyhow::Result;
-use kfk_store::Run;
+use kfk_store::{Run, Task};
 use kfk_util::{ktok, now, stamp, tail_lines};
 
 pub fn run_line(x: &Run) -> String {
@@ -10,29 +10,30 @@ pub fn run_line(x: &Run) -> String {
             dur / 60, dur % 60, x.turns, ktok(x.out_tok), ktok(x.weighted()), if x.note.is_empty() { &x.dir } else { &x.note })
 }
 
-pub fn show(c: &Ctx, id: i64, json: bool) -> Result<i32> {
-    let t = c.s.task(id)?;
-    let runs = c.s.runs_of(id)?;
+pub fn show(c: &Ctx, t: &Task, json: bool) -> Result<i32> {
+    let runs = c.s.runs_of(t.id)?;
     if json {
-        let mut v = serde_json::to_value(&t)?;
-        v["runs"] = serde_json::to_value(&runs)?;
+        let mut v = super::task::json(c, t)?;
+        v["runs"] = runs.iter().map(|r| super::task::run_json(c, r)).collect::<Result<Vec<_>>>()?.into();
         println!("{v}");
         return Ok(0);
     }
     let dash = |x: &str| if x.is_empty() { "-".to_string() } else { x.to_string() };
-    println!("T{} [{}] {}\nowner {} | class {} | tries {} | stream {} | deps {} | repo {}", t.id, t.status, t.title, dash(&t.owner), t.class, t.attempts, t.parent.map(|p| format!("T{p}")).unwrap_or_else(|| "-".into()), dash(&t.deps), dash(&t.repo));
-    for (label, v) in [("SPEC", &t.spec), ("DONE WHEN", &t.dod), ("CHECK", &t.chk), ("RESULT", &t.result)] {
+    let label = |id: i64| c.s.task(id).map(|x| x.label).unwrap_or_default();
+    println!("{} [{}] {}\n{} | owner {} | class {} | tries {} | in {} | deps {} | repo {}", t.label, t.status, t.title, t.kind_name(), dash(&t.owner), t.class, t.attempts, t.parent.map(label).unwrap_or_else(|| "-".into()),
+             dash(&t.dep_ids().into_iter().map(label).collect::<Vec<_>>().join(",")), dash(&t.repo));
+    for (head, v) in [("SPEC", &t.spec), ("DONE WHEN", &t.dod), ("TEST CASES", &t.tests), ("JUDGED ON", &t.eval), ("CHECK", &t.chk), ("RESULT", &t.result)] {
         if !v.trim().is_empty() {
-            println!("{label}: {}", v.trim());
+            println!("{head}: {}", v.trim());
         }
     }
-    let kids = c.s.children(id)?;
+    let kids = c.s.children(t.id)?;
     if !kids.is_empty() {
         let mut n = std::collections::BTreeMap::new();
         for k in &kids {
             *n.entry(k.status.clone()).or_insert(0) += 1;
         }
-        println!("CHILDREN: {}", n.iter().map(|(s, k)| format!("{k} {s}")).collect::<Vec<_>>().join(", "));
+        println!("HOLDS: {}", n.iter().map(|(s, k)| format!("{k} {s}")).collect::<Vec<_>>().join(", "));
     }
     for r in &runs {
         println!("{}", run_line(r));
@@ -45,7 +46,7 @@ pub fn show(c: &Ctx, id: i64, json: bool) -> Result<i32> {
             }
         }
     }
-    for (ts, actor, _, data) in c.s.events(Some(id), &["note"], 50)? {
+    for (ts, actor, _, data) in c.s.events(Some(t.id), &["note"], 50)? {
         println!("NOTE {} {actor}: {data}", stamp(ts, "%m-%d %H:%M"));
     }
     Ok(0)

@@ -1,7 +1,8 @@
-//! running tasks: one agent per attempt, a stream's children in parallel
+//! running tasks: one agent per attempt; everything under a ticket in parallel
 use crate::ctx::Ctx;
 use anyhow::{bail, Result};
 use kfk_engine::spawn_detached;
+use kfk_store::Task;
 use kfk_util::{alive, ktok, table};
 
 fn outcome(c: &Ctx, id: i64) -> Result<i32> {
@@ -9,24 +10,27 @@ fn outcome(c: &Ctx, id: i64) -> Result<i32> {
     for r in c.s.runs_of(id)? {
         println!("{}", super::task_show::run_line(&r));
     }
-    println!("T{id} {} | {}", t.status.to_uppercase(), if t.result.is_empty() { &t.title } else { &t.result });
+    println!("{} {} | {}", t.label, t.status.to_uppercase(), if t.result.is_empty() { &t.title } else { &t.result });
     Ok(if t.status == "done" { 0 } else { 3 })
 }
 
-pub fn run(c: &Ctx, id: i64, detach: bool) -> Result<i32> {
-    if !c.s.claim(id)? {
-        bail!("T{id} is {}: not runnable (already claimed, or finished); kfk task show {id}", c.s.task(id)?.status);
+pub fn run(c: &Ctx, id: &str, detach: bool) -> Result<i32> {
+    let t = c.s.find(id)?;
+    let l = &t.label;
+    if !c.s.claim(t.id)? {
+        bail!("{l} is {}: not runnable (already claimed, or finished); kfk task show {l}", c.s.task(t.id)?.status);
     }
-    let mut p = spawn_detached(&c.s.kh, &["_runner".into(), id.to_string()], &format!("T{id}"))?;
+    let mut p = spawn_detached(&c.s.kh, &["_runner".into(), t.id.to_string()], &t.slug())?;
     if detach {
-        println!("T{id} started; kfk wait {id}");
+        println!("{l} started; kfk wait {l}");
         return Ok(0);
     }
     p.wait()?;
-    outcome(c, id)
+    outcome(c, t.id)
 }
 
-pub fn wait(c: &Ctx, id: i64) -> Result<i32> {
+pub fn wait(c: &Ctx, id: &str) -> Result<i32> {
+    let id = c.s.find(id)?.id;
     loop {
         let t = c.s.task(id)?;
         if t.status != "running" {
@@ -39,43 +43,48 @@ pub fn wait(c: &Ctx, id: i64) -> Result<i32> {
     }
 }
 
-/// one line per child and one for the stream; exit 0 only when every child that was not cancelled is done
-pub fn summary(c: &Ctx, sid: i64) -> Result<i32> {
-    let kids = c.s.children(sid)?;
+/// one line per task under the ticket and one for the ticket; exit 0 only when every task that was not cancelled is done
+pub fn summary(c: &Ctx, top: &Task) -> Result<i32> {
+    let below = c.s.descendants(top.id)?;
+    // every task and sub task that holds nothing, also under a ticket that has since been closed
+    let holds: std::collections::HashSet<i64> = below.iter().filter_map(|t| t.parent).collect();
+    let kids: Vec<&Task> = below.iter().filter(|t| matches!(t.kind.as_str(), "task" | "sub") && !holds.contains(&t.id)).collect();
     let (mut rows, mut total) = (vec![], 0);
     let count = |st: &str| kids.iter().filter(|k| k.status == st).count();
     for k in &kids {
         let runs = c.s.runs_of(k.id)?;
         let w: i64 = runs.iter().map(|r| r.weighted()).sum();
         total += w;
-        rows.push(vec![format!("T{}", k.id), k.status.clone(), k.attempts.to_string(), runs.last().map(|r| format!("{}/{}", r.model, r.effort)).unwrap_or_else(|| "-".into()), ktok(w),
+        rows.push(vec![k.label.clone(), k.status.clone(), k.attempts.to_string(), runs.last().map(|r| format!("{}/{}", r.model, r.effort)).unwrap_or_else(|| "-".into()), ktok(w),
                        (if k.result.is_empty() { &k.title } else { &k.result }).chars().take(90).collect()]);
     }
     println!("{}", table(&["id", "status", "tries", "last model", "weighted", "result"], &rows));
     let n = kids.len() - count("cancelled");
     let all = n > 0 && count("done") == n;
-    println!("stream T{sid}: {}/{n} done, {} failed, {} blocked{} | {} weighted tokens{}", count("done"), count("failed"), count("blocked"),
+    println!("{}: {}/{n} done, {} failed, {} blocked{} | {} weighted tokens{}", top.label, count("done"), count("failed"), count("blocked"),
              if count("todo") > 0 { format!(", {} waiting on a dependency that did not finish", count("todo")) } else { String::new() }, ktok(total),
-             if all { format!(" | all children done: integrate, then kfk task done {sid}") } else { String::new() });
+             if all { format!(" | all of it done: integrate, then kfk task done {}", top.label) } else { String::new() });
     Ok(if all { 0 } else { 3 })
 }
 
-pub fn exec(c: &Ctx, id: i64, jobs: Option<usize>, detach: bool) -> Result<i32> {
-    c.s.task(id)?;
-    let kids = c.s.children(id)?;
+pub fn exec(c: &Ctx, id: &str, jobs: Option<usize>, detach: bool) -> Result<i32> {
+    let t = c.s.find(id)?;
+    let l = &t.label;
+    let below = c.s.descendants(t.id)?;
+    let kids = kfk_engine::leaves(&below, &[]);
     if kids.is_empty() {
-        bail!("T{id} has no child tasks to execute: kfk task add \"...\" --parent {id} ...");
+        bail!("{l} holds no task to execute: kfk task add \"...\" --parent {l} ...{}", if below.is_empty() && t.kind == "task" { format!(" (to run {l} itself: kfk run {l})") } else { String::new() });
     }
-    let bad: Vec<String> = kids.iter().filter(|k| k.status == "todo" && !k.runnable()).map(|k| format!("T{}", k.id)).collect();
+    let bad: Vec<&str> = kids.iter().filter(|k| k.0.status == "todo" && !k.0.runnable()).map(|k| k.0.label.as_str()).collect();
     if !bad.is_empty() {
-        bail!("these children lack a spec, a definition of done or a check: {} (kfk task set <id> spec=... dod=... check='...')", bad.join(", "));
+        bail!("these lack a spec, a definition of done or a check: {} (kfk task set <id> spec=... dod=... check='...')", bad.join(", "));
     }
     let jobs = jobs.unwrap_or(c.s.cfgi("max_agents") as usize).max(1);
-    let mut p = spawn_detached(&c.s.kh, &["_exec".into(), id.to_string(), jobs.to_string()], &format!("exec-T{id}"))?;
+    let mut p = spawn_detached(&c.s.kh, &["_exec".into(), t.id.to_string(), jobs.to_string()], &format!("exec-{}", t.slug()))?;
     if detach {
-        println!("stream T{id} executing ({} children); kfk task ls --parent {id}", kids.len());
+        println!("{l} executing ({} tasks); kfk task ls --parent {l}", kids.len());
         return Ok(0);
     }
     p.wait()?;
-    summary(c, id)
+    summary(c, &t)
 }

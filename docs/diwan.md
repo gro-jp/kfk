@@ -84,7 +84,7 @@ kfk orch stop o2      # refused while it still owns open tasks
 
 ## What diwan does not do
 
-- It does not decide what to work on, cut streams, or judge results. Those belong to cos, the orchestrators and
+- It does not decide what to work on, cut goals into milestones, or judge results. Those belong to cos, the orchestrators and
   the checks.
 - It does not answer dialogs, accept trust prompts or sign in.
 - It does not restart itself, and nothing starts it at boot. After a reboot, run `kfk up`.

@@ -97,5 +97,5 @@ Task branches (`kfk/T*`) and worktrees remain in your repositories; remove them 
 
 On a handful of tiny tasks, yes, and expected: starting cos and an orchestrator costs a fixed amount, and small
 tasks do not amortise it. Watch it on real streams. If it stays high: give cos larger goals, let streams have more
-micro-tasks per orchestrator, use a cheaper model for orchestrators (`orch_model`), and keep the role prompts
+tasks per orchestrator, use a cheaper model for orchestrators (`orch_model`), and keep the role prompts
 short.

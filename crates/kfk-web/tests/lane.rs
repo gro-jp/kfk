@@ -1,13 +1,17 @@
 use kfk_store::Task;
 use kfk_web::lane::*;
 
+/// a milestone when on top, a task when under one
 fn t(status: &str, parent: Option<i64>, result: &str) -> Task {
-    Task { status: status.into(), parent, result: result.into(), ..Default::default() }
+    Task { status: status.into(), parent, result: result.into(), kind: if parent.is_none() { "milestone".into() } else { "task".into() }, ..Default::default() }
 }
 
 #[test]
-fn a_stream_takes_the_most_urgent_lane() {
+fn a_ticket_takes_the_most_urgent_lane_beneath_it() {
     let kid = |st: &str| t(st, Some(1), "");
+    // only a goal or a milestone can be "planned": a task with nothing beneath it is simply waiting its turn
+    assert_eq!(lane(&Task { kind: "goal".into(), ..t("todo", None, "") }, &[]), Lane::Planned);
+    assert_eq!(lane(&Task { kind: "task".into(), ..t("todo", None, "") }, &[]), Lane::Queued);
     assert_eq!(lane(&t("todo", None, ""), &[]), Lane::Planned);
     assert_eq!(lane(&t("todo", None, ""), &[kid("cancelled")]), Lane::Planned);
     assert_eq!(lane(&t("todo", None, ""), &[kid("todo"), kid("done")]), Lane::Queued);

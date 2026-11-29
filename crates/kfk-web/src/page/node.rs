@@ -65,7 +65,7 @@ pub fn node_part(v: &NodeView) -> Markup {
         section aria-labelledby="h-queue" {
             h2 #h-queue { "Open work it owns" }
             @if v.queue.is_empty() { (empty("Nothing open.")) }
-            @else { ul.plain { @for c in &v.queue { li { (lane_badge(c.lane)) " " (task_link(c.task.id)) " " a href=(format!("/task/{}", c.task.id)) { (c.task.title) } @if c.total > 0 { " " span.muted { (c.done) "/" (c.total) } } } } } }
+            @else { ul.plain { @for c in &v.queue { li { (lane_badge(c.lane)) " " (task_link(&c.task.label)) " " a href=(format!("/task/{}", c.task.label)) { (c.task.title) } @if c.total > 0 { " " span.muted { (c.done) "/" (c.total) } } } } } }
         }
         section aria-labelledby="h-spend" {
             h2 #h-spend { "Tokens by hour, last 24 hours" }

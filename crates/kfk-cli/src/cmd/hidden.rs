@@ -36,6 +36,6 @@ pub fn runner(c: &Ctx, id: i64) -> Result<i32> {
 
 pub fn exec_loop(c: &Ctx, id: i64, jobs: usize) -> Result<i32> {
     let kh = c.s.kh.clone();
-    kfk_engine::exec_stream(&c.s, id, jobs, &mut |t| kfk_engine::spawn_detached(&kh, &["_runner".into(), t.to_string()], &format!("T{t}")))?;
+    kfk_engine::exec_stream(&c.s, id, jobs, &mut |t| kfk_engine::spawn_detached(&kh, &["_runner".into(), t.to_string()], &c.s.task(t)?.slug()))?;
     Ok(0)
 }

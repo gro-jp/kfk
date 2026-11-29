@@ -44,7 +44,7 @@ pub fn run_task(s: &Store, vault: &dyn Vault, tid: i64) -> Result<()> {
                 s.unattempt(tid)?;
             }
             Ok(Outcome::Pass) => {
-                let br = if std::path::Path::new(&format!("{}/wt/T{tid}", s.kh)).is_dir() { format!("branch kfk/T{tid}, ") } else { String::new() };
+                let br = if std::path::Path::new(&format!("{}/wt/{}", s.kh, t.slug())).is_dir() { format!("branch kfk/{}, ", t.slug()) } else { String::new() };
                 return s.finish(tid, "done", &format!("{br}check passed on attempt {attempt_no} ({model}/{effort}, slot {})", if slot == LOGIN { "login".into() } else { slot.to_string() }));
             }
             Ok(Outcome::Fail) => {}

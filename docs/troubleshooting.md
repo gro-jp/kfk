@@ -8,8 +8,8 @@ kfk diwan           # is diwan running; its last actions
 kfk task show <id>  # why a task failed
 ```
 
-Logs are in `<data home>/log/`: `diwan.log`, `web.log`, `pg.log`, `T<id>.log` (a task's runner) and
-`exec-T<id>.log`.
+Logs are in `<data home>/log/`: `diwan.log`, `web.log`, `pg.log`, `T<n>.log` (the runner of task T-<n>) and
+`exec-M<n>.log` (a `kfk exec`).
 
 ## Starting
 
@@ -75,7 +75,7 @@ The task it depends on failed or is blocked. Fix that one first.
 
 **`git worktree add failed`**
 A stale worktree or branch from an earlier task with the same id (for example after you deleted the data home but
-not the branches). `git -C <repo> worktree prune`, and delete the leftover `kfk/T<id>` branch if you do not need it.
+not the branches). `git -C <repo> worktree prune`, and delete the leftover `kfk/T<n>` branch if you do not need it.
 
 ## Accounts
 

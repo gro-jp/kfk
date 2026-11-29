@@ -35,7 +35,7 @@ pub fn overview_part(o: &Overview) -> Markup {
                     thead { tr { th scope="col" { "Run" } th scope="col" { "Task" } th scope="col" { "Model" } th scope="col" { "Account" } th scope="col" { "Running for" } } }
                     tbody { @for a in &o.agents { tr {
                         td { a.id href=(format!("/run/{}", a.run.id)) { "run " (a.run.id) } }
-                        td { (task_link(a.run.task)) " " (a.title) @if let Some(s) = a.stream { " " span.muted { "in " (task_link(s)) } } }
+                        td { (task_link(&a.label)) " " (a.title) @if let Some(u) = &a.under { " " span.muted { "in " (task_link(u)) } } }
                         td { (a.run.model) "/" (a.run.effort) }
                         td.num { (crate::model::account_label_short(a.run.slot)) }
                         td.num { (dur(now() - a.run.started)) }
@@ -43,7 +43,7 @@ pub fn overview_part(o: &Overview) -> Markup {
                 }
             }
         }
-        section aria-labelledby="h-board" { h2 #h-board { "Streams" } (board(&o.cards)) }
+        section aria-labelledby="h-board" { h2 #h-board { "Milestones" } (board(&o.cards)) }
         section aria-labelledby="h-day" { h2 #h-day { "Last 24 hours" } (numbers(&o.day)) }
     }
 }
@@ -72,8 +72,8 @@ pub fn nodes_table(nodes: &[NodeRow]) -> Markup {
 pub fn card(c: &Card) -> Markup {
     html! {
         li.card.{"lane-" (c.lane.slug())} {
-            div.card-top { (task_link(c.task.id)) " " span.muted { (dash(&c.task.owner)) } " " span.card-when { (when(Some(c.task.updated))) } }
-            div.card-title { a href=(format!("/task/{}", c.task.id)) { (c.task.title) } }
+            div.card-top { (task_link(&c.task.label)) " " span.muted { (dash(&c.task.owner)) } " " span.card-when { (when(Some(c.task.updated))) } }
+            div.card-title { a href=(format!("/task/{}", c.task.label)) { (c.task.title) } }
             @if c.total > 0 {
                 div.progress {
                     span.meter role="meter" aria-label="tasks done" aria-valuemin="0" aria-valuemax=(c.total) aria-valuenow=(c.done) { span.bar.m-ok style=(format!("width:{}%", 100 * c.done / c.total)) {} }
@@ -87,7 +87,7 @@ pub fn card(c: &Card) -> Markup {
 
 pub fn board(cards: &[Card]) -> Markup {
     html! {
-        @if cards.is_empty() { (empty("No stream yet. Give cos a goal.")) }
+        @if cards.is_empty() { (empty("No milestone yet. Give cos a goal.")) }
         @else {
             div.board {
                 @for lane in BOARD {

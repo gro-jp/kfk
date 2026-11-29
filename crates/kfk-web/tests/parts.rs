@@ -27,7 +27,7 @@ fn small_pieces_say_what_they_mean() {
     assert!(block("Spec", " a<b ").into_string().contains("<pre>a&lt;b</pre>"));
     assert!(!stat("l", maud::html! { "v" }, "").into_string().contains("stat-n"));
     assert!(stat("l", maud::html! { "v" }, "n").into_string().contains("stat-n"));
-    assert!(task_link(7).into_string().contains("href=\"/task/7\""));
+    assert_eq!(task_link("T-7.1").into_string(), "<a class=\"id\" href=\"/task/T-7.1\">T-7.1</a>");
     assert!(empty("nothing").into_string().contains("nothing"));
 }
 

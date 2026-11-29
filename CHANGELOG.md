@@ -4,6 +4,20 @@ Versions are `v<0-9>.<0-99>.<0-99>`. Newest first.
 
 ## Unreleased
 
+- **Four levels of ticket.** A goal (`G-1`) holds milestones (`M-2`), a milestone holds tasks (`T-3`), and a task
+  can be split into sub tasks (`T-3.1`). Each kind is numbered on its own. `kfk task add` takes the kind from
+  `--parent`, or from `--kind`; `kfk exec` runs every task and sub task under whatever ticket it is given, and a
+  dependency set on a goal or milestone holds back everything beneath it. A ticket is named by its label
+  everywhere, however it is typed (`T-3`, `T3`, `3`), including in `--json`, where `id`, `parent` and `deps` are
+  now labels.
+- **Tickets from v0.0.1 are adopted** when the data home is first opened: each stream becomes a milestone
+  (`M-1`, ... in order, with no goal) that is still found by its old label, and each of its tasks keeps its number
+  and so its branch and worktree. Before installing over a running fleet, let agents finish and run `kfk down`;
+  afterwards `kfk up` starts cos and the orchestrators with the new role prompts.
+- **Test cases and evaluation criteria.** Two optional fields on a ticket (`--tests`, `--eval`), shown with it and
+  given to the agent. The check still decides.
+- A dependency that could never be met is refused: a ticket cannot wait for itself, for a ticket above it or for
+  one beneath it. `kfk task cancel` now drops everything still open beneath a ticket, at every level.
 - **mizan is now diwan.** The layer with no LLM has a new name (Arabic: the register, and the office that keeps
   it). `kfk mizan` is `kfk diwan`, the config key `mizan_every` is `diwan_every`, `kfk status --json` reports
   `diwan`, and the daemon writes `diwan.pid` and `log/diwan.log`. A value set for `mizan_every` is carried over,

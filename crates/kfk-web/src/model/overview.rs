@@ -3,7 +3,7 @@ use crate::lane::{lane, Lane};
 use crate::probe::Probe;
 use anyhow::Result;
 use kfk_report::Summary;
-use kfk_store::{Run, Seat, Store, Task, TaskFilter};
+use kfk_store::{Run, Seat, Store, Task};
 use kfk_usage::{util, LOGIN};
 use kfk_util::now;
 
@@ -22,11 +22,14 @@ pub struct NodeRow {
 
 pub struct AgentRow {
     pub run: Run,
+    /// the label of the task it works on
+    pub label: String,
     pub title: String,
-    pub stream: Option<i64>,
+    /// the label of the ticket that task is under
+    pub under: Option<String>,
 }
 
-/// a task with its lane and, for a stream, how far its children are
+/// a ticket with its lane and, when it holds others, how far they are
 pub struct Card {
     pub task: Task,
     pub lane: Lane,
@@ -74,9 +77,9 @@ pub fn node_row(s: &Store, p: &dyn Probe, seat: Seat) -> Result<NodeRow> {
 }
 
 pub fn card(s: &Store, task: Task) -> Result<Card> {
-    let kids = s.children(task.id)?;
-    let live: Vec<&Task> = kids.iter().filter(|k| k.status != "cancelled").collect();
-    Ok(Card { lane: lane(&task, &kids), done: live.iter().filter(|k| k.status == "done").count(), total: live.len(), running: live.iter().filter(|k| k.status == "running").count(), task })
+    let below = s.descendants(task.id)?;
+    let live: Vec<&Task> = below.iter().filter(|k| k.parent == Some(task.id) && k.status != "cancelled").collect();
+    Ok(Card { lane: lane(&task, &below), done: live.iter().filter(|k| k.status == "done").count(), total: live.len(), running: below.iter().filter(|k| k.status == "running").count(), task })
 }
 
 pub fn overview(s: &Store, p: &dyn Probe) -> Result<Overview> {
@@ -85,13 +88,16 @@ pub fn overview(s: &Store, p: &dyn Probe) -> Result<Overview> {
     let mut agents = vec![];
     for run in s.running()? {
         let task = s.task(run.task).ok();
-        agents.push(AgentRow { title: task.as_ref().map(|t| t.title.clone()).unwrap_or_default(), stream: task.and_then(|t| t.parent), run });
+        let under = task.as_ref().and_then(|t| t.parent).and_then(|p| s.task(p).ok()).map(|p| p.label);
+        agents.push(AgentRow { label: task.as_ref().map(|t| t.label.clone()).unwrap_or_default(), title: task.map(|t| t.title).unwrap_or_default(), under, run });
     }
-    let cards = s.tasks(&TaskFilter { streams: true, limit: 500, ..Default::default() })?.into_iter().rev().map(|task| card(s, task)).collect::<Result<Vec<_>>>()?;
+    // the board: milestones, and tasks that stand alone
+    let top = s.all_tasks()?.into_iter().rev().filter(|t| t.kind == "milestone" || (t.kind == "task" && t.parent.is_none()));
+    let cards = top.map(|task| card(s, task)).collect::<Result<Vec<_>>>()?;
     let mut needs: Vec<Need> = nodes.iter().filter(|n| n.state == "up" && !n.seat.note.is_empty()).map(|n| Need { who: n.seat.seat.clone(), what: n.seat.note.clone(), href: format!("/node/{}", n.seat.seat) }).collect();
     for c in cards.iter().filter(|c| c.lane == Lane::NeedsYou) {
-        let ask = std::iter::once(&c.task).chain(s.children(c.task.id)?.iter()).find(|k| k.status == "blocked").map(|k| k.result.clone()).unwrap_or_default();
-        needs.push(Need { who: format!("T{}", c.task.id), what: if ask.is_empty() { c.task.title.clone() } else { ask }, href: format!("/task/{}", c.task.id) });
+        let ask = std::iter::once(&c.task).chain(s.descendants(c.task.id)?.iter()).find(|k| k.status == "blocked").map(|k| k.result.clone()).unwrap_or_default();
+        needs.push(Need { who: c.task.label.clone(), what: if ask.is_empty() { c.task.title.clone() } else { ask }, href: format!("/task/{}", c.task.label) });
     }
     Ok(Overview { fleet_up: p.fleet_up(s), diwan: p.diwan(s), project: s.cfg("project_dir"), home: s.kh.clone(), nodes, agents, max_agents: s.cfgi("max_agents"), cards, needs, day: kfk_report::summarise(s, t - 86400.0, t)?, now: t })
 }

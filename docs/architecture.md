@@ -14,7 +14,7 @@ kfk up
  ├─ kfk _diwan       the round loop, every 30 s
  └─ kfk _web         the web view
 
-kfk exec <stream>    (run by an orchestrator, or by you)
+kfk exec <ticket>    (run by an orchestrator, or by you)
  └─ kfk _exec        detached; starts runners as dependencies allow
      ├─ kfk _runner T8  ──▶ claude -p ... ──▶ bash -c '<check>'      (repeat per attempt)
      └─ kfk _runner T9  ──▶ ...
@@ -43,7 +43,7 @@ safe.
 | `kfk-token` | Reading a token back from a sign-in transcript; the vault (Keychain) | – |
 | `kfk-store` | The SQLite store: config, accounts, seats, tasks, runs, sessions, events | usage, util, stream |
 | `kfk-report` | Delivery and token numbers over a period | store, util |
-| `kfk-engine` | One attempt: worktree, prompt, launch, timeout, check; the task runner; the stream executor | store, stream, route, roles, token, usage, util |
+| `kfk-engine` | One attempt: worktree, prompt, launch, timeout, check; the task runner; the executor of everything under a ticket | store, stream, route, roles, token, usage, util |
 | `kfk-logs` | The PostgreSQL archive: find files, sync incrementally, read back | store, util |
 | `kfk-diwan` | Nodes in tmux, account moves, the round, the daemon, the status line | engine, logs, spend, roles, store, token, usage, util |
 | `kfk-term` | A terminal on a node: who may open one, the wire messages, a tmux client on a pty | – |
@@ -67,11 +67,11 @@ in a test without any of them.
 │   ├── stream.jsonl              everything it printed (stream-json)
 │   ├── result.md                 its last words
 │   └── check.log                 the check's output
-├── wt/T<id>/                   the git worktree of a task (branch kfk/T<id>)
-├── work/T<id>/                 the working directory of a task that has no repository
+├── wt/T<n>/                    the git worktree of task T-<n> (branch kfk/T<n>); a sub task's is T<n>.<m>
+├── work/T<n>/                  the working directory of a task that has no repository
 ├── nodes/<seat>.settings.json  the Claude Code settings a node is started with
-├── log/                        diwan.log, web.log, pg.log, exec-T<id>.log, T<id>.log
-├── done-T<id>.log              the check output from `kfk task done`
+├── log/                        diwan.log, web.log, pg.log, exec-M<n>.log, T<n>.log
+├── done-M<n>.log               the check output from `kfk task done`
 ├── pg/                         the PostgreSQL cluster of the log archive
 ├── .s.PGSQL.<port>             its socket
 └── diwan.pid  web.pid
@@ -95,7 +95,7 @@ Outside the data home, kfk writes two things: the pointer `~/.config/kfk/home`, 
 | `config` | `k`, `v` | Only keys you changed; defaults live in the binary. |
 | `accounts` | `slot`, `label`, `minted`, `off`, `windows` (JSON), `asof` | Slot `-1` is the saved login. No tokens. |
 | `seats` | `seat`, `role`, `slot`, `sid`, `pid`, `since`, `ctx`, `model`, `effort`, `state`, `restarts`, `idle_since`, `note` | One per node name ever used. |
-| `tasks` | `id`, `parent`, `owner`, `title`, `spec`, `dod`, `chk`, `repo`, `base`, `class`, `model`, `effort`, `timeout_s`, `max_attempts`, `deps`, `status`, `attempts`, `runner`, `result`, `created`, `updated` | Streams have `parent` null. |
+| `tasks` | `id`, `parent`, `owner`, `title`, `spec`, `dod`, `chk`, `repo`, `base`, `class`, `model`, `effort`, `timeout_s`, `max_attempts`, `deps`, `status`, `attempts`, `runner`, `result`, `created`, `updated`, `kind`, `num`, `label`, `old`, `tests`, `eval` | One row per ticket of any kind. `id` is the store's own key and is never shown; `label` (`G-1`, `M-2`, `T-3`, `T-3.1`) is what people and nodes use, and `old` is the label a v0.0.1 stream had. `deps` holds keys. |
 | `runs` | `id`, `task`, `attempt`, `slot`, `model`, `effort`, `pid`, `status`, `started`, `ended`, `dir`, `wd`, `check_rc`, token counts, `cost`, `turns`, `note` | One per attempt. Status: `running`, `pass`, `fail`, `limit`, `error`, `lost`. |
 | `sessions` | `sid`, `seat`, `role`, `slot`, `model`, `effort`, `started`, `ended`, `path`, `bytes_done`, `last` | Every Claude session a node has had. |
 | `spend` | `sid`, `hour`, token counts, `turns` | Node tokens by hour. |
@@ -129,5 +129,5 @@ sqlite3 -readonly ~/.kfk/kfk.db \
 ## Messages between sessions
 
 Nodes are started with a settings file that allows inbound cross-session messages, and with `-n <seat>` so they can
-be addressed by name. cos sends `T7` to `o1`; `o1` answers `T7 done`. kfk itself sends nothing: if a message were
+be addressed by name. cos sends `M-7` to `o1`; `o1` answers `M-7 done`. kfk itself sends nothing: if a message were
 lost, the task state in the store would still be correct, and a restarted node is told to read it.

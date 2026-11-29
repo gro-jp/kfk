@@ -60,8 +60,9 @@ pub fn tok(n: i64) -> Markup {
     html! { span.num title=(format!("{n} weighted tokens")) { (ktok(n)) } }
 }
 
-pub fn task_link(id: i64) -> Markup {
-    html! { a.id href=(format!("/task/{id}")) { "T" (id) } }
+/// a ticket by its label (`G-1`, `M-2`, `T-3`, `T-3.1`), linked to its page
+pub fn task_link(label: &str) -> Markup {
+    html! { a.id href=(format!("/task/{label}")) { (label) } }
 }
 
 pub fn dash(s: &str) -> &str {

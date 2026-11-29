@@ -27,19 +27,26 @@ async fn every_page_renders_and_drills_down() {
     let app = App { kh: w.s.kh.clone(), probe: Arc::new(Fake::default()), local: true };
     let (st, home) = get(&app, "/").await;
     assert_eq!(st, StatusCode::OK);
-    for needle in ["<!DOCTYPE html>", "<html lang=\"en\">", "Skip to content", "aria-current=\"page\"", "hx-get=\"/part/overview\"", "Needs you", "accept the folder trust dialog", "needs owner: which region?", "stream in flight", "In flight", "Stuck", "Planned", "Queued", "a running child", "role=\"meter\"", "coordination share", "one@x"] {
+    for needle in ["<!DOCTYPE html>", "<html lang=\"en\">", "Skip to content", "aria-current=\"page\"", "hx-get=\"/part/overview\"", "Needs you", "accept the folder trust dialog", "needs owner: which region?", "milestone in flight", "In flight", "Stuck", "Planned", "Queued", "a running child", "role=\"meter\"", "coordination share", "one@x"] {
         assert!(home.contains(needle), "overview lacks {needle:?}");
     }
-    assert!(!home.contains("stream dropped")); // cancelled work is not on the board
+    assert!(!home.contains("milestone dropped")); // cancelled work is not on the board
     let (st, part) = get(&app, "/part/overview").await;
-    assert!(st == StatusCode::OK && !part.contains("<html") && part.contains("stream in flight"));
+    assert!(st == StatusCode::OK && !part.contains("<html") && part.contains("milestone in flight"));
 
-    let (st, t) = get(&app, &format!("/task/T{}", w.failed_kid)).await;
+    let (st, t) = get(&app, "/task/T-2").await;
     assert_eq!(st, StatusCode::OK);
-    for needle in ["a failed child", "the spec", "the dod", "check said no", "last words", "a note from o1", &format!("/run/{}", w.run), &format!("/task/{}", w.flight), &format!("/task/{}", w.kid), "Breadcrumb"] {
+    for needle in ["a failed child", "the spec", "the dod", "check said no", "last words", "a note from o1", &format!("/run/{}", w.run), "/task/M-1", "/task/T-1", "Breadcrumb", "the test cases", "what it is judged on"] {
         assert!(t.contains(needle), "task page lacks {needle:?}");
     }
-    assert!(get(&app, &format!("/part/task/{}", w.flight)).await.1.contains("a running child"));
+    assert!(get(&app, "/part/task/M-1").await.1.contains("a running child"));
+    // a ticket is found however its label is typed, and by the label it had before the levels
+    w.s.c.execute("update tasks set old='T-40' where label='M-1'", []).unwrap();
+    for path in ["/task/m1", "/task/T40", "/task/40"] {
+        assert!(get(&app, path).await.1.contains("<h1>M-1 milestone in flight</h1>"), "{path}");
+    }
+    assert!(get(&app, "/task/M-1").await.1.contains("(was T40)"));
+    assert!(get(&app, "/task/G-1").await.1.contains("<h1>G-1 the goal</h1>"));
 
     let (st, r) = get(&app, &format!("/run/{}", w.run)).await;
     assert_eq!(st, StatusCode::OK);
@@ -58,7 +65,7 @@ async fn every_page_renders_and_drills_down() {
         assert!(cos.contains(needle), "node page lacks {needle:?}");
     }
     let (_, o1) = get(&app, "/node/o1").await;
-    assert!(o1.contains("orchestrator") && o1.contains("stream queued"));
+    assert!(o1.contains("orchestrator") && o1.contains("milestone queued"));
     assert!(get(&app, "/node/o2").await.1.contains("The node is not up"));
     assert!(get(&app, "/part/node/o1").await.1.contains("Open work it owns"));
     let (st, se) = get(&app, "/session/sid-cos").await;
@@ -67,12 +74,12 @@ async fn every_page_renders_and_drills_down() {
     let (st, acc) = get(&app, "/accounts").await;
     assert!(st == StatusCode::OK && acc.contains("two@x") && acc.contains("97%") && acc.contains("limit") && acc.contains("1 agent"));
     let (st, h) = get(&app, "/history?days=7").await;
-    assert!(st == StatusCode::OK && h.contains("Events, newest first") && h.contains("Agent runs by class and model") && h.contains("Node spend") && h.contains("Streams touched"));
+    assert!(st == StatusCode::OK && h.contains("Events, newest first") && h.contains("Agent runs by class and model") && h.contains("Node spend") && h.contains("Milestones touched") && h.contains("href=\"/task/M-1\""));
     assert_eq!(get(&app, "/history?days=junk").await.0, StatusCode::OK);
     assert!(!h.contains("Event pages")); // one page: no pager
     assert_eq!(get(&app, "/history?page=junk").await.0, StatusCode::OK);
 
-    for (path, status) in [("/task/9999", 404), ("/task/abc", 404), ("/run/9999", 404), ("/node/o9", 404), ("/session/none", 404), ("/nothing", 404)] {
+    for (path, status) in [("/task/9999", 404), ("/task/abc", 404), ("/run/9999", 404), ("/run/abc", 404), ("/node/o9", 404), ("/session/none", 404), ("/nothing", 404)] {
         let (st, body) = get(&app, path).await;
         assert_eq!(st.as_u16(), status, "{path}");
         assert!(body.contains("Not found") && body.contains("Back to the overview"), "{path}");
@@ -88,7 +95,7 @@ async fn an_empty_home_explains_itself_and_a_broken_one_is_an_error_page() {
     let app = App { kh: s.kh.clone(), probe: Arc::new(Fake { up: false, ..Default::default() }), local: true };
     let (st, home) = get(&app, "/").await;
     assert_eq!(st, StatusCode::OK);
-    for needle in ["Nothing is waiting for you.", "No node has been started yet", "No agent is running.", "No stream yet. Give cos a goal."] {
+    for needle in ["Nothing is waiting for you.", "No node has been started yet", "No agent is running.", "No milestone yet. Give cos a goal."] {
         assert!(home.contains(needle), "{needle:?}");
     }
     assert!(get(&app, "/nodes").await.1.contains("No node has been started yet."));
@@ -103,8 +110,8 @@ async fn an_empty_home_explains_itself_and_a_broken_one_is_an_error_page() {
 async fn a_tab_is_named_kfk_and_then_its_page() {
     let w = world();
     let app = App { kh: w.s.kh.clone(), probe: Arc::new(Fake::default()), local: true };
-    let task = format!("kfk: T{} a failed child", w.failed_kid);
-    for (path, title) in [("/", "kfk: Overview"), ("/nodes", "kfk: Nodes"), ("/node/cos", "kfk: cos"), ("/accounts", "kfk: Accounts"), ("/history", "kfk: History"), (&*format!("/task/{}", w.failed_kid), &*task), ("/shell/o1", "kfk: o1 terminal"), ("/nope", "kfk: Not here")] {
+    let task = "kfk: T-2 a failed child".to_string();
+    for (path, title) in [("/", "kfk: Overview"), ("/nodes", "kfk: Nodes"), ("/node/cos", "kfk: cos"), ("/accounts", "kfk: Accounts"), ("/history", "kfk: History"), ("/task/T-2", &*task), ("/shell/o1", "kfk: o1 terminal"), ("/nope", "kfk: Not here")] {
         let body = get(&app, path).await.1;
         assert!(body.contains(&format!("<title>{title}</title>")), "{path}: {:?}", body.split("<title>").nth(1).and_then(|x| x.split("</title>").next()));
     }

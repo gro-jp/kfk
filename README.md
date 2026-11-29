@@ -3,10 +3,10 @@
 **kfk** (*kun fayakoon*, Arabic for "be, and it is") runs a small fleet of [Claude Code](https://claude.com/claude-code)
 sessions that delivers checked work instead of conversation.
 
-You talk to one session, the chief of staff (**cos**). It turns a goal into streams of work and starts an
-**orchestrator** for each stream only when one is needed. The orchestrator cuts the stream into micro-tasks, and kfk
-runs one short-lived **agent** per micro-task in its own git worktree. Every task carries a check command. A task is
-done when its check exits 0, and not before.
+You talk to one session, the chief of staff (**cos**). It records what you want as a **goal**, cuts the goal into
+**milestones**, and starts an **orchestrator** for a milestone only when one is needed. The orchestrator cuts the
+milestone into **tasks**, and kfk runs one short-lived **agent** per task in its own git worktree. Every task carries
+a check command. A task is done when its check exits 0, and not before.
 
 Underneath sits **diwan**, a layer with no LLM in it. It chooses which Claude account every session runs on, moves a
 session to another account before a usage limit, restarts what died and stops what is idle.
@@ -15,8 +15,8 @@ session to another account before a usage limit, restarts what died and stops wh
   you ── kfk attach ──▶ cos                 one long-lived session; plans, never implements
                          │  kfk orch start  (0 to 7, on demand)
                          ▼
-                    orchestrator            one per stream; cuts it into micro-tasks
-                         │  kfk exec <stream>
+                    orchestrator            one per milestone; cuts it into tasks
+                         │  kfk exec <milestone>
                          ▼
         agent   agent   agent   agent       one `claude -p` per attempt, own worktree, exits when done
           │       │       │       │
@@ -36,7 +36,7 @@ re-reading long contexts, status messages and hand-off notes. kfk is built on fo
    command itself after the agent exits.
 2. **Agents are short-lived.** One task, one fresh context, then exit. Nothing accumulates.
 3. **State lives in a store, not in chat.** Tasks, attempts, results and decisions are rows in SQLite. A message
-   between sessions is one line: `T7`.
+   between sessions is one line: `M-7`.
 4. **Everything that can be done without an LLM is.** Account choice, rotation, restarts, concurrency, retries and
    accounting are plain code.
 
@@ -86,7 +86,7 @@ Meanwhile:
 
 ```sh
 kfk status                      # nodes, queues, running agents
-kfk task ls                     # streams and micro-tasks
+kfk task ls                     # goals, milestones, tasks and sub tasks
 kfk report                      # what passed and what it cost
 open http://127.0.0.1:7878      # the same, in a browser, with every transcript
 kfk down                        # stop the fleet; tasks and history stay
@@ -143,7 +143,7 @@ accounts, but only on small streams so far. Known gaps:
 - **The web interface acts only through terminals.** Each node has a live terminal in the browser; there are no
   buttons for tasks or accounts yet. Those go through cos or the CLI.
 - **Nothing restarts kfk after a reboot.** Run `kfk up` again; cos resumes its conversation.
-- **Coordination is still the larger share of tokens on small tasks.** In the first pilots, eight micro-tasks all
+- **Coordination is still the larger share of tokens on small tasks.** In the first pilots, eight tasks all
   passed on the first attempt, at about 24k weighted tokens each for the agents, while cos and the orchestrators
   spent roughly three times that in total. Fixed coordination cost dominates tiny streams; measure your own with
   `kfk report`.

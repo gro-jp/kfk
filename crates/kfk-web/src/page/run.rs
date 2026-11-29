@@ -8,8 +8,8 @@ use maud::{html, Markup};
 pub fn run_page(v: &RunView) -> Markup {
     let r = &v.run;
     html! {
-        nav.crumbs aria-label="Breadcrumb" { a href="/" { "Overview" } " › " (task_link(r.task)) @if let Some(t) = &v.task { " " (t.title) } }
-        h1 { "Run " (r.id) " " span.muted { "attempt " (r.attempt) " of T" (r.task) } }
+        nav.crumbs aria-label="Breadcrumb" { a href="/" { "Overview" } @if let Some(t) = &v.task { " › " (task_link(&t.label)) " " (t.title) } }
+        h1 { "Run " (r.id) " " span.muted { "attempt " (r.attempt) @if let Some(t) = &v.task { " of " (t.label) } } }
         p.strip { (state_badge(&r.status)) " · " (r.model) "/" (r.effort) " · account " (account_label_short(r.slot)) " · " (dur(r.ended.unwrap_or_else(now) - r.started)) " · " (r.turns) " turns · " (tok(r.weighted())) " weighted" }
         dl.meta {
             dt { "Started" } dd { (clock(Some(r.started))) }

@@ -28,11 +28,11 @@ pub fn history_page(h: &History) -> Markup {
                 }
             }
         }
-        @if !r.streams.is_empty() {
-            section aria-labelledby="h-streams" { h2 #h-streams { "Streams touched in this period" }
+        @if !r.milestones.is_empty() {
+            section aria-labelledby="h-milestones" { h2 #h-milestones { "Milestones touched in this period" }
                 table {
-                    thead { tr { th scope="col" { "Stream" } th scope="col" { "Status" } th scope="col" { "Owner" } th scope="col" { "Tasks done" } th scope="col" { "Weighted" } th scope="col" { "Title" } } }
-                    tbody { @for s in &r.streams { tr { th scope="row" { (task_link(s.id)) } td { (state_badge(&s.status)) } td { (dash(&s.owner)) } td.num { (s.done) "/" (s.children) } td { (tok(s.weighted)) } td { a href=(format!("/task/{}", s.id)) { (s.title) } } } } }
+                    thead { tr { th scope="col" { "Milestone" } th scope="col" { "Status" } th scope="col" { "Owner" } th scope="col" { "Tasks done" } th scope="col" { "Weighted" } th scope="col" { "Title" } } }
+                    tbody { @for s in &r.milestones { tr { th scope="row" { (task_link(&s.label)) } td { (state_badge(&s.status)) } td { (dash(&s.owner)) } td.num { (s.done) "/" (s.children) } td { (tok(s.weighted)) } td { a href=(format!("/task/{}", s.label)) { (s.title) } } } } }
                 }
             }
         }
@@ -46,7 +46,7 @@ pub fn history_page(h: &History) -> Markup {
                 }
             }
             @if h.events.is_empty() { (empty("Nothing has happened yet.")) }
-            @else { ol.events { @for (ts, task, actor, kind, data) in &h.events { li { (clock(Some(*ts))) " " span.badge.st-off { (kind) } " " span.muted { (actor) } " " @if let Some(t) = task { (task_link(*t)) " " } (data) } } } }
+            @else { ol.events { @for (ts, task, actor, kind, data) in &h.events { li { (clock(Some(*ts))) " " span.badge.st-off { (kind) } " " span.muted { (actor) } " " @if let Some(t) = task { (task_link(t)) " " } (data) } } } }
         }
     }
 }

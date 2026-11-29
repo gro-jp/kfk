@@ -16,7 +16,7 @@ pub fn attempt(s: &Store, vault: &dyn Vault, t: &Task, rid: i64, slot: i64, mode
     s.run_place(rid, &rdir, &wd)?;
     let timeout = t.timeout_s.unwrap_or_else(|| s.cfgi("timeout_s")).max(1) as u64;
     let tok = vault.get(slot);
-    let env = clean_env(tok.as_deref(), &[("KFK_TASK", t.id.to_string()), ("KFK_SLOT", slot.to_string()), ("CLAUDE_CODE_AUTO_COMPACT_WINDOW", s.cfg("agent_compact"))]);
+    let env = clean_env(tok.as_deref(), &[("KFK_TASK", t.env_id().to_string()), ("KFK_SLOT", slot.to_string()), ("CLAUDE_CODE_AUTO_COMPACT_WINDOW", s.cfg("agent_compact"))]);
     let out = File::create(format!("{rdir}/stream.jsonl"))?;
     let mut p = Command::new(claude_bin())
         .args(["-p", "--model", model, "--effort", effort, "--output-format", "stream-json", "--verbose"])
@@ -50,7 +50,7 @@ pub fn attempt(s: &Store, vault: &dyn Vault, t: &Task, rid: i64, slot: i64, mode
         return Ok(Outcome::Limit);
     }
     let rc = check(s, t, &wd, &format!("{rdir}/check.log"))?;
-    let verdict = if rc == 0 { "check passed".to_string() } else { format!("check exit {rc}: kfk task show {}", t.id) };
+    let verdict = if rc == 0 { "check passed".to_string() } else { format!("check exit {rc}: kfk task show {}", t.label) };
     s.run_end(rid, if rc == 0 { "pass" } else { "fail" }, Some(rc), &format!("{note}{verdict}"))?;
     Ok(if rc == 0 { Outcome::Pass } else { Outcome::Fail })
 }

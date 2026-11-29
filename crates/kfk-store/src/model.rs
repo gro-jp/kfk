@@ -63,15 +63,28 @@ impl Spend {
     }
 }
 
+/// a ticket: a goal, a milestone, a task or a sub task. `id` is the store's own key and is never shown;
+/// people and nodes use `label`.
 #[derive(Debug, Clone, Default, serde::Serialize)]
 pub struct Task {
     pub id: i64,
+    /// goal | milestone | task | sub
+    pub kind: String,
+    /// its number within its kind; for a sub task, within its task
+    pub num: i64,
+    /// `G-1`, `M-2`, `T-3`, `T-3.1`
+    pub label: String,
+    /// the label it had before tickets had levels (`T-47`); empty when it never changed
+    pub old: String,
     pub parent: Option<i64>,
     pub owner: String,
     pub title: String,
     pub spec: String,
     pub dod: String,
     pub chk: String,
+    /// test cases and evaluation criteria, in words; both optional
+    pub tests: String,
+    pub eval: String,
     pub repo: String,
     pub base: String,
     pub class: String,
@@ -120,8 +133,8 @@ pub struct TaskFilter {
     pub owner: Option<String>,
     pub parent: Option<i64>,
     pub status: Option<String>,
+    pub kind: Option<String>,
     pub open: bool,
-    pub streams: bool,
     pub limit: i64,
 }
 
@@ -131,6 +144,18 @@ impl Task {
     }
     pub fn dep_ids(&self) -> Vec<i64> {
         self.deps.split(',').filter_map(|d| d.trim().parse().ok()).collect()
+    }
+    /// the label without its dash: the name of the ticket's branch, worktree and log files (`T141`, `T7.2`)
+    pub fn slug(&self) -> String {
+        self.label.replace('-', "")
+    }
+    /// what `KFK_TASK` holds: for a task or sub task its number alone, so that `T$KFK_TASK` is its branch name
+    pub fn env_id(&self) -> &str {
+        self.label.strip_prefix("T-").unwrap_or(&self.label)
+    }
+    /// goal, milestone, task, sub task
+    pub fn kind_name(&self) -> &'static str {
+        crate::ticket::kind_name(&self.kind)
     }
 }
 

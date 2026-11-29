@@ -4,8 +4,8 @@
 
 | | How many | Lives | Does | Never does |
 | --- | --- | --- | --- | --- |
-| **cos** (chief of staff) | 1 | As long as the fleet is up; its conversation is resumed across restarts | Talks to you. Turns goals into streams. Starts orchestrators. Reports results. | Implement. Launch agents. |
-| **orchestrator** (`o1`..`o7`) | 0 to 7, started on demand | While it owns open work; stopped after 30 idle minutes | Cuts one stream into micro-tasks, runs them with `kfk exec`, integrates the result. | Implement micro-tasks itself. Talk to you. |
+| **cos** (chief of staff) | 1 | As long as the fleet is up; its conversation is resumed across restarts | Talks to you. Writes goals and cuts them into milestones. Starts orchestrators. Reports results. | Implement. Launch agents. |
+| **orchestrator** (`o1`..`o7`) | 0 to 7, started on demand | While it owns open work; stopped after 30 idle minutes | Cuts one milestone into tasks, runs them with `kfk exec`, integrates the result. | Implement tasks itself. Talk to you. |
 | **agent** | Up to 8 at once | One attempt at one task: seconds to minutes | Exactly the task in its prompt, then exits. | Ask, report, or remember. |
 
 cos and orchestrators are **nodes**: interactive Claude Code sessions in tmux windows. Agents are headless
@@ -14,16 +14,27 @@ cos and orchestrators are **nodes**: interactive Claude Code sessions in tmux wi
 Their instructions are three short files in [`roles/`](../roles): `cos.md`, `orch.md` and `agent.md`. They are
 compiled into the binary; edit them and rebuild to change how the fleet behaves.
 
-## Streams and tasks
+## Goals, milestones, tasks and sub tasks
 
-Everything kfk does is a **task**, identified as `T<id>`.
+Everything kfk does is a **ticket**. There are four kinds, one under the other, and each is named by its label:
 
-- A **stream** is a task with no parent. It is one deliverable: a feature, a fix, a pull request. An orchestrator
-  owns it.
-- A **micro-task** is a child of a stream. It is one independently verifiable change, sized for 5 to 20 minutes of
-  agent time.
+| Kind | Label | What it is | Written by |
+| --- | --- | --- | --- |
+| **goal** | `G-1` | What you want: "a website", "the release". | cos |
+| **milestone** | `M-2` | One deliverable on the way: a feature, a fix, a pull request. An orchestrator owns it. | cos |
+| **task** | `T-3` | One independently verifiable change, sized for 5 to 20 minutes of agent time. | the orchestrator |
+| **sub task** | `T-3.1` | A part of a task that proved too large for one agent. | the orchestrator |
 
-A task has:
+A goal holds milestones, a milestone holds tasks, a task holds sub tasks. Numbers count up within a kind (`G-1`,
+`G-2`; `M-1`, `M-2`; `T-1`, `T-2`), and a sub task is numbered within its task (`T-2.1`, `T-2.2`). A milestone or a
+task may also stand on its own, with nothing above it.
+
+Agents run tasks and sub tasks that hold nothing. A ticket that holds others is never given to an agent: whoever
+owns it closes it with `kfk task done` once what it holds is done, and kfk runs its own check first.
+
+A label is accepted however it is typed: `T-3`, `T3`, `t3` and `3` are the same task.
+
+A ticket has:
 
 | Field | Meaning |
 | --- | --- |
@@ -31,9 +42,10 @@ A task has:
 | `spec` | What to do and why, with the files, interfaces and constraints an agent with no memory needs. |
 | `dod` | "Done when": the observable end state. |
 | `check` | A shell command. Exit status 0 means done. |
+| `tests`, `eval` | Optional: test cases in words, and what the result is judged on. The agent is given both. The check still decides. |
 | `class` | `mech`, `impl`, `hard` or `deep`: how difficult it is. Decides the model. |
 | `repo`, `base` | The git repository, and the branch or commit work starts from. |
-| `deps` | Tasks that must be done first. |
+| `deps` | Tickets that must be done first. What a milestone waits for, every task under it waits for. |
 | `owner` | The orchestrator that owns it. |
 
 A task without a spec, a definition of done **and** a check cannot be run. That rule is enforced by the store, not
@@ -47,12 +59,20 @@ todo ──▶ running ──▶ done
             ├──▶ failed     the check still fails after every attempt
             └──▶ blocked    kfk could not run it (no account with headroom, no binary), or someone marked
                             it as waiting on something outside kfk
-cancelled                   dropped; its open children are cancelled with it
+cancelled                   dropped; everything still open beneath it is cancelled with it
 ```
 
-The web view groups streams into lanes derived from these: **Needs you** (blocked with a result that starts
-`needs owner:`), **Stuck** (failed or blocked), **In flight**, **Queued**, **Planned** (not yet cut into
-micro-tasks) and **Done**.
+The web view groups tickets into lanes derived from these: **Needs you** (blocked with a result that starts
+`needs owner:`), **Stuck** (failed or blocked), **In flight**, **Queued**, **Planned** (a goal or milestone not yet
+cut into tasks) and **Done**. A ticket that holds others takes the most urgent lane found beneath it.
+
+### Tickets from v0.0.1
+
+v0.0.1 had two levels, both written `T<id>`: a stream and its tasks. The first time a later kfk opens such a data
+home, each stream becomes a milestone (`M-1`, `M-2`, ... in the order they were made) with no goal above it, and
+each of its tasks keeps its number (`T141` is `T-141`, so its branch `kfk/T141` and its worktree keep their names).
+A stream is still found by its old label, and its page says what it was called. Put a milestone under a goal with
+`kfk task set M-3 parent=G-1`.
 
 ## The check
 
@@ -86,13 +106,14 @@ while and repeats the attempt on another.
 
 ## Worktrees
 
-For a task in a git repository, kfk creates a worktree at `<data home>/wt/T<id>` on a new branch `kfk/T<id>`, cut
+For a task in a git repository, kfk creates a worktree at `<data home>/wt/T<n>` on a new branch `kfk/T<n>` (for a
+sub task, `T<n>.<m>`), cut
 from the task's `base` (default: the repository's `HEAD`). Agents commit there. Parallel agents never share a
 working directory. The orchestrator integrates the task branches the way the stream's spec says: merge, rebase,
 pull request.
 
 A task whose `repo` is a plain directory runs in that directory. A task with no repo runs in
-`<data home>/work/T<id>`.
+`<data home>/work/T<n>`.
 
 ## Accounts, slots and seats
 
@@ -124,8 +145,8 @@ Sessions talk through Claude Code's own cross-session messages, and the protocol
 
 | From | To | Message |
 | --- | --- | --- |
-| cos | orchestrator | `T7` |
-| orchestrator | cos | `T7 done`, `T7 failed: <why>` or `T7 ask: <question>` |
+| cos | orchestrator | `M-7` |
+| orchestrator | cos | `M-7 done`, `M-7 failed: <why>` or `M-7 ask: <question>` |
 
 Everything else is in the store, where it costs nothing to keep and nothing to re-read.
 

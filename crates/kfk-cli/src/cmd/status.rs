@@ -7,8 +7,10 @@ use kfk_util::{ago, alive, ktok, now, table, weighted};
 pub fn status(c: &Ctx, json: bool) -> Result<i32> {
     c.s.reconcile(&alive)?;
     let (seats, running) = (c.s.seats()?, c.s.running()?);
+    let label = |id: i64| c.s.task(id).map(|t| t.label).unwrap_or_default();
     if json {
-        let blocked = c.s.tasks(&kfk_store::TaskFilter { status: Some("blocked".into()), limit: 200, ..Default::default() })?;
+        let blocked = c.s.tasks(&kfk_store::TaskFilter { status: Some("blocked".into()), limit: 200, ..Default::default() })?.iter().map(|t| super::task::json(c, t)).collect::<Result<Vec<_>>>()?;
+        let running = running.iter().map(|r| super::task::run_json(c, r)).collect::<Result<Vec<_>>>()?;
         println!("{}", serde_json::json!({"fleet_up": kfk_diwan::session_up(&c.s), "diwan": kfk_diwan::diwan_pid(&c.s.kh), "seats": seats, "running": running, "blocked": blocked}));
         return Ok(0);
     }
@@ -27,11 +29,11 @@ pub fn status(c: &Ctx, json: bool) -> Result<i32> {
     println!("\nagents running: {} of {}", running.len(), c.s.cfgi("max_agents"));
     for r in &running {
         let title: String = c.s.task(r.task).map(|t| t.title).unwrap_or_default().chars().take(60).collect();
-        println!("  T{} run {} | {}/{} slot {} | {} | {title}", r.task, r.id, r.model, r.effort, slot_name(Some(r.slot)), ago(Some(r.started), now()));
+        println!("  {} run {} | {}/{} slot {} | {} | {title}", label(r.task), r.id, r.model, r.effort, slot_name(Some(r.slot)), ago(Some(r.started), now()));
     }
     let need: Vec<_> = c.s.tasks(&kfk_store::TaskFilter { status: Some("blocked".into()), limit: 20, ..Default::default() })?;
     for t in &need {
-        println!("blocked T{} ({}): {}", t.id, if t.owner.is_empty() { "-" } else { &t.owner }, t.result);
+        println!("blocked {} ({}): {}", t.label, if t.owner.is_empty() { "-" } else { &t.owner }, t.result);
     }
     let day = c.s.runs_since(now() - 86400.0)?;
     let nodes: i64 = c.s.spend_since(now() - 86400.0)?.iter().map(|x| x.weighted()).sum();

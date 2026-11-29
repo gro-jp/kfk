@@ -1,7 +1,8 @@
 # Commands
 
-`kfk -h` lists every command; `kfk <command> -h` shows its flags; `kfk --version` prints the version. Task ids
-are accepted as `7` or `T7`.
+`kfk -h` lists every command; `kfk <command> -h` shows its flags; `kfk --version` prints the version. A ticket is
+named by its label: a goal `G-1`, a milestone `M-2`, a task `T-3`, a sub task `T-3.1`. A label is accepted however
+it is typed (`T-3`, `T3`, `3`).
 
 Output is plain text in aligned columns, made to be piped. Commands that list things have `--json` where a script
 would want it. A closed pipe (`kfk task ls | head -3`) ends kfk quietly.
@@ -10,7 +11,7 @@ would want it. A closed pipe (`kfk task ls | head -3`) ends kfk quietly.
 
 | Status | Meaning |
 | --- | --- |
-| 0 | Success. For `run`, `wait`, `exec`: the task or stream is done. |
+| 0 | Success. For `run`, `wait`, `exec`: the task, or everything under the ticket, is done. |
 | 1 | An error, printed as `kfk: <what and what to do>`. For `check`: at least one account is not ok. |
 | 2 | Bad command line. |
 | 3 | The work settled but is not done: a task failed or is blocked, or `task done` was refused by the check. |
@@ -23,7 +24,7 @@ would want it. A closed pipe (`kfk task ls | head -3`) ends kfk quietly.
 | `kfk down [--force]` | Stops diwan and every node. Refuses while agents are running unless `--force`; agents then finish on their own. Tasks, accounts and history are untouched. The web view keeps running. |
 | `kfk attach` | Opens the tmux session on cos. Detach with `Ctrl-b d`. Other nodes are other windows: `Ctrl-b n`. |
 | `kfk status [--json]` | Fleet state, each node with its account, usage, context and queue, running agents, blocked tasks, the last 24 hours. |
-| `kfk report [--days <n>]` | Tasks passed, weighted tokens for agents and for nodes, tokens per passed task, coordination share, per-node spend, pass rate by class and model, streams. Default 1 day. |
+| `kfk report [--days <n>]` | Tasks passed, weighted tokens for agents and for nodes, tokens per passed task, coordination share, per-node spend, pass rate by class and model, milestones. Default 1 day. |
 
 ## Orchestrators
 
@@ -38,30 +39,35 @@ would want it. A closed pipe (`kfk task ls | head -3`) ends kfk quietly.
 | Command | Does |
 | --- | --- |
 | `kfk task` | Open tasks. |
-| `kfk task add "<title>" [flags]` | Adds a stream or a micro-task; prints `T<id>`. Flags below. |
-| `kfk task ls [--owner <o>] [--parent <id>] [--status <s>] [--open] [--streams] [--limit <n>] [--json]` | Lists tasks, oldest first, the newest `--limit` (60). |
-| `kfk task show <id> [--json]` | The task, its children by status, every attempt, the tail of the last failing check and of the agent's last words, and its notes. |
-| `kfk task set <id> key=value ...` | Changes fields: `title spec dod check repo base class model effort timeout max_attempts owner deps`. A value may be `@file`. |
-| `kfk task note <id> "<text>"` | Records a decision or a fact on the task. |
-| `kfk task done <id> [--result "<text>"] [--force]` | Runs the task's check; marks it done only on exit 0. Refuses while children are open unless `--force`. |
+| `kfk task add "<title>" [flags]` | Adds a ticket and prints its label (`G-1`, `M-2`, `T-3`, `T-3.1`). Flags below. |
+| `kfk task ls [--owner <o>] [--parent <id>] [--kind <k>] [--status <s>] [--open] [--limit <n>] [--json]` | Lists tickets, oldest first, the newest `--limit` (60). `--kind` is `goal`, `milestone`, `task` or `sub`. |
+| `kfk task show <id> [--json]` | The ticket, what it holds by status, every attempt, the tail of the last failing check and of the agent's last words, and its notes. |
+| `kfk task set <id> key=value ...` | Changes fields: `title spec dod tests eval check repo base class model effort timeout max_attempts owner deps parent`. A value may be `@file`. `deps` takes labels (`deps=T-3,T-4`). `parent` moves a milestone under a goal, or a task under a milestone. |
+| `kfk task note <id> "<text>"` | Records a decision or a fact on the ticket. |
+| `kfk task done <id> [--result "<text>"] [--force]` | Runs the ticket's check; marks it done only on exit 0. Refuses while anything beneath it is open unless `--force`. |
 | `kfk task fail <id> [--result "<why>"]` | Marks it failed. |
 | `kfk task block <id> [--result "<why>"]` | Waiting on something outside kfk. A result that starts `needs owner:` puts it under "Needs you". |
-| `kfk task cancel <id> [--result "<why>"]` | Drops it and its open children. |
+| `kfk task cancel <id> [--result "<why>"]` | Drops it and everything still open beneath it. |
 | `kfk task reopen <id>` | Back to `todo`, attempts reset. |
+
+In `--json` output, `id`, `parent` and `deps` are labels, so they can be passed straight back to any command.
 
 `kfk task add` flags:
 
 | Flag | Meaning |
 | --- | --- |
-| `--parent <id>` | The stream this micro-task belongs to. Without it the task is a stream. |
+| `--parent <id>` | The ticket it goes under. Its kind follows: under a goal it is a milestone, under a milestone a task, under a task a sub task. |
+| `--kind goal\|milestone\|task\|sub` | Says the kind outright. Needed for a goal. A ticket added on its own is a task, or a milestone when it has an `--owner`. |
 | `--owner <seat>` | The orchestrator that owns it. Default: the parent's owner, else the calling node. |
 | `--spec <text \| - \| @file>` | What and why. |
 | `--dod <text \| - \| @file>` | The observable end state. |
 | `--check '<command>'` | Exit status 0 means done. |
+| `--tests <text \| - \| @file>` | Optional: test cases, in words. Given to the agent. |
+| `--eval <text \| - \| @file>` | Optional: what the result is judged on. Given to the agent. |
 | `--class mech\|impl\|hard\|deep` | Default `impl`. |
 | `--repo <path>` | Default: the parent's repository, else the project directory. |
 | `--base <ref>` | Where the task's branch starts. Default: the repository's `HEAD`. |
-| `--dep <id>` | A task that must be done first. Repeatable. |
+| `--dep <id>` | A ticket that must be done first. Repeatable. It cannot be the ticket itself, one above it or one beneath it. |
 | `--model <m>`, `--effort <e>` | Pin them instead of using the class ladder. |
 | `--timeout <seconds>` | Per attempt. Default `timeout_s`. |
 | `--max-attempts <n>` | Default `max_attempts`. |
@@ -70,8 +76,8 @@ would want it. A closed pipe (`kfk task ls | head -3`) ends kfk quietly.
 
 | Command | Does |
 | --- | --- |
-| `kfk run <id> [--detach]` | Runs one task until it settles: an agent per attempt, the check after each, escalation on failure. |
-| `kfk exec <id> [--jobs <n>] [--detach]` | Runs every `todo` child of a stream in dependency order, in parallel, and prints one summary. Refuses if a child lacks a spec, a definition of done or a check. |
+| `kfk run <id> [--detach]` | Runs one task or sub task until it settles: an agent per attempt, the check after each, escalation on failure. Refuses a goal, a milestone and a task that holds sub tasks. |
+| `kfk exec <id> [--jobs <n>] [--detach]` | Runs every `todo` task and sub task under a ticket (a goal, a milestone or a task with sub tasks) in dependency order, in parallel, and prints one summary. A task waits for its own dependencies and for those of every ticket above it. Refuses if one lacks a spec, a definition of done or a check. |
 | `kfk wait <id>` | Blocks until a task settles, then prints its attempts and outcome. |
 
 ## Accounts and seats
@@ -109,17 +115,17 @@ would want it. A closed pipe (`kfk task ls | head -3`) ends kfk quietly.
 
 ```sh
 # what is waiting on me?
-kfk status --json | jq -r '.blocked[] | "T\(.id) \(.result)"'
+kfk status --json | jq -r '.blocked[] | "\(.id) \(.result)"'
 
 # every task that needed more than one attempt this week
-kfk task ls --limit 500 --json | jq -r '.[] | select(.attempts > 1) | "T\(.id) \(.class) \(.attempts) \(.title)"'
+kfk task ls --limit 500 --json | jq -r '.[] | select(.attempts > 1) | "\(.id) \(.class) \(.attempts) \(.title)"'
 
-# run a stream and get notified
-kfk exec 12; osascript -e 'display notification "stream 12 settled" with title "kfk"'
+# run a milestone and get notified
+kfk exec M-12; osascript -e 'display notification "M-12 settled" with title "kfk"'
 
 # follow one agent while it works
 tail -f ~/.kfk/runs/<run id>/stream.jsonl | jq -r 'select(.type=="assistant") | .message.content[]? | .text // .name'
 
-# the cost of one stream
-kfk task ls --parent 12 --json | jq '[.[].id]'      # then: kfk task show <id> for each
+# the cost of one milestone
+kfk task ls --parent M-12 --json | jq '[.[].id]'    # then: kfk task show <id> for each
 ```
