@@ -8,12 +8,12 @@ PGBIN=${KFK_PG_BIN:-$(dirname "$(command -v initdb 2>/dev/null)" 2>/dev/null)}; 
 export KFK_HOME=$T/h KFK_TOKEN_FILE=$T/tok.json KFK_CLAUDE=$(cd "$(dirname "$0")" && pwd)/fake-claude KFK_TMUX_SOCKET=kfk-e2e-$$
 fails=0
 ok() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fails=$((fails+1)); fi; }
-cleanup() { $K web stop >/dev/null 2>&1; $K logs stop >/dev/null 2>&1; $K mizan stop >/dev/null 2>&1; tmux -L "$KFK_TMUX_SOCKET" kill-server 2>/dev/null; [ "${KEEP:-}" ] || rm -rf "$T"; }
+cleanup() { $K web stop >/dev/null 2>&1; $K logs stop >/dev/null 2>&1; $K diwan stop >/dev/null 2>&1; tmux -L "$KFK_TMUX_SOCKET" kill-server 2>/dev/null; [ "${KEEP:-}" ] || rm -rf "$T"; }
 trap cleanup EXIT
 cd "$T/repo" && git init -q && git -c user.email=t@t -c user.name=t commit -q --allow-empty -m init
 
 echo '{"0":"tok-a","1":"tok-b"}' > "$KFK_TOKEN_FILE"
-sqlite3 "$KFK_HOME/kfk.db" 'select 1' >/dev/null 2>&1; $K config mizan_every 1 >/dev/null
+sqlite3 "$KFK_HOME/kfk.db" 'select 1' >/dev/null 2>&1; $K config diwan_every 1 >/dev/null
 [ "$PGBIN" ] && $K config pg_bin "$PGBIN" >/dev/null
 PORT=$((20000 + $$ % 20000)); $K config web_addr 127.0.0.1:$PORT >/dev/null
 sqlite3 "$KFK_HOME/kfk.db" "insert into accounts(slot,label,minted) values(0,'a@x','2026-11-22'),(1,'b@x','2026-11-22')"
@@ -21,7 +21,7 @@ ok "accounts lists both slots" '[ "$($K accounts | grep -c "@x")" = 2 ]'
 ok "--version prints the release number" '$K --version | grep -qE "^kfk [0-9]\.[0-9]{1,2}\.[0-9]{1,2}$"'
 
 $K up --dir "$T/repo" >/dev/null
-ok "up starts cos and mizan" '$K status | grep -qE "^cos +up" && $K mizan | grep -q running'
+ok "up starts cos and diwan" '$K status | grep -qE "^cos +up" && $K diwan | grep -q running'
 O=$($K orch start --model sonnet --effort medium)
 ok "orch start names o1" '[ "$O" = o1 ]'
 sleep 1
@@ -42,17 +42,17 @@ ok "worktree branch exists" 'git -C "$T/repo" rev-parse -q --verify kfk/T2 >/dev
 ok "task done runs the check" '$K task done 1 --result "branch x" | grep -q "check passed"'
 ok "report counts three runs" '$K report | grep -q "tasks passed: 2 (1 on the first attempt) of 3 agent runs"'
 
-# rotation: o1's account reaches its limit -> mizan moves it to another account, session kept
+# rotation: o1's account reaches its limit -> diwan moves it to another account, session kept
 S=$(sqlite3 "$KFK_HOME/kfk.db" "select slot from seats where seat='o1'"); SID=$(sqlite3 "$KFK_HOME/kfk.db" "select sid from seats where seat='o1'")
 sqlite3 "$KFK_HOME/kfk.db" "update accounts set windows='{\"seven_day\":{\"util\":99.0,\"reset\":1999999999,\"status\":null}}' where slot=$S; insert into accounts(slot,label) values(2,'c@x')"
 echo '{"0":"tok-a","1":"tok-b","2":"tok-c"}' > "$KFK_TOKEN_FILE"
 $K task add "keep o1 busy" --owner o1 >/dev/null; sleep 4
-ok "mizan rotated o1 to another account" '[ "$(sqlite3 "$KFK_HOME/kfk.db" "select slot from seats where seat=\"o1\"")" != "$S" ] && $K mizan | grep -q rotate'
+ok "diwan rotated o1 to another account" '[ "$(sqlite3 "$KFK_HOME/kfk.db" "select slot from seats where seat=\"o1\"")" != "$S" ] && $K diwan | grep -q rotate'
 ok "rotation kept the session id" 'tmux -L $KFK_TMUX_SOCKET capture-pane -p -J -t "=kfk:=o1" | tr -d "\n" | grep -q -- "--resume $SID"'
 
 # a dead node is restarted; an idle orchestrator is stopped
 kill "$(sqlite3 "$KFK_HOME/kfk.db" "select pid from seats where seat='cos'")"; sleep 24
-ok "mizan restarted cos" '$K status | grep -qE "^cos +up" && $K mizan | grep -q "node-start cos"'
+ok "diwan restarted cos" '$K status | grep -qE "^cos +up" && $K diwan | grep -q "node-start cos"'
 $K task cancel 5 >/dev/null; $K config orch_idle_s 2 >/dev/null; sleep 6
 ok "idle orchestrator stopped" '$K status | grep -qE "^o1 +stopped"'
 
@@ -66,7 +66,7 @@ printf '"x"}\n' >> "$T/claude/p/sess-1.jsonl"
 ok "logs sync is incremental" '$K logs sync | grep -q "archived 1 new lines .* from 1 of"'
 ok "an archived file reads back after it is gone from disk" 'rm "$T/claude/p/sess-1.jsonl" && $K logs cat "$T/claude/p/sess-1.jsonl" | grep -q "\"partial\": *\"x\"" && ! $K logs cat /no/such/file 2>/dev/null'
 else echo "skip the log archive checks: no PostgreSQL (set KFK_PG_BIN)"; fi
-$K mizan once >/dev/null; $K status >/dev/null; $K status --json >/dev/null; $K report >/dev/null; $K seat ls >/dev/null; $K task ls >/dev/null; $K config >/dev/null
+$K diwan once >/dev/null; $K status >/dev/null; $K status --json >/dev/null; $K report >/dev/null; $K seat ls >/dev/null; $K task ls >/dev/null; $K config >/dev/null
 ok "web starts and serves the overview" '$K web start | grep -qE "web (started|already running)" && sleep 1 && curl -sf http://127.0.0.1:$PORT/ | grep -q "stream one" && curl -sf http://127.0.0.1:$PORT/node/cos | grep -q "data-term=\"cos\""'
 ok "a web terminal types into the node, both ways" '[ "$("$(dirname "$KFK_CLAUDE")/ws-type" $PORT cos "cos.settings.json" typed-in-the-web)" = typed ] && tmux -L $KFK_TMUX_SOCKET capture-pane -p -t "=kfk:=cos" | grep -q typed-in-the-web'
 ok "the terminal leaves the fleet as it found it" 'sleep 1; [ "$(tmux -L $KFK_TMUX_SOCKET list-sessions -F "#{session_name}" | grep -c .)" = 1 ] && $K status | grep -qE "^cos +up" && [ "$(tmux -L $KFK_TMUX_SOCKET show-options -t "=kfk" -v mouse 2>/dev/null)" != on ]'

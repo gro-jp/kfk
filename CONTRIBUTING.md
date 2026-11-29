@@ -31,7 +31,7 @@ What a good change looks like:
 
 Please do not:
 
-- add an LLM call to mizan, or to anything that can be a rule;
+- add an LLM call to diwan, or to anything that can be a rule;
 - add a background service, a network listener or a dependency without discussing it first;
 - make kfk answer a permission, trust or sign-in dialog on the user's behalf;
 - put tokens in files, logs, argument lists or the database.

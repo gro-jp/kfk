@@ -58,5 +58,5 @@ echo "data home: $home   (recorded in $pointer; \$KFK_HOME overrides it)"
 case ":$PATH:" in *":$prefix/bin:"*) ;; *) echo "note: $prefix/bin is not on your PATH" ;; esac
 echo
 echo "next:  kfk auth 0            # optional: add accounts to the pool (repeat for 1, 2, ...)"
-echo "       kfk up --dir <repo>   # start cos, mizan and the web view"
+echo "       kfk up --dir <repo>   # start cos, diwan and the web view"
 echo "       kfk attach            # talk to cos"

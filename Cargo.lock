@@ -674,9 +674,9 @@ version = "0.0.1"
 dependencies = [
  "anyhow",
  "clap",
+ "kfk-diwan",
  "kfk-engine",
  "kfk-logs",
- "kfk-mizan",
  "kfk-report",
  "kfk-store",
  "kfk-token",
@@ -685,6 +685,24 @@ dependencies = [
  "kfk-web",
  "libc",
  "serde_json",
+]
+
+[[package]]
+name = "kfk-diwan"
+version = "0.0.1"
+dependencies = [
+ "anyhow",
+ "kfk-engine",
+ "kfk-logs",
+ "kfk-roles",
+ "kfk-spend",
+ "kfk-store",
+ "kfk-token",
+ "kfk-usage",
+ "kfk-util",
+ "libc",
+ "serde_json",
+ "uuid",
 ]
 
 [[package]]
@@ -712,24 +730,6 @@ dependencies = [
  "kfk-util",
  "postgres",
  "serde_json",
-]
-
-[[package]]
-name = "kfk-mizan"
-version = "0.0.1"
-dependencies = [
- "anyhow",
- "kfk-engine",
- "kfk-logs",
- "kfk-roles",
- "kfk-spend",
- "kfk-store",
- "kfk-token",
- "kfk-usage",
- "kfk-util",
- "libc",
- "serde_json",
- "uuid",
 ]
 
 [[package]]
@@ -827,9 +827,9 @@ dependencies = [
  "anyhow",
  "axum",
  "http-body-util",
+ "kfk-diwan",
  "kfk-engine",
  "kfk-logs",
- "kfk-mizan",
  "kfk-report",
  "kfk-store",
  "kfk-term",

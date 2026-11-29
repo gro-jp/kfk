@@ -115,7 +115,7 @@ account.
 - **Every account is full.** By default the task becomes `blocked` with the earliest reset time. Set
   `kfk config capacity_wait_s 14400` and the runner instead waits up to that many seconds for a window to reset,
   which is what you want for runs that last days.
-- **A node's account passes 95%.** mizan moves the node to another account and restarts it with
+- **A node's account passes 95%.** diwan moves the node to another account and restarts it with
   `claude --resume`, so its conversation continues. At most three such restarts per node per hour.
 
 ## Managing

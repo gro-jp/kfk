@@ -1,21 +1,21 @@
-# mizan
+# diwan
 
-mizan (Arabic: the balance) is kfk's base layer. It contains no LLM and makes no model calls. Everything it does is
-a rule you can read in [`crates/kfk-mizan`](../crates/kfk-mizan).
+diwan (Arabic: the register, and the office that keeps it) is kfk's base layer. It contains no LLM and makes no
+model calls. Everything it does is a rule you can read in [`crates/kfk-diwan`](../crates/kfk-diwan).
 
 It has two parts:
 
 - **library code** that every `kfk` command uses to start, stop and move nodes;
-- **a background process** that runs one *round* every `mizan_every` seconds (default 30).
+- **a background process** that runs one *round* every `diwan_every` seconds (default 30).
 
 ```sh
-kfk mizan           # is it running, and what it did recently
-kfk mizan start
-kfk mizan stop
-kfk mizan once      # run one round now, in the foreground, and print what it did
+kfk diwan           # is it running, and what it did recently
+kfk diwan start
+kfk diwan stop
+kfk diwan once      # run one round now, in the foreground, and print what it did
 ```
 
-`kfk up` starts it and `kfk down` stops it. Its log is `<data home>/log/mizan.log`.
+`kfk up` starts it and `kfk down` stops it. Its log is `<data home>/log/diwan.log`.
 
 ## What a round does
 
@@ -28,7 +28,7 @@ kfk mizan once      # run one round now, in the foreground, and print what it di
    | --- | --- |
    | The process or the tmux window is gone | Starts the node again with `claude --resume <session>`, so the conversation continues. No more than 3 restarts per node per hour; the third starts a fresh session in case the old one is what keeps failing. A node gets 20 seconds to come up before it can be judged dead. |
    | An orchestrator has owned no open task for `orch_idle_s` (30 minutes) | Stops it. cos starts a new one when work arrives. |
-   | The pane shows a dialog only the owner can answer (folder trust, first use of bypass-permissions mode, a sign-in prompt) | Records a note on the node. `kfk status` and the web view show it under "Needs you". mizan never answers such a dialog. |
+   | The pane shows a dialog only the owner can answer (folder trust, first use of bypass-permissions mode, a sign-in prompt) | Records a note on the node. `kfk status` and the web view show it under "Needs you". diwan never answers such a dialog. |
    | The node's account is at or above `node_max_util` (95%) of a usage window, or the pane shows a limit message | Picks another account that is at least 15 points under that limit, and restarts the node on it with its session kept. Recorded as a `rotate` event. |
 
 3. **Account for node spend.** For every open node session it reads the lines its transcript gained since last
@@ -74,7 +74,7 @@ kfk orch start --model sonnet --effort high
 ```
 
 kfk takes the lowest free name (`o1`..`o7`), gives it a fresh session and an account, starts it, and prints the
-name. The limit is `max_orchestrators` (7). An orchestrator that finishes its work is stopped by mizan after the
+name. The limit is `max_orchestrators` (7). An orchestrator that finishes its work is stopped by diwan after the
 idle time, or by hand:
 
 ```sh
@@ -82,7 +82,7 @@ kfk orch ls
 kfk orch stop o2      # refused while it still owns open tasks
 ```
 
-## What mizan does not do
+## What diwan does not do
 
 - It does not decide what to work on, cut streams, or judge results. Those belong to cos, the orchestrators and
   the checks.

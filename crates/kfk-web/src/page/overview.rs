@@ -17,7 +17,7 @@ pub fn overview_part(o: &Overview) -> Markup {
     html! {
         p.strip {
             "Fleet " (state_badge(if o.fleet_up { "up" } else { "down" }))
-            " · mizan " (state_badge(if o.mizan { "on" } else { "off" }))
+            " · diwan " (state_badge(if o.diwan { "on" } else { "off" }))
             " · agents " span.num { (o.agents.len()) " of " (o.max_agents) }
             " · project " code { (dash(&o.project)) }
         }

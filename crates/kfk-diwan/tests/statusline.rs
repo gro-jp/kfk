@@ -1,4 +1,4 @@
-use kfk_mizan::statusline;
+use kfk_diwan::statusline;
 
 #[test]
 fn statusline_reads_windows_and_context() {

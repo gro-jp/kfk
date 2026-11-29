@@ -19,8 +19,8 @@ would want it. A closed pipe (`kfk task ls | head -3`) ends kfk quietly.
 
 | Command | Does |
 | --- | --- |
-| `kfk up [--dir <repo>] [--fresh]` | Starts cos, mizan and the web view. `--dir` sets the project directory (remembered). cos resumes its last conversation unless `--fresh`. Orchestrators that were up are started again. |
-| `kfk down [--force]` | Stops mizan and every node. Refuses while agents are running unless `--force`; agents then finish on their own. Tasks, accounts and history are untouched. The web view keeps running. |
+| `kfk up [--dir <repo>] [--fresh]` | Starts cos, diwan and the web view. `--dir` sets the project directory (remembered). cos resumes its last conversation unless `--fresh`. Orchestrators that were up are started again. |
+| `kfk down [--force]` | Stops diwan and every node. Refuses while agents are running unless `--force`; agents then finish on their own. Tasks, accounts and history are untouched. The web view keeps running. |
 | `kfk attach` | Opens the tmux session on cos. Detach with `Ctrl-b d`. Other nodes are other windows: `Ctrl-b n`. |
 | `kfk status [--json]` | Fleet state, each node with its account, usage, context and queue, running agents, blocked tasks, the last 24 hours. |
 | `kfk report [--days <n>]` | Tasks passed, weighted tokens for agents and for nodes, tokens per passed task, coordination share, per-node spend, pass rate by class and model, streams. Default 1 day. |
@@ -92,7 +92,7 @@ would want it. A closed pipe (`kfk task ls | head -3`) ends kfk quietly.
 
 | Command | Does |
 | --- | --- |
-| `kfk mizan [start \| stop \| status \| once]` | The zero-LLM layer. `once` runs a single round and prints what it did. |
+| `kfk diwan [start \| stop \| status \| once]` | The zero-LLM layer. `once` runs a single round and prints what it did. |
 | `kfk web [start \| stop \| status \| run]` | The web view. `run` stays in the foreground. |
 | `kfk logs [init \| sync \| status \| stop]` | The PostgreSQL log archive. |
 | `kfk logs cat <path>` | Prints an archived file to standard output. |

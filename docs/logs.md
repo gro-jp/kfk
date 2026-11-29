@@ -35,7 +35,7 @@ If the tools are already on your `PATH`, leave `pg_bin` empty.
 `kfk logs init` creates a private cluster at `<data home>/pg`. It listens on a Unix socket inside the data home and
 on **no network address**. It does not touch any PostgreSQL you already run.
 
-From then on mizan archives new lines every round. By hand:
+From then on diwan archives new lines every round. By hand:
 
 ```sh
 kfk logs sync       # archive what is new, starting the server if needed

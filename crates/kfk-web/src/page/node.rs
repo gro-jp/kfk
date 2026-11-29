@@ -10,7 +10,7 @@ use maud::{html, Markup};
 pub fn nodes_page(v: &[(NodeRow, Spend)]) -> Markup {
     html! {
         h1 { "Nodes" }
-        p.hint { "cos and the orchestrators it started. mizan picks each node's account, restarts a dead node, moves a node off an account near its limit, and stops an orchestrator that has been idle." }
+        p.hint { "cos and the orchestrators it started. diwan picks each node's account, restarts a dead node, moves a node off an account near its limit, and stops an orchestrator that has been idle." }
         @if v.is_empty() { (empty("No node has been started yet.")) }
         @else {
             table {

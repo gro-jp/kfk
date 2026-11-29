@@ -9,15 +9,15 @@ pub fn status(c: &Ctx, json: bool) -> Result<i32> {
     let (seats, running) = (c.s.seats()?, c.s.running()?);
     if json {
         let blocked = c.s.tasks(&kfk_store::TaskFilter { status: Some("blocked".into()), limit: 200, ..Default::default() })?;
-        println!("{}", serde_json::json!({"fleet_up": kfk_mizan::session_up(&c.s), "mizan": kfk_mizan::mizan_pid(&c.s.kh), "seats": seats, "running": running, "blocked": blocked}));
+        println!("{}", serde_json::json!({"fleet_up": kfk_diwan::session_up(&c.s), "diwan": kfk_diwan::diwan_pid(&c.s.kh), "seats": seats, "running": running, "blocked": blocked}));
         return Ok(0);
     }
-    println!("fleet: {} | mizan: {} | project: {} | data: {}", if kfk_mizan::session_up(&c.s) { "up" } else { "down" }, if kfk_mizan::mizan_pid(&c.s.kh).is_some() { "on" } else { "off" }, c.s.cfg("project_dir"), c.s.kh);
+    println!("fleet: {} | diwan: {} | project: {} | data: {}", if kfk_diwan::session_up(&c.s) { "up" } else { "down" }, if kfk_diwan::diwan_pid(&c.s.kh).is_some() { "on" } else { "off" }, c.s.cfg("project_dir"), c.s.kh);
     let mut rows = vec![];
     for s in &seats {
         let u = c.s.account(s.slot.unwrap_or(LOGIN))?.and_then(|a| util(&a.wins, &s.model, now()).0);
         let (r, t, b) = c.s.open_counts(&s.seat)?;
-        rows.push(vec![s.seat.clone(), kfk_mizan::node_state(&c.s, s).to_string(), slot_name(s.slot), u.map(|u| format!("{}%", u as i64)).unwrap_or_else(|| "?".into()), format!("{}/{}", s.model, s.effort),
+        rows.push(vec![s.seat.clone(), kfk_diwan::node_state(&c.s, s).to_string(), slot_name(s.slot), u.map(|u| format!("{}%", u as i64)).unwrap_or_else(|| "?".into()), format!("{}/{}", s.model, s.effort),
                        s.ctx.map(ktok).unwrap_or_else(|| "-".into()), r.to_string(), t.to_string(), b.to_string()]);
     }
     println!("{}", table(&["seat", "node", "slot", "usage", "model", "ctx", "running", "todo", "blocked"], &rows));

@@ -8,7 +8,7 @@ You talk to one session, the chief of staff (**cos**). It turns a goal into stre
 runs one short-lived **agent** per micro-task in its own git worktree. Every task carries a check command. A task is
 done when its check exits 0, and not before.
 
-Underneath sits **mizan**, a layer with no LLM in it. It chooses which Claude account every session runs on, moves a
+Underneath sits **diwan**, a layer with no LLM in it. It chooses which Claude account every session runs on, moves a
 session to another account before a usage limit, restarts what died and stops what is idle.
 
 ```
@@ -23,7 +23,7 @@ session to another account before a usage limit, restarts what died and stops wh
           ▼       ▼       ▼       ▼
         check   check   check   check       exit 0 = done; a failure retries one model rung up
 
-  mizan (no LLM): account choice · rotation at limits · restarts · idle stop · token accounting
+  diwan (no LLM): account choice · rotation at limits · restarts · idle stop · token accounting
   state: SQLite (tasks, runs, accounts, events)   logs: PostgreSQL (every transcript, kept for ever)
 ```
 
@@ -72,7 +72,7 @@ changed later. See [Getting started](docs/getting-started.md).
 ## Quick start
 
 ```sh
-kfk up --dir ~/code/my-repo     # start cos, mizan and the web view
+kfk up --dir ~/code/my-repo     # start cos, diwan and the web view
 kfk attach                      # talk to cos (a tmux session; detach with Ctrl-b d)
 ```
 
@@ -112,17 +112,17 @@ kfk auth 1
 kfk accounts      # the pool, with each account's usage windows
 ```
 
-mizan then picks the account with the most headroom for every session and agent. See [Accounts](docs/accounts.md).
+diwan then picks the account with the most headroom for every session and agent. See [Accounts](docs/accounts.md).
 
 ## Documentation
 
 | | |
 | --- | --- |
 | [Getting started](docs/getting-started.md) | Install, first run, first goal, first task by hand |
-| [Concepts](docs/concepts.md) | cos, orchestrators, agents, streams, tasks, checks, classes, mizan |
+| [Concepts](docs/concepts.md) | cos, orchestrators, agents, streams, tasks, checks, classes, diwan |
 | [Tasks and checks](docs/tasks-and-checks.md) | Writing tasks that pass first time; dependencies; escalation |
 | [Accounts](docs/accounts.md) | The pool, sign-in, usage windows, rotation |
-| [mizan](docs/mizan.md) | What the zero-LLM layer does each round |
+| [diwan](docs/diwan.md) | What the zero-LLM layer does each round |
 | [Web interface](docs/web.md) | The pages, and the live terminal on each node |
 | [Log archive](docs/logs.md) | Keeping every transcript in PostgreSQL |
 | [Commands](docs/commands.md) | Every command, flag and exit status |

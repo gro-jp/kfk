@@ -51,7 +51,7 @@ pub fn sync(s: &Store) -> Result<Synced> {
     Ok(r)
 }
 
-/// mizan's call: nothing to do until `kfk logs init` has been run
+/// diwan's call: nothing to do until `kfk logs init` has been run
 pub fn sync_quiet(s: &Store) -> Result<()> {
     if initialised(s) {
         sync(s)?;

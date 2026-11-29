@@ -2,6 +2,13 @@
 
 Versions are `v<0-9>.<0-99>.<0-99>`. Newest first.
 
+## Unreleased
+
+- **mizan is now diwan.** The layer with no LLM has a new name (Arabic: the register, and the office that keeps
+  it). `kfk mizan` is `kfk diwan`, the config key `mizan_every` is `diwan_every`, `kfk status --json` reports
+  `diwan`, and the daemon writes `diwan.pid` and `log/diwan.log`. A value set for `mizan_every` is carried over,
+  and a daemon started by v0.0.1 is still found: after installing, `kfk diwan stop && kfk diwan start` replaces it.
+
 ## v0.0.1 (2026-11-24)
 
 The first release. macOS only; built from source with `./install.sh`.

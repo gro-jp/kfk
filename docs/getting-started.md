@@ -55,7 +55,7 @@ kfk up --dir ~/code/my-repo
 `kfk up` starts three things:
 
 - **cos**, in a tmux session named `kfk`;
-- **mizan**, the background process that looks after sessions and accounts;
+- **diwan**, the background process that looks after sessions and accounts;
 - the **web view** at <http://127.0.0.1:7878>.
 
 The first time Claude Code is started in a folder it asks whether you trust the folder. kfk never answers that for
@@ -99,7 +99,7 @@ kfk status
 ```
 
 ```
-fleet: up | mizan: on | project: /Users/you/code/my-repo | data: /Users/you/.kfk
+fleet: up | diwan: on | project: /Users/you/code/my-repo | data: /Users/you/.kfk
 seat  node  slot   usage  model        ctx  running  todo  blocked
 cos   up    login  12%    fable/high   51k  0        0     0
 o1    up    login  12%    sonnet/high  38k  2        1     0
@@ -151,13 +151,13 @@ kfk auth 0
 ```
 
 A browser window opens. Sign in as the account you want in slot 0, and type its email when asked for a label. Repeat
-with `kfk auth 1`, `kfk auth 2`, and so on. From then on mizan spreads sessions and agents over the pool. Details:
+with `kfk auth 1`, `kfk auth 2`, and so on. From then on diwan spreads sessions and agents over the pool. Details:
 [Accounts](accounts.md).
 
 ## 8. Stop
 
 ```sh
-kfk down         # stops mizan and every node; tasks, accounts and history are untouched
+kfk down         # stops diwan and every node; tasks, accounts and history are untouched
 kfk web stop     # the web view is a separate service and keeps running until you stop it
 ```
 

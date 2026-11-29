@@ -14,7 +14,7 @@ the web assets are compiled in with `include_str!`.
 After installing a new binary, restart the services so they run it:
 
 ```sh
-kfk mizan stop && kfk mizan start
+kfk diwan stop && kfk diwan start
 kfk web stop && kfk web start
 ```
 
@@ -67,7 +67,7 @@ tests/coverage.sh
 ```
 
 ```
-edge  kfk-mizan/src/round.rs: 41%
+edge  kfk-diwan/src/round.rs: 41%
 ...
 core: 1907/1907 lines | edges: 665/1106 lines (60%)
 core logic: 100% of lines
@@ -79,7 +79,7 @@ except the process edges, which are listed by name in the script:
 | Edge | Why it is not gated |
 | --- | --- |
 | `kfk-cli/*` | Argument parsing and printing; exercised by the end-to-end test. |
-| `kfk-mizan/src/{tmux,node,node_main,round,slot,daemon}.rs` | tmux, long-lived child processes, the daemon loop. |
+| `kfk-diwan/src/{tmux,node,node_main,round,slot,daemon}.rs` | tmux, long-lived child processes, the daemon loop. |
 | `kfk-logs/src/{pg,sync,status,read}.rs` | PostgreSQL. |
 | `kfk-web/src/{live,serve,ws}.rs` | The real probe, the listening socket, the terminal's WebSocket. |
 | `kfk-term/src/pty.rs` | A child process on a pseudo-terminal. |
@@ -100,10 +100,11 @@ routes in core: the handlers take a `Probe`.
 - **Unix manners.** Plain text out, one record per line, `--json` where a script wants it, errors on standard
   error as `kfk: <what happened and what to do>`, meaningful exit statuses, no output when there is nothing to say.
 - **Errors tell the user the next command.** `slot 3 has no token (kfk auth 3)`.
-- **No LLM in mizan.** Anything that can be a rule is a rule.
+- **No LLM in diwan.** Anything that can be a rule is a rule.
 - **Nothing is deleted** from tasks, runs or events.
 - **Schema changes are additive.** New tables go in `SCHEMA` (`create table if not exists`); new columns go in
-  `ADDED` (`alter table ... add column`), which is applied on every open and tolerates "already there".
+  `ADDED` (`alter table ... add column`), which is applied on every open and tolerates "already there". A renamed
+  config key goes in `RENAMED`, so a value set under the old name is kept.
 - `cargo fmt` is not enforced; match the file you are in. `cargo clippy` should be quiet.
 
 ## Adding a command

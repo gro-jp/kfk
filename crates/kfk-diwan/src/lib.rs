@@ -1,4 +1,4 @@
-//! mizan: the zero-LLM seat layer. It starts every node on the best account, watches usage, rotates a node at its
+//! diwan: the zero-LLM seat layer. It starts every node on the best account, watches usage, rotates a node at its
 //! limit, restarts dead nodes and stops idle orchestrators.
 mod daemon;
 mod dialog;
