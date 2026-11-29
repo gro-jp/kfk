@@ -2,8 +2,9 @@
 
 ### What does the name mean?
 
-*kun fayakoon* (كن فيكون) is Arabic for "be, and it is". You say what should exist; the fleet makes it so. *mizan*
-(ميزان) means "balance": the layer that weighs accounts against each other.
+*kun fayakoon* (كن فيكون) is Arabic for "be, and it is". You say what should exist; the fleet makes it so. *diwan*
+(ديوان) means "register", and the office that keeps one: the layer that tracks every node and the account it runs
+on.
 
 ### Do I need several Claude accounts?
 
@@ -24,7 +25,7 @@ the Secret Service) is the main missing piece; contributions are welcome. Window
 ### Why tmux?
 
 cos and the orchestrators are interactive Claude Code sessions. tmux gives each a real terminal that survives your
-window closing, that you can look into (`kfk attach`), and that mizan can read and restart without any LLM.
+window closing, that you can look into (`kfk attach`), and that diwan can read and restart without any LLM.
 
 ### Why are agents separate processes instead of Claude Code's own subagents?
 

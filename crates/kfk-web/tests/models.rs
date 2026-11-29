@@ -8,7 +8,7 @@ use kfk_web::source::{lines, log};
 fn the_overview_sorts_work_into_lanes_and_lists_what_needs_the_owner() {
     let w = world();
     let o = overview(&w.s, &Fake::default()).unwrap();
-    assert!(o.fleet_up && o.mizan);
+    assert!(o.fleet_up && o.diwan);
     assert_eq!(o.nodes.iter().map(|n| (n.seat.seat.as_str(), n.state.as_str())).collect::<Vec<_>>(), [("cos", "up"), ("o1", "up"), ("o2", "stopped")]);
     let cos = &o.nodes[0];
     assert_eq!((cos.account.as_str(), cos.util, cos.window), ("1 · one@x", Some(100.0), 200_000));

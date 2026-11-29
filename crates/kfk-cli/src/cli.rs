@@ -15,13 +15,13 @@ pub struct Cli {
 
 #[derive(Subcommand)]
 pub enum Cmd {
-    /// start cos (on the best account) and mizan
+    /// start cos (on the best account) and diwan
     Up {
         #[arg(long)] dir: Option<String>,
         /// give cos a new conversation instead of resuming its last one
         #[arg(long)] fresh: bool,
     },
-    /// stop mizan and every node; tasks, accounts and history are untouched
+    /// stop diwan and every node; tasks, accounts and history are untouched
     Down { #[arg(long)] force: bool },
     /// open the tmux session on cos
     Attach,
@@ -59,7 +59,7 @@ pub enum Cmd {
     /// block until a task settles
     Wait { #[arg(value_parser = tid)] id: i64 },
     /// the seat layer (no LLM): start | stop | status | once
-    Mizan { #[arg(default_value = "status")] action: String },
+    Diwan { #[arg(default_value = "status")] action: String },
     /// the PostgreSQL log archive: init | sync | status | stop | cat <path> (an archived file, back on stdout)
     Logs { #[arg(default_value = "status")] action: String, path: Option<String> },
     /// the web interface (read-only): start | stop | status | run
@@ -70,8 +70,8 @@ pub enum Cmd {
     Node { seat: String, #[arg(long)] resume: Option<String> },
     #[command(name = "_statusline", hide = true)]
     Statusline,
-    #[command(name = "_mizan", hide = true)]
-    MizanLoop,
+    #[command(name = "_diwan", hide = true)]
+    DiwanLoop,
     #[command(name = "_web", hide = true)]
     WebLoop,
     #[command(name = "_runner", hide = true)]

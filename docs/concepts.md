@@ -104,9 +104,9 @@ A task whose `repo` is a plain directory runs in that directory. A task with no 
 Each account has **usage windows** (a five-hour window, a weekly window, sometimes per-model windows). kfk learns
 their utilisation from what the sessions themselves report as they work. It makes no calls of its own to ask.
 
-## mizan
+## diwan
 
-*mizan* (Arabic: the balance) is the layer with no LLM. Every 30 seconds it:
+*diwan* (Arabic: the register, and the office that keeps it) is the layer with no LLM. Every 30 seconds it:
 
 - puts tasks whose runner died back in the queue;
 - restarts a node whose process or window is gone, resuming its session;
@@ -116,7 +116,7 @@ their utilisation from what the sessions themselves report as they work. It make
 - adds up the tokens each node spent, from its transcript;
 - copies new transcript lines into the log archive.
 
-It also decides, at the moment an agent starts, which account that agent uses. See [mizan](mizan.md).
+It also decides, at the moment an agent starts, which account that agent uses. See [diwan](diwan.md).
 
 ## Messages
 

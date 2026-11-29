@@ -80,7 +80,7 @@ you type goes to it, and what it prints comes back.
 - **Several viewers** can have the same node open, in browsers and in `kfk attach`; they see the same screen, at
   the size of whichever viewer was active last. A web terminal does not change which window `kfk attach` shows,
   nor its mouse or status-line settings.
-- **One terminal, one node.** If mizan restarts or moves the node, its terminal disconnects instead of showing
+- **One terminal, one node.** If diwan restarts or moves the node, its terminal disconnects instead of showing
   another node; **Connect** opens the new one.
 - Closing the page or losing the connection leaves the node running. **Connect** opens the terminal again.
 

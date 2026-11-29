@@ -43,7 +43,7 @@ pub struct Need {
 
 pub struct Overview {
     pub fleet_up: bool,
-    pub mizan: bool,
+    pub diwan: bool,
     pub project: String,
     pub home: String,
     pub nodes: Vec<NodeRow>,
@@ -93,5 +93,5 @@ pub fn overview(s: &Store, p: &dyn Probe) -> Result<Overview> {
         let ask = std::iter::once(&c.task).chain(s.children(c.task.id)?.iter()).find(|k| k.status == "blocked").map(|k| k.result.clone()).unwrap_or_default();
         needs.push(Need { who: format!("T{}", c.task.id), what: if ask.is_empty() { c.task.title.clone() } else { ask }, href: format!("/task/{}", c.task.id) });
     }
-    Ok(Overview { fleet_up: p.fleet_up(s), mizan: p.mizan(s), project: s.cfg("project_dir"), home: s.kh.clone(), nodes, agents, max_agents: s.cfgi("max_agents"), cards, needs, day: kfk_report::summarise(s, t - 86400.0, t)?, now: t })
+    Ok(Overview { fleet_up: p.fleet_up(s), diwan: p.diwan(s), project: s.cfg("project_dir"), home: s.kh.clone(), nodes, agents, max_agents: s.cfgi("max_agents"), cards, needs, day: kfk_report::summarise(s, t - 86400.0, t)?, now: t })
 }

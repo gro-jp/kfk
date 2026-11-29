@@ -8,7 +8,7 @@ kfk config max_agents            # one value
 kfk config max_agents 4          # set it
 ```
 
-Most settings are read when they are used, so a change applies to the next agent, the next mizan round or the next
+Most settings are read when they are used, so a change applies to the next agent, the next diwan round or the next
 node start. `web_addr` needs `kfk web stop && kfk web start`; `tmux_session` needs `kfk down && kfk up`.
 
 ## Keys
@@ -66,11 +66,11 @@ Sessions compact their context when it reaches this many tokens. Small windows k
 | `node_max_util` | `95` | A node whose account reaches this is moved to another account. |
 | `capacity_wait_s` | `0` | When no account has headroom: how long a task waits for a window to reset before it becomes `blocked`. `0` blocks at once. For runs that last days, use hours (`14400`). |
 
-### mizan
+### diwan
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `mizan_every` | `30` | Seconds between rounds. |
+| `diwan_every` | `30` | Seconds between rounds. |
 | `orch_idle_s` | `1800` | An orchestrator with no open task for this long is stopped. |
 
 ### Flags passed to Claude Code

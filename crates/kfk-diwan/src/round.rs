@@ -1,7 +1,7 @@
-//! one round of mizan
+//! one round of diwan
 use crate::prelude::*;
 
-/// one round of mizan; returns what it did
+/// one round of diwan; returns what it did
 pub fn round(s: &Store, vault: &dyn Vault) -> Result<Vec<String>> {
     let mut acts = vec![];
     let (n, kill) = s.reconcile(&alive)?;

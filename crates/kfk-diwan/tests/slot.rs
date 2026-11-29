@@ -1,4 +1,4 @@
-use kfk_mizan::*;
+use kfk_diwan::*;
 use kfk_store::Store;
 use kfk_token::{FileVault, Vault};
 use kfk_usage::{Win, Wins, LOGIN};

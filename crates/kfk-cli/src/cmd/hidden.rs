@@ -5,7 +5,7 @@ use std::io::Read;
 
 pub fn node(seat: String, resume: Option<String>) -> Result<i32> {
     let c = Ctx::open()?;
-    kfk_mizan::node_main(c.s, c.v.as_ref(), &seat, resume.as_deref())?;
+    kfk_diwan::node_main(c.s, c.v.as_ref(), &seat, resume.as_deref())?;
     Ok(0)
 }
 
@@ -14,7 +14,7 @@ pub fn statusline(c: &Ctx) -> Result<i32> {
     let mut j = String::new();
     std::io::stdin().read_to_string(&mut j)?;
     let seat = std::env::var("KFK_SEAT").unwrap_or_default();
-    let (wins, used, model, line) = kfk_mizan::statusline(&j, &seat);
+    let (wins, used, model, line) = kfk_diwan::statusline(&j, &seat);
     if let Some(slot) = std::env::var("KFK_SLOT").ok().and_then(|x| x.parse::<i64>().ok()) {
         let _ = c.s.record_windows(slot, &wins, &model);
     }
@@ -25,8 +25,8 @@ pub fn statusline(c: &Ctx) -> Result<i32> {
     Ok(0)
 }
 
-pub fn mizan_loop(c: &Ctx) -> Result<i32> {
-    kfk_mizan::mizan_loop(&home(), c.v.as_ref())
+pub fn diwan_loop(c: &Ctx) -> Result<i32> {
+    kfk_diwan::diwan_loop(&home(), c.v.as_ref())
 }
 
 pub fn runner(c: &Ctx, id: i64) -> Result<i32> {

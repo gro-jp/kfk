@@ -1,4 +1,4 @@
-use kfk_mizan::{pane_wait, Wait};
+use kfk_diwan::{pane_wait, Wait};
 
 #[test]
 fn dialogs_are_recognised_in_the_tail_of_a_pane() {

@@ -36,7 +36,7 @@ pub fn node_main(s: Store, vault: &dyn Vault, name: &str, resume: Option<&str>) 
     drop(s);
     let rc = p.wait()?;
     Store::open(&kh)?.seat_exited(name, p.id() as i64)?;
-    println!("\n[kfk] node {name} exited ({rc}) at {}. mizan restarts it; by hand: kfk up", stamp(now(), "%H:%M:%S"));
+    println!("\n[kfk] node {name} exited ({rc}) at {}. diwan restarts it; by hand: kfk up", stamp(now(), "%H:%M:%S"));
     std::thread::sleep(std::time::Duration::from_secs(86400 * 365));
     Ok(())
 }

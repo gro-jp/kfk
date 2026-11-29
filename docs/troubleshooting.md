@@ -4,11 +4,11 @@ Start here:
 
 ```sh
 kfk status          # nodes, queues, agents, anything waiting on you
-kfk mizan           # is mizan running; its last actions
+kfk diwan           # is diwan running; its last actions
 kfk task show <id>  # why a task failed
 ```
 
-Logs are in `<data home>/log/`: `mizan.log`, `web.log`, `pg.log`, `T<id>.log` (a task's runner) and
+Logs are in `<data home>/log/`: `diwan.log`, `web.log`, `pg.log`, `T<id>.log` (a task's runner) and
 `exec-T<id>.log`.
 
 ## Starting
@@ -27,7 +27,7 @@ Is `tmux` installed and can it start a server? Try `tmux new -d -s test && tmux 
 Claude Code is not on the `PATH` kfk sees. Either fix `PATH` or `export KFK_CLAUDE=/full/path/to/claude`.
 
 **cos keeps restarting**
-`kfk mizan` shows the restarts; `kfk attach` shows the node's screen and its exit line. mizan gives up after three
+`kfk diwan` shows the restarts; `kfk attach` shows the node's screen and its exit line. diwan gives up after three
 restarts in an hour. The usual causes are an account that needs a new sign-in (`kfk check`) and a session that can
 no longer be resumed (`kfk down && kfk up --fresh`).
 
@@ -67,7 +67,7 @@ cd ~/.kfk/wt/T7 && bash -c "$(kfk task show 7 --json | jq -r .chk)"; echo "exit 
 ```
 
 **A task stays `running` but nothing is happening**
-Its runner died (a reboot, a kill). mizan requeues it within one round; without mizan, `kfk status` does the same
+Its runner died (a reboot, a kill). diwan requeues it within one round; without diwan, `kfk status` does the same
 check.
 
 **`kfk exec` says a child is "waiting on a dependency that did not finish"**
@@ -96,7 +96,7 @@ The Keychain entry is gone. `kfk auth <slot>`.
 kfk only learns usage when the account is used. `kfk check` refreshes every account with one small call each.
 
 **A node did not move off a full account**
-mizan needs another account under 80% (15 points below `node_max_util`), and moves a node at most three times an
+diwan needs another account under 80% (15 points below `node_max_util`), and moves a node at most three times an
 hour. `kfk swap <seat> <slot>` moves it by hand.
 
 ## Web

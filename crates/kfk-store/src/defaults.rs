@@ -19,7 +19,7 @@ pub const DEFAULTS: &[(&str, &str)] = &[
     ("agent_max_util", "97"),
     ("capacity_wait_s", "0"),
     ("node_max_util", "95"),
-    ("mizan_every", "30"),
+    ("diwan_every", "30"),
     ("orch_idle_s", "1800"),
     ("pg_bin", ""),
     ("pg_port", "54329"),

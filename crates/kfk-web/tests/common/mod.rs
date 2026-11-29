@@ -20,7 +20,7 @@ impl Probe for Fake {
     fn fleet_up(&self, _: &Store) -> bool {
         self.up
     }
-    fn mizan(&self, _: &Store) -> bool {
+    fn diwan(&self, _: &Store) -> bool {
         self.up
     }
     fn node_state(&self, _: &Store, seat: &Seat) -> String {

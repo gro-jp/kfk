@@ -1,4 +1,4 @@
-use kfk_mizan::*;
+use kfk_diwan::*;
 use kfk_store::Store;
 
 fn line(ts: &str, mid: &str, out: i64) -> String {

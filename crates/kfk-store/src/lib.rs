@@ -30,7 +30,7 @@ impl Store {
         c.pragma_update(None, "journal_mode", "wal")?;
         c.pragma_update(None, "synchronous", "normal")?;
         c.execute_batch(schema::SCHEMA)?;
-        for sql in schema::ADDED {
+        for sql in schema::ADDED.iter().chain(schema::RENAMED) {
             let _ = c.execute(sql, []);
         }
         c.execute("insert or ignore into accounts(slot,label) values(?1,'saved-login')", [kfk_usage::LOGIN])?;

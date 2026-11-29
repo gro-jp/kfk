@@ -11,7 +11,7 @@ kfk up
  │   ├─ window cos   kfk _node cos ──▶ claude (interactive)
  │   ├─ window o1    kfk _node o1  ──▶ claude (interactive)
  │   └─ ...
- ├─ kfk _mizan       the round loop, every 30 s
+ ├─ kfk _diwan       the round loop, every 30 s
  └─ kfk _web         the web view
 
 kfk exec <stream>    (run by an orchestrator, or by you)
@@ -22,7 +22,7 @@ kfk exec <stream>    (run by an orchestrator, or by you)
 PostgreSQL           started by `kfk logs init|sync`; a private cluster in the data home
 ```
 
-Every long-running piece is the same `kfk` binary started with a hidden subcommand (`_node`, `_mizan`, `_web`,
+Every long-running piece is the same `kfk` binary started with a hidden subcommand (`_node`, `_diwan`, `_web`,
 `_exec`, `_runner`, `_statusline`). Runners and the exec loop are started in their own session, so they outlive the
 terminal, the orchestrator and `kfk down`.
 
@@ -45,10 +45,10 @@ safe.
 | `kfk-report` | Delivery and token numbers over a period | store, util |
 | `kfk-engine` | One attempt: worktree, prompt, launch, timeout, check; the task runner; the stream executor | store, stream, route, roles, token, usage, util |
 | `kfk-logs` | The PostgreSQL archive: find files, sync incrementally, read back | store, util |
-| `kfk-mizan` | Nodes in tmux, account moves, the round, the daemon, the status line | engine, logs, spend, roles, store, token, usage, util |
+| `kfk-diwan` | Nodes in tmux, account moves, the round, the daemon, the status line | engine, logs, spend, roles, store, token, usage, util |
 | `kfk-term` | A terminal on a node: who may open one, the wire messages, a tmux client on a pty | – |
-| `kfk-web` | View models, Maud pages, Axum routes, the terminal's WebSocket, the server | engine, logs, mizan, report, store, term, usage, util |
-| `kfk-cli` | The `kfk` binary: argument parsing and one small file per command group | engine, logs, mizan, web, report, store, token, usage, util |
+| `kfk-web` | View models, Maud pages, Axum routes, the terminal's WebSocket, the server | diwan, engine, logs, report, store, term, usage, util |
+| `kfk-cli` | The `kfk` binary: argument parsing and one small file per command group | engine, logs, diwan, web, report, store, token, usage, util |
 
 The lower crates are pure: they take values and return values, which is why they can be held to 100% line
 coverage. Code that touches the outside world (tmux, the Keychain, PostgreSQL, sockets, process spawning) is kept
@@ -70,11 +70,11 @@ in a test without any of them.
 ├── wt/T<id>/                   the git worktree of a task (branch kfk/T<id>)
 ├── work/T<id>/                 the working directory of a task that has no repository
 ├── nodes/<seat>.settings.json  the Claude Code settings a node is started with
-├── log/                        mizan.log, web.log, pg.log, exec-T<id>.log, T<id>.log
+├── log/                        diwan.log, web.log, pg.log, exec-T<id>.log, T<id>.log
 ├── done-T<id>.log              the check output from `kfk task done`
 ├── pg/                         the PostgreSQL cluster of the log archive
 ├── .s.PGSQL.<port>             its socket
-└── mizan.pid  web.pid
+└── diwan.pid  web.pid
 ```
 
 Nothing in `runs/` is ever deleted by kfk. Worktrees stay until you remove them:

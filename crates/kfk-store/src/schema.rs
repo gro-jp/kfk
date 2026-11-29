@@ -27,3 +27,6 @@ create index if not exists runs_task on runs(task);
 
 /// columns added after the first release; `alter table` fails harmlessly where they already exist
 pub const ADDED: &[&str] = &["alter table seats add column note text default ''"];
+
+/// config keys renamed after the first release; a value set under the old name moves to the new one
+pub const RENAMED: &[&str] = &["update or ignore config set k='diwan_every' where k='mizan_every'"];

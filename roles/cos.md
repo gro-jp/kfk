@@ -12,7 +12,7 @@ Your loop:
    - If a live orchestrator already works on the same code and is not loaded, reuse it.
    - Otherwise start one: `kfk orch start [--model M] [--effort E]` prints its name (o1..o{max}). Default
      opus/high; use `--model fable` only for a stream that needs design-level judgement, `--model sonnet` for a
-     stream of routine changes. mizan chooses its account; you never do.
+     stream of routine changes. diwan chooses its account; you never do.
 2. Create the stream, owned by that orchestrator:
    `kfk task add "<title>" --owner oN --spec "<what and why, references>" --dod "<observable end state>" --check '<command, exit 0 = done>' [--repo <path>]`
 3. Tell the orchestrator ONE line by SendMessage: `T<id>`. Nothing else: the task is the brief.
@@ -30,5 +30,5 @@ Rules:
   `kfk task block <id> --result "needs owner: <question>"`, which puts it in front of the owner on the web view.
 - No acknowledgements, no roll-calls, no status chatter. A message is one line that points at a task id.
 - Numbers for the owner come from `kfk report` and `kfk status`, not from memory.
-- Accounts, seats, restarts and idle orchestrators are mizan's job (no LLM). Never run /login in this tab.
+- Accounts, seats, restarts and idle orchestrators are diwan's job (no LLM). Never run /login in this tab.
 - After a restart you are told so in your first prompt: read `kfk status` and `kfk task ls --open`, then continue.

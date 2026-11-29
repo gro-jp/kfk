@@ -23,7 +23,7 @@ pub fn dispatch(c: &Ctx, cmd: Cmd) -> Result<i32> {
         Cmd::Down { force } => fleet::down(c, force),
         Cmd::Attach => fleet::attach(c),
         Cmd::Orch { cmd } => fleet::orch(c, cmd),
-        Cmd::Mizan { action } => fleet::mizan(c, &action),
+        Cmd::Diwan { action } => fleet::diwan(c, &action),
         Cmd::Status { json } => status::status(c, json),
         Cmd::Report { days } => report::report(c, days),
         Cmd::Auth { slots, paste, from_log, label } => auth::auth(c, &slots, paste, from_log, label),
@@ -45,7 +45,7 @@ pub fn dispatch(c: &Ctx, cmd: Cmd) -> Result<i32> {
         Cmd::Config { key, value } => config::config(c, key, value),
         Cmd::Node { seat, resume } => hidden::node(seat, resume),
         Cmd::Statusline => hidden::statusline(c),
-        Cmd::MizanLoop => hidden::mizan_loop(c),
+        Cmd::DiwanLoop => hidden::diwan_loop(c),
         Cmd::Runner { id } => hidden::runner(c, id),
         Cmd::ExecLoop { id, jobs } => hidden::exec_loop(c, id, jobs),
     }

@@ -74,7 +74,7 @@ pub fn rm(c: &Ctx, slot: i64, yes: bool) -> Result<i32> {
     c.s.del_account(slot)?;
     c.s.event(None, "rm", &format!("slot {slot} {}", a.label));
     for s in seats {
-        println!("{}", kfk_mizan::move_seat(&c.s, c.v.as_ref(), &s, None, true, "its account was removed")?);
+        println!("{}", kfk_diwan::move_seat(&c.s, c.v.as_ref(), &s, None, true, "its account was removed")?);
     }
     println!("slot {slot} removed");
     Ok(0)
