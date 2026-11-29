@@ -19,3 +19,8 @@ pub fn add(s: &Store, title: &str, kind: &str, parent: Option<i64>) -> Task {
 pub fn win(u: f64) -> Wins {
     [("seven_day".to_string(), Win { util: Some(u), reset: None, status: None })].into_iter().collect()
 }
+
+/// this process, as the runner of the tasks a test takes
+pub fn me() -> i64 {
+    std::process::id() as i64
+}

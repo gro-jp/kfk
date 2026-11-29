@@ -83,17 +83,18 @@ pub fn forest(s: &Store) -> Result<Forest> {
             above.push(p);
             next = up(p);
         }
-        // `under` is what still says where it stands: nothing dropped, and nothing under a dropped ticket
+        // `under` is what still says where it stands: nothing dropped, nothing under a dropped ticket, and nothing
+        // left open under a ticket closed as done (the rule of `lane::live`)
         let (mut below, mut under, mut seen) = (vec![], vec![], HashSet::from([i]));
-        let mut todo: Vec<(usize, bool)> = kids[i].iter().map(|k| (*k, true)).collect();
-        while let Some((k, counts)) = todo.pop() {
+        let mut todo: Vec<(usize, bool, bool)> = kids[i].iter().map(|k| (*k, true, false)).collect();
+        while let Some((k, counts, shut)) = todo.pop() {
             if seen.insert(k) {
-                let counts = counts && all[k].status != "cancelled";
+                let (counts, done) = (counts && all[k].status != "cancelled", all[k].status == "done");
                 below.push(k);
-                if counts {
+                if counts && (done || !shut) {
                     under.push(&all[k]);
                 }
-                todo.extend(kids[k].iter().map(|x| (*x, counts)));
+                todo.extend(kids[k].iter().map(|x| (*x, counts, shut || done)));
             }
         }
         let held = t.paused || above.iter().any(|a| all[*a].paused);

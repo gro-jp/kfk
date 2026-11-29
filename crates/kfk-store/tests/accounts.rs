@@ -37,8 +37,9 @@ fn pick_counts_live_load() {
     s.seat_started("cos", "sid", 1).unwrap();
     assert_eq!(s.pick_slot("opus", &[], 97.0, &none).unwrap(), Some(1));
     let id = s.add_task(&t("x", None)).unwrap();
-    assert_eq!(s.begin_run(id, 1, "opus", "high", &[]).unwrap(), Gate::Started { run: 1, slot: 1 });
-    assert_eq!(s.begin_run(id, 1, "opus", "high", &[]).unwrap(), Gate::Started { run: 2, slot: 0 });
+    assert!(s.claim(id, me()).unwrap());
+    assert_eq!(s.begin_run(id, me(), 1, "opus", "high", &[]).unwrap(), Gate::Started { run: 1, slot: 1 });
+    assert_eq!(s.begin_run(id, me(), 1, "opus", "high", &[]).unwrap(), Gate::Started { run: 2, slot: 0 });
     let spread: HashMap<i64, f64> = [(1, 100.0)].into_iter().collect();
     assert_eq!(s.pick_slot("opus", &[], 97.0, &spread).unwrap(), Some(0));
 }

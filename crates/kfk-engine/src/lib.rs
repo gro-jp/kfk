@@ -9,6 +9,7 @@ mod ping;
 mod proc;
 mod prompt;
 mod runner;
+mod tally;
 mod workdir;
 
 pub use attempt::*;
@@ -21,6 +22,7 @@ pub use ping::*;
 pub use proc::*;
 pub use prompt::*;
 pub use runner::*;
+pub use tally::*;
 pub use workdir::*;
 
 #[allow(unused_imports)]

@@ -41,7 +41,7 @@ pub fn task(s: &Store, title: &str, parent: Option<i64>, owner: &str) -> i64 {
 
 /// one finished run of a task, with its files; returns the run id
 pub fn run(s: &Store, tid: i64, status: &str) -> i64 {
-    let Gate::Started { run, .. } = s.begin_run(tid, 1, "sonnet", "medium", &[]).unwrap() else { panic!() };
+    let Gate::Started { run, .. } = s.begin_run(tid, me(), 1, "sonnet", "medium", &[]).unwrap() else { panic!() };
     let dir = format!("{}/runs/{run}", s.kh);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(format!("{dir}/prompt.md"), "the prompt").unwrap();
@@ -90,11 +90,11 @@ pub fn world() -> World {
     let kid = task(&s, "a running child", Some(flight), "o1");
     let failed_kid = task(&s, "a failed child", Some(flight), "o1");
     s.set_field(failed_kid, "deps", "T-1").unwrap();
-    s.claim(kid).unwrap();
+    s.claim(kid, me()).unwrap();
     let _live = run(&s, kid, "running");
-    s.claim(failed_kid).unwrap();
+    s.claim(failed_kid, me()).unwrap();
     let r = run(&s, failed_kid, "fail");
-    s.finish(failed_kid, "failed", "check still failing after 1 attempts").unwrap();
+    s.finish(failed_kid, me(), "failed", "check still failing after 1 attempts").unwrap();
     s.event(Some(failed_kid), "note", "a note from o1");
     s.set_field(failed_kid, "tests", "the test cases").unwrap();
     s.set_field(failed_kid, "eval", "what it is judged on").unwrap();
@@ -120,4 +120,9 @@ impl World {
     pub fn label(&self, id: i64) -> String {
         self.s.task(id).unwrap().label
     }
+}
+
+/// this process, as the runner of the tasks a test takes
+pub fn me() -> i64 {
+    std::process::id() as i64
 }

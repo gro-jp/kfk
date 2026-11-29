@@ -11,7 +11,7 @@ fn edges_of_an_attempt() {
     v.put(0, "tok0", "a@b").unwrap();
     s.put_account(0, "a@b", "").unwrap();
     let t = task(&s, "x", "x", "true", "");
-    s.claim(t.id).unwrap();
+    s.claim(t.id, me()).unwrap();
     run_task(&s, &v, t.id).unwrap();
     let w = s.account(0).unwrap().unwrap().wins;
     assert_eq!(w["seven_day"].status.as_deref(), Some("rejected"));
@@ -24,8 +24,9 @@ fn edges_of_an_attempt() {
 
     // a failed earlier run without a check log adds nothing to the prompt; with one, its tail
     let p = task(&s, "p", "the spec", "true", "");
+    s.claim(p.id, me()).unwrap();
     for (i, log) in [(1, None), (2, Some("boom on line 7"))] {
-        let kfk_store::Gate::Started { run, .. } = s.begin_run(p.id, i, "sonnet", "medium", &[]).unwrap() else { panic!() };
+        let kfk_store::Gate::Started { run, .. } = s.begin_run(p.id, me(), i, "sonnet", "medium", &[]).unwrap() else { panic!() };
         let dir = format!("{}/runs/{run}", s.kh);
         fs::create_dir_all(&dir).unwrap();
         if let Some(l) = log {
@@ -54,14 +55,15 @@ fn a_full_house_makes_the_runner_wait() {
     std::env::set_var("KFK_CLAUDE", fake(&s.kh, "echo good > out.txt; echo '{\"type\":\"result\",\"result\":\"ok\",\"usage\":{}}'"));
     s.set_cfg("max_agents", "1").unwrap();
     let hog = task(&s, "hog", "x", "true", "");
-    let kfk_store::Gate::Started { run, .. } = s.begin_run(hog.id, 1, "sonnet", "medium", &[]).unwrap() else { panic!() };
+    s.claim(hog.id, me()).unwrap();
+    let kfk_store::Gate::Started { run, .. } = s.begin_run(hog.id, me(), 1, "sonnet", "medium", &[]).unwrap() else { panic!() };
     let kh = s.kh.clone();
     let free = std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_millis(1500));
         Store::open(&kh).unwrap().run_end(run, "pass", Some(0), "").unwrap();
     });
     let t = task(&s, "waits its turn", "x", "grep -q good out.txt", "");
-    s.claim(t.id).unwrap();
+    s.claim(t.id, me()).unwrap();
     let t0 = std::time::Instant::now();
     run_task(&s, &v, t.id).unwrap();
     free.join().unwrap();
@@ -82,7 +84,7 @@ fn a_runner_can_wait_for_a_window_to_reset() {
     s.record_windows(0, &full(3.0), "sonnet").unwrap();
     s.set_cfg("capacity_wait_s", "30").unwrap();
     let t = task(&s, "waits for the reset", "x", "grep -q good out.txt", "");
-    s.claim(t.id).unwrap();
+    s.claim(t.id, me()).unwrap();
     let kh = s.kh.clone();
     let id = t.id;
     let peek = std::thread::spawn(move || {
@@ -98,7 +100,7 @@ fn a_runner_can_wait_for_a_window_to_reset() {
     s.record_windows(0, &full(600.0), "sonnet").unwrap();
     s.set_cfg("capacity_wait_s", "1").unwrap();
     let b = task(&s, "gives up", "x", "true", "");
-    s.claim(b.id).unwrap();
+    s.claim(b.id, me()).unwrap();
     run_task(&s, &v, b.id).unwrap();
     let b = s.task(b.id).unwrap();
     assert!(b.status == "blocked" && b.result.starts_with("no account has headroom"), "{}", b.result);

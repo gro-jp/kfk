@@ -23,6 +23,16 @@ pub fn at_work(s: &Store, id: i64) -> Result<Vec<String>> {
     Ok(s.at_work(id)?.iter().map(|(t, run)| line(t, run)).collect())
 }
 
+/// Recover what dead runners left behind (see `Store::reconcile`): their tasks go back to todo, their unfinished
+/// attempts are marked lost, and the agents and checks those attempts left running are asked to stop. Everything
+/// that looks for dead runners (the keeper, `kfk status`, `kfk wait`, `kfk run`, `kfk exec`) goes through here, so
+/// nothing can requeue a task and leave its agent at work. Returns how many tasks went back to todo.
+pub fn recover(s: &Store) -> Result<i64> {
+    s.reconcile(&alive, &|group| unsafe {
+        libc::killpg(group as i32, libc::SIGTERM);
+    })
+}
+
 /// Something of the process group is still there: a member that runs, or the leader itself, which stays on the
 /// books after it has exited until its runner has collected it. So a stop waits, within its grace, until the
 /// process id no longer answers, which is what a script's `kill -0` and kfk's own `alive` look at.

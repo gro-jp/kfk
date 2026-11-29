@@ -35,13 +35,41 @@ pub fn leaves<'a>(below: &'a [Task], above: &[Task]) -> Vec<Leaf<'a>> {
     out
 }
 
+/// how often the runner of one task may die without a verdict before `exec_stream` stops starting it again
+pub const RUNNER_DEATHS: usize = 3;
+
 /// Run every open task and sub task under a ticket: in dependency order, `jobs` at a time, until nothing more can
 /// start. A paused task that could otherwise start is waited for, so resuming it is all it takes for the work to
-/// go on. `start` launches the runner of one claimed task.
+/// go on.
+///
+/// `start` launches the runner of one task, held at its gate (`spawn_gated`). The task is then claimed in that
+/// runner's name and the gate is opened: a running task has its runner from the first moment, and a runner that
+/// finds the task is not its own (someone else was quicker) leaves by itself.
+///
+/// A runner that ended badly, or is gone while its task still runs under its name, died without a verdict. The
+/// task goes back to the queue at once (whoever notices first puts it there) and is started again; after
+/// `RUNNER_DEATHS` such deaths it is set to blocked with the reason, so a runner that cannot live does not keep
+/// this loop busy for ever.
 pub fn exec_stream(s: &Store, root: i64, jobs: usize, start: &mut dyn FnMut(i64) -> Result<Child>) -> Result<()> {
     let mut procs: Vec<(i64, Child)> = vec![];
+    let mut deaths: HashMap<i64, usize> = HashMap::new();
     loop {
-        procs.retain_mut(|(_, p)| !matches!(p.try_wait(), Ok(Some(_))));
+        let mut gone = vec![];
+        procs.retain_mut(|(id, p)| {
+            let end = p.try_wait().ok().flatten();
+            gone.extend(end.map(|e| (*id, p.id() as i64, e.success())));
+            end.is_none()
+        });
+        for (id, runner, well) in gone {
+            if !well || s.mine(id, runner)? {
+                recover(s)?;
+                let n = deaths.entry(id).or_insert(0);
+                *n += 1;
+                if *n >= RUNNER_DEATHS && s.task(id)?.status == "todo" {
+                    s.set_status(id, "blocked", Some(&format!("kfk: its runner died {n} times without a verdict; see {}/log/{}.log", s.kh, s.task(id)?.slug())))?;
+                }
+            }
+        }
         let below = s.descendants(root)?;
         let above: Vec<Task> = std::iter::once(s.task(root)?).chain(s.ancestors(root)?).collect();
         let done = |id: i64| below.iter().find(|k| k.id == id).map(|k| k.status == "done").unwrap_or_else(|| s.task(id).map(|t| t.status == "done").unwrap_or(false));
@@ -55,8 +83,13 @@ pub fn exec_stream(s: &Store, root: i64, jobs: usize, start: &mut dyn FnMut(i64)
             std::thread::sleep(Duration::from_millis(800)); // only paused work is left: wait for it to be resumed
         }
         for k in ready.into_iter().take(jobs.saturating_sub(procs.len())) {
-            if s.claim(k.id)? {
-                procs.push((k.id, start(k.id)?));
+            let mut p = start(k.id)?;
+            let won = s.claim_queued(k.id, p.id() as i64);
+            open_gate(&mut p);
+            if won? {
+                procs.push((k.id, p));
+            } else {
+                let _ = p.wait(); // it finds the task is not its own, and leaves
             }
         }
         std::thread::sleep(Duration::from_millis(200));

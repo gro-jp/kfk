@@ -8,7 +8,7 @@ fn pass_escalate_and_fail_in_a_worktree() {
     std::env::set_var("KFK_CLAUDE", fake(&s.kh, GOOD));
     let (r, v) = (repo(&s), vault(&s));
     let easy = task(&s, "easy", "write good", "grep -q good out.txt", &r);
-    s.claim(easy.id).unwrap();
+    s.claim(easy.id, me()).unwrap();
     run_task(&s, &v, easy.id).unwrap();
     let t = s.task(easy.id).unwrap();
     assert_eq!((t.status.as_str(), t.attempts), ("done", 1));
@@ -19,7 +19,7 @@ fn pass_escalate_and_fail_in_a_worktree() {
     assert_eq!(s.account(LOGIN).unwrap().unwrap().wins["seven_day"].util, Some(20.0));
 
     let flaky = task(&s, "flaky", "FLAKY", "grep -q good out.txt", &r);
-    s.claim(flaky.id).unwrap();
+    s.claim(flaky.id, me()).unwrap();
     run_task(&s, &v, flaky.id).unwrap();
     let runs = s.runs_of(flaky.id).unwrap();
     assert_eq!(runs.iter().map(|r| (r.model.as_str(), r.status.as_str())).collect::<Vec<_>>(), [("sonnet", "fail"), ("opus", "pass")]);
@@ -28,7 +28,7 @@ fn pass_escalate_and_fail_in_a_worktree() {
 
     let never = task(&s, "never", "x", "echo nope; false", &r);
     s.set_field(never.id, "max_attempts", "2").unwrap();
-    s.claim(never.id).unwrap();
+    s.claim(never.id, me()).unwrap();
     run_task(&s, &v, never.id).unwrap();
     let t = s.task(never.id).unwrap();
     assert_eq!((t.status.as_str(), t.attempts, t.result.as_str()), ("failed", 2, "check still failing after 2 attempts"));

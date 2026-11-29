@@ -62,10 +62,13 @@ impl Store {
             self.c.execute("update tasks set paused=1, updated=?1 where id=?2", params![now(), id])?;
             let mut stop = vec![];
             for (t, r) in at_work.iter().filter(|_| how == How::Stop).filter_map(|(t, r)| r.as_ref().map(|r| (t, r))) {
-                stop.extend(r.pid.map(|p| (p, t.runner)));
+                // the runner that began the attempt (on attempts from before v0.0.3: the task's runner)
+                let runner = r.runner.or(t.runner);
+                stop.extend(r.pid.map(|p| (p, runner)));
                 self.run_end(r.id, "paused", None, "stopped: its ticket was paused")?;
-                // only a task that is still its runner's: one cancelled or blocked meanwhile stays as it was set
-                let back = self.c.execute("update tasks set status='todo', runner=null, attempts=max(0,attempts-1), updated=?1 where id=?2 and status='running'", params![now(), t.id])?;
+                // only a task that is still that runner's: one dropped or blocked meanwhile stays as it was set, and
+                // one that another runner has taken since is that runner's, with no attempt of its own to stop
+                let back = self.c.execute("update tasks set status='todo', runner=null, attempts=max(0,attempts-1), updated=?1 where id=?2 and status='running' and runner is ?3", params![now(), t.id, runner])?;
                 if back == 1 {
                     self.event(Some(t.id), "requeued", "paused");
                 }

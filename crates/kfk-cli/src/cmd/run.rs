@@ -1,7 +1,7 @@
 //! running tasks: one agent per attempt; everything under a ticket in parallel
 use crate::ctx::Ctx;
 use anyhow::{bail, Result};
-use kfk_engine::spawn_detached;
+use kfk_engine::{open_gate, recover, spawn_detached, spawn_gated};
 use kfk_store::Task;
 use kfk_util::{alive, ktok, table};
 
@@ -20,15 +20,28 @@ pub fn run(c: &Ctx, id: &str, detach: bool) -> Result<i32> {
     if let Some(h) = c.s.held_by(t.id)? {
         bail!("{l} is paused{}: kfk task resume {}", if h.id == t.id { String::new() } else { format!(" (held by {})", h.label) }, h.label);
     }
-    if !c.s.claim(t.id)? {
+    if !matches!(t.status.as_str(), "todo" | "blocked" | "failed") {
+        bail!("{l} is {}: not runnable (already claimed, or finished); kfk task show {l}", t.status);
+    }
+    // The runner is started first, held at its gate, and the task is claimed in its name: a running task has its
+    // runner from the first moment. A runner whose task was not claimed for it leaves by itself.
+    let mut p = spawn_gated(&c.s.kh, &["_runner".into(), t.id.to_string()], &t.slug())?;
+    let runner = p.id() as i64;
+    let won = c.s.claim(t.id, runner);
+    open_gate(&mut p);
+    if !won? {
         bail!("{l} is {}: not runnable (already claimed, or finished); kfk task show {l}", c.s.task(t.id)?.status);
     }
-    let mut p = spawn_detached(&c.s.kh, &["_runner".into(), t.id.to_string()], &t.slug())?;
     if detach {
         println!("{l} started; kfk wait {l}");
         return Ok(0);
     }
     p.wait()?;
+    if c.s.mine(t.id, runner)? {
+        recover(&c.s)?;
+        eprintln!("kfk: the runner of {l} died without a verdict (see {}/log/{}.log); {l} is back in the queue", c.s.kh, t.slug());
+        return Ok(3);
+    }
     outcome(c, t.id)
 }
 
@@ -39,39 +52,34 @@ pub fn wait(c: &Ctx, id: &str) -> Result<i32> {
         if t.status != "running" {
             return outcome(c, id);
         }
-        if t.runner.map(|p| !alive(p)).unwrap_or(false) {
-            c.s.reconcile(&alive)?;
+        if !t.runner.map(alive).unwrap_or(false) {
+            recover(&c.s)?;
         }
         std::thread::sleep(std::time::Duration::from_secs(1));
     }
 }
 
-/// one line per task under the ticket and one for the ticket; exit 0 only when every task that was not cancelled is done
+/// One line per task under the ticket and one for the ticket; exit 0 only when every task that counts is done. What
+/// counts is what `kfk exec` runs (see `kfk_engine::tally`): a task left open under a ticket that was closed above
+/// it is listed, and left out of the count.
 pub fn summary(c: &Ctx, top: &Task) -> Result<i32> {
     let below = c.s.descendants(top.id)?;
-    // every task and sub task that holds nothing, also under a ticket that has since been closed
-    let holds: std::collections::HashSet<i64> = below.iter().filter_map(|t| t.parent).collect();
-    let kids: Vec<&Task> = below.iter().filter(|t| matches!(t.kind.as_str(), "task" | "sub") && !holds.contains(&t.id)).collect();
+    let above: Vec<Task> = std::iter::once(top.clone()).chain(c.s.ancestors(top.id)?).collect();
+    let t = kfk_engine::tally(&below, &above);
     let (mut rows, mut total) = (vec![], 0);
-    let count = |st: &str| kids.iter().filter(|k| k.status == st).count();
-    for k in &kids {
+    for (k, counts) in t.counted.iter().map(|k| (k, true)).chain(t.skipped.iter().map(|k| (k, false))) {
         let runs = c.s.runs_of(k.id)?;
         let w: i64 = runs.iter().map(|r| r.weighted()).sum();
         total += w;
-        rows.push(vec![k.label.clone(), k.status.clone(), k.attempts.to_string(), runs.last().map(|r| format!("{}/{}", r.model, r.effort)).unwrap_or_else(|| "-".into()), ktok(w),
+        rows.push(vec![k.label.clone(), if counts { k.status.clone() } else { format!("{}, closed above", k.status) }, k.attempts.to_string(), runs.last().map(|r| format!("{}/{}", r.model, r.effort)).unwrap_or_else(|| "-".into()), ktok(w),
                        (if k.result.is_empty() { &k.title } else { &k.result }).chars().take(90).collect()]);
     }
     println!("{}", table(&["id", "status", "tries", "last model", "weighted", "result"], &rows));
-    let n = kids.len() - count("cancelled");
-    let all = n > 0 && count("done") == n;
-    let above: Vec<Task> = std::iter::once(top.clone()).chain(c.s.ancestors(top.id)?).collect();
-    let held = kfk_engine::leaves(&below, &above).iter().filter(|l| l.held && l.task.status == "todo").count();
-    let waiting = count("todo") - held.min(count("todo"));
-    println!("{}: {}/{n} done, {} failed, {} blocked{}{} | {} weighted tokens{}", top.label, count("done"), count("failed"), count("blocked"),
-             if held > 0 { format!(", {held} paused") } else { String::new() },
-             if waiting > 0 { format!(", {waiting} waiting on a dependency that did not finish") } else { String::new() }, ktok(total),
-             if all { format!(" | all of it done: integrate, then kfk task done {}", top.label) } else { String::new() });
-    Ok(if all { 0 } else { 3 })
+    let some = |n: usize, what: &str| if n > 0 { format!(", {n} {what}") } else { String::new() };
+    println!("{}: {}/{} done, {} failed, {} blocked{}{}{} | {} weighted tokens{}", top.label, t.done, t.n, t.failed, t.blocked, some(t.paused, "paused"), some(t.waiting, "waiting on a dependency that did not finish"),
+             some(t.skipped.len(), "left open under a closed ticket and not counted"), ktok(total),
+             if t.all() { format!(" | all of it done: integrate, then kfk task done {}", top.label) } else { String::new() });
+    Ok(if t.all() { 0 } else { 3 })
 }
 
 pub fn exec(c: &Ctx, id: &str, jobs: Option<usize>, detach: bool) -> Result<i32> {
@@ -93,5 +101,6 @@ pub fn exec(c: &Ctx, id: &str, jobs: Option<usize>, detach: bool) -> Result<i32>
         return Ok(0);
     }
     p.wait()?;
+    recover(&c.s)?; // a runner that died as the loop ended: its task is back in the queue before the count
     summary(c, &t)
 }

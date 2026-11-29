@@ -70,4 +70,9 @@ fn what_is_under_a_dropped_ticket_no_longer_says_where_the_ones_above_stand() {
     let goal = Task { id: 1, kind: "goal".into(), status: "todo".into(), ..Default::default() };
     assert_eq!((lane(&goal, &live(&below), false), lane(&goal, &below, false)), (Lane::Queued, Lane::InFlight));
     assert!(live(&[]).is_empty());
+    // closed as done by hand with work left open (kfk task done --force): what had finished there still counts,
+    // what was left open no longer says anything, however deep, and what it failed on no longer holds the goal up
+    let below = [t(2, 1, "done"), t(3, 2, "done"), t(4, 2, "failed"), t(7, 3, "todo"), t(8, 4, "done"), t(5, 1, "todo"), t(6, 5, "todo")];
+    assert_eq!(live(&below).iter().map(|k| k.id).collect::<Vec<_>>(), [2, 3, 8, 5, 6]);
+    assert_eq!((lane(&goal, &live(&below), false), lane(&goal, &below, false)), (Lane::Queued, Lane::Stuck));
 }

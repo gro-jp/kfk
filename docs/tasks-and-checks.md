@@ -136,7 +136,14 @@ T-7  done    1      sonnet/medium  22k       branch kfk/T7, check passed on atte
 M-3: 3/4 done, 1 failed, 0 blocked | 314k weighted tokens
 ```
 
-Exit status: 0 when every task that was not cancelled is done, 3 otherwise.
+Exit status: 0 when every task that counts is done, 3 otherwise. What counts is what `kfk exec` runs: a cancelled
+task does not, and neither does a task left open under a ticket that was closed above it (with
+`kfk task done --force`, or dropped). Such a task is listed with `closed above` after its status, and the last
+line says how many there are:
+
+```
+M-3: 3/3 done, 0 failed, 0 blocked, 2 left open under a closed ticket and not counted | 314k weighted tokens | all of it done: integrate, then kfk task done M-3
+```
 
 Runs are detached from your terminal and from the orchestrator that started them. They survive a closed window, a
 restarted node and `kfk down --force`.
@@ -186,7 +193,9 @@ kfk task done 3 --result "PR #482"
 
 kfk first runs stream 3's own check, in its repository. If the check fails, the stream stays open and the command
 exits 3 with the tail of the output. `--force` only overrides the guard against open children; it does not skip the
-check.
+check. What is still open beneath a ticket closed this way stays as it is, but no agent runs it any more, and it
+no longer counts: not in the summary of `kfk exec`, not for the lane of the tickets above it in the web view, and
+not as open work that keeps its orchestrator up. To have it run after all, `kfk task reopen` the closed ticket.
 
 Other endings:
 

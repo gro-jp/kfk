@@ -15,6 +15,27 @@ fn tasks_crud_and_filters() {
     assert_eq!(s.open_children(a).unwrap(), 1);
     assert!(s.busy("o1").unwrap() && !s.busy("o9").unwrap());
     assert_eq!(s.open_counts("o1").unwrap(), (0, 2, 0));
+    // What was left open under a ticket that was closed above it no longer counts as open: nothing will run it,
+    // so it must not keep its orchestrator up. What an agent is still on counts wherever it is.
+    let (shut, top) = (Store::open(&s.kh).unwrap(), s.add_task(&Task { owner: "o7".into(), kind: "milestone".into(), ..t("closed by hand with work left under it", None) }).unwrap());
+    let kid = |title: &str, parent: i64, status: &str| {
+        let id = shut.add_task(&Task { owner: "o7".into(), ..t(title, Some(parent)) }).unwrap();
+        shut.c.execute(&format!("update tasks set status='{status}' where id=?1"), [id]).unwrap();
+        id
+    };
+    let (waiting, split) = (kid("waiting", top, "todo"), kid("split", top, "todo"));
+    let _parts = [kid("blocked part", split, "blocked"), kid("running part", split, "running"), kid("waiting part", split, "todo")];
+    assert_eq!((s.open_counts("o7").unwrap(), s.busy("o7").unwrap()), ((1, 4, 1), true));
+    s.c.execute("update tasks set status='done' where id=?1", [top]).unwrap();
+    assert_eq!((s.open_counts("o7").unwrap(), s.busy("o7").unwrap()), ((1, 0, 0), true));
+    s.c.execute("update tasks set status='done' where status='running' and owner='o7'", []).unwrap();
+    assert_eq!((s.open_counts("o7").unwrap(), s.busy("o7").unwrap()), ((0, 0, 0), false));
+    s.c.execute("update tasks set status='todo' where id=?1", [top]).unwrap();
+    s.c.execute("update tasks set status='cancelled' where id=?1", [split]).unwrap(); // dropped: what was under it is gone too
+    assert_eq!(s.open_counts("o7").unwrap(), (0, 2, 0));
+    s.c.execute("update tasks set parent=?1 where id=?2", [waiting, top]).unwrap(); // a loop of parents ends
+    assert_eq!(s.open_counts("o7").unwrap(), (0, 2, 0));
+    s.c.execute("delete from tasks where owner='o7'", []).unwrap();
     s.set_field(b, "check", "false").unwrap();
     s.set_field(b, "timeout", "9").unwrap();
     s.set_field(b, "title", "renamed").unwrap();
@@ -59,7 +80,7 @@ fn what_is_beneath_a_ticket_is_found_at_any_depth() {
     assert_eq!((s.open_children(g.id).unwrap(), s.open_children(t1.id).unwrap(), s.open_children(other.id).unwrap()), (4, 1, 0));
     // dropping a goal drops everything still open beneath it, and leaves what was finished or is running
     s.set_status(t2.id, "done", None).unwrap();
-    s.claim(sub.id).unwrap();
+    s.claim(sub.id, me()).unwrap();
     s.set_status(g.id, "cancelled", None).unwrap();
     let st = |id: i64| s.task(id).unwrap().status;
     assert_eq!([st(m.id), st(t1.id), st(t2.id), st(sub.id), st(other.id)], ["cancelled", "cancelled", "done", "running", "todo"]);

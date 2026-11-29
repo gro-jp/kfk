@@ -39,11 +39,17 @@ fn the_whole_tree_is_read_at_once_with_lanes_holds_and_counts() {
     let f = forest(&w.s).unwrap();
     let g = f.find("G-1").unwrap();
     assert_eq!((g.lane, g.asks, g.running, g.weighted, f.find("T-2").unwrap().lane), (Lane::Stuck, false, 0, 300, Lane::Stuck)); // stuck on M-4 alone
+    // a question left open under a milestone that was closed as done by hand is nobody's question any more
+    let late = task(&w.s, "left open under the done milestone", Some(w.s.find("M-6").unwrap().id), "o1");
+    w.s.set_status(late, "blocked", Some("needs owner: which colour?")).unwrap();
+    let f = forest(&w.s).unwrap();
+    assert_eq!((f.find("G-1").unwrap().asks, f.find("M-6").unwrap().lane, f.find("T-5").unwrap().lane), (false, Lane::Done, Lane::NeedsYou));
+    w.s.set_status(late, "cancelled", None).unwrap();
     // a sub task is the fourth level, and tickets that somehow hold each other do not send the reading round in circles
     let part = task(&w.s, "a part", Some(w.failed_kid), "o1");
     w.s.c.execute("update tasks set parent=?1 where id=?2", [part, w.flight]).unwrap();
     let f = forest(&w.s).unwrap();
-    assert_eq!((f.find("T-2.1").unwrap().level(), f.items.len()), (4, 14));
+    assert_eq!((f.find("T-2.1").unwrap().level(), f.items.len()), (4, 15));
     assert!(f.find("M-1").is_some() && f.find("T-1").is_some()); // every ticket is still read
     assert_eq!([level("goal"), level("milestone"), level("task"), level("sub")], [1, 2, 3, 4]);
 }

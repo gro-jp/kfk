@@ -1,6 +1,5 @@
 mod common;
 use common::*;
-use std::process::Command;
 
 /// a ticket with a brief, one level below its parent; `kind` says what a ticket on its own is
 fn add(s: &Store, title: &str, kind: &str, parent: Option<i64>, deps: &[i64]) -> Task {
@@ -63,12 +62,10 @@ fn exec_runs_what_is_under_a_goal_in_order_and_waits_for_what_is_above() {
     let b = add(&s, "b, in parts", "", Some(m1.id), &[a.id]);
     let (b1, b2) = (add(&s, "b1", "", Some(b.id), &[]), add(&s, "b2", "", Some(b.id), &[]));
     let c = add(&s, "c, under the second milestone", "", Some(m2.id), &[]);
-    let other = Store::open(&s.kh).unwrap();
     let mut order = vec![];
     let go = |root: i64, order: &mut Vec<i64>| exec_stream(&s, root, 4, &mut |id| {
         order.push(id);
-        other.finish(id, "done", "").unwrap();
-        Ok(Command::new("true").spawn()?)
+        stand_in(&s.kh, id, "done")
     }).unwrap();
     // the second milestone waits for a ticket that is not done: nothing under it starts, from either level
     go(m2.id, &mut order);
@@ -78,8 +75,8 @@ fn exec_runs_what_is_under_a_goal_in_order_and_waits_for_what_is_above() {
     assert_eq!({ let mut rest = order[1..].to_vec(); rest.sort(); rest }, [b1.id, b2.id]);
     let st = |id: i64| s.task(id).unwrap().status;
     assert_eq!([st(b.id), st(c.id), st(m1.id)], ["todo", "todo", "todo"]); // what holds tickets is closed by hand
-    s.claim(outside.id).unwrap();
-    s.finish(outside.id, "done", "").unwrap();
+    s.claim(outside.id, me()).unwrap();
+    s.finish(outside.id, me(), "done", "").unwrap();
     order.clear();
     go(goal.id, &mut order);
     assert_eq!(order, [c.id]);
@@ -93,14 +90,11 @@ fn exec_leaves_a_task_someone_else_is_running_alone() {
     let a = add(&s, "a, started by hand", "", Some(m.id), &[]);
     let b = add(&s, "b, after a", "", Some(m.id), &[a.id]);
     let c = add(&s, "c", "", Some(m.id), &[]);
-    s.claim(a.id).unwrap(); // `kfk run`, or another `kfk exec`, has it
-    s.set_runner(a.id, std::process::id() as i64).unwrap();
-    let other = Store::open(&s.kh).unwrap();
+    s.claim(a.id, me()).unwrap(); // `kfk run`, or another `kfk exec`, has it
     let mut started = vec![];
     exec_stream(&s, m.id, 2, &mut |id| {
         started.push(id);
-        other.finish(id, "done", "").unwrap();
-        Ok(Command::new("true").spawn()?)
+        stand_in(&s.kh, id, "done")
     })
     .unwrap();
     // it runs what it can and ends: a is not started twice, and b is left waiting for it

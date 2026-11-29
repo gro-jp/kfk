@@ -37,3 +37,16 @@ pub fn repo(s: &Store) -> String {
     assert!(git(&r, &["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "init"]).0);
     r
 }
+
+/// this process, as the runner of the tasks a test takes
+pub fn me() -> i64 {
+    std::process::id() as i64
+}
+
+/// A runner's part of the protocol, in a shell: wait at the gate, then give `verdict` on the task if the task is
+/// this process's own (an empty verdict: die without one). What `exec_stream` is given in place of a real runner.
+pub fn stand_in(kh: &str, id: i64, verdict: &str) -> anyhow::Result<std::process::Child> {
+    let word = format!("sqlite3 -cmd '.timeout 60000' '{kh}/kfk.db' \"update tasks set status='{verdict}', runner=null where id={id} and status='running' and runner=$$\" > /dev/null");
+    let sh = format!("cat > /dev/null; {}", if verdict.is_empty() { "exit 1" } else { &word });
+    Ok(std::process::Command::new("sh").args(["-c", &sh]).stdin(std::process::Stdio::piped()).spawn()?)
+}

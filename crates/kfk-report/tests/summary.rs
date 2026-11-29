@@ -1,13 +1,15 @@
 use kfk_report::*;
-use kfk_store::{Gate, Store, Task};
+use kfk_store::{Store, Task};
 use kfk_stream::Parsed;
 
 fn task(s: &Store, title: &str, parent: Option<i64>, class: &str) -> i64 {
     s.add_task(&Task { title: title.into(), parent, spec: "s".into(), dod: "d".into(), chk: "true".into(), class: class.into(), owner: "o1".into(), ..Default::default() }).unwrap()
 }
 
+/// an attempt as the store keeps it, whoever ran it: the report reads attempts, it does not make them
 fn run(s: &Store, tid: i64, attempt: i64, model: &str, status: &str, out: i64) {
-    let Gate::Started { run, .. } = s.begin_run(tid, attempt, model, "medium", &[]).unwrap() else { panic!() };
+    s.c.execute_batch(&format!("insert into runs(task,attempt,slot,model,effort,status,started) values({tid},{attempt},(select min(slot) from accounts),'{model}','medium','running',{})", kfk_util::now())).unwrap();
+    let run = s.c.last_insert_rowid();
     s.run_usage(run, &Parsed { input: 100, out, cost: 0.5, ..Default::default() }).unwrap();
     s.run_end(run, status, None, "").unwrap();
 }

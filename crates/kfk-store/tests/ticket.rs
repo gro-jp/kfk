@@ -79,7 +79,7 @@ fn tickets_from_before_the_levels_are_adopted_once() {
     assert_eq!([s.find("T1").unwrap().label, s.find("4").unwrap().label, s.find("T-6").unwrap().label, s.find("T2").unwrap().slug()], ["M-1", "M-2", "T-2.1", "T2"]);
     // a hand-made task can be run as before, and a ticket whose parent is gone simply has nothing above it
     s.c.execute("update tasks set spec='s', dod='d', chk='true' where id=8", []).unwrap();
-    assert!(s.claim(8).unwrap());
+    assert!(s.claim(8, me()).unwrap());
     assert!(s.ancestors(7).unwrap().is_empty());
     add(&s, "a part of the orphan", "", Some(7));
     // new tickets count on: no task is ever given a number that was once written T<n>
@@ -142,16 +142,16 @@ fn only_a_task_or_sub_task_with_nothing_beneath_it_is_run() {
     let m = add(&s, "milestone", "", Some(g.id));
     let task = add(&s, "task", "", Some(m.id));
     for id in [g.id, m.id] {
-        assert!(s.claim(id).unwrap_err().to_string().contains("agents run tasks and sub tasks"));
+        assert!(s.claim(id, me()).unwrap_err().to_string().contains("agents run tasks and sub tasks"));
     }
     // a task being run cannot be split; a failed one can, and goes back to todo so its parts show
-    assert!(s.claim(task.id).unwrap());
+    assert!(s.claim(task.id, me()).unwrap());
     assert!(s.add_task(&t("too early", Some(task.id))).unwrap_err().to_string().starts_with("T-1 is being run by an agent now"));
-    s.finish(task.id, "failed", "check still failing").unwrap();
+    s.finish(task.id, me(), "failed", "check still failing").unwrap();
     let part = add(&s, "a smaller part", "", Some(task.id));
     assert_eq!((s.task(task.id).unwrap().status.as_str(), part.label.as_str()), ("todo", "T-1.1"));
-    assert!(s.claim(task.id).unwrap_err().to_string().contains("kfk exec T-1"));
-    assert!(s.claim(part.id).unwrap());
+    assert!(s.claim(task.id, me()).unwrap_err().to_string().contains("kfk exec T-1"));
+    assert!(s.claim(part.id, me()).unwrap());
     // a blocked task is split the same way; a done one keeps its state
     let (blocked, done) = (add(&s, "blocked", "", Some(m.id)), add(&s, "done", "", Some(m.id)));
     s.set_status(blocked.id, "blocked", None).unwrap();

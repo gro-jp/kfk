@@ -1,6 +1,5 @@
 mod common;
 use common::*;
-use std::process::Command;
 
 #[test]
 fn exec_orders_a_stream() {
@@ -10,8 +9,8 @@ fn exec_orders_a_stream() {
         s.add_task(&Task { title: title.into(), parent: Some(stream.id), spec: "s".into(), dod: "d".into(), chk: "true".into(), class: "impl".into(), deps: deps.into(), ..Default::default() }).unwrap()
     };
     let outside = task(&s, "a done task outside the stream", "x", "true", "");
-    s.claim(outside.id).unwrap();
-    s.finish(outside.id, "done", "").unwrap();
+    s.claim(outside.id, me()).unwrap();
+    s.finish(outside.id, me(), "done", "").unwrap();
     let a = kid("a", "");
     let b = kid("b", &a.to_string());
     let c = kid("c", &outside.id.to_string());
@@ -24,8 +23,7 @@ fn exec_orders_a_stream() {
     exec_stream(&s, stream.id, 2, &mut |id| {
         order.push(id);
         peak = peak.max(other.tasks(&kfk_store::TaskFilter { status: Some("running".into()), limit: 50, ..Default::default() }).unwrap().len());
-        other.finish(id, if id == d { "failed" } else { "done" }, "").unwrap(); // the runner's verdict
-        Ok(Command::new("sleep").arg("0.3").spawn()?)
+        stand_in(&s.kh, id, if id == d { "failed" } else { "done" }) // the runner, and its verdict
     })
     .unwrap();
     let st = |id: i64| s.task(id).unwrap().status;
@@ -39,17 +37,39 @@ fn exec_orders_a_stream() {
     s.c.execute("update tasks set status='todo' where id=?1", [e]).unwrap();
     s.c.execute("update tasks set status='done' where id=?1", [d]).unwrap();
     assert!(exec_stream(&s, stream.id, 1, &mut |_| Err(anyhow::anyhow!("no runner"))).is_err());
-    // a child someone else took between the listing and the claim is left to them
+    assert_eq!((st(e), s.task(e).unwrap().runner), ("todo".to_string(), None)); // no runner, so nothing was taken
+    // a child someone else took between the listing and the claim is left to them: the runner started for it finds
+    // that the task is not its own, and leaves without a word
     let other_stream = task(&s, "stream 2", "x", "true", "");
     let mk = |title: &str| s.add_task(&Task { title: title.into(), parent: Some(other_stream.id), spec: "s".into(), dod: "d".into(), chk: "true".into(), class: "impl".into(), ..Default::default() }).unwrap();
     let (x, y) = (mk("x"), mk("y"));
     let mut started = vec![];
     exec_stream(&s, other_stream.id, 2, &mut |id| {
         started.push(id);
-        other.c.execute("update tasks set status='done' where id=?1", [y]).unwrap();
-        other.finish(id, "done", "").unwrap();
-        Ok(Command::new("true").spawn()?)
+        other.c.execute("update tasks set status='done', result='theirs' where id=?1", [y]).unwrap();
+        stand_in(&s.kh, id, "failed")
     })
     .unwrap();
-    assert_eq!(started, [x]);
+    assert_eq!(started, [x, y]);
+    assert_eq!([(st(x), s.task(x).unwrap().result), (st(y), s.task(y).unwrap().result)], [("failed".to_string(), String::new()), ("done".to_string(), "theirs".to_string())]);
+}
+
+#[test]
+fn a_runner_that_dies_without_a_verdict_is_started_again_and_then_given_up_on() {
+    let s = Store::temp();
+    let m = task(&s, "milestone", "x", "true", "");
+    let mk = |title: &str| s.add_task(&Task { title: title.into(), parent: Some(m.id), spec: "s".into(), dod: "d".into(), chk: "true".into(), class: "impl".into(), ..Default::default() }).unwrap();
+    let (once, always) = (mk("its runner dies once"), mk("its runner dies every time"));
+    let mut starts = std::collections::HashMap::new();
+    exec_stream(&s, m.id, 2, &mut |id| {
+        let n = starts.entry(id).or_insert(0);
+        *n += 1;
+        stand_in(&s.kh, id, if id == always || *n == 1 { "" } else { "done" })
+    })
+    .unwrap();
+    // the first: back in the queue at once, started again, done. The second: given up on, with the reason and the log
+    let (a, b) = (s.task(once).unwrap(), s.task(always).unwrap());
+    assert_eq!((a.status.as_str(), starts[&once], b.status.as_str(), starts[&always], b.runner), ("done", 2, "blocked", RUNNER_DEATHS, None));
+    assert!(b.result.contains("its runner died 3 times without a verdict") && b.result.contains(&format!("/log/{}.log", b.slug())), "{}", b.result);
+    assert_eq!((s.events(Some(once), &["requeued"], 9).unwrap().len(), s.events(Some(always), &["requeued"], 9).unwrap().len()), (1, 3));
 }

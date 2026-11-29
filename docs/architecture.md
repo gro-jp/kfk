@@ -110,7 +110,12 @@ sqlite3 -readonly ~/.kfk/kfk.db \
 
 ## One attempt, step by step
 
-1. The runner takes the task (`todo` → `running`), exactly once even if two try.
+1. The task is taken (`todo` → `running`), exactly once even if two try, **in the name of its runner**. Whoever
+   starts the task (`kfk run`, or the exec loop) starts the runner process first, held at a gate, then writes that
+   process's id into the claim itself, then opens the gate. So a running task has a runner from its first moment,
+   and a runner that finds the task is not its own (someone else was quicker) leaves. From then on every write the
+   runner makes (beginning an attempt, its waiting note, its verdict) is accepted only while the task is still
+   running under its name; a verdict that comes late is dropped and put on record as a `late-verdict` event.
 2. It asks the store for a slot: if fewer than `max_agents` runs are live and an account has headroom, a `runs`
    row is inserted and the slot returned, in one transaction.
 3. A worktree is created or reused; the prompt is written to `runs/<id>/prompt.md`: the agent role, the task's

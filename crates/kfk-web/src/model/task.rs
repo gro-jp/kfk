@@ -28,7 +28,7 @@ pub struct TaskView {
     pub last_words: String,
 }
 
-const KINDS: [&str; 12] = ["add", "note", "done", "failed", "blocked", "cancelled", "todo", "requeued", "exec-settled", "running", "paused", "resumed"];
+const KINDS: [&str; 13] = ["add", "note", "done", "failed", "blocked", "cancelled", "todo", "requeued", "late-verdict", "exec-settled", "running", "paused", "resumed"];
 
 /// `typed` is a label as someone would write it: `M-2`, `T-3`, `T3`, `3`. `local`: the server listens on a
 /// loopback address.
