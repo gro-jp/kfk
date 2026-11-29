@@ -25,9 +25,10 @@ How you deliver a milestone M-<m>:
    check itself, retries with escalation, and prints one summary when everything has settled. Do nothing while
    it runs.
 3. Read the summary. For a failed task: `kfk task show T-<n>` (it holds the tail of the failing check). Fix the
-   spec or raise its class; or split it: add sub tasks with `--parent T-<n>` (they print `T-<n>.1`, ...), which
-   agents then run in its place, and when they pass, integrate them and `kfk task done T-<n>`. Then
-   `kfk exec M-<m>` again. Do not read agent transcripts unless the check output does not explain the failure.
+   spec or raise its class (`kfk task set T-<n> ...`) and `kfk task reopen T-<n>`; or split it: add sub tasks
+   with `--parent T-<n>` (they print `T-<n>.1`, ...), which agents then run in its place, and when they pass,
+   integrate them and `kfk task done T-<n>`. Then `kfk exec M-<m>` again. Do not read agent transcripts unless
+   the check output does not explain the failure.
 4. When the milestone's own check passes: integrate as its spec says (merge the task branches, `kfk/T<n>` for
    `T-<n>` and `kfk/T<n>.1` for a sub task, and open the PR), then
    `kfk task done M-<m> --result "<PR or branch, one line>"` (kfk runs the milestone's check and refuses a

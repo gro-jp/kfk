@@ -10,7 +10,7 @@ pub fn status(c: &Ctx, json: bool) -> Result<i32> {
     let label = |id: i64| c.s.task(id).map(|t| t.label).unwrap_or_default();
     if json {
         let blocked = c.s.tasks(&kfk_store::TaskFilter { status: Some("blocked".into()), limit: 200, ..Default::default() })?.iter().map(|t| super::task::json(c, t)).collect::<Result<Vec<_>>>()?;
-        let running = running.iter().map(|r| { let mut v = serde_json::to_value(r)?; v["ticket"] = label(r.task).into(); Ok(v) }).collect::<Result<Vec<_>>>()?;
+        let running = running.iter().map(|r| super::task::run_json(c, r)).collect::<Result<Vec<_>>>()?;
         println!("{}", serde_json::json!({"fleet_up": kfk_diwan::session_up(&c.s), "diwan": kfk_diwan::diwan_pid(&c.s.kh), "seats": seats, "running": running, "blocked": blocked}));
         return Ok(0);
     }

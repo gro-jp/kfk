@@ -28,6 +28,13 @@ pub fn json(c: &Ctx, t: &Task) -> Result<serde_json::Value> {
     Ok(v)
 }
 
+/// an attempt for scripts and nodes: `task` is the label of its ticket
+pub fn run_json(c: &Ctx, r: &kfk_store::Run) -> Result<serde_json::Value> {
+    let mut v = serde_json::to_value(r)?;
+    v["task"] = c.s.task(r.task).map(|t| t.label).unwrap_or_default().into();
+    Ok(v)
+}
+
 fn add(c: &Ctx, a: AddArgs) -> Result<i32> {
     let parent = match &a.parent { Some(p) => Some(c.s.find(p)?), None => None };
     let inherit = |own: Option<String>, f: fn(&Task) -> &String, fallback: String| own.or_else(|| parent.as_ref().map(|p| f(p).clone()).filter(|x| !x.is_empty())).unwrap_or(fallback);

@@ -71,10 +71,11 @@ impl Store {
         }
     }
 
-    /// Tickets written before the levels existed get a kind and a label, once: a ticket on top becomes a milestone
-    /// (`M-1`, ...) and remembers its old label, unless agents ran it directly, which makes it a task; a ticket
-    /// under it becomes a task and keeps its number, so its branch and worktree keep their names; anything deeper
-    /// becomes a sub task.
+    /// Tickets written before the levels existed get a kind and a label, once. A ticket on top was a stream and
+    /// becomes a milestone (`M-1`, ...) that remembers its old label; but one that holds nothing and that agents
+    /// ran, or that no orchestrator owns, was a task added by hand, and stays a task. A ticket under a stream
+    /// becomes a task and keeps its number, so its branch and worktree keep their names; anything deeper becomes a
+    /// sub task.
     pub(crate) fn adopt(&self) -> Result<()> {
         if self.c.query_row("select count(*) from tasks where kind=''", [], |r| r.get::<_, i64>(0))? == 0 {
             return Ok(());
@@ -82,9 +83,9 @@ impl Store {
         self.tx(|| {
             for (id, parent) in self.list("select id,parent from tasks where kind='' order by id", [], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, Option<i64>>(1)?)))? {
                 let above = parent.and_then(|p| self.task(p).ok());
-                let ran: bool = self.c.query_row("select exists(select 1 from runs where task=?1) and not exists(select 1 from tasks where parent=?1)", [id], |r| r.get(0))?;
+                let by_hand: bool = self.c.query_row("select not exists(select 1 from tasks where parent=?1) and (exists(select 1 from runs where task=?1) or coalesce(owner,'')='') from tasks where id=?1", [id], |r| r.get(0))?;
                 let kind = match above.as_ref().map(|p| p.kind.as_str()) {
-                    None if ran => "task",
+                    None if by_hand => "task",
                     None | Some("goal") => "milestone",
                     Some("milestone") => "task",
                     Some(_) => "sub",

@@ -16,14 +16,15 @@ impl Store {
         let parent = match t.parent { Some(p) => Some(self.task(p)?), None => None };
         let kind = kind_for(&t.kind, parent.as_ref().map(|p| p.kind.as_str()))?;
         self.deps_ok(None, t.parent, &t.dep_ids())?;
-        if let Some(p) = parent.as_ref().filter(|p| p.kind == "task") {
-            match p.status.as_str() {
-                "running" => bail!("{} is being run by an agent now: wait for it (kfk wait {}) before splitting it into sub tasks", p.label, p.label),
-                "failed" | "blocked" => self.c.execute("update tasks set status='todo', updated=?1 where id=?2", params![now(), p.id]).map(|_| ())?,
-                _ => {}
-            }
-        }
         let insert = || {
+            // splitting a task: not while an agent is on it; a failed or blocked one goes back to todo so its parts show
+            if let Some(p) = parent.as_ref().filter(|p| p.kind == "task") {
+                match self.task(p.id)?.status.as_str() {
+                    "running" => bail!("{} is being run by an agent now: wait for it (kfk wait {}) before splitting it into sub tasks", p.label, p.label),
+                    "failed" | "blocked" => drop(self.c.execute("update tasks set status='todo', updated=?1 where id=?2", params![now(), p.id])?),
+                    _ => {}
+                }
+            }
             let num = self.next_num(kind, t.parent)?;
             let label = self.label_for(kind, num, parent.as_ref());
             let sql = "insert into tasks(parent,owner,title,spec,dod,chk,repo,base,class,model,effort,timeout_s,max_attempts,deps,created,updated,kind,num,label,tests,eval) values(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?15,?16,?17,?18,?19,?20)";
@@ -45,8 +46,7 @@ impl Store {
     pub fn ancestors(&self, id: i64) -> Result<Vec<Task>> {
         let mut v: Vec<Task> = vec![];
         let mut up = self.task(id)?.parent;
-        while let Some(p) = up.filter(|p| v.iter().all(|a| a.id != *p)) {
-            let t = self.task(p)?;
+        while let Some(t) = up.filter(|p| v.iter().all(|a| a.id != *p)).and_then(|p| self.task(p).ok()) {
             up = t.parent;
             v.push(t);
         }
@@ -98,8 +98,14 @@ impl Store {
             }
             "parent" => {
                 let p = self.find(val)?;
-                if t.kind == "sub" || kind_for(&t.kind, Some(&p.kind))? != t.kind {
+                if t.kind == "sub" || kind_for(&t.kind, Some(&p.kind)).is_err() {
                     bail!("{} cannot move under {}: a milestone moves under a goal, a task under a milestone", t.label, p.label);
+                }
+                let moved: Vec<Task> = std::iter::once(t.clone()).chain(self.descendants(id)?).collect();
+                let above: Vec<Task> = std::iter::once(p.clone()).chain(self.ancestors(p.id)?).collect();
+                let waits = |who: &[Task], whom: &[Task]| who.iter().any(|a| a.dep_ids().iter().any(|d| whom.iter().any(|b| b.id == *d)));
+                if waits(&moved, &above) || waits(&above, &moved) {
+                    bail!("{} cannot move under {}: one would then wait for a ticket it is under, or that is under it (kfk task show {} for its deps)", t.label, p.label, t.label);
                 }
                 ("parent", p.id.to_string())
             }

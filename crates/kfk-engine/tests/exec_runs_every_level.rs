@@ -1,6 +1,5 @@
 mod common;
 use common::*;
-use std::os::unix::process::CommandExt;
 use std::process::Command;
 
 /// a ticket with a brief, one level below its parent; `kind` says what a ticket on its own is
@@ -74,36 +73,15 @@ fn exec_runs_what_is_under_a_goal_in_order_and_waits_for_what_is_above() {
 }
 
 #[test]
-fn exec_waits_for_a_task_started_elsewhere_and_takes_back_one_whose_runner_died() {
+fn exec_leaves_a_task_someone_else_is_running_alone() {
     let s = Store::temp();
     let m = add(&s, "milestone", "milestone", None, &[]);
     let a = add(&s, "a, started by hand", "", Some(m.id), &[]);
     let b = add(&s, "b, after a", "", Some(m.id), &[a.id]);
-    // a is run by someone else, whose runner is alive (this process)
-    s.claim(a.id).unwrap();
+    let c = add(&s, "c", "", Some(m.id), &[]);
+    s.claim(a.id).unwrap(); // `kfk run`, or another `kfk exec`, has it
     s.set_runner(a.id, std::process::id() as i64).unwrap();
-    let kh = s.kh.clone();
-    let elsewhere = std::thread::spawn(move || {
-        std::thread::sleep(std::time::Duration::from_millis(1200));
-        Store::open(&kh).unwrap().finish(a.id, "done", "").unwrap();
-    });
     let other = Store::open(&s.kh).unwrap();
-    let mut started = vec![];
-    exec_stream(&s, m.id, 2, &mut |id| {
-        started.push((id, other.task(a.id).unwrap().status));
-        other.finish(id, "done", "").unwrap();
-        Ok(Command::new("true").spawn()?)
-    })
-    .unwrap();
-    elsewhere.join().unwrap();
-    assert_eq!(started, [(b.id, "done".to_string())]); // b started only once a had settled
-    // c was claimed by a runner that died, and its agent is still alive: the task comes back and the agent is stopped
-    let c = add(&s, "c, orphaned", "", Some(m.id), &[]);
-    s.claim(c.id).unwrap();
-    s.set_runner(c.id, 0).unwrap(); // no such process
-    let kfk_store::Gate::Started { run, .. } = s.begin_run(c.id, 1, "sonnet", "medium", &[]).unwrap() else { panic!() };
-    let mut agent = Command::new("sleep").arg("30").process_group(0).spawn().unwrap();
-    s.run_pid(run, agent.id() as i64).unwrap();
     let mut started = vec![];
     exec_stream(&s, m.id, 2, &mut |id| {
         started.push(id);
@@ -111,7 +89,7 @@ fn exec_waits_for_a_task_started_elsewhere_and_takes_back_one_whose_runner_died(
         Ok(Command::new("true").spawn()?)
     })
     .unwrap();
+    // it runs what it can and ends: a is not started twice, and b is left waiting for it
     assert_eq!(started, [c.id]);
-    assert!(!agent.wait().unwrap().success()); // stopped by a signal
-    assert_eq!(s.runs_of(c.id).unwrap()[0].status, "lost");
+    assert_eq!([s.task(a.id).unwrap().status, s.task(b.id).unwrap().status], ["running", "todo"]);
 }

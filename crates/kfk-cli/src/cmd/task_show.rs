@@ -14,7 +14,7 @@ pub fn show(c: &Ctx, t: &Task, json: bool) -> Result<i32> {
     let runs = c.s.runs_of(t.id)?;
     if json {
         let mut v = super::task::json(c, t)?;
-        v["runs"] = serde_json::to_value(&runs)?;
+        v["runs"] = runs.iter().map(|r| super::task::run_json(c, r)).collect::<Result<Vec<_>>>()?.into();
         println!("{v}");
         return Ok(0);
     }

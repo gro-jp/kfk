@@ -37,7 +37,7 @@ $K task cancel T-3 >/dev/null
 ok "an agent is not run on a milestone" '! $K run M-1 2>/dev/null'
 ok "exec runs the milestone to done" '$K exec M-1 | grep -q "^M-1: 2/2 done"'
 ok "flaky task escalated sonnet -> opus" '$K task show T-2 | grep -q "try 2: PASS | opus/high"'
-ok "agents ran on pool accounts, not the login" '[ "$($K task show T-1 --json | python3 -c "import json,sys; d=json.load(sys.stdin); print(d[\"id\"], d[\"parent\"], d[\"runs\"][0][\"slot\"] != -1)")" = "T-1 M-1 True" ]'
+ok "agents ran on pool accounts, not the login" '[ "$($K task show T-1 --json | python3 -c "import json,sys; d=json.load(sys.stdin); print(d[\"id\"], d[\"parent\"], d[\"runs\"][0][\"task\"], d[\"runs\"][0][\"slot\"] != -1)")" = "T-1 M-1 T-1 True" ]'
 ok "a label is accepted however it is typed" '$K task show t2 | grep -q "^T-2 " && $K task show 2 | grep -q "^T-2 " && $K task ls --kind milestone | grep -q "^M-1 "'
 ok "worktree branch exists" 'git -C "$T/repo" rev-parse -q --verify kfk/T1 >/dev/null'
 ok "task done runs the check" '$K task done M-1 --result "branch x" | grep -q "check passed"'

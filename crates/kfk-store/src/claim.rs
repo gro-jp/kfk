@@ -8,17 +8,17 @@ use std::collections::HashMap;
 impl Store {
     /// take a task for running: exactly one caller wins. Errors when it lacks a spec, a definition of done or a check.
     pub fn claim(&self, id: i64) -> Result<bool> {
-        let t = self.task(id)?;
-        if !matches!(t.kind.as_str(), "task" | "sub") || !self.children(id)?.is_empty() {
-            bail!("{} is a {} with tickets beneath it or meant to hold them: agents run tasks and sub tasks, so run what it holds (kfk exec {})", t.label, t.kind_name(), t.label);
-        }
-        if !t.runnable() {
-            bail!("{} lacks a spec, a definition of done or a check command: an agent runs only against all three", t.label);
-        }
-        self.c.execute_batch("begin immediate")?;
-        let n = self.c.execute("update tasks set status='running', runner=null, updated=?1, attempts=case when status='failed' then 0 else attempts end where id=?2 and status in ('todo','blocked','failed')", params![now(), id])?;
-        self.c.execute_batch("commit")?;
-        Ok(n == 1)
+        self.tx(|| {
+            let t = self.task(id)?;
+            if !matches!(t.kind.as_str(), "task" | "sub") || !self.children(id)?.is_empty() {
+                bail!("{} is a {} with tickets beneath it or meant to hold them: agents run tasks and sub tasks, so run what it holds (kfk exec {})", t.label, t.kind_name(), t.label);
+            }
+            if !t.runnable() {
+                bail!("{} lacks a spec, a definition of done or a check command: an agent runs only against all three", t.label);
+            }
+            let n = self.c.execute("update tasks set status='running', runner=null, updated=?1, attempts=case when status='failed' then 0 else attempts end where id=?2 and status in ('todo','blocked','failed')", params![now(), id])?;
+            Ok(n == 1)
+        })
     }
     pub fn set_runner(&self, id: i64, pid: i64) -> Result<()> {
         self.c.execute("update tasks set runner=?1 where id=?2", params![pid, id])?;

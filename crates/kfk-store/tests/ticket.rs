@@ -54,40 +54,46 @@ fn tickets_are_numbered_within_their_kind_and_found_by_label() {
     assert_eq!((add(&other, "x", "", Some(m1.id)).label, add(&s, "y", "", Some(m1.id)).label), ("T-3".to_string(), "T-4".to_string()));
 }
 
-/// a ticket as a release before the levels wrote it: no kind, no label
-fn old(s: &Store, id: i64, parent: Option<i64>) {
-    s.c.execute("insert into tasks(id,parent,title,created,updated) values(?1,?2,?3,1.0,1.0)", rusqlite::params![id, parent, format!("old {id}")]).unwrap();
+/// a ticket as a release before the levels wrote it: no kind, no label; `owner` is the orchestrator a stream was given
+fn old(s: &Store, id: i64, parent: Option<i64>, owner: &str) {
+    s.c.execute("insert into tasks(id,parent,owner,title,created,updated) values(?1,?2,?3,?4,1.0,1.0)", rusqlite::params![id, parent, owner, format!("old {id}")]).unwrap();
 }
 
 #[test]
 fn tickets_from_before_the_levels_are_adopted_once() {
     let s = temp();
-    old(&s, 1, None); // a stream ...
-    old(&s, 2, Some(1)); // ... and its two tasks
-    old(&s, 3, Some(1));
-    old(&s, 4, None); // a stream not yet cut into tasks
-    old(&s, 5, None); // a task someone ran directly
+    old(&s, 1, None, "o1"); // a stream ...
+    old(&s, 2, Some(1), "o1"); // ... and its two tasks
+    old(&s, 3, Some(1), "o1");
+    old(&s, 4, None, "o2"); // a stream not yet cut into tasks
+    old(&s, 5, None, "o1"); // a task with an owner that someone ran directly
     s.c.execute("insert into runs(task,attempt,status) values(5,1,'pass')", []).unwrap();
-    old(&s, 6, Some(2)); // a task under a task
-    old(&s, 7, Some(99)); // its parent is gone
+    old(&s, 6, Some(2), "o1"); // a task under a task
+    old(&s, 7, Some(99), ""); // its parent is gone
+    old(&s, 8, None, ""); // a task added by hand and never run: nobody owns it and it holds nothing
     let s = Store::open(&s.kh).unwrap();
     let got: Vec<(String, String, String)> = s.all_tasks().unwrap().into_iter().map(|t| (t.label, t.kind, t.old)).collect();
-    let want = [("M-1", "milestone", "T-1"), ("T-2", "task", ""), ("T-3", "task", ""), ("M-2", "milestone", "T-4"), ("T-5", "task", ""), ("T-2.1", "sub", "T-6"), ("M-3", "milestone", "T-7")];
+    let want = [("M-1", "milestone", "T-1"), ("T-2", "task", ""), ("T-3", "task", ""), ("M-2", "milestone", "T-4"), ("T-5", "task", ""), ("T-2.1", "sub", "T-6"), ("T-7", "task", ""), ("T-8", "task", "")];
     assert_eq!(got, want.map(|(l, k, o)| (l.to_string(), k.to_string(), o.to_string())));
     // what a node still calls T1 or T4 is found; a task keeps its number, so its branch keeps its name
     assert_eq!([s.find("T1").unwrap().label, s.find("4").unwrap().label, s.find("T-6").unwrap().label, s.find("T2").unwrap().slug()], ["M-1", "M-2", "T-2.1", "T2"]);
+    // a hand-made task can be run as before, and a ticket whose parent is gone simply has nothing above it
+    s.c.execute("update tasks set spec='s', dod='d', chk='true' where id=8", []).unwrap();
+    assert!(s.claim(8).unwrap());
+    assert!(s.ancestors(7).unwrap().is_empty());
+    add(&s, "a part of the orphan", "", Some(7));
     // new tickets count on: no task is ever given a number that was once written T<n>
-    assert_eq!((add(&s, "next task", "", Some(1)).label, add(&s, "next milestone", "milestone", None).label, add(&s, "first goal", "goal", None).label), ("T-8".to_string(), "M-4".to_string(), "G-1".to_string()));
+    assert_eq!((add(&s, "next task", "", Some(1)).label, add(&s, "next milestone", "milestone", None).label, add(&s, "first goal", "goal", None).label), ("T-9".to_string(), "M-3".to_string(), "G-1".to_string()));
     // opening again changes nothing
     let again = Store::open(&s.kh).unwrap();
-    assert_eq!(again.all_tasks().unwrap().iter().map(|t| t.label.clone()).collect::<Vec<_>>(), ["M-1", "T-2", "T-3", "M-2", "T-5", "T-2.1", "M-3", "T-8", "M-4", "G-1"]);
+    assert_eq!(again.all_tasks().unwrap().iter().map(|t| t.label.clone()).collect::<Vec<_>>(), ["M-1", "T-2", "T-3", "M-2", "T-5", "T-2.1", "T-7", "T-8", "T-7.1", "T-9", "M-3", "G-1"]);
     // a release from before, still running somewhere, adds tickets after the adoption: they are adopted too
     let goal = again.find("G-1").unwrap().id;
-    old(&again, 20, Some(goal)); // under a goal: a milestone
-    again.c.execute("update tasks set num=30, label='T-30' where label='T-8'", []).unwrap();
-    old(&again, 30, Some(1)); // its key is already a task's number: it gets the next one and remembers its own
+    old(&again, 20, Some(goal), "o1"); // under a goal: a milestone
+    again.c.execute("update tasks set num=30, label='T-30' where label='T-9'", []).unwrap();
+    old(&again, 30, Some(1), "o1"); // its key is already a task's number: it gets the next one and remembers its own
     let late = Store::open(&s.kh).unwrap();
-    assert_eq!([late.task(20).unwrap().label, late.task(30).unwrap().label, late.task(30).unwrap().old], ["M-5", "T-31", "T-30"]);
+    assert_eq!([late.task(20).unwrap().label, late.task(30).unwrap().label, late.task(30).unwrap().old], ["M-4", "T-31", "T-30"]);
     assert_eq!(late.find("T-30").unwrap().title, "next task");
 }
 
@@ -116,6 +122,17 @@ fn dependencies_and_parents_are_written_as_labels_and_checked() {
         assert!(s.set_field(id, "parent", to).unwrap_err().to_string().contains("cannot"), "{to}");
     }
     assert!(s.set_field(c.id, "parent", "M-9").is_err());
+    // a move must not leave a ticket waiting for one it is now under, nor a ticket above waiting for what it now holds
+    let (g2, m2) = (add(&s, "another goal", "goal", None), add(&s, "another milestone", "milestone", None));
+    let lone = add(&s, "a task on its own", "", None);
+    s.set_field(lone.id, "deps", "M-2").unwrap(); // fine while they are apart ...
+    assert!(s.set_field(lone.id, "parent", "M-2").unwrap_err().to_string().contains("would then wait for a ticket it is under"));
+    s.set_field(lone.id, "deps", "").unwrap();
+    s.set_field(g2.id, "deps", &lone.label).unwrap(); // ... and the other way round: the goal waits for the task
+    s.set_field(lone.id, "parent", "M-2").unwrap();
+    assert!(s.set_field(m2.id, "parent", "G-2").unwrap_err().to_string().contains("would then wait"));
+    s.set_field(g2.id, "deps", "").unwrap();
+    s.set_field(m2.id, "parent", "G-2").unwrap();
 }
 
 #[test]
