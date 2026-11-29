@@ -12,7 +12,7 @@ pub fn serve(kh: &str, addr: &str) -> Result<()> {
         let l = tokio::net::TcpListener::bind(addr).await.map_err(|e| anyhow::anyhow!("cannot listen on {addr}: {e}"))?;
         let at = l.local_addr()?;
         let app = App { kh, probe: Arc::new(Live), local: at.ip().is_loopback() };
-        println!("kfk web: http://{at}{}", if app.local { "" } else { " (a network address: terminals are read-only)" });
+        println!("kfk web: http://{at}{}", if app.local { "" } else { " (a network address: no terminals and no buttons, the pages only show)" });
         axum::serve(l, router(app)).await?;
         Ok(())
     })

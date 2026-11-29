@@ -11,8 +11,16 @@ pub fn nodes_page(v: &[(NodeRow, Spend)]) -> Markup {
     html! {
         h1 { "Nodes" }
         p.hint { "cos and the orchestrators it started. diwan picks each node's account, restarts a dead node, moves a node off an account near its limit, and stops an orchestrator that has been idle." }
-        @if v.is_empty() { (empty("No node has been started yet.")) }
-        @else {
+        div #live hx-get="/part/nodes" hx-trigger="every 4s" hx-swap="innerHTML" { (nodes_part(v)) }
+    }
+}
+
+/// the nodes as they are now, then what each has spent since it first started
+pub fn nodes_part(v: &[(NodeRow, Spend)]) -> Markup {
+    html! {
+        (nodes_table(v.iter().map(|x| &x.0)))
+        @if !v.is_empty() {
+            section aria-labelledby="h-spend" { h2 #h-spend { "All time" }
             table {
                 thead { tr { th scope="col" { "Node" } th scope="col" { "Role" } th scope="col" { "State" } th scope="col" { "Model" } th scope="col" { "Account" } th scope="col" { "Turns, all time" } th scope="col" { "Weighted, all time" } th scope="col" { "Since" } } }
                 tbody { @for (n, sp) in v { tr {
@@ -20,6 +28,7 @@ pub fn nodes_page(v: &[(NodeRow, Spend)]) -> Markup {
                     td { (n.seat.role) } td { (state_badge(&n.state)) } td { (n.seat.model) "/" (n.seat.effort) } td { (n.account) }
                     td.num { (sp.turns) } td { (tok(sp.weighted())) } td { (when(n.seat.since)) }
                 } } }
+            }
             }
         }
     }
@@ -53,7 +62,7 @@ pub fn node_page(v: &NodeView) -> Markup {
 pub fn node_part(v: &NodeView) -> Markup {
     let peak = v.hours.iter().map(|h| h.1).max().unwrap_or(0).max(1);
     html! {
-        (nodes_table(std::slice::from_ref(&v.row)))
+        (nodes_table(std::iter::once(&v.row)))
         @if let Err(why) = v.term {
             section aria-labelledby="h-now" {
                 h2 #h-now { "What it is doing now" }

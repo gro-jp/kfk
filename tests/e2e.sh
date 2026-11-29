@@ -48,7 +48,7 @@ $K task add "in two parts" --parent M-1 --spec x --dod y --check 'true' >/dev/nu
 ok "sub tasks are numbered under their task" '[ "$($K task add "part one" --parent T-4 --class mech --spec "write good" --dod d --check "grep -q good out.txt" --tests "it says good" --eval "one word")" = T-4.1 ] && [ "$($K task add "part two" --parent T-4 --class mech --spec "write good" --dod d --check "grep -q good out.txt" --dep T-4.1)" = T-4.2 ]'
 ok "a task that holds sub tasks is not run itself" '! $K run T-4 2>/dev/null'
 ok "exec on the task runs its sub tasks" '$K exec T-4 | grep -q "^T-4: 2/2 done" && git -C "$T/repo" rev-parse -q --verify kfk/T4.2 >/dev/null'
-ok "the agent was given the test cases" 'grep -q "^## Test cases" "$KFK_HOME"/runs/*/prompt.md && grep -q "^## Judged on" "$KFK_HOME"/runs/*/prompt.md'
+ok "the agent was given the test cases" 'grep -q "^## Test cases" "$KFK_HOME"/runs/*/prompt.md && grep -q "^## Evaluation criteria" "$KFK_HOME"/runs/*/prompt.md'
 ok "the task and the goal are closed by hand" '$K task done T-4 | grep -q "^T-4 done" && $K task done G-1 | grep -q "^G-1 done"'
 
 # pause and resume: nothing under a paused ticket starts; an exec that waits for it goes on when it is resumed
@@ -94,11 +94,15 @@ ok "logs sync is incremental" '$K logs sync | grep -q "archived 1 new lines .* f
 ok "an archived file reads back after it is gone from disk" 'rm "$T/claude/p/sess-1.jsonl" && $K logs cat "$T/claude/p/sess-1.jsonl" | grep -q "\"partial\": *\"x\"" && ! $K logs cat /no/such/file 2>/dev/null'
 else echo "skip the log archive checks: no PostgreSQL (set KFK_PG_BIN)"; fi
 $K diwan once >/dev/null; $K status >/dev/null; $K status --json >/dev/null; $K report >/dev/null; $K seat ls >/dev/null; $K task ls >/dev/null; $K config >/dev/null
-ok "web starts and serves the overview" '$K web start | grep -qE "web (started|already running)" && sleep 1 && curl -sf http://127.0.0.1:$PORT/ | grep -q "milestone one" && curl -sf http://127.0.0.1:$PORT/node/cos | grep -q "data-term=\"cos\""'
+ok "web starts and serves the overview" '$K web start | grep -qE "web (started|already running)" && sleep 1 && curl -sf http://127.0.0.1:$PORT/ | grep -q "Needs you" && curl -sf http://127.0.0.1:$PORT/goals | grep -q "milestone one" && curl -sf http://127.0.0.1:$PORT/node/cos | grep -q "data-term=\"cos\""'
 ok "a web terminal types into the node, both ways" '[ "$("$(dirname "$KFK_CLAUDE")/ws-type" $PORT cos "cos.settings.json" typed-in-the-web)" = typed ] && tmux -L $KFK_TMUX_SOCKET capture-pane -p -t "=kfk:=cos" | grep -q typed-in-the-web'
 ok "the terminal leaves the fleet as it found it" 'sleep 1; [ "$(tmux -L $KFK_TMUX_SOCKET list-sessions -F "#{session_name}" | grep -c .)" = 1 ] && $K status | grep -qE "^cos +up" && [ "$(tmux -L $KFK_TMUX_SOCKET show-options -t "=kfk" -v mouse 2>/dev/null)" != on ]'
 ok "a terminal is refused to another site and when switched off" '[ "$(curl -s -o /dev/null -w "%{http_code}" -H "Origin: https://evil.example" http://127.0.0.1:$PORT/ws/node/cos)" = 403 ] && $K config web_shell off >/dev/null && curl -s http://127.0.0.1:$PORT/ws/node/cos | grep -q "turned off" && $K config web_shell on >/dev/null'
 ok "web serves a run with its transcript" 'curl -sf http://127.0.0.1:$PORT/run/1 | grep -q "did it"'
+W=http://127.0.0.1:$PORT
+ok "goals, board, grid and agents each have a page" 'curl -sf $W/goals | grep -q "id=\"n-G-1\"" && curl -sf "$W/board?levels=4" | grep -q "part two" && curl -sf $W/grid | grep -q "data-label=\"T-4.2\"" && curl -sf $W/agents | grep -q "agents at work" && curl -sf $W/part/item/T-4.1 | grep -q "it says good"'
+ok "a ticket is paused and resumed from a page" 'curl -sf -X POST -H "Origin: $W" -H "HX-Request: true" $W/item/M-1/pause | grep -q "M-1 paused" && $K task show M-1 | grep -q "paused" && curl -sf -X POST -H "Origin: $W" -H "HX-Request: true" $W/item/M-1/resume | grep -q "M-1 resumed" && ! $K task show M-1 | grep -q "paused"'
+ok "and from nowhere else" '[ "$(curl -s -o /dev/null -w "%{http_code}" -X POST -H "HX-Request: true" $W/item/M-1/pause)" = 403 ] && [ "$(curl -s -o /dev/null -w "%{http_code}" -X POST -H "Origin: https://evil.example" -H "HX-Request: true" $W/item/M-1/pause)" = 403 ] && $K config web_actions off >/dev/null && [ "$(curl -s -o /dev/null -w "%{http_code}" -X POST -H "Origin: $W" -H "HX-Request: true" $W/item/M-1/pause)" = 403 ] && $K config web_actions on >/dev/null && ! $K task show M-1 | grep -q "paused"'
 ok "web stops" '$K web stop | grep -q "web stopped" && sleep 1 && ! curl -sf -m 2 http://127.0.0.1:$PORT/healthz >/dev/null'
 ok "down" '$K down | grep -q "^down" && ! tmux -L $KFK_TMUX_SOCKET has-session -t "=kfk" 2>/dev/null'
 LAST=$(sqlite3 "$KFK_HOME/kfk.db" "select max(id) from events")

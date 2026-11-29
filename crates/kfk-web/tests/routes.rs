@@ -12,7 +12,18 @@ async fn get(app: &App, path: &str) -> (StatusCode, String) {
 }
 
 async fn get_with(app: &App, path: &str, headers: &[(&str, &str)]) -> (StatusCode, String) {
-    let mut req = Request::builder().uri(path);
+    send(app, "GET", path, headers).await
+}
+
+/// a press of a button as kfk's own page makes it: from this address, by the page script
+const OURS: [(&str, &str); 3] = [("host", "127.0.0.1:7878"), ("origin", "http://127.0.0.1:7878"), ("hx-request", "true")];
+
+async fn post(app: &App, path: &str, headers: &[(&str, &str)]) -> (StatusCode, String) {
+    send(app, "POST", path, headers).await
+}
+
+async fn send(app: &App, method: &str, path: &str, headers: &[(&str, &str)]) -> (StatusCode, String) {
+    let mut req = Request::builder().method(method).uri(path);
     for (k, v) in headers {
         req = req.header(*k, *v);
     }
@@ -27,12 +38,18 @@ async fn every_page_renders_and_drills_down() {
     let app = App { kh: w.s.kh.clone(), probe: Arc::new(Fake::default()), local: true };
     let (st, home) = get(&app, "/").await;
     assert_eq!(st, StatusCode::OK);
-    for needle in ["<!DOCTYPE html>", "<html lang=\"en\">", "Skip to content", "aria-current=\"page\"", "hx-get=\"/part/overview\"", "Needs you", "accept the folder trust dialog", "needs owner: which region?", "milestone in flight", "In flight", "Stuck", "Planned", "Queued", "a running child", "role=\"meter\"", "coordination share", "one@x"] {
+    for needle in ["<!DOCTYPE html>", "<html lang=\"en\">", "Skip to content", "aria-current=\"page\"", "hx-get=\"/part/overview\"", "Needs you", "accept the folder trust dialog", "needs owner: which region?", "Goals and milestones", "In flight", "Paused", "Stuck", "Planned", "Queued", "2 of 3</span> nodes up", "1 of 8</span> agents at work", "coordination share", "id=\"drawer\"", "src=\"/assets/app.js\""] {
         assert!(home.contains(needle), "overview lacks {needle:?}");
     }
-    assert!(!home.contains("milestone dropped")); // cancelled work is not on the board
+    // the nodes, the agents and the board have pages of their own, each in the top navigation
+    for needle in ["one@x", "a running child", "milestone in flight"] {
+        assert!(!home.contains(needle), "the overview still holds {needle:?}");
+    }
+    for href in ["/goals", "/board", "/grid", "/agents", "/nodes", "/accounts", "/history"] {
+        assert!(home.contains(&format!("<li><a href=\"{href}\">")), "{href}");
+    }
     let (st, part) = get(&app, "/part/overview").await;
-    assert!(st == StatusCode::OK && !part.contains("<html") && part.contains("milestone in flight"));
+    assert!(st == StatusCode::OK && !part.contains("<html") && part.contains("Goals and milestones"));
 
     let (st, t) = get(&app, "/task/T-2").await;
     assert_eq!(st, StatusCode::OK);
@@ -43,10 +60,10 @@ async fn every_page_renders_and_drills_down() {
     // a ticket is found however its label is typed, and by the label it had before the levels
     w.s.c.execute("update tasks set old='T-40' where label='M-1'", []).unwrap();
     for path in ["/task/m1", "/task/T40", "/task/40"] {
-        assert!(get(&app, path).await.1.contains("<h1>M-1 milestone in flight</h1>"), "{path}");
+        assert!(get(&app, path).await.1.contains(" M-1 milestone in flight</h1>"), "{path}");
     }
     assert!(get(&app, "/task/M-1").await.1.contains("(was T40)"));
-    assert!(get(&app, "/task/G-1").await.1.contains("<h1>G-1 the goal</h1>"));
+    assert!(get(&app, "/task/G-1").await.1.contains("<h1><span class=\"kind kind-goal\">goal</span> G-1 the goal</h1>"));
 
     let (st, r) = get(&app, &format!("/run/{}", w.run)).await;
     assert_eq!(st, StatusCode::OK);
@@ -95,9 +112,13 @@ async fn an_empty_home_explains_itself_and_a_broken_one_is_an_error_page() {
     let app = App { kh: s.kh.clone(), probe: Arc::new(Fake { up: false, ..Default::default() }), local: true };
     let (st, home) = get(&app, "/").await;
     assert_eq!(st, StatusCode::OK);
-    for needle in ["Nothing is waiting for you.", "No node has been started yet", "No agent is running.", "No milestone yet. Give cos a goal."] {
+    for needle in ["Nothing is waiting for you.", "0 of 0</span> nodes up", "No goal yet. Give cos a goal."] {
         assert!(home.contains(needle), "{needle:?}");
     }
+    assert!(get(&app, "/goals").await.1.contains("No goal yet. Give cos a goal."));
+    assert!(get(&app, "/board").await.1.contains("Nothing on the board yet."));
+    assert!(get(&app, "/grid").await.1.contains("No ticket yet."));
+    assert!(get(&app, "/agents").await.1.contains("No agent is running."));
     assert!(get(&app, "/nodes").await.1.contains("No node has been started yet."));
     assert!(get(&app, "/accounts").await.1.contains("The pool is empty"));
     assert!(get(&app, "/history").await.1.contains("History"));
@@ -111,7 +132,7 @@ async fn a_tab_is_named_kfk_and_then_its_page() {
     let w = world();
     let app = App { kh: w.s.kh.clone(), probe: Arc::new(Fake::default()), local: true };
     let task = "kfk: T-2 a failed child".to_string();
-    for (path, title) in [("/", "kfk: Overview"), ("/nodes", "kfk: Nodes"), ("/node/cos", "kfk: cos"), ("/accounts", "kfk: Accounts"), ("/history", "kfk: History"), ("/task/T-2", &*task), ("/shell/o1", "kfk: o1 terminal"), ("/nope", "kfk: Not here")] {
+    for (path, title) in [("/", "kfk: Overview"), ("/nodes", "kfk: Nodes"), ("/node/cos", "kfk: cos"), ("/accounts", "kfk: Accounts"), ("/history", "kfk: History"), ("/goals", "kfk: Goals"), ("/board", "kfk: Board"), ("/grid", "kfk: Grid"), ("/agents", "kfk: Agents"), ("/task/T-2", &*task), ("/shell/o1", "kfk: o1 terminal"), ("/nope", "kfk: Not here")] {
         let body = get(&app, path).await.1;
         assert!(body.contains(&format!("<title>{title}</title>")), "{path}: {:?}", body.split("<title>").nth(1).and_then(|x| x.split("</title>").next()));
     }
@@ -127,7 +148,7 @@ async fn a_node_page_holds_a_live_terminal_and_the_assets_it_needs() {
     assert!(st == StatusCode::OK && n.contains("data-term=\"cos\"") && n.contains("data-auto=\"1\"") && n.contains("Full screen"));
     assert!(!n.contains("pre class=\"pane\"")); // the live terminal replaces the still picture
     assert!(!get(&app, "/part/node/cos").await.1.contains("data-term")); // the refreshed part never replaces the terminal
-    assert!(get(&app, "/").await.1.contains("href=\"/shell/cos\""));
+    assert!(get(&app, "/nodes").await.1.contains("href=\"/shell/cos\""));
     let (st, alone) = get(&app, "/shell/o1").await;
     assert!(st == StatusCode::OK && alone.contains("data-term=\"o1\"") && alone.contains("term-max") && alone.contains("Back to o1"));
     assert!(get(&app, "/shell/o2").await.1.contains("data-auto=\"0\"")); // stopped: it does not try to connect
@@ -175,4 +196,155 @@ async fn on_a_network_address_or_switched_off_the_view_stays_read_only() {
     let (st, why) = get_with(&app, "/ws/node/cos", &[HOST]).await;
     assert!(st == StatusCode::FORBIDDEN && why.contains("kfk config web_shell on"));
     assert!(get(&app, "/node/cos").await.1.contains("turned off"));
+}
+
+#[tokio::test]
+async fn goals_board_grid_agents_and_nodes_each_have_a_page() {
+    let w = world();
+    let alone = task(&w.s, "a milestone with no goal", None, "o1");
+    let app = App { kh: w.s.kh.clone(), probe: Arc::new(Fake::default()), local: true };
+
+    // the goals: a tree that opens level by level; dropped tickets are left out; what stands alone is listed after
+    let (st, g) = get(&app, "/goals").await;
+    assert_eq!(st, StatusCode::OK);
+    for needle in ["<h1>Goals</h1>", "hx-get=\"/part/goals\"", "<details data-keep id=\"n-G-1\">", "<details data-keep id=\"n-M-1\">", "the goal", "milestone in flight", "a failed child", "kind-goal", "kind-milestone", "kind-task",
+        "hx-get=\"/part/item/T-2\"", "data-tree=\"open\"", "Not under a goal", "a milestone with no goal", "1 running", "aria-current=\"page\""] {
+        assert!(g.contains(needle), "goals lacks {needle:?}");
+    }
+    assert!(!g.contains("milestone dropped") && !g.contains("<details data-keep id=\"n-T-2\">")); // a task that holds nothing does not open
+    assert!(g.find("the goal").unwrap() < g.find("Not under a goal").unwrap());
+    let (st, part) = get(&app, "/part/goals").await;
+    assert!(st == StatusCode::OK && !part.contains("<html") && part.contains("n-G-1"));
+    w.s.set_status(alone, "cancelled", None).unwrap();
+    assert!(!get(&app, "/part/goals").await.1.contains("Not under a goal"));
+
+    // the board: seven lanes left to right, and a choice of how many levels are on it (goals and milestones at first)
+    let (st, b) = get(&app, "/board").await;
+    assert_eq!(st, StatusCode::OK);
+    let at = |needle: &str| b.find(needle).unwrap_or_else(|| panic!("board lacks {needle:?}"));
+    let lanes = ["aria-label=\"Planned\"", "aria-label=\"Queued\"", "aria-label=\"In flight\"", "aria-label=\"Paused\"", "aria-label=\"Stuck\"", "aria-label=\"Needs you\"", "aria-label=\"Done\""];
+    assert!(lanes.windows(2).all(|p| at(p[0]) < at(p[1])));
+    assert!(b.contains("href=\"/board?levels=2\" aria-current=\"true\"") && b.contains("hx-get=\"/part/board?levels=2\"") && b.contains("+ Sub tasks"));
+    assert!(b.contains("the goal") && b.contains("milestone in flight") && !b.contains("a running child") && !b.contains("milestone dropped"));
+    assert!(b.contains("it broke") && b.contains("in <a class=\"id\" href=\"/task/G-1\""));
+    let one = get(&app, "/board?levels=1").await.1;
+    assert!(one.contains("the goal") && !one.contains("milestone in flight") && one.contains("href=\"/board?levels=1\" aria-current=\"true\""));
+    let all = get(&app, "/part/board?levels=4").await.1;
+    assert!(!all.contains("<html") && all.contains("a running child") && all.contains("asking child"));
+    assert!(get(&app, "/board?levels=junk").await.1.contains("hx-get=\"/part/board?levels=2\""));
+    // a paused ticket above shows on the cards it holds
+    w.s.pause(w.goal, kfk_store::How::Finish).unwrap();
+    assert!(get(&app, "/part/board?levels=3").await.1.contains("held by a paused ticket above it"));
+    w.s.resume(w.goal).unwrap();
+    // a lane with more cards than it shows points to the grid
+    for i in 0..31 {
+        task(&w.s, &format!("planned {i}"), Some(w.goal), "o1");
+    }
+    let many = get(&app, "/part/board?levels=2").await.1;
+    assert!(many.contains("2 more; all of them are in the <a href=\"/grid?q=Planned\">grid</a>") && many.contains("planned 30") && !many.contains("planned 0<"));
+
+    // the grid: every ticket, dropped ones too, one row each, with every field and keys to sort by
+    task(&w.s, "a part of the failed child", Some(w.failed_kid), "o1");
+    let (st, grid) = get(&app, "/grid?q=in%20flight").await;
+    assert_eq!(st, StatusCode::OK);
+    for needle in ["<h1>Grid</h1>", "data-grid-filter value=\"in flight\"", "data-grid-count", "<table class=\"grid\" data-grid>", "data-sort-by", "Ticket", "Depends on", "Eval criteria", "milestone dropped", "<tr data-label=\"T-2\">",
+        "data-sort=\"3.00000002\"", "the test cases", "what it is judged on", "title=\"the spec\"", "sub task", "<tr data-label=\"T-2.1\">", "data-sort=\"3.00000002.00000001\"", "0/2", "class=\"num\" aria-sort=\"none\""] {
+        assert!(grid.contains(needle), "grid lacks {needle:?}");
+    }
+    assert_eq!(grid.matches("<tr data-label=").count(), w.s.all_tasks().unwrap().len());
+    assert!(!grid.contains("hx-trigger=\"every")); // it does not refresh under the reader
+
+    // the agents at work, and the nodes with their terminals
+    let (st, a) = get(&app, "/agents").await;
+    assert!(st == StatusCode::OK && a.contains("<h1>Agents</h1>") && a.contains("a running child") && a.contains("1 of 8") && a.contains("hx-get=\"/part/agents\""));
+    assert!(get(&app, "/part/agents").await.1.contains("in <a class=\"id\" href=\"/task/M-1\""));
+    let n = get(&app, "/nodes").await.1;
+    assert!(n.contains("hx-get=\"/part/nodes\"") && n.contains("one@x") && n.contains("All time") && n.contains("context used before compaction"));
+    assert!(!get(&app, "/part/nodes").await.1.contains("<html"));
+    assert!(get(&app, "/assets/app.js").await.1.contains("drawer"));
+    // no other site may frame a page
+    let r = router(app.clone()).oneshot(Request::builder().uri("/board").body(Body::empty()).unwrap()).await.unwrap();
+    assert_eq!((r.headers()["x-frame-options"].to_str().unwrap(), r.headers()["content-security-policy"].to_str().unwrap()), ("DENY", "frame-ancestors 'none'"));
+}
+
+#[tokio::test]
+async fn a_click_on_a_ticket_shows_it_in_the_drawer_with_its_buttons() {
+    let w = world();
+    let app = App { kh: w.s.kh.clone(), probe: Arc::new(Fake::default()), local: true };
+    let (st, d) = get(&app, "/part/item/t2").await;
+    assert_eq!(st, StatusCode::OK);
+    for needle in ["data-label=\"T-2\"", "hx-get=\"/part/item/T-2\"", "every 5s", "data-drawer-close", "kind-task", "a failed child", "href=\"/task/G-1\"", "href=\"/task/M-1\"", "the spec", "the dod", "the test cases", "what it is judged on",
+        "check still failing", "check said no", "last words", &format!("/run/{}", w.run), "Open its page", "hx-post=\"/item/T-2/pause\"", "hx-target=\"#drawer-body\"", ">Pause</button>"] {
+        assert!(d.contains(needle), "drawer lacks {needle:?}");
+    }
+    assert!(!d.contains("<html") && !d.contains("Resume"));
+    // agents at work beneath it: it says which, and offers both ways to pause
+    let busy = get(&app, "/part/item/M-1").await.1;
+    for needle in ["1 agent(s) at work here", "T-1 run ", "hx-post=\"/item/M-1/pause-stop\"", "Pause and stop them now", "hx-post=\"/item/M-1/pause-finish\"", "Pause when they finish", "Holds", "0/2 done"] {
+        assert!(busy.contains(needle), "{needle:?}");
+    }
+    assert!(!busy.contains("hx-post=\"/item/M-1/pause\""));
+    // a finished ticket has no buttons; a goal's drawer lists its milestones
+    assert!(!get(&app, "/part/item/M-6").await.1.contains("hx-post"));
+    assert!(get(&app, "/part/item/G-1").await.1.contains("milestone that asks"));
+    // a ticket that is gone is said in the drawer in a few words, not as a page inside it
+    let (st, gone) = get(&app, "/part/item/T-99").await;
+    assert!(st == StatusCode::NOT_FOUND && gone.contains("no ticket T-99") && gone.contains("data-drawer-close") && !gone.contains("<html"));
+    // the ticket's own page has the same buttons, answering into the page
+    let page = get(&app, "/task/T-2").await.1;
+    assert!(page.contains("hx-post=\"/item/T-2/pause?to=page\"") && page.contains("hx-target=\"#live\""));
+    // on a network address, or switched off, there are no buttons, and the reason is given
+    let net = App { local: false, ..app.clone() };
+    let d = get(&net, "/part/item/T-2").await.1;
+    assert!(!d.contains("hx-post") && d.contains("listens on a network address"));
+    w.s.set_cfg("web_actions", "off").unwrap();
+    let d = get(&app, "/part/item/T-2").await.1;
+    assert!(!d.contains("hx-post") && d.contains("kfk config web_actions on"));
+}
+
+#[tokio::test]
+async fn a_ticket_is_paused_and_resumed_from_a_page_and_from_nowhere_else() {
+    let w = world();
+    let app = App { kh: w.s.kh.clone(), probe: Arc::new(Fake::default()), local: true };
+    let paused = |label: &str| w.s.find(label).unwrap().paused;
+    // pause: the drawer comes back with what happened and a Resume button, and the page is told to refresh
+    let r = router(app.clone()).oneshot({ let mut q = Request::builder().method("POST").uri("/item/M-3/pause"); for (k, v) in OURS { q = q.header(k, v); } q.body(Body::empty()).unwrap() }).await.unwrap();
+    assert_eq!((r.status(), r.headers()["hx-trigger"].to_str().unwrap(), r.headers()["x-frame-options"].to_str().unwrap()), (StatusCode::OK, "kfk-changed", "DENY"));
+    let body = String::from_utf8(r.into_body().collect().await.unwrap().to_bytes().to_vec()).unwrap();
+    assert!(body.contains("M-3 paused") && body.contains("hx-post=\"/item/M-3/resume\"") && body.contains("Paused") && body.contains("data-label=\"M-3\"") && paused("M-3"));
+    // what it holds says what holds it
+    assert!(get(&app, "/part/item/T-3").await.1.contains("Held by <a class=\"id\" href=\"/task/M-3\""));
+    // resume, asked from the ticket's own page: the answer is the page's part
+    let (st, body) = post(&app, "/item/M-3/resume?to=page", &OURS).await;
+    assert!(st == StatusCode::OK && body.contains("M-3 resumed") && body.contains("hx-post=\"/item/M-3/pause?to=page\"") && !body.contains("data-drawer-close") && !paused("M-3"));
+    // with an agent at work a plain pause asks; the two ways do what they say
+    let (st, body) = post(&app, "/item/M-1/pause", &OURS).await;
+    assert!(st == StatusCode::OK && body.contains("choose below") && body.contains("pause-stop") && !paused("M-1"));
+    assert!(post(&app, "/item/M-1/pause-stop", &OURS).await.1.contains("1 agent(s) stopped"));
+    assert_eq!((paused("M-1"), w.s.task(w.kid).unwrap().status.as_str()), (true, "todo"));
+    assert!(post(&app, "/item/M-1/resume", &OURS).await.1.contains("M-1 resumed"));
+    // a ticket or an action that does not exist
+    assert_eq!((post(&app, "/item/M-99/pause", &OURS).await.0, post(&app, "/item/M-3/delete", &OURS).await.0), (StatusCode::NOT_FOUND, StatusCode::NOT_FOUND));
+    // refused, with the reason, and nothing changes: another site, no origin, a hidden origin, a plain form, a name
+    // that is not this machine, a server on a network address, and when switched off
+    type Case<'a> = (&'a [(&'a str, &'a str)], bool, &'a str); // the headers, whether the server is local, the reason given
+    let refused: [Case; 6] = [
+        (&[("host", "127.0.0.1:7878"), ("origin", "https://evil.example"), ("hx-request", "true")], true, "only from kfk's own pages"),
+        (&[("host", "127.0.0.1:7878"), ("hx-request", "true")], true, "only from kfk's own pages"),
+        (&[("host", "127.0.0.1:7878"), ("origin", "null"), ("hx-request", "true")], true, "only from kfk's own pages"),
+        (&[("host", "127.0.0.1:7878"), ("origin", "http://127.0.0.1:7878")], true, "only from kfk's own pages"),
+        (&[("host", "kfk.example.com:7878"), ("origin", "http://kfk.example.com:7878"), ("hx-request", "true")], true, "this machine's own address"),
+        (&OURS, false, "listens on a network address"),
+    ];
+    for (headers, local, why) in refused {
+        let (st, body) = post(&App { local, ..app.clone() }, "/item/M-3/pause", headers).await;
+        assert!(st == StatusCode::FORBIDDEN && body.contains(why) && !body.contains("<html") && !paused("M-3"), "{headers:?} {local}: {st}");
+    }
+    w.s.set_cfg("web_actions", "off").unwrap();
+    let (st, body) = post(&app, "/item/M-3/pause", &OURS).await;
+    assert!(st == StatusCode::FORBIDDEN && body.contains("turned off") && !paused("M-3"));
+    // reading the address of a button does nothing
+    assert_eq!(get_with(&app, "/item/M-3/pause", &OURS).await.0, StatusCode::METHOD_NOT_ALLOWED);
+    // a home that cannot be opened is an error, not a pause
+    assert_eq!(post(&App { kh: "/dev/null/nope".into(), ..app.clone() }, "/item/M-3/pause", &OURS).await.0, StatusCode::INTERNAL_SERVER_ERROR);
 }

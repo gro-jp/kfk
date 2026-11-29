@@ -3,7 +3,7 @@ use crate::prelude::*;
 
 pub fn prompt(s: &Store, t: &Task, rid: i64, wd: &str) -> String {
     let mut p = format!("{}\n# Task {}: {}\n\n## Spec\n{}\n\n## Done when\n{}\n", kfk_roles::AGENT, t.label, t.title, t.spec.trim(), t.dod.trim());
-    for (head, text) in [("Test cases", &t.tests), ("Judged on", &t.eval)] {
+    for (head, text) in [("Test cases", &t.tests), ("Evaluation criteria", &t.eval)] {
         if !text.trim().is_empty() {
             p += &format!("\n## {head}\n{}\n", text.trim());
         }

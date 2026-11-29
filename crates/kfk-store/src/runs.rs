@@ -17,6 +17,15 @@ impl Store {
     pub fn running(&self) -> Result<Vec<Run>> {
         self.list("select * from runs where status='running' order by id", [], rows::run)
     }
+    /// for every ticket that was attempted: how many attempts, and their weighted tokens
+    pub fn run_totals(&self) -> Result<std::collections::HashMap<i64, (i64, i64)>> {
+        let mut m = std::collections::HashMap::new();
+        for r in self.list("select * from runs order by id", [], rows::run)? {
+            let e = m.entry(r.task).or_insert((0, 0));
+            *e = (e.0 + 1, e.1 + r.weighted());
+        }
+        Ok(m)
+    }
     pub fn run_place(&self, id: i64, dir: &str, wd: &str) -> Result<()> {
         self.c.execute("update runs set dir=?1, wd=?2 where id=?3", params![dir, wd, id])?;
         Ok(())

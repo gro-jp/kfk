@@ -27,7 +27,7 @@ pub fn show(c: &Ctx, t: &Task, json: bool) -> Result<i32> {
     };
     println!("{} [{}{held}] {}\n{} | owner {} | class {} | tries {} | in {} | deps {} | repo {}", t.label, t.status, t.title, t.kind_name(), dash(&t.owner), t.class, t.attempts, t.parent.map(label).unwrap_or_else(|| "-".into()),
              dash(&t.dep_ids().into_iter().map(label).collect::<Vec<_>>().join(",")), dash(&t.repo));
-    for (head, v) in [("SPEC", &t.spec), ("DONE WHEN", &t.dod), ("TEST CASES", &t.tests), ("JUDGED ON", &t.eval), ("CHECK", &t.chk), ("RESULT", &t.result)] {
+    for (head, v) in [("SPEC", &t.spec), ("DONE WHEN", &t.dod), ("TEST CASES", &t.tests), ("EVAL CRITERIA", &t.eval), ("CHECK", &t.chk), ("RESULT", &t.result)] {
         if !v.trim().is_empty() {
             println!("{head}: {}", v.trim());
         }

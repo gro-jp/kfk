@@ -1,7 +1,7 @@
 //! the frame around every page
 use maud::{html, Markup, DOCTYPE};
 
-pub const NAV: [(&str, &str); 4] = [("/", "Overview"), ("/nodes", "Nodes"), ("/accounts", "Accounts"), ("/history", "History")];
+pub const NAV: [(&str, &str); 8] = [("/", "Overview"), ("/goals", "Goals"), ("/board", "Board"), ("/grid", "Grid"), ("/agents", "Agents"), ("/nodes", "Nodes"), ("/accounts", "Accounts"), ("/history", "History")];
 
 /// `here` is the nav entry this page belongs to
 pub fn layout(title: &str, here: &str, body: Markup) -> Markup {
@@ -15,6 +15,7 @@ pub fn layout(title: &str, here: &str, body: Markup) -> Markup {
                 title { "kfk: " (title) }
                 link rel="stylesheet" href="/assets/app.css";
                 script src="/assets/htmx.min.js" defer {}
+                script src="/assets/app.js" defer {}
             }
             body {
                 a.skip href="#main" { "Skip to content" }
@@ -25,7 +26,9 @@ pub fn layout(title: &str, here: &str, body: Markup) -> Markup {
                     }
                 }
                 main #main tabindex="-1" { (body) }
-                footer { "The pages only show; a node's terminal types into its live session. In a terminal, talk to cos with " code { "kfk attach" } "." }
+                // the detail of the ticket that was clicked, beside whatever page is open
+                aside #drawer.drawer aria-label="Ticket detail" hidden { div #drawer-body {} }
+                footer { "The pages show the fleet. From them you can pause and resume a ticket, and a node's terminal types into its live session. In a terminal, talk to cos with " code { "kfk attach" } "." }
             }
         }
     }

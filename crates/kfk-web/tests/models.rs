@@ -16,12 +16,8 @@ fn the_overview_sorts_work_into_lanes_and_lists_what_needs_the_owner() {
     assert_eq!((o1.running, o1.todo, o1.blocked), (1, 5, 1));
     assert_eq!(o.agents.len(), 1);
     assert_eq!((o.agents[0].title.as_str(), o.agents[0].label.as_str(), o.agents[0].under.as_deref()), ("a running child", "T-1", Some("M-1")));
-    let lane_of = |title: &str| o.cards.iter().find(|c| c.task.title == title).unwrap().lane;
-    assert_eq!([lane_of("milestone in flight"), lane_of("milestone planned"), lane_of("milestone queued"), lane_of("milestone stuck"), lane_of("milestone that asks"), lane_of("milestone done"), lane_of("milestone dropped")],
-               [Lane::InFlight, Lane::Planned, Lane::Queued, Lane::Stuck, Lane::NeedsYou, Lane::Done, Lane::Dropped]);
-    let f = o.cards.iter().find(|c| c.task.id == w.flight).unwrap();
-    assert_eq!((f.done, f.total, f.running), (0, 2, 1));
-    assert_eq!(o.cards[0].task.title, "milestone dropped"); // newest first
+    // how many goals and milestones stand in each lane, in the order of the board; the dropped one is in none
+    assert_eq!(o.lanes, [(Lane::Planned, 1), (Lane::Queued, 1), (Lane::InFlight, 1), (Lane::Paused, 0), (Lane::Stuck, 1), (Lane::NeedsYou, 2), (Lane::Done, 1)]);
     assert_eq!(o.needs.iter().map(|n| (n.who.clone(), n.href.clone())).collect::<Vec<_>>(), [("cos".to_string(), "/node/cos".to_string()), ("M-5".to_string(), "/task/M-5".to_string())]);
     assert_eq!(o.needs[1].what, "needs owner: which region?");
     assert!(o.day.nodes > 0);
@@ -34,17 +30,18 @@ fn the_overview_sorts_work_into_lanes_and_lists_what_needs_the_owner() {
     assert!(!overview(&w.s, &Fake::default()).unwrap().needs.is_empty());
     // a paused milestone stands in the Paused lane, and so does what it holds; resumed, it is back where it was
     w.s.pause(w.flight, kfk_store::How::Finish).unwrap();
+    let count = |o: &Overview, l: Lane| o.lanes.iter().find(|x| x.0 == l).unwrap().1;
     let paused = overview(&w.s, &Fake::default()).unwrap();
-    assert_eq!(paused.cards.iter().find(|c| c.task.id == w.flight).unwrap().lane, Lane::Paused);
-    assert_eq!(task_view(&w.s, "T-2").unwrap().card.lane, Lane::Paused);
+    assert_eq!((count(&paused, Lane::Paused), count(&paused, Lane::InFlight)), (1, 0));
+    assert_eq!(task_view(&w.s, "T-2", true).unwrap().card.lane, Lane::Paused);
     w.s.resume(w.flight).unwrap();
-    assert_eq!(overview(&w.s, &Fake::default()).unwrap().cards.iter().find(|c| c.task.id == w.flight).unwrap().lane, Lane::InFlight);
+    assert_eq!(count(&overview(&w.s, &Fake::default()).unwrap(), Lane::InFlight), 1);
     // a question for the owner stays in front of the owner while its milestone is paused
     w.s.set_status(w.ask, "todo", None).unwrap();
     w.s.pause(w.ask, kfk_store::How::Finish).unwrap();
-    let held = overview(&w.s, &Fake::default()).unwrap();
-    let c = held.cards.iter().find(|c| c.task.id == w.ask).unwrap();
-    assert!(c.lane == Lane::Paused && c.asks && held.needs.iter().any(|n| n.who == "M-5" && n.what == "needs owner: which region?"));
+    let (held, f) = (overview(&w.s, &Fake::default()).unwrap(), forest(&w.s).unwrap());
+    let i = f.find("M-5").unwrap();
+    assert!(i.lane == Lane::Paused && i.asks && held.needs.iter().any(|n| n.who == "M-5" && n.what == "needs owner: which region?"));
     w.s.resume(w.ask).unwrap();
     // a fleet that is down shows no node note
     let down = overview(&w.s, &Fake { up: false, ..Default::default() }).unwrap();
@@ -54,17 +51,26 @@ fn the_overview_sorts_work_into_lanes_and_lists_what_needs_the_owner() {
 #[test]
 fn a_task_view_carries_children_runs_and_the_failing_output() {
     let w = world();
-    let v = task_view(&w.s, "T-2").unwrap();
+    let v = task_view(&w.s, "T-2", true).unwrap();
     assert_eq!((v.card.task.id, v.parent.as_ref().unwrap().id, v.deps.clone()), (w.failed_kid, w.flight, vec!["T-1".to_string()]));
+    // what the drawer needs beside the brief: what is above it, who is at work, what holds it, whether buttons are offered
+    assert_eq!(v.above, [("G-1".to_string(), "the goal".to_string()), ("M-1".to_string(), "milestone in flight".to_string())]);
+    assert_eq!((v.busy.len(), v.held.clone(), v.acts, v.notice.as_str()), (0, None, Ok(()), ""));
     assert_eq!((v.runs.len(), v.check_tail.as_str(), v.last_words.as_str()), (1, "check said no", "last words"));
     assert!(v.events.iter().any(|e| e.2 == "note" && e.3 == "a note from o1"));
-    let st = task_view(&w.s, "m1").unwrap();
+    let st = task_view(&w.s, "m1", true).unwrap();
+    assert!(st.above.len() == 1 && st.busy.len() == 1 && st.busy[0].starts_with("T-1 run "));
+    // on a network address, or switched off, the buttons are not offered, and the page says why
+    assert!(task_view(&w.s, "m1", false).unwrap().acts.unwrap_err().contains("listens on a network address"));
+    w.s.set_cfg("web_actions", "off").unwrap();
+    assert!(task_view(&w.s, "m1", true).unwrap().acts.unwrap_err().contains("kfk config web_actions on"));
+    w.s.set_cfg("web_actions", "on").unwrap();
     assert_eq!((st.kids.len(), st.runs.len(), st.check_tail.as_str(), st.parent.as_ref().unwrap().id), (2, 0, "", w.goal));
     // a goal takes its lane from everything beneath it, and counts its milestones
-    let g = task_view(&w.s, "G-1").unwrap();
+    let g = task_view(&w.s, "G-1", true).unwrap();
     assert!(g.parent.is_none());
     assert_eq!((g.card.lane, g.card.done, g.card.total, g.card.running, g.kids.len()), (Lane::NeedsYou, 1, 6, 1, 7));
-    assert!(task_view(&w.s, "9999").err().unwrap().to_string().starts_with("no ticket"));
+    assert!(task_view(&w.s, "9999", true).err().unwrap().to_string().starts_with("no ticket"));
 }
 
 #[test]

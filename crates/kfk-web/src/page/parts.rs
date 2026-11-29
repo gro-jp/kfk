@@ -61,9 +61,30 @@ pub fn tok(n: i64) -> Markup {
     html! { span.num title=(format!("{n} weighted tokens")) { (ktok(n)) } }
 }
 
-/// a ticket by its label (`G-1`, `M-2`, `T-3`, `T-3.1`), linked to its page
+/// A ticket by its label (`G-1`, `M-2`, `T-3`, `T-3.1`). A click shows it in the drawer beside the page; the link
+/// itself leads to the ticket's own page (a new tab, a copied address).
 pub fn task_link(label: &str) -> Markup {
-    html! { a.id href=(format!("/task/{label}")) { (label) } }
+    opens(label, html! { (label) }, "id")
+}
+
+/// a link with any text that opens a ticket in the drawer
+pub fn opens(label: &str, text: Markup, class: &str) -> Markup {
+    html! { a class=(class) href=(format!("/task/{label}")) hx-get=(format!("/part/item/{label}")) hx-target="#drawer-body" hx-swap="innerHTML" hx-sync="#drawer-body:replace" { (text) } }
+}
+
+/// the kind of a ticket as a small word beside its label
+pub fn kind_tag(kind: &str) -> Markup {
+    html! { span.kind.{"kind-" (kind)} { (kfk_store::kind_name(kind)) } }
+}
+
+/// how far a ticket that holds others is: a bar and `done/total`
+pub fn progress(done: usize, total: usize) -> Markup {
+    html! {
+        @if total > 0 {
+            span.meter role="meter" aria-label="done" aria-valuemin="0" aria-valuemax=(total) aria-valuenow=(done) { span.bar.m-ok style=(format!("width:{}%", 100 * done / total)) {} }
+            " " span.num { (done) "/" (total) }
+        }
+    }
 }
 
 pub fn dash(s: &str) -> &str {

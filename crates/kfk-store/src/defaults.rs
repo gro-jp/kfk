@@ -26,6 +26,7 @@ pub const DEFAULTS: &[(&str, &str)] = &[
     ("claude_projects", ""),
     ("web_addr", "127.0.0.1:7878"),
     ("web_shell", "on"),
+    ("web_actions", "on"),
     ("ladder_mech", "haiku:low sonnet:medium opus:high"),
     ("ladder_impl", "sonnet:medium opus:high fable:high"),
     ("ladder_hard", "opus:high fable:high fable:xhigh"),

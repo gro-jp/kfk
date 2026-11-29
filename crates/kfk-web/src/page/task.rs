@@ -8,13 +8,13 @@ use maud::{html, Markup};
 pub fn task_page(v: &TaskView) -> Markup {
     let t = &v.card.task;
     html! {
-        nav.crumbs aria-label="Breadcrumb" { a href="/" { "Overview" } @if let Some(p) = &v.parent { " › " (task_link(&p.label)) " " (p.title) } }
-        h1 { (t.label) " " (t.title) }
+        nav.crumbs aria-label="Breadcrumb" { a href="/goals" { "Goals" } @for (label, title) in &v.above { " › " a.id href=(format!("/task/{label}")) { (label) } " " (title) } }
+        h1 { (kind_tag(&t.kind)) " " (t.label) " " (t.title) }
         div #live hx-get=(format!("/part/task/{}", t.label)) hx-trigger="every 5s" hx-swap="innerHTML" { (task_part(v)) }
         (block("Spec", &t.spec))
         (block("Done when", &t.dod))
         (block("Test cases", &t.tests))
-        (block("Judged on", &t.eval))
+        (block("Evaluation criteria", &t.eval))
         (block("Check (exit status 0 = done)", &t.chk))
     }
 }
@@ -42,6 +42,7 @@ pub fn task_part(v: &TaskView) -> Markup {
     let t = &v.card.task;
     html! {
         p.strip { (lane_badge(v.card.lane)) " " span.muted { "status " (t.status) } " · updated " (when(Some(t.updated))) }
+        (super::item::actions(v, true))
         dl.meta {
             dt { "Kind" } dd { (t.kind_name()) @if !t.old.is_empty() { " " span.muted { "(was " (t.old.replace('-', "")) ")" } } }
             dt { "Owner" } dd { @if t.owner.is_empty() { "–" } @else { a href=(format!("/node/{}", t.owner)) { (t.owner) } } }

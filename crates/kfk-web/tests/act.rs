@@ -1,0 +1,56 @@
+mod common;
+use common::*;
+use kfk_web::act::*;
+
+fn asked<'a>(host: Option<&'a str>, origin: Option<&'a str>) -> Asked<'a> {
+    Asked { enabled: true, local: true, host, origin, scripted: true }
+}
+
+#[test]
+fn a_ticket_is_changed_only_from_kfks_own_pages_on_this_machine() {
+    for (host, origin) in [("127.0.0.1:7878", "http://127.0.0.1:7878"), ("localhost:7878", "http://localhost:7878"), ("[::1]:7878", "http://[::1]:7878"), ("localhost", "https://localhost")] {
+        assert_eq!(admitted(&asked(Some(host), Some(origin))), Ok(()), "{host} {origin}");
+    }
+    // switched off, or listening on the network: no buttons, and no request is let through
+    assert_eq!((offered(false, true), offered(true, false), offered(false, false), offered(true, true)), (Err(Refuse::Off), Err(Refuse::Network), Err(Refuse::Off), Ok(())));
+    assert_eq!(admitted(&Asked { enabled: false, ..asked(Some("127.0.0.1:7878"), Some("http://127.0.0.1:7878")) }), Err(Refuse::Off));
+    assert_eq!(admitted(&Asked { local: false, ..asked(Some("127.0.0.1:7878"), Some("http://127.0.0.1:7878")) }), Err(Refuse::Network));
+    // a name that is not this machine (another site's name pointed at 127.0.0.1), or no name at all
+    for host in [None, Some("kfk.example.com:7878"), Some("192.168.1.5:7878")] {
+        assert_eq!(admitted(&asked(host, host.map(|_| "http://kfk.example.com:7878"))), Err(Refuse::Host), "{host:?}");
+    }
+    // not from the page it is sent to: no origin at all (a terminal may come without one; a button may not), an
+    // origin that hides itself, another site, another port, another scheme of address
+    for origin in [None, Some("null"), Some("https://evil.example"), Some("http://127.0.0.1:9999"), Some("http://localhost:7878"), Some("127.0.0.1:7878"), Some("ftp://127.0.0.1:7878")] {
+        assert_eq!(admitted(&asked(Some("127.0.0.1:7878"), origin)), Err(Refuse::Origin), "{origin:?}");
+    }
+    // a plain form on another site can name any origin it likes only in theory; it cannot be the page script
+    assert_eq!(admitted(&Asked { scripted: false, ..asked(Some("127.0.0.1:7878"), Some("http://127.0.0.1:7878")) }), Err(Refuse::Origin));
+    let all = [Refuse::Off, Refuse::Network, Refuse::Host, Refuse::Origin];
+    for (i, r) in all.iter().enumerate() {
+        assert!(r.why().len() > 30 && all[i + 1..].iter().all(|o| o.why() != r.why()));
+    }
+}
+
+#[test]
+fn a_button_does_what_the_command_does() {
+    let w = world();
+    let paused = |label: &str| w.s.find(label).unwrap().paused;
+    // nothing at work beneath it: pause holds it, resume lets it go
+    assert_eq!(act(&w.s, "M-3", "pause").unwrap(), "M-3 paused");
+    assert!(paused("M-3"));
+    assert_eq!(act(&w.s, "m3", "resume").unwrap(), "M-3 resumed");
+    assert!(!paused("M-3"));
+    // an agent is at work under M-1: a plain pause changes nothing and says to choose
+    assert!(act(&w.s, "M-1", "pause").unwrap().starts_with("Agents are at work under M-1: choose"));
+    assert!(!paused("M-1"));
+    assert_eq!(act(&w.s, "M-1", "pause-finish").unwrap(), "M-1 paused; 1 agent(s) finish the attempt they are on, then nothing new starts");
+    assert_eq!((paused("M-1"), w.s.task(w.kid).unwrap().status.as_str()), (true, "running"));
+    act(&w.s, "M-1", "resume").unwrap();
+    assert_eq!(act(&w.s, "M-1", "pause-stop").unwrap(), "M-1 paused; 1 agent(s) stopped, their attempts are not counted");
+    assert_eq!((paused("M-1"), w.s.task(w.kid).unwrap().status.as_str(), w.s.runs_of(w.kid).unwrap()[0].status.as_str()), (true, "todo", "paused"));
+    // a ticket under a paused one says what still holds it
+    assert_eq!(act(&w.s, "T-1", "resume").unwrap(), "T-1 resumed, but M-1 above it is still paused (kfk task resume M-1)");
+    assert_eq!(act(&w.s, "M-1", "delete").unwrap_err().to_string(), "no such action \"delete\"");
+    assert_eq!(act(&w.s, "M-99", "pause").unwrap_err().to_string(), "no ticket M-99");
+}
