@@ -5,6 +5,18 @@
   var drawer = document.getElementById('drawer'), body = document.getElementById('drawer-body');
   var wanted = false, from = null;
 
+  // ---- a click with Command, Control, Shift or Option held belongs to the browser (a new tab, a new window, a
+  // download): it must not reach the handler that would turn it into a request for the drawer
+  document.addEventListener('click', function (e) {
+    var link = e.target.closest && e.target.closest('a[hx-get]');
+    if (link && (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey)) e.stopPropagation();
+  }, true);
+
+  // ---- what a button did is said in a notice: the parts that refresh themselves hold off for a while, so that it
+  // can be read, and never refresh under a selection
+  var said = 0;
+  window.kfkQuiet = function () { return Date.now() - said > 8000 && !window.getSelection().toString(); };
+
   // ---- the drawer: a click on a ticket fills it; Escape or its × closes it and gives the focus back
   function close() {
     wanted = false;
@@ -27,21 +39,32 @@
   document.addEventListener('keydown', function (e) {
     if (e.key === 'Escape' && !drawer.hidden) close();
   });
+  var focused = null;
   document.body.addEventListener('htmx:beforeSwap', function (e) {
     var into = e.detail.target, bad = e.detail.xhr.status >= 400;
-    // a refusal (403) or a ticket that is gone (404) is said where the button or the link was: in the drawer, or
-    // in the live part of a ticket's own page
-    if (bad && (into === body || into.id === 'live')) { e.detail.shouldSwap = true; e.detail.isError = false; }
+    // where the keyboard is, if it is inside what is about to be replaced
+    var on = document.activeElement;
+    focused = on && on.id && into.contains(on) ? on.id : null;
+    var pressed = e.detail.requestConfig && e.detail.requestConfig.verb === 'post';
+    // a refusal (403) or a ticket that is gone (404) is said where the button or the link was. A refresh that
+    // failed is not: the page keeps what it showed
+    if (bad && (pressed || (into === body && wanted))) { e.detail.shouldSwap = true; e.detail.isError = false; }
     // an answer that arrives after the drawer was closed is not shown
     if (into === body && !wanted) e.detail.shouldSwap = false;
   });
   document.body.addEventListener('htmx:afterSwap', function (e) {
+    if (e.detail.target.querySelector && e.detail.target.querySelector('.notice')) said = Date.now();
     if (e.detail.target === body) {
       drawer.hidden = false;
       document.documentElement.classList.add('drawer-open');
     } else {
       restore(e.detail.target);
     }
+    // put the keyboard back where it was: only now, since a row inside a ticket that had not been opened again yet
+    // could not take the focus
+    var back = focused && document.getElementById(focused);
+    if (back && document.activeElement !== back) back.focus({ preventScroll: true });
+    focused = null;
   });
 
   // ---- the tree: which tickets are open is remembered for this tab, across refreshes of the page's content

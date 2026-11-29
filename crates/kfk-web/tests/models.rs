@@ -19,6 +19,13 @@ fn the_overview_sorts_work_into_lanes_and_lists_what_needs_the_owner() {
     // how many goals and milestones stand in each lane, in the order of the board; the dropped one is in none
     assert_eq!(o.lanes, [(Lane::Planned, 1), (Lane::Queued, 1), (Lane::InFlight, 1), (Lane::Paused, 0), (Lane::Stuck, 1), (Lane::NeedsYou, 2), (Lane::Done, 1)]);
     assert_eq!(o.needs.iter().map(|n| (n.who.clone(), n.href.clone())).collect::<Vec<_>>(), [("cos".to_string(), "/node/cos".to_string()), ("M-5".to_string(), "/task/M-5".to_string())]);
+    // a second question, asked later, is listed first; and a task that stands alone counts with the milestones
+    let lone = w.s.add_task(&kfk_store::Task { title: "a task on its own".into(), class: "impl".into(), ..Default::default() }).unwrap();
+    w.s.set_status(lone, "blocked", Some("needs owner: may it run?")).unwrap();
+    let later = overview(&w.s, &Fake::default()).unwrap();
+    assert_eq!(later.needs.iter().map(|n| n.who.as_str()).collect::<Vec<_>>(), ["cos", "T-5", "M-5"]);
+    assert_eq!(later.lanes.iter().find(|l| l.0 == Lane::NeedsYou).unwrap().1, 3);
+    w.s.set_status(lone, "cancelled", None).unwrap();
     assert_eq!(o.needs[1].what, "needs owner: which region?");
     assert!(o.day.nodes > 0);
     assert_eq!(account_label(&w.s, None), "saved login");

@@ -1,6 +1,6 @@
 //! the fleet at a glance
 use super::tree::{board, forest};
-use crate::lane::{lane, Lane};
+use crate::lane::{lane, live, Lane};
 use crate::probe::Probe;
 use anyhow::Result;
 use kfk_report::Summary;
@@ -81,9 +81,10 @@ pub fn node_row(s: &Store, p: &dyn Probe, seat: Seat) -> Result<NodeRow> {
 }
 
 pub fn card(s: &Store, task: Task) -> Result<Card> {
-    let below = s.descendants(task.id)?;
-    let live: Vec<&Task> = below.iter().filter(|k| k.parent == Some(task.id) && k.status != "cancelled").collect();
-    Ok(Card { lane: lane(&task, &below, s.held_by(task.id)?.is_some()), asks: lane(&task, &below, false) == Lane::NeedsYou, done: live.iter().filter(|k| k.status == "done").count(), total: live.len(), running: below.iter().filter(|k| k.status == "running").count(), task })
+    let all = s.descendants(task.id)?;
+    let below = live(&all);
+    let mine: Vec<&&Task> = below.iter().filter(|k| k.parent == Some(task.id)).collect();
+    Ok(Card { lane: lane(&task, &below, s.held_by(task.id)?.is_some()), asks: lane(&task, &below, false) == Lane::NeedsYou, done: mine.iter().filter(|k| k.status == "done").count(), total: mine.len(), running: below.iter().filter(|k| k.status == "running").count(), task })
 }
 
 /// the agents at work now, each with the task it is on
@@ -103,7 +104,7 @@ pub fn overview(s: &Store, p: &dyn Probe) -> Result<Overview> {
     let f = forest(s)?;
     let mut needs: Vec<Need> = nodes.iter().filter(|n| n.state == "up" && !n.seat.note.is_empty()).map(|n| Need { who: n.seat.seat.clone(), what: n.seat.note.clone(), href: format!("/node/{}", n.seat.seat) }).collect();
     // a milestone, or a task that stands alone, that waits for the owner; the question is on it or on something beneath it
-    for i in f.items.iter().filter(|i| i.asks && i.lane != Lane::Done && i.lane != Lane::Dropped && (i.task.kind == "milestone" || (i.task.kind == "task" && i.parent.is_none()))) {
+    for i in f.items.iter().rev().filter(|i| i.asks && i.lane != Lane::Done && i.lane != Lane::Dropped && (i.task.kind == "milestone" || (i.task.kind == "task" && i.parent.is_none()))) {
         let ask = std::iter::once(&i.task).chain(s.descendants(i.task.id)?.iter()).find(|k| k.status == "blocked").map(|k| k.result.clone()).unwrap_or_default();
         needs.push(Need { who: i.task.label.clone(), what: if ask.is_empty() { i.task.title.clone() } else { ask }, href: format!("/task/{}", i.task.label) });
     }

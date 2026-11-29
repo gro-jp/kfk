@@ -20,9 +20,9 @@ impl Store {
     /// for every ticket that was attempted: how many attempts, and their weighted tokens
     pub fn run_totals(&self) -> Result<std::collections::HashMap<i64, (i64, i64)>> {
         let mut m = std::collections::HashMap::new();
-        for r in self.list("select * from runs order by id", [], rows::run)? {
-            let e = m.entry(r.task).or_insert((0, 0));
-            *e = (e.0 + 1, e.1 + r.weighted());
+        for (task, w) in self.list("select task,in_tok,cw_tok,cr_tok,out_tok from runs order by id", [], |r| Ok((r.get::<_, i64>(0)?, kfk_util::weighted(r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))))? {
+            let e = m.entry(task).or_insert((0, 0));
+            *e = (e.0 + 1, e.1 + w);
         }
         Ok(m)
     }

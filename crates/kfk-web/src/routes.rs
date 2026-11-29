@@ -68,7 +68,7 @@ async fn task_part(State(a): State<App>, Path(t): Path<String>) -> Response {
 }
 /// like `render`, for what is shown inside a page (the drawer, a ticket's live part): an error is a few words in
 /// that place, not a page of its own
-async fn render_part<F>(app: App, f: F) -> Response
+async fn render_part<F>(app: App, page: bool, f: F) -> Response
 where
     F: FnOnce(&Store) -> Result<Markup> + Send + 'static,
 {
@@ -77,14 +77,14 @@ where
         Ok(part) => (NO_FRAME, part).into_response(),
         Err(e) => {
             let code = if e.to_string().starts_with("no ") { StatusCode::NOT_FOUND } else { StatusCode::INTERNAL_SERVER_ERROR };
-            (code, NO_FRAME, p::refusal(&e.to_string())).into_response()
+            (code, NO_FRAME, p::refusal(&e.to_string(), page)).into_response()
         }
     }
 }
 /// the ticket in the drawer
 async fn item_part(State(a): State<App>, Path(t): Path<String>) -> Response {
     let local = a.local;
-    render_part(a, move |s| Ok(p::item_part(&m::task_view(s, &t, local)?))).await
+    render_part(a, false, move |s| Ok(p::item_part(&m::task_view(s, &t, local)?))).await
 }
 /// A button was pressed: pause or resume a ticket, then show it again. Refused unless the request comes from one
 /// of kfk's own pages on this machine. On success the page is told (`kfk-changed`) so that it refreshes at once.
@@ -95,10 +95,10 @@ async fn item_act(State(a): State<App>, Path((t, verb)): Path<(String, String)>,
     let refused = tokio::task::spawn_blocking(move || Store::open(&kh).map(|s| crate::act::admitted(&crate::act::Asked { enabled: s.cfg("web_actions") != "off", local, host: host.as_deref(), origin: origin.as_deref(), scripted }).err())).await;
     match refused {
         Ok(Ok(None)) => {}
-        Ok(Ok(Some(why))) => return (StatusCode::FORBIDDEN, NO_FRAME, p::refusal(why.why())).into_response(),
-        _ => return (StatusCode::INTERNAL_SERVER_ERROR, NO_FRAME, p::refusal("The store could not be opened.")).into_response(),
+        Ok(Ok(Some(why))) => return (StatusCode::FORBIDDEN, NO_FRAME, p::refusal(why.why(), page)).into_response(),
+        _ => return (StatusCode::INTERNAL_SERVER_ERROR, NO_FRAME, p::refusal("The store could not be opened.", page)).into_response(),
     }
-    let shown = render_part(a, move |s| {
+    let shown = render_part(a, page, move |s| {
         let notice = crate::act::act(s, &t, &verb)?;
         let v = m::TaskView { notice, ..m::task_view(s, &t, local)? };
         Ok(if page { p::task_part(&v) } else { p::item_part(&v) })
@@ -127,7 +127,7 @@ async fn board_part(State(a): State<App>, Query(q): Q) -> Response {
     render(a, move |s, _| Ok(p::board_part(&m::board(&m::forest(s)?, levels(&q))))).await
 }
 async fn grid(State(a): State<App>, Query(q): Q) -> Response {
-    render(a, move |s, _| Ok(p::layout("Grid", "/grid", p::grid_page(&m::forest(s)?, q.get("q").map(String::as_str).unwrap_or(""))))).await
+    render(a, move |s, _| Ok(p::layout("Grid", "/grid", p::grid_page(&m::forest(s)?, q.get("q").map(String::as_str).unwrap_or(""), q.get("lane").and_then(|l| crate::lane::Lane::named(l)))))).await
 }
 async fn agents(State(a): State<App>) -> Response {
     render(a, |s, _| Ok(p::layout("Agents", "/agents", p::agents_page(&m::agents(s)?, s.cfgi("max_agents"))))).await

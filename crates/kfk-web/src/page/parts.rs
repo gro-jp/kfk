@@ -64,13 +64,18 @@ pub fn tok(n: i64) -> Markup {
 /// A ticket by its label (`G-1`, `M-2`, `T-3`, `T-3.1`). A click shows it in the drawer beside the page; the link
 /// itself leads to the ticket's own page (a new tab, a copied address).
 pub fn task_link(label: &str) -> Markup {
-    opens(label, html! { (label) }, "id")
+    opens(label, html! { (label) }, "id", None)
 }
 
-/// a link with any text that opens a ticket in the drawer
-pub fn opens(label: &str, text: Markup, class: &str) -> Markup {
-    html! { a class=(class) href=(format!("/task/{label}")) hx-get=(format!("/part/item/{label}")) hx-target="#drawer-body" hx-swap="innerHTML" hx-sync="#drawer-body:replace" { (text) } }
+/// A link with any text that opens a ticket in the drawer. `id` names the link where its part of the page is
+/// refreshed in place, so that a keyboard user's focus is still on it afterwards.
+pub fn opens(label: &str, text: Markup, class: &str, id: Option<String>) -> Markup {
+    html! { a id=[id] class=(class) href=(format!("/task/{label}")) hx-get=(format!("/part/item/{label}")) hx-target="#drawer-body" hx-swap="innerHTML" hx-sync="#drawer-body:replace" { (text) } }
 }
+
+/// when a part of the page may refresh itself: not while the reader has text selected, and not in the seconds
+/// after a button was pressed, so that what it did can be read (the page script decides; without it, always)
+pub const WHEN_QUIET: &str = "[window.kfkQuiet ? kfkQuiet() : true]";
 
 /// the kind of a ticket as a small word beside its label
 pub fn kind_tag(kind: &str) -> Markup {

@@ -8,6 +8,7 @@ use std::sync::Arc;
 /// serve until killed
 pub fn serve(kh: &str, addr: &str) -> Result<()> {
     let kh = kh.to_string();
+    std::env::remove_var("KFK_SEAT"); // a button pressed on a page is the owner's doing, also when a node started the server
     tokio::runtime::Builder::new_multi_thread().enable_all().build()?.block_on(async move {
         let l = tokio::net::TcpListener::bind(addr).await.map_err(|e| anyhow::anyhow!("cannot listen on {addr}: {e}"))?;
         let at = l.local_addr()?;

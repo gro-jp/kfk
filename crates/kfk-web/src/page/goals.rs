@@ -9,7 +9,7 @@ fn row(i: &Item) -> Markup {
     let t = &i.task;
     html! {
         span.row {
-            (kind_tag(&t.kind)) " " (task_link(&t.label)) " " (opens(&t.label, html! { (t.title) }, "t-title")) " "
+            (kind_tag(&t.kind)) " " (opens(&t.label, html! { (t.label) }, "id", Some(format!("gl-{}", t.label)))) " " (opens(&t.label, html! { (t.title) }, "t-title", Some(format!("gt-{}", t.label)))) " "
             (lane_badge(i.lane)) " " @if i.total > 0 { span.t-prog { (progress(i.done, i.total)) @if i.running > 0 { " · " span.num { (i.running) " running" } } } }
             span.muted.t-owner { (dash(&t.owner)) }
         }
@@ -23,7 +23,7 @@ fn branch(f: &Forest, at: usize) -> Markup {
     html! {
         li {
             @if kids.is_empty() { div.leaf { (row(i)) } }
-            @else { details data-keep id=(format!("n-{}", i.task.label)) { summary { (row(i)) } ul.tree { @for k in kids { (branch(f, k)) } } } }
+            @else { details data-keep id=(format!("n-{}", i.task.label)) { summary id=(format!("gs-{}", i.task.label)) { (row(i)) } ul.tree { @for k in kids { (branch(f, k)) } } } }
         }
     }
 }

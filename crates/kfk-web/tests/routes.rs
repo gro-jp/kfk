@@ -208,7 +208,7 @@ async fn goals_board_grid_agents_and_nodes_each_have_a_page() {
     let (st, g) = get(&app, "/goals").await;
     assert_eq!(st, StatusCode::OK);
     for needle in ["<h1>Goals</h1>", "hx-get=\"/part/goals\"", "<details data-keep id=\"n-G-1\">", "<details data-keep id=\"n-M-1\">", "the goal", "milestone in flight", "a failed child", "kind-goal", "kind-milestone", "kind-task",
-        "hx-get=\"/part/item/T-2\"", "data-tree=\"open\"", "Not under a goal", "a milestone with no goal", "1 running", "aria-current=\"page\""] {
+        "hx-get=\"/part/item/T-2\"", "data-tree=\"open\"", "Not under a goal", "a milestone with no goal", "1 running", "aria-current=\"page\"", "<summary id=\"gs-G-1\">", "id=\"gl-T-2\"", "id=\"gt-T-2\""] {
         assert!(g.contains(needle), "goals lacks {needle:?}");
     }
     assert!(!g.contains("milestone dropped") && !g.contains("<details data-keep id=\"n-T-2\">")); // a task that holds nothing does not open
@@ -226,6 +226,7 @@ async fn goals_board_grid_agents_and_nodes_each_have_a_page() {
     assert!(lanes.windows(2).all(|p| at(p[0]) < at(p[1])));
     assert!(b.contains("href=\"/board?levels=2\" aria-current=\"true\"") && b.contains("hx-get=\"/part/board?levels=2\"") && b.contains("+ Sub tasks"));
     assert!(b.contains("the goal") && b.contains("milestone in flight") && !b.contains("a running child") && !b.contains("milestone dropped"));
+    assert!(b.contains("id=\"bl-M-1\"") && b.contains("id=\"bt-M-1\"")); // links are named, so focus survives a refresh
     assert!(b.contains("it broke") && b.contains("in <a class=\"id\" href=\"/task/G-1\""));
     let one = get(&app, "/board?levels=1").await.1;
     assert!(one.contains("the goal") && !one.contains("milestone in flight") && one.contains("href=\"/board?levels=1\" aria-current=\"true\""));
@@ -241,7 +242,11 @@ async fn goals_board_grid_agents_and_nodes_each_have_a_page() {
         task(&w.s, &format!("planned {i}"), Some(w.goal), "o1");
     }
     let many = get(&app, "/part/board?levels=2").await.1;
-    assert!(many.contains("2 more; all of them are in the <a href=\"/grid?q=Planned\">grid</a>") && many.contains("planned 30") && !many.contains("planned 0<"));
+    assert!(many.contains("2 more; the <a href=\"/grid?lane=planned\">grid</a> has this lane whole.") && many.contains("planned 30") && !many.contains("planned 0<"));
+    // and there the lane is whole, and nothing else is shown
+    let lane = get(&app, "/grid?lane=planned").await.1;
+    assert!(lane.matches("<tr data-label=").count() == 32 && lane.contains("Only what stands in") && lane.contains("planned 0<") && !lane.contains("milestone done") && lane.contains("href=\"/grid?lane=planned\">Reload"));
+    assert!(get(&app, "/grid?lane=paused").await.1.contains("No ticket stands in this lane."));
 
     // the grid: every ticket, dropped ones too, one row each, with every field and keys to sort by
     task(&w.s, "a part of the failed child", Some(w.failed_kid), "o1");
@@ -252,6 +257,10 @@ async fn goals_board_grid_agents_and_nodes_each_have_a_page() {
         assert!(grid.contains(needle), "grid lacks {needle:?}");
     }
     assert_eq!(grid.matches("<tr data-label=").count(), w.s.all_tasks().unwrap().len());
+    assert_eq!(get(&app, "/grid?lane=junk").await.1.matches("<tr data-label=").count(), w.s.all_tasks().unwrap().len());
+    // a long text is a short tooltip in the grid; the whole of it is in the drawer
+    w.s.set_field(w.kid, "spec", &"x".repeat(900)).unwrap();
+    assert!(get(&app, "/grid").await.1.contains(&format!("title=\"{}…\"", "x".repeat(400))));
     assert!(!grid.contains("hx-trigger=\"every")); // it does not refresh under the reader
 
     // the agents at work, and the nodes with their terminals
@@ -284,15 +293,22 @@ async fn a_click_on_a_ticket_shows_it_in_the_drawer_with_its_buttons() {
         assert!(busy.contains(needle), "{needle:?}");
     }
     assert!(!busy.contains("hx-post=\"/item/M-1/pause\""));
-    // a finished ticket has no buttons; a goal's drawer lists its milestones
+    // a finished ticket has no buttons, unless it was paused before it was finished: then it can still be let go
     assert!(!get(&app, "/part/item/M-6").await.1.contains("hx-post"));
+    w.s.c.execute("update tasks set paused=1 where label='M-6'", []).unwrap();
+    let done = get(&app, "/part/item/M-6").await.1;
+    assert!(done.contains("id=\"d-resume\"") && done.contains("hx-post=\"/item/M-6/resume\"") && !done.contains("/item/M-6/pause"));
+    w.s.c.execute("update tasks set paused=0 where label='M-6'", []).unwrap();
+    // a goal's drawer lists its milestones
     assert!(get(&app, "/part/item/G-1").await.1.contains("milestone that asks"));
     // a ticket that is gone is said in the drawer in a few words, not as a page inside it
     let (st, gone) = get(&app, "/part/item/T-99").await;
     assert!(st == StatusCode::NOT_FOUND && gone.contains("no ticket T-99") && gone.contains("data-drawer-close") && !gone.contains("<html"));
     // the ticket's own page has the same buttons, answering into the page
     let page = get(&app, "/task/T-2").await.1;
-    assert!(page.contains("hx-post=\"/item/T-2/pause?to=page\"") && page.contains("hx-target=\"#live\""));
+    assert!(page.contains("hx-post=\"/item/T-2/pause?to=page\"") && page.contains("hx-target=\"#live\"") && page.contains("id=\"p-pause\"") && page.contains("hx-sync=\"#live:drop\""));
+    // both refresh themselves only when the page script says it is a quiet moment
+    assert!(page.contains("every 5s [window.kfkQuiet ? kfkQuiet() : true]") && d.contains("every 5s [window.kfkQuiet ? kfkQuiet() : true]"));
     // on a network address, or switched off, there are no buttons, and the reason is given
     let net = App { local: false, ..app.clone() };
     let d = get(&net, "/part/item/T-2").await.1;
@@ -317,6 +333,10 @@ async fn a_ticket_is_paused_and_resumed_from_a_page_and_from_nowhere_else() {
     // resume, asked from the ticket's own page: the answer is the page's part
     let (st, body) = post(&app, "/item/M-3/resume?to=page", &OURS).await;
     assert!(st == StatusCode::OK && body.contains("M-3 resumed") && body.contains("hx-post=\"/item/M-3/pause?to=page\"") && !body.contains("data-drawer-close") && !paused("M-3"));
+    // a refusal asked from the page has no drawer to close; one asked from the drawer has its ×
+    let no = [("host", "127.0.0.1:7878"), ("hx-request", "true")];
+    assert!(!post(&app, "/item/M-3/pause?to=page", &no).await.1.contains("data-drawer-close") && post(&app, "/item/M-3/pause", &no).await.1.contains("data-drawer-close"));
+    assert!(!post(&app, "/item/M-99/pause?to=page", &OURS).await.1.contains("data-drawer-close"));
     // with an agent at work a plain pause asks; the two ways do what they say
     let (st, body) = post(&app, "/item/M-1/pause", &OURS).await;
     assert!(st == StatusCode::OK && body.contains("choose below") && body.contains("pause-stop") && !paused("M-1"));

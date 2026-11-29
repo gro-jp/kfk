@@ -9,13 +9,16 @@ use maud::{html, Markup};
 /// `page`: the buttons are on the ticket's own page, not in the drawer.
 pub fn actions(v: &TaskView, page: bool) -> Markup {
     let t = &v.card.task;
-    let (target, to) = if page { ("#live", "?to=page") } else { ("#drawer-body", "") };
-    let button = |verb: &str, text: &str, class: &str| html! { button class=(class) type="button" hx-post=(format!("/item/{}/{verb}{to}", t.label)) hx-target=(target) hx-swap="innerHTML" hx-sync=(format!("{target}:replace")) { (text) } };
+    let (target, to, at) = if page { ("#live", "?to=page", "p") } else { ("#drawer-body", "", "d") };
+    let button = |verb: &str, text: &str, class: &str| html! { button id=(format!("{at}-{verb}")) class=(class) type="button" hx-post=(format!("/item/{}/{verb}{to}", t.label)) hx-target=(target) hx-swap="innerHTML" hx-sync=(format!("{target}:replace")) { (text) } };
+    // a finished ticket needs no pausing; one that was paused before it was finished can still be let go, or it
+    // would hold what is under it for ever
+    let over = matches!(t.status.as_str(), "done" | "cancelled") && !t.paused;
     html! {
         div.acts {
             @if !v.notice.is_empty() { p.notice role="status" { (v.notice) } }
-            @match (&v.acts, t.status.as_str()) {
-                (_, "done" | "cancelled") => {},
+            @match (&v.acts, over) {
+                (_, true) => {},
                 (Err(why), _) => { p.hint { (why) } },
                 (Ok(()), _) => {
                     @if t.paused {
@@ -36,15 +39,15 @@ pub fn actions(v: &TaskView, page: bool) -> Markup {
     }
 }
 
-/// what is shown in the drawer, or in a ticket's page, when a request was refused or the ticket is gone
-pub fn refusal(why: &str) -> Markup {
-    html! { div.item { header.item-head { span.id { "Not done" } button.x type="button" data-drawer-close aria-label="Close" { "×" } } p.notice.bad role="alert" { (why) } } }
+/// what is shown when a request was refused or the ticket is gone: in the drawer (with its ×), or in a ticket's page
+pub fn refusal(why: &str, page: bool) -> Markup {
+    html! { div.item { @if !page { header.item-head { span.id { "Not done" } button.x type="button" data-drawer-close aria-label="Close" { "×" } } } p.notice.bad role="alert" { (why) } } }
 }
 
 pub fn item_part(v: &TaskView) -> Markup {
     let t = &v.card.task;
     html! {
-        div.item data-label=(t.label) hx-get=(format!("/part/item/{}", t.label)) hx-trigger="every 5s [!window.getSelection().toString()]" hx-target="#drawer-body" hx-swap="innerHTML" hx-sync="#drawer-body:drop" {
+        div.item data-label=(t.label) hx-get=(format!("/part/item/{}", t.label)) hx-trigger=(format!("every 5s {WHEN_QUIET}")) hx-target="#drawer-body" hx-swap="innerHTML" hx-sync="#drawer-body:drop" {
             header.item-head {
                 (kind_tag(&t.kind)) " " span.id { (t.label) } @if !t.old.is_empty() { " " span.muted { "was " (t.old.replace('-', "")) } }
                 button.x type="button" data-drawer-close aria-label="Close" { "×" }

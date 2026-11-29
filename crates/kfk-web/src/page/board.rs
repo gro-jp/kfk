@@ -12,8 +12,8 @@ pub fn card(i: &Item) -> Markup {
     let t = &i.task;
     html! {
         li.card.{"lane-" (i.lane.slug())} {
-            div.card-top { (kind_tag(&t.kind)) " " (task_link(&t.label)) " " span.muted { (dash(&t.owner)) } " " span.card-when { (when(Some(t.updated))) } }
-            div.card-title { (opens(&t.label, html! { (t.title) }, "")) }
+            div.card-top { (kind_tag(&t.kind)) " " (opens(&t.label, html! { (t.label) }, "id", Some(format!("bl-{}", t.label)))) " " span.muted { (dash(&t.owner)) } " " span.card-when { (when(Some(t.updated))) } }
+            div.card-title { (opens(&t.label, html! { (t.title) }, "", Some(format!("bt-{}", t.label)))) }
             @if let Some(p) = &i.parent { div.card-in { "in " (task_link(p)) @if let Some(g) = i.goal.as_ref().filter(|g| *g != p) { " · " (task_link(g)) } } }
             @if i.total > 0 { div.progress { (progress(i.done, i.total)) @if i.running > 0 { " · " span.num { (i.running) " running" } } } }
             @if i.lane == Lane::Stuck || i.asks { @if !t.result.is_empty() { p.card-why { (t.result) } } }
@@ -44,7 +44,7 @@ pub fn board_part(lanes: &[(Lane, Vec<&Item>)]) -> Markup {
                         @if mine.is_empty() { p.empty { "–" } }
                         @else {
                             ul.cards { @for i in mine.iter().take(LANE_SHOWS) { (card(i)) } }
-                            @if mine.len() > LANE_SHOWS { p.hint { (mine.len() - LANE_SHOWS) " more; all of them are in the " a href=(format!("/grid?q={}", lane.label())) { "grid" } "." } }
+                            @if mine.len() > LANE_SHOWS { p.hint { (mine.len() - LANE_SHOWS) " more; the " a href=(format!("/grid?lane={}", lane.slug())) { "grid" } " has this lane whole." } }
                         }
                     }
                 }

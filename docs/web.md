@@ -64,8 +64,9 @@ Every ticket of the levels you choose, as a card in the lane where it stands. Th
 | Done | Its check passed |
 
 Above the board you choose how deep it goes: **Goals**, **+ Milestones** (the default), **+ Tasks**, **+ Sub
-tasks** (`/board?levels=1` to `4`). A lane shows its 30 most recently changed cards and says how many more there
-are; the grid has all of them. Refreshes every 5 seconds.
+tasks** (`/board?levels=1` to `4`). A task that stands alone, with no milestone above it, is on the board as soon
+as milestones are. A lane shows its 30 most recently changed cards and says how many more there are, with a link
+to that lane, whole, in the grid. Refreshes every 5 seconds.
 
 ### Grid `/grid`
 
@@ -77,7 +78,8 @@ in the drawer).
 
 - Click a column heading to sort by it; click again to reverse. Labels sort as numbers do (`T-9` before `T-10`).
 - Type in the filter box to keep the rows that contain every word you typed (`paused o3`, `M-2 failed`).
-  `/grid?q=...` opens the grid with a filter already in the box.
+  `/grid?q=...` opens the grid with a filter already in the box, and `/grid?lane=done` (or `planned`, `queued`,
+  `flight`, `paused`, `stuck`, `needs`, `dropped`) with one lane's tickets and no others.
 - The headings and the first column stay in view while you scroll.
 - The grid does not refresh by itself, so you can read, select and copy in peace. **Reload** fetches it again.
 
@@ -87,8 +89,9 @@ Click the label or the title of a ticket anywhere (a line of the goals, a card, 
 another ticket) and its detail opens in a drawer on the right, beside the page you are on: kind and label, what it
 is under, its lane and status, the buttons to pause or resume it, owner, class, attempts, dependencies, repository,
 spec, done-when, test cases, evaluation criteria, check, result, the tickets it holds, every attempt, and the tail
-of the last failing check. The drawer keeps itself up to date. Close it with × or Escape. Hold Command or Control
-while you click to open the ticket's own page in a new tab instead.
+of the last failing check. The drawer keeps itself up to date, except while you have text selected in the page and
+for a few seconds after you pressed a button, so that what the button did can be read. Close it with × or Escape.
+Hold Command or Control while you click to open the ticket's own page in a new tab instead.
 
 ### A ticket `/task/<label>`
 
@@ -125,7 +128,7 @@ If agents are at work under the ticket, the drawer lists them and offers two but
 - **Pause when they finish** lets each agent finish the attempt it is on. Nothing new starts.
 
 A paused ticket, and what it holds, moves to the Paused lane. A ticket held by a paused ticket above it says which
-one.
+one. A ticket that was finished while paused keeps a **Resume** button, since it still holds what is under it.
 
 Who may press them: the same rule as for terminals, and a little stricter. The web view must listen on this
 machine; the request must name this machine and must come from one of kfk's own pages (the browser has to say so:

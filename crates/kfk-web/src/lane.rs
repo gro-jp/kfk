@@ -1,5 +1,7 @@
 //! where a piece of work stands, in the owner's words
 use kfk_store::Task;
+use std::borrow::Borrow;
+use std::collections::HashSet;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, PartialOrd, Ord, Hash)]
 pub enum Lane {
@@ -41,6 +43,10 @@ impl Lane {
             Lane::Dropped => "dropped",
         }
     }
+    /// the lane a slug names (`flight`, `needs`, ...)
+    pub fn named(slug: &str) -> Option<Lane> {
+        BOARD.into_iter().chain([Lane::Dropped]).find(|l| l.slug() == slug)
+    }
     /// one line that says what the lane means
     pub fn hint(self) -> &'static str {
         match self {
@@ -73,10 +79,21 @@ fn asks_owner(t: &Task) -> bool {
     t.status == "blocked" && t.result.to_lowercase().contains("needs owner")
 }
 
-/// The lane of a ticket; one that holds others takes the most urgent lane among itself and everything beneath it.
-/// `held` says that it, or a ticket above it, is paused: unless it is finished, that is where it stands.
-pub fn lane(t: &Task, kids: &[Task], held: bool) -> Lane {
-    let open: Vec<&Task> = kids.iter().filter(|k| k.status != "cancelled").collect();
+/// Of the tickets beneath one, those that still say where it stands: not the dropped ones, and nothing under a
+/// dropped one (work that was failing under a milestone that was then dropped holds nothing up any more).
+pub fn live(below: &[Task]) -> Vec<&Task> {
+    let mut gone: HashSet<i64> = below.iter().filter(|k| k.status == "cancelled").map(|k| k.id).collect();
+    while let Some(k) = below.iter().find(|k| !gone.contains(&k.id) && k.parent.map(|p| gone.contains(&p)).unwrap_or(false)) {
+        gone.insert(k.id);
+    }
+    below.iter().filter(|k| !gone.contains(&k.id)).collect()
+}
+
+/// The lane of a ticket; one that holds others takes the most urgent lane among itself and what counts beneath it
+/// (see `live`). `held` says that it, or a ticket above it, is paused: unless it is finished, that is where it
+/// stands.
+pub fn lane<K: Borrow<Task>>(t: &Task, kids: &[K], held: bool) -> Lane {
+    let open: Vec<&Task> = kids.iter().map(|k| k.borrow()).filter(|k| k.status != "cancelled").collect();
     let any = |st: &str| open.iter().any(|k| k.status == st);
     match t.status.as_str() {
         "cancelled" => Lane::Dropped,

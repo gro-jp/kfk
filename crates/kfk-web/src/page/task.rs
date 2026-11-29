@@ -10,7 +10,7 @@ pub fn task_page(v: &TaskView) -> Markup {
     html! {
         nav.crumbs aria-label="Breadcrumb" { a href="/goals" { "Goals" } @for (label, title) in &v.above { " › " a.id href=(format!("/task/{label}")) { (label) } " " (title) } }
         h1 { (kind_tag(&t.kind)) " " (t.label) " " (t.title) }
-        div #live hx-get=(format!("/part/task/{}", t.label)) hx-trigger="every 5s" hx-swap="innerHTML" { (task_part(v)) }
+        div #live hx-get=(format!("/part/task/{}", t.label)) hx-trigger=(format!("every 5s {WHEN_QUIET}")) hx-swap="innerHTML" hx-sync="#live:drop" { (task_part(v)) }
         (block("Spec", &t.spec))
         (block("Done when", &t.dod))
         (block("Test cases", &t.tests))

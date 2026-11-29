@@ -83,14 +83,19 @@ pub fn forest(s: &Store) -> Result<Forest> {
             above.push(p);
             next = up(p);
         }
-        let (mut below, mut seen, mut todo) = (vec![], HashSet::from([i]), kids[i].clone());
-        while let Some(k) = todo.pop() {
+        // `under` is what still says where it stands: nothing dropped, and nothing under a dropped ticket
+        let (mut below, mut under, mut seen) = (vec![], vec![], HashSet::from([i]));
+        let mut todo: Vec<(usize, bool)> = kids[i].iter().map(|k| (*k, true)).collect();
+        while let Some((k, counts)) = todo.pop() {
             if seen.insert(k) {
+                let counts = counts && all[k].status != "cancelled";
                 below.push(k);
-                todo.extend(kids[k].iter().copied());
+                if counts {
+                    under.push(&all[k]);
+                }
+                todo.extend(kids[k].iter().map(|x| (*x, counts)));
             }
         }
-        let under: Vec<Task> = below.iter().map(|k| all[*k].clone()).collect();
         let held = t.paused || above.iter().any(|a| all[*a].paused);
         let live: Vec<&Task> = kids[i].iter().map(|k| &all[*k]).filter(|k| k.status != "cancelled").collect();
         let of = |kind: &str| above.iter().map(|a| &all[*a]).find(|a| a.kind == kind).map(|a| a.label.clone());
@@ -101,12 +106,12 @@ pub fn forest(s: &Store) -> Result<Forest> {
             asks: lane(t, &under, false) == Lane::NeedsYou,
             done: live.iter().filter(|k| k.status == "done").count(),
             total: live.len(),
-            running: under.iter().chain(std::iter::once(t)).filter(|k| k.status == "running").count(),
+            running: under.iter().copied().chain(std::iter::once(t)).filter(|k| k.status == "running").count(),
             parent: up(i).map(|p| all[p].label.clone()),
             goal: of("goal"),
             milestone: of("milestone"),
             runs: own.0,
-            weighted: own.1 + under.iter().map(|k| totals.get(&k.id).map(|x| x.1).unwrap_or(0)).sum::<i64>(),
+            weighted: own.1 + below.iter().map(|k| totals.get(&all[*k].id).map(|x| x.1).unwrap_or(0)).sum::<i64>(),
             kids: kids[i].clone(),
             task: t.clone(),
         });
@@ -115,10 +120,12 @@ pub fn forest(s: &Store) -> Result<Forest> {
 }
 
 /// The board: per lane, left to right, the tickets of the first `levels` levels (1 = goals only, 4 = everything),
-/// the most recently changed first. Dropped tickets are not on it.
+/// the most recently changed first. A task that stands alone, with no milestone above it, is on the board as soon
+/// as milestones are: nothing else would show it. Dropped tickets are not on it.
 pub fn board(f: &Forest, levels: usize) -> Vec<(Lane, Vec<&Item>)> {
+    let levels = levels.clamp(1, 4);
     BOARD.iter().map(|l| {
-        let mut v: Vec<&Item> = f.items.iter().filter(|i| i.lane == *l && i.level() <= levels.clamp(1, 4)).collect();
+        let mut v: Vec<&Item> = f.items.iter().filter(|i| i.lane == *l && (i.level() <= levels || (levels >= 2 && i.parent.is_none()))).collect();
         v.sort_by(|a, b| b.task.updated.total_cmp(&a.task.updated).then(b.task.id.cmp(&a.task.id)));
         (*l, v)
     }).collect()
