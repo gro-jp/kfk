@@ -99,6 +99,17 @@ async fn an_empty_home_explains_itself_and_a_broken_one_is_an_error_page() {
     assert!(st == StatusCode::INTERNAL_SERVER_ERROR && body.contains("Something failed"));
 }
 
+#[tokio::test]
+async fn a_tab_is_named_kfk_and_then_its_page() {
+    let w = world();
+    let app = App { kh: w.s.kh.clone(), probe: Arc::new(Fake::default()), local: true };
+    let task = format!("kfk: T{} a failed child", w.failed_kid);
+    for (path, title) in [("/", "kfk: Overview"), ("/nodes", "kfk: Nodes"), ("/node/cos", "kfk: cos"), ("/accounts", "kfk: Accounts"), ("/history", "kfk: History"), (&*format!("/task/{}", w.failed_kid), &*task), ("/shell/o1", "kfk: o1 terminal"), ("/nope", "kfk: Not here")] {
+        let body = get(&app, path).await.1;
+        assert!(body.contains(&format!("<title>{title}</title>")), "{path}: {:?}", body.split("<title>").nth(1).and_then(|x| x.split("</title>").next()));
+    }
+}
+
 const HOST: (&str, &str) = ("host", "127.0.0.1:7878");
 
 #[tokio::test]
