@@ -2,17 +2,20 @@
 # what the release job does to the tree, so that it can be run and tested by hand:
 #
 #   tests/release.sh next v0.0.9                 prints v0.0.10: the next version in sequence
-#   tests/release.sh stamp v0.0.2 2026-12-01     writes that version into Cargo.toml and CHANGELOG.md
-#                    ["<a line for the changelog>"]   and prints the release notes
+#   tests/release.sh said v0.0.9..HEAD           prints one line per change in that range, as git has it
+#   tests/release.sh stamp v0.0.10 2026-12-01    writes that version into Cargo.toml and CHANGELOG.md, uses up
+#                    ["<lines>"]                 changes/*.md, and prints the release notes
+#   tests/release.sh notes v0.0.10               prints the notes of a version that CHANGELOG.md has
 #
 # Versions are v<0-99>.<0-99>.<0-99>. The last number counts up; after 99 it starts again at 0 and the number
 # before it counts up: v0.0.99 -> v0.1.0, v0.99.99 -> v1.0.0.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+VERSION='^v([0-9]{1,2})\.([0-9]{1,2})\.([0-9]{1,2})$'
 
 next() {
   local a b c
-  [[ ${1:-} =~ ^v([0-9]{1,2})\.([0-9]{1,2})\.([0-9]{1,2})$ ]] || { echo "release.sh: '${1:-}' is not a version (v0.0.1 .. v99.99.99)" >&2; return 2; }
+  [[ ${1:-} =~ $VERSION ]] || { echo "release.sh: '${1:-}' is not a version (v0.0.1 .. v99.99.99)" >&2; return 2; }
   a=$((10#${BASH_REMATCH[1]})); b=$((10#${BASH_REMATCH[2]})); c=$((10#${BASH_REMATCH[3]}))
   if [ "$c" -lt 99 ]; then c=$((c + 1))
   elif [ "$b" -lt 99 ]; then b=$((b + 1)); c=0
@@ -21,38 +24,69 @@ next() {
   echo "v$a.$b.$c"
 }
 
-# The version goes under [workspace.package] in Cargo.toml (Cargo.lock follows with `cargo update --workspace`).
-# In the changelog, what was written under "## Unreleased" becomes this version's section; when nothing was
-# written, the section gets the one line given, so that every release has an entry.
-stamp() {
-  [[ ${1:-} =~ ^v[0-9]{1,2}\.[0-9]{1,2}\.[0-9]{1,2}$ && ${2:-} =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || { echo "release.sh: stamp <version> <yyyy-mm-dd> [<line>]" >&2; return 2; }
-  python3 - "$1" "$2" "${3:-}" <<'PY'
+# One list item per change on the branch itself (not the commits a merge brought in), oldest first, without the
+# release commits. A merged pull request is named by its title, which GitHub puts in the body of the merge commit.
+# Each line is one line whatever the commit message held, so a message cannot write headings into the changelog.
+said() {
+  [ -n "${1:-}" ] || { echo "release.sh: said <range>" >&2; return 2; }
+  git -c log.showSignature=false log --first-parent --reverse --format='%s%x1f%b%x1e' "$1" | python3 -c '
 import re, sys
-version, date, line = sys.argv[1:4]
-cargo = open("Cargo.toml").read()
+for change in sys.stdin.buffer.read().decode("utf-8", "replace").split("\x1e"):
+    subject, _, body = change.partition("\x1f")
+    subject = " ".join(subject.split())
+    if not subject or re.fullmatch(r"Release v\d{1,2}\.\d{1,2}\.\d{1,2}", subject):
+        continue
+    merged = re.fullmatch(r"Merge pull request (#\d+) from \S+", subject)
+    title = next((" ".join(l.split()) for l in re.split(r"[\r\n]", body) if l.strip()), "")
+    print("- " + ("%s (%s)" % (title, merged.group(1)) if merged and title else subject))
+'
+}
+
+# The version goes under [workspace.package] in Cargo.toml (Cargo.lock follows with `cargo update --workspace`).
+# The changelog gets a section for it, above the versions before it, made of what the files in changes/ say; they
+# are used up. When there are none, the section is the lines given, so that every release has an entry.
+stamp() {
+  [[ ${1:-} =~ $VERSION && ${2:-} =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || { echo "release.sh: stamp <version> <yyyy-mm-dd> [<lines>]" >&2; return 2; }
+  python3 - "$1" "$2" "${3:-}" <<'PY'
+import glob, os, re, sys
+version, date, given = sys.argv[1:4]
+read = lambda f: open(f, newline="").read()
+cargo = read("Cargo.toml")
 cargo, n = re.subn(r'(\[workspace\.package\]\nversion = ")[^"]*(")', lambda m: m.group(1) + version[1:] + m.group(2), cargo)
 if n != 1:
     sys.exit("release.sh: Cargo.toml has no version under [workspace.package]")
-log = open("CHANGELOG.md").read()
-head = "## %s (%s)" % (version, date)
-if "\n" + head.split(" (")[0] + " (" in log:
+log = read("CHANGELOG.md")
+if re.search(r"^## %s \(" % re.escape(version), log, re.M):
     sys.exit("release.sh: CHANGELOG.md already has %s" % version)
-if "\n## Unreleased\n" in log:
-    log = log.replace("\n## Unreleased\n", "\n" + head + "\n", 1)
-else:
-    at = log.find("\n## ")
-    at = len(log) if at < 0 else at + 1
-    log = log[:at] + head + "\n\n- " + (line.strip() or "Maintenance.") + "\n\n" + log[at:]
-open("Cargo.toml", "w").write(cargo)
-open("CHANGELOG.md", "w").write(log)
-notes = log.split(head + "\n", 1)[1]
-end = notes.find("\n## ")
-print((notes if end < 0 else notes[:end]).strip())
+pieces = sorted(f for f in glob.glob("changes/*.md") if os.path.basename(f) != "README.md")
+notes = "\n".join(t for t in (read(f).strip() for f in pieces) if t) or given.strip() or "- Maintenance."
+before = re.search(r"^## v\d", log, re.M)
+at = before.start() if before else len(log)
+head = log[:at].rstrip("\n")
+log = (head + "\n\n" if head else "") + "## %s (%s)\n\n%s\n" % (version, date, notes) + ("\n" + log[at:] if before else "")
+open("Cargo.toml", "w", newline="").write(cargo)
+open("CHANGELOG.md", "w", newline="").write(log)
+for f in pieces:
+    os.remove(f)
+print(notes)
+PY
+}
+
+notes() {
+  [[ ${1:-} =~ $VERSION ]] || { echo "release.sh: notes <version>" >&2; return 2; }
+  python3 - "$1" <<'PY'
+import re, sys
+section = re.search(r"^## %s \([^)\n]*\)\n(.*?)(?=^## |\Z)" % re.escape(sys.argv[1]), open("CHANGELOG.md", newline="").read(), re.M | re.S)
+if not section:
+    sys.exit("release.sh: CHANGELOG.md has no %s" % sys.argv[1])
+print(section.group(1).strip())
 PY
 }
 
 case "${1:-}" in
   next) next "${2:-}" ;;
+  said) said "${2:-}" ;;
   stamp) shift; stamp "$@" ;;
-  *) sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
+  notes) notes "${2:-}" ;;
+  *) sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
 esac

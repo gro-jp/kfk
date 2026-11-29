@@ -245,11 +245,11 @@ fn a_stop_returns_only_when_the_stopped_process_has_been_collected() {
     // answers (`kill -0` in a script, `alive` in kfk) although nothing of its group can be signalled any more.
     let mut agent = Command::new("sleep").arg("90").process_group(0).spawn().unwrap();
     let pid = agent.id() as i64;
+    let began = Instant::now();
     let runner = std::thread::spawn(move || {
         std::thread::sleep(Duration::from_millis(1500));
         agent.wait().unwrap()
     });
-    let began = Instant::now();
     stop_groups(&[(pid, Some(std::process::id() as i64))], 60);
     assert!(!kfk_util::alive(pid), "the stop returned while the process was still there");
     assert!(began.elapsed() >= Duration::from_secs(1) && began.elapsed() < Duration::from_secs(50));

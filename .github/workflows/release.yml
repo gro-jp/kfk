@@ -1,5 +1,8 @@
 # Every change to main is built and tested, and, when that passes, released as the next version in sequence.
 # A pull request is built and tested the same way, and nothing more.
+#
+# Only the commit that was tested is released. Changes that reach main while a run is busy are tested together by
+# the run for the newest of them, and released together as one version.
 name: build and release
 
 on:
@@ -10,10 +13,11 @@ on:
 permissions:
   contents: read
 
-# one at a time per branch, in the order they came: a release is stamped on top of the one before it
+# One run at a time per branch. On main a run is never cut short, and of the runs that wait only the newest is
+# kept (GitHub drops the others). On a pull request a new push replaces the run of the one before.
 concurrency:
   group: build-and-release-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   test:
@@ -29,7 +33,7 @@ jobs:
           rustup default stable
           cargo install cargo-llvm-cov --locked
       - name: Lint
-        run: cargo clippy --all-targets -- -D warnings
+        run: cargo clippy --locked --all-targets -- -D warnings   # --locked: a stale Cargo.lock fails here
       - name: Tests under coverage; core logic must be at 100% of lines
         run: tests/coverage.sh
       - name: What failed
@@ -54,18 +58,30 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          git merge-base --is-ancestor "$GITHUB_SHA" HEAD   # main still holds what was tested
-          last=$(git tag -l 'v[0-9]*' --sort=-v:refname | head -n 1)
-          if [ -n "$last" ] && [ -z "$(git log "$last"..HEAD --format=%s | grep -v '^Release v' || true)" ]; then
+          # the newest version there is; a tag of any other form is not a version
+          last=$(git tag -l 'v[0-9]*' | grep -E '^v[0-9]{1,2}\.[0-9]{1,2}\.[0-9]{1,2}$' | sort -V | tail -n 1 || true)
+          # a version that was tagged but not published (this job failed in between) is published first
+          if [ -n "$last" ] && ! gh release view "$last" > /dev/null 2>&1; then
+            tests/release.sh notes "$last" > "$RUNNER_TEMP/notes.md"
+            gh release create "$last" --title "$last" --notes-file "$RUNNER_TEMP/notes.md" --verify-tag
+          fi
+          # only what was tested is released: when main has moved on, the run for its head tests and releases it
+          if [ "$(git rev-parse HEAD)" != "$GITHUB_SHA" ]; then
+            echo "main has moved on from $GITHUB_SHA; the run for its head releases it"
+            exit 0
+          fi
+          said=$(tests/release.sh said "${last:+$last..}HEAD")
+          if [ -z "$said" ]; then
             echo "nothing new since $last"
             exit 0
           fi
           version=$(tests/release.sh next "${last:-v0.0.0}")
-          tests/release.sh stamp "$version" "$(date -u +%F)" "$(git log -1 --format=%s "$GITHUB_SHA")" > "$RUNNER_TEMP/notes.md"
+          tests/release.sh stamp "$version" "$(date -u +%F)" "$said" > "$RUNNER_TEMP/notes.md"
           cargo update --workspace
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git commit -qam "Release $version"
           git tag -a "$version" -m "kfk $version"
-          git push origin HEAD:main "$version"
+          # both or neither: if main moved meanwhile, nothing is pushed and the run for its head does the release
+          git push --atomic origin HEAD:main "$version"
           gh release create "$version" --title "$version" --notes-file "$RUNNER_TEMP/notes.md" --verify-tag

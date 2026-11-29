@@ -24,7 +24,8 @@ pub fn at_work(s: &Store, id: i64) -> Result<Vec<String>> {
 }
 
 /// Something of the process group is still there: a member that runs, or the leader itself, which stays on the
-/// books after it has exited until its runner has collected it. A stop that returns means the process is gone.
+/// books after it has exited until its runner has collected it. So a stop waits, within its grace, until the
+/// process id no longer answers, which is what a script's `kill -0` and kfk's own `alive` look at.
 fn group_alive(pid: i64) -> bool {
     let group = unsafe { libc::killpg(pid as i32, 0) == 0 };
     group || alive(pid)
