@@ -31,29 +31,30 @@ kfk web stop && kfk web start
 
 Refreshes itself every 4 seconds.
 
-- **Needs you.** Streams blocked on a decision that only you can make, and nodes waiting on a dialog. When this is
+- **Needs you.** Milestones blocked on a decision that only you can make, and nodes waiting on a dialog. When this is
   empty, nothing is waiting for you.
 - **Nodes.** cos and each orchestrator: state, model, account, how full that account is, how full the node's
   context is before it compacts, and its queue.
 - **Agents in flight.** Each running attempt: task, model, account, how long.
-- **Streams**, in six lanes:
+- **Milestones** (and tasks that stand on their own), in six lanes:
 
   | Lane | Meaning |
   | --- | --- |
   | Needs you | Waiting for a decision only you can make |
   | Stuck | Failed or blocked; an orchestrator or cos has to act |
   | In flight | Agents are working on it now |
-  | Queued | Cut into tasks, waiting for a free agent or a dependency |
-  | Planned | Handed to an orchestrator, not yet cut into tasks |
+  | Queued | Waiting for a free agent or a dependency |
+  | Planned | A goal or milestone not yet cut into tasks |
   | Done | Its check passed |
 
 - **Last 24 hours.** Tasks passed, weighted tokens, tokens per passed task, and the coordination share.
 
-### A task `/task/<id>`
+### A ticket `/task/<label>`
 
-The brief (spec, done-when, check), its children with their state, every attempt, the tail of the last failing
-check, the agent's last words, and the task's history including the decisions noted on it. A stream's page lists
-its micro-tasks; click through to each. Refreshes every 5 seconds.
+The brief (spec, done-when, test cases, what it is judged on, check), what it holds with each one's state, every
+attempt, the tail of the last failing check, the agent's last words, and the ticket's history including the
+decisions noted on it. A goal's page lists its milestones, a milestone's its tasks; click through to each.
+Refreshes every 5 seconds.
 
 ### An attempt `/run/<id>`
 
@@ -108,7 +109,7 @@ The pool: each account's usage windows as bars, when they reset, and who is on i
 ### History `/history`
 
 Numbers for the last 1, 7, 30 or 365 days (`/history?days=7`): node spend, agent runs by class and model with
-pass rates, the streams touched, and the event log (starts, stops, rotations, swaps, notes, results).
+pass rates, the milestones touched, and the event log (starts, stops, rotations, swaps, notes, results).
 
 The event log covers everything ever recorded, newest first, 50 events to a page (`/history?days=7&page=2`). The
 period applies to the numbers above it, not to the event log.

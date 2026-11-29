@@ -4,13 +4,13 @@ use common::*;
 #[test]
 fn tasks_crud_and_filters() {
     let s = temp();
-    let a = s.add_task(&t("stream", None)).unwrap();
-    let b = s.add_task(&Task { deps: "1, x,7".into(), timeout_s: Some(5), ..t("child", Some(a)) }).unwrap();
+    let a = s.add_task(&t("holds another", None)).unwrap();
+    let b = s.add_task(&Task { deps: "x,77".into(), timeout_s: Some(5), ..t("child", Some(a)) }).unwrap();
     assert!(s.add_task(&Task { class: "odd".into(), ..t("x", None) }).is_err());
     assert!(s.add_task(&t("orphan", Some(99))).is_err());
-    assert!(s.task(99).is_err());
+    assert!(s.task(99).unwrap_err().to_string().starts_with("no ticket"));
     let tb = s.task(b).unwrap();
-    assert_eq!((tb.parent, tb.status.as_str(), tb.dep_ids(), tb.timeout_s), (Some(a), "todo", vec![1, 7], Some(5)));
+    assert_eq!((tb.parent, tb.status.as_str(), tb.dep_ids(), tb.timeout_s), (Some(a), "todo", vec![77], Some(5)));
     assert_eq!(s.children(a).unwrap().len(), 1);
     assert_eq!(s.open_children(a).unwrap(), 1);
     assert!(s.busy("o1").unwrap() && !s.busy("o9").unwrap());
@@ -18,16 +18,20 @@ fn tasks_crud_and_filters() {
     s.set_field(b, "check", "false").unwrap();
     s.set_field(b, "timeout", "9").unwrap();
     s.set_field(b, "title", "renamed").unwrap();
+    s.set_field(b, "tests", "it rejects an empty name").unwrap();
+    s.set_field(b, "eval", "no new dependency").unwrap();
     assert!(s.set_field(b, "status", "done").is_err());
     assert!(s.set_field(99, "title", "x").is_err());
     let tb = s.task(b).unwrap();
-    assert_eq!((tb.chk.as_str(), tb.timeout_s, tb.title.as_str()), ("false", Some(9), "renamed"));
+    assert_eq!((tb.chk.as_str(), tb.timeout_s, tb.title.as_str(), tb.tests.as_str(), tb.eval.as_str()), ("false", Some(9), "renamed", "it rejects an empty name", "no new dependency"));
     let f = |f: TaskFilter| s.tasks(&f).unwrap().iter().map(|x| x.id).collect::<Vec<_>>();
     assert_eq!(f(TaskFilter::default()), vec![a, b]);
-    assert_eq!(f(TaskFilter { streams: true, ..Default::default() }), vec![a]);
+    assert_eq!(f(TaskFilter { kind: Some("task".into()), ..Default::default() }), vec![a]);
+    assert_eq!(f(TaskFilter { kind: Some("sub".into()), ..Default::default() }), vec![b]);
     assert_eq!(f(TaskFilter { parent: Some(a), open: true, limit: 5, ..Default::default() }), vec![b]);
     assert_eq!(f(TaskFilter { owner: Some("zz".into()), ..Default::default() }), Vec::<i64>::new());
     assert_eq!(f(TaskFilter { status: Some("done".into()), ..Default::default() }), Vec::<i64>::new());
+    assert_eq!(s.all_tasks().unwrap().len(), 2);
     s.set_status(b, "failed", Some("why")).unwrap();
     assert_eq!(s.task(b).unwrap().result, "why");
     s.set_status(b, "todo", None).unwrap();
@@ -36,4 +40,27 @@ fn tasks_crud_and_filters() {
     assert_eq!(s.task(b).unwrap().status, "cancelled");
     assert_eq!(s.events(Some(b), &["failed", "todo"], 10).unwrap().len(), 2);
     assert_eq!(s.events(None, &["add"], 1).unwrap().len(), 1);
+}
+
+#[test]
+fn what_is_beneath_a_ticket_is_found_at_any_depth() {
+    let s = temp();
+    let g = add(&s, "goal", "goal", None);
+    let m = add(&s, "milestone", "", Some(g.id));
+    let (t1, t2) = (add(&s, "task one", "", Some(m.id)), add(&s, "task two", "", Some(m.id)));
+    let sub = add(&s, "a part of task one", "", Some(t1.id));
+    let other = add(&s, "another goal", "goal", None);
+    let ids = |v: Vec<Task>| v.iter().map(|x| x.id).collect::<Vec<_>>();
+    assert_eq!(ids(s.descendants(g.id).unwrap()), vec![m.id, t1.id, t2.id, sub.id]);
+    assert_eq!(ids(s.descendants(t1.id).unwrap()), vec![sub.id]);
+    assert!(s.descendants(other.id).unwrap().is_empty());
+    assert_eq!(ids(s.ancestors(sub.id).unwrap()), vec![t1.id, m.id, g.id]);
+    assert!(s.ancestors(g.id).unwrap().is_empty());
+    assert_eq!((s.open_children(g.id).unwrap(), s.open_children(t1.id).unwrap(), s.open_children(other.id).unwrap()), (4, 1, 0));
+    // dropping a goal drops everything still open beneath it, and leaves what was finished or is running
+    s.set_status(t2.id, "done", None).unwrap();
+    s.claim(sub.id).unwrap();
+    s.set_status(g.id, "cancelled", None).unwrap();
+    let st = |id: i64| s.task(id).unwrap().status;
+    assert_eq!([st(m.id), st(t1.id), st(t2.id), st(sub.id), st(other.id)], ["cancelled", "cancelled", "done", "running", "todo"]);
 }

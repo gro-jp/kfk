@@ -55,12 +55,18 @@ pub(crate) fn spend(r: &Row) -> rusqlite::Result<Spend> {
 pub(crate) fn task(r: &Row) -> rusqlite::Result<Task> {
     Ok(Task {
         id: r.get("id")?,
+        kind: r.get("kind")?,
+        num: r.get("num")?,
+        label: r.get("label")?,
+        old: r.get("old")?,
         parent: r.get("parent")?,
         owner: r.get("owner")?,
         title: r.get("title")?,
         spec: r.get("spec")?,
         dod: r.get("dod")?,
         chk: r.get("chk")?,
+        tests: r.get("tests")?,
+        eval: r.get("eval")?,
         repo: r.get("repo")?,
         base: r.get("base")?,
         class: r.get("class")?,

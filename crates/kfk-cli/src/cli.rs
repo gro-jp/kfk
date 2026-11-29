@@ -1,9 +1,9 @@
 //! the command line
 use clap::{Args, Parser, Subcommand};
 
-/// a task id: `7` or `T7`
+/// the store's own key of a ticket, for the commands kfk starts for itself
 pub fn tid(s: &str) -> Result<i64, String> {
-    s.trim_start_matches(['T', 't']).parse().map_err(|_| format!("`{s}` is not a task id (7 or T7)"))
+    s.parse().map_err(|_| format!("`{s}` is not a ticket key"))
 }
 
 #[derive(Parser)]
@@ -50,14 +50,14 @@ pub enum Cmd {
     Orch { #[command(subcommand)] cmd: OrchCmd },
     /// run a command on a seat's or slot's account
     As { who: String, #[arg(trailing_var_arg = true, required = true)] argv: Vec<String> },
-    /// streams and micro-tasks
+    /// tickets: goals (G-1), milestones (M-2), tasks (T-3) and sub tasks (T-3.1)
     Task { #[command(subcommand)] cmd: Option<TaskCmd> },
-    /// run one task: an agent per attempt, the check decides
-    Run { #[arg(value_parser = tid)] id: i64, #[arg(long)] detach: bool },
-    /// run every open child of a stream, in dependency order, in parallel
-    Exec { #[arg(value_parser = tid)] id: i64, #[arg(long)] jobs: Option<usize>, #[arg(long)] detach: bool },
+    /// run one task or sub task: an agent per attempt, the check decides
+    Run { id: String, #[arg(long)] detach: bool },
+    /// run every open task and sub task under a ticket, in dependency order, in parallel
+    Exec { id: String, #[arg(long)] jobs: Option<usize>, #[arg(long)] detach: bool },
     /// block until a task settles
-    Wait { #[arg(value_parser = tid)] id: i64 },
+    Wait { id: String },
     /// the seat layer (no LLM): start | stop | status | once
     Diwan { #[arg(default_value = "status")] action: String },
     /// the PostgreSQL log archive: init | sync | status | stop | cat <path> (an archived file, back on stdout)
@@ -101,9 +101,11 @@ pub enum OrchCmd {
 #[derive(Args)]
 pub struct AddArgs {
     pub title: String,
-    /// the stream this micro-task belongs to
-    #[arg(long, value_parser = tid)] pub parent: Option<i64>,
-    /// the orchestrator that owns this stream (o1..)
+    /// the ticket it goes under: a goal for a milestone, a milestone for a task, a task for a sub task
+    #[arg(long)] pub parent: Option<String>,
+    /// goal | milestone | task | sub. Default: one level below --parent; on its own, a task (a milestone with --owner)
+    #[arg(long)] pub kind: Option<String>,
+    /// the orchestrator that owns this milestone (o1..)
     #[arg(long)] pub owner: Option<String>,
     /// what and why; text, `-` for stdin, or @file
     #[arg(long)] pub spec: Option<String>,
@@ -111,6 +113,10 @@ pub struct AddArgs {
     #[arg(long)] pub dod: Option<String>,
     /// a shell command; exit status 0 means done
     #[arg(long)] pub check: Option<String>,
+    /// test cases, in words; text, `-` or @file
+    #[arg(long)] pub tests: Option<String>,
+    /// what the result is judged on; text, `-` or @file
+    #[arg(long)] pub eval: Option<String>,
     /// repository path (default: the project dir)
     #[arg(long)] pub repo: Option<String>,
     /// branch the work starts from (default: the repo HEAD)
@@ -122,41 +128,44 @@ pub struct AddArgs {
     /// seconds per attempt
     #[arg(long)] pub timeout: Option<i64>,
     #[arg(long)] pub max_attempts: Option<i64>,
-    /// a task that must be done first (repeatable)
-    #[arg(long, value_parser = tid)] pub dep: Vec<i64>,
+    /// a ticket that must be done first (repeatable)
+    #[arg(long)] pub dep: Vec<String>,
 }
 
 #[derive(Args, Default)]
 pub struct LsArgs {
     #[arg(long)] pub owner: Option<String>,
-    #[arg(long, value_parser = tid)] pub parent: Option<i64>,
+    #[arg(long)] pub parent: Option<String>,
     #[arg(long)] pub status: Option<String>,
+    /// goal | milestone | task | sub
+    #[arg(long)] pub kind: Option<String>,
     #[arg(long)] pub open: bool,
-    #[arg(long)] pub streams: bool,
+    /// the same as --kind milestone (what a stream was)
+    #[arg(long, hide = true)] pub streams: bool,
     #[arg(long)] pub json: bool,
     #[arg(long, default_value_t = 60)] pub limit: i64,
 }
 
 #[derive(Subcommand)]
 pub enum TaskCmd {
-    /// add a stream (--owner) or a micro-task (--parent); prints T<id>
+    /// add a ticket; prints its label (G-1, M-2, T-3, T-3.1)
     Add(Box<AddArgs>),
-    /// list tasks
+    /// list tickets
     Ls(LsArgs),
-    /// the task, its children, attempts and the tail of the last failing check
-    Show { #[arg(value_parser = tid)] id: i64, #[arg(long)] json: bool },
-    /// key=value ... (title spec dod check repo base class model effort timeout max_attempts owner deps)
-    Set { #[arg(value_parser = tid)] id: i64, #[arg(required = true)] kv: Vec<String> },
-    /// append a decision or fact to the task
-    Note { #[arg(value_parser = tid)] id: i64, text: String },
-    /// mark done; kfk runs the task's check first and refuses a failure
-    Done { #[arg(value_parser = tid)] id: i64, #[arg(long)] result: Option<String>, #[arg(long)] force: bool },
+    /// the ticket, what it holds, its attempts and the tail of the last failing check
+    Show { id: String, #[arg(long)] json: bool },
+    /// key=value ... (title spec dod tests eval check repo base class model effort timeout max_attempts owner deps parent)
+    Set { id: String, #[arg(required = true)] kv: Vec<String> },
+    /// append a decision or fact to the ticket
+    Note { id: String, text: String },
+    /// mark done; kfk runs the ticket's check first and refuses a failure
+    Done { id: String, #[arg(long)] result: Option<String>, #[arg(long)] force: bool },
     /// mark failed, with the reason
-    Fail { #[arg(value_parser = tid)] id: i64, #[arg(long)] result: Option<String> },
+    Fail { id: String, #[arg(long)] result: Option<String> },
     /// waiting on something outside kfk (for example the owner)
-    Block { #[arg(value_parser = tid)] id: i64, #[arg(long)] result: Option<String> },
-    /// drop the task
-    Cancel { #[arg(value_parser = tid)] id: i64, #[arg(long)] result: Option<String> },
+    Block { id: String, #[arg(long)] result: Option<String> },
+    /// drop the ticket and everything open beneath it
+    Cancel { id: String, #[arg(long)] result: Option<String> },
     /// back to todo
-    Reopen { #[arg(value_parser = tid)] id: i64 },
+    Reopen { id: String },
 }

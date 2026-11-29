@@ -13,14 +13,15 @@ pub fn git_with(bin: &str, repo: &str, args: &[&str]) -> (bool, String) {
     }
 }
 
-/// a worktree of the task's repo on branch kfk/T<id> (kept across attempts), or a plain directory
+/// a worktree of the task's repo on a branch named after its label (`kfk/T12`, `kfk/T12.1`), kept across attempts;
+/// or a plain directory
 pub fn workdir(s: &Store, t: &Task) -> Result<String> {
     if !t.repo.is_empty() && std::path::Path::new(&t.repo).is_dir() {
         let (ok, top) = git(&t.repo, &["rev-parse", "--show-toplevel"]);
         if !ok {
             return Ok(t.repo.clone());
         }
-        let (wt, br) = (format!("{}/wt/T{}", s.kh, t.id), format!("kfk/T{}", t.id));
+        let (wt, br) = (format!("{}/wt/{}", s.kh, t.slug()), format!("kfk/{}", t.slug()));
         if !std::path::Path::new(&wt).is_dir() {
             fs::create_dir_all(format!("{}/wt", s.kh))?;
             let base = if t.base.is_empty() { "HEAD" } else { &t.base };
@@ -33,7 +34,7 @@ pub fn workdir(s: &Store, t: &Task) -> Result<String> {
         }
         return Ok(wt);
     }
-    let d = format!("{}/work/T{}", s.kh, t.id);
+    let d = format!("{}/work/{}", s.kh, t.slug());
     fs::create_dir_all(&d)?;
     Ok(d)
 }

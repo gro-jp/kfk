@@ -37,9 +37,8 @@ where
     }
 }
 
-/// `7` or `T7`
 fn id(s: &str) -> Result<i64> {
-    s.trim_start_matches(['T', 't']).parse().map_err(|_| anyhow!("no task or run {s:?}"))
+    s.parse().map_err(|_| anyhow!("no run {s:?}"))
 }
 
 fn page_of(q: &HashMap<String, String>) -> (Option<usize>, bool) {
@@ -54,13 +53,13 @@ async fn overview_part(State(a): State<App>) -> Response {
 }
 async fn task(State(a): State<App>, Path(t): Path<String>) -> Response {
     render(a, move |s, _| {
-        let v = m::task_view(s, id(&t)?)?;
-        Ok(p::layout(&format!("T{} {}", v.card.task.id, v.card.task.title), "/", p::task_page(&v)))
+        let v = m::task_view(s, &t)?;
+        Ok(p::layout(&format!("{} {}", v.card.task.label, v.card.task.title), "/", p::task_page(&v)))
     })
     .await
 }
 async fn task_part(State(a): State<App>, Path(t): Path<String>) -> Response {
-    render(a, move |s, _| Ok(p::task_part(&m::task_view(s, id(&t)?)?))).await
+    render(a, move |s, _| Ok(p::task_part(&m::task_view(s, &t)?))).await
 }
 async fn run(State(a): State<App>, Path(r): Path<String>, Query(q): Q) -> Response {
     render(a, move |s, pr| {

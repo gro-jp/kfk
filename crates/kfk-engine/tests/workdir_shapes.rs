@@ -15,6 +15,10 @@ fn workdir_shapes() {
     let wt = workdir(&s, &g).unwrap();
     assert_eq!(wt, format!("{}/wt/T{}", s.kh, g.id));
     assert_eq!(workdir(&s, &g).unwrap(), wt); // kept across attempts
+    // a sub task works on a branch of its own, named after its label
+    let part = s.task(s.add_task(&Task { title: "a part".into(), parent: Some(g.id), class: "impl".into(), repo: r.clone(), ..Default::default() }).unwrap()).unwrap();
+    assert_eq!((part.label.as_str(), workdir(&s, &part).unwrap()), ("T-3.1", format!("{}/wt/T3.1", s.kh)));
+    assert!(git(&r, &["rev-parse", "--verify", "kfk/T3.1"]).0);
     fs::remove_dir_all(&wt).unwrap();
     assert!(git(&r, &["worktree", "prune"]).0);
     assert_eq!(workdir(&s, &g).unwrap(), wt); // the branch exists already: re-attached

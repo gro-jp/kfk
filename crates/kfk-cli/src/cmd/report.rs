@@ -17,9 +17,9 @@ pub fn report(c: &Ctx, days: f64) -> Result<i32> {
         let rows: Vec<Vec<String>> = r.rungs.iter().map(|a| vec![a.class.clone(), a.model.clone(), a.runs.to_string(), a.pass.to_string(), a.fail.to_string(), a.limit.to_string(), format!("{}%", a.pass_rate()), ktok(a.weighted / a.runs), format!("{}m{:02}s", a.secs / a.runs / 60, a.secs / a.runs % 60)]).collect();
         println!("\n{}", table(&["class", "model/effort", "runs", "pass", "fail", "limit", "pass rate", "weighted/run", "avg time"], &rows));
     }
-    if !r.streams.is_empty() {
-        let rows: Vec<Vec<String>> = r.streams.iter().map(|s| vec![format!("T{}", s.id), s.status.clone(), if s.owner.is_empty() { "-".into() } else { s.owner.clone() }, format!("{}/{}", s.done, s.children), ktok(s.weighted), s.title.chars().take(60).collect()]).collect();
-        println!("\n{}", table(&["stream", "status", "owner", "children", "weighted", "title"], &rows));
+    if !r.milestones.is_empty() {
+        let rows: Vec<Vec<String>> = r.milestones.iter().map(|s| vec![s.label.clone(), s.status.clone(), if s.owner.is_empty() { "-".into() } else { s.owner.clone() }, format!("{}/{}", s.done, s.children), ktok(s.weighted), s.title.chars().take(60).collect()]).collect();
+        println!("\n{}", table(&["milestone", "status", "owner", "tasks", "weighted", "title"], &rows));
     }
     Ok(0)
 }

@@ -120,7 +120,7 @@ Where the data home comes from, in order: `$KFK_HOME`; the path in `~/.config/kf
 | `CLAUDE_CODE_AUTO_COMPACT_WINDOW` | Nodes and agents | The compaction size above. |
 | `KFK_SEAT`, `KFK_ROLE`, `KFK_ACCOUNT` | Nodes | The seat name (`cos`, `o1`), `cos` or `orch`, the account label. |
 | `KFK_SLOT` | Nodes and agents | The slot number (`-1` for the saved login). |
-| `KFK_TASK` | Agents and checks | The task id. |
+| `KFK_TASK` | Agents and checks | The task's number: `12` for `T-12`, `12.1` for a sub task, so `kfk/T$KFK_TASK` is its branch. For a goal or a milestone, its label. |
 | `KFK_DIR` | Checks | The directory the check runs in. |
 | `KFK_HOME` | Nodes | The data home, so `kfk` commands run by a node reach the same store. |
 

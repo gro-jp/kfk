@@ -4,6 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export PATH="$HOME/.cargo/bin:$PATH"
+mkdir -p target
 out=target/kfk-cov.json
 if ! cargo llvm-cov --workspace --json --output-path "$out" >target/kfk-cov.log 2>&1; then
   grep -nE "FAIL|panicked|^error" -A8 target/kfk-cov.log | head -60; echo "tests failed under coverage: target/kfk-cov.log"; exit 1

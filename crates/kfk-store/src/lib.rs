@@ -10,9 +10,11 @@ pub mod schema;
 mod seats;
 mod sessions;
 mod tasks;
+pub mod ticket;
 
 pub use defaults::DEFAULTS;
 pub use model::*;
+pub use ticket::{canon, kind_for, kind_name, KINDS};
 
 use anyhow::Result;
 use rusqlite::{Connection, Row};
@@ -34,7 +36,17 @@ impl Store {
             let _ = c.execute(sql, []);
         }
         c.execute("insert or ignore into accounts(slot,label) values(?1,'saved-login')", [kfk_usage::LOGIN])?;
-        Ok(Store { c, kh: kh.to_string() })
+        let s = Store { c, kh: kh.to_string() };
+        s.adopt()?;
+        Ok(s)
+    }
+
+    /// run `f` as one write transaction, so that concurrent kfk processes take turns
+    pub(crate) fn tx<T>(&self, f: impl FnOnce() -> Result<T>) -> Result<T> {
+        self.c.execute_batch("begin immediate")?;
+        let r = f();
+        self.c.execute_batch(if r.is_ok() { "commit" } else { "rollback" })?;
+        r
     }
 
     pub(crate) fn list<T>(&self, sql: &str, p: impl rusqlite::Params, f: fn(&Row) -> rusqlite::Result<T>) -> Result<Vec<T>> {

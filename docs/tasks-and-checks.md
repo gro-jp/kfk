@@ -10,12 +10,17 @@ kfk task add "<title>" \
   --spec  "<what and why: files, interfaces, constraints>" \
   --dod   "<the observable end state>" \
   --check '<a shell command; exit 0 = done>' \
+  [--tests "<test cases, in words>"] [--eval "<what the result is judged on>"] \
   [--class mech|impl|hard|deep] [--repo <path>] [--base <branch>] \
-  [--parent <stream>] [--owner <orchestrator>] [--dep <id>]... \
+  [--parent <ticket>] [--kind goal|milestone|task|sub] [--owner <orchestrator>] [--dep <id>]... \
   [--model <m>] [--effort <e>] [--timeout <seconds>] [--max-attempts <n>]
 ```
 
-It prints the new id, for example `T12`. Ids are accepted everywhere as `12` or `T12`.
+It prints the new ticket's label, for example `T-12`. Labels are accepted everywhere, however they are typed:
+`T-12`, `T12` or `12`.
+
+What kind of ticket it is follows from where it goes. Under a goal (`--parent G-1`) it is a milestone, under a
+milestone a task, under a task a sub task (`T-12.1`). On its own it is a task; `--kind goal` makes a goal.
 
 `--spec` and `--dod` take text, `-` to read standard input, or `@file` to read a file:
 
@@ -24,7 +29,7 @@ kfk task add "rate limiter" --spec @docs/rate-limiter-brief.md --dod "..." --che
 git diff main | kfk task add "review fixes" --spec - --dod "..." --check '...'
 ```
 
-A child inherits `owner` and `repo` from its parent unless it sets them.
+A ticket inherits `owner` and `repo` from the one it is under unless it sets them.
 
 ## Writing the spec
 
@@ -61,7 +66,8 @@ Rules of thumb:
 - **It does not depend on the agent's goodwill.** If the agent could pass it by deleting a test, add
   `git diff --stat main -- tests/ | grep -q .` or pin the test file's existence.
 
-The check sees two extra environment variables: `KFK_TASK` (the task id) and `KFK_DIR` (the directory it runs in).
+The check sees two extra environment variables: `KFK_TASK` (the task's number, so that `kfk/T$KFK_TASK` is its
+branch) and `KFK_DIR` (the directory it runs in).
 
 Checks are not for "looks right". If you cannot write a command for a goal, the goal is not ready: narrow it.
 
@@ -82,40 +88,55 @@ at worst, while starting high costs every time.
 Tasks that touch the same files should run in order:
 
 ```sh
-kfk task add "schema: add invoices.currency" --parent 3 --check '...'           # T4
-kfk task add "API: accept currency"          --parent 3 --dep 4 --check '...'   # T5
-kfk task add "UI: currency picker"           --parent 3 --dep 5 --check '...'   # T6
-kfk task add "docs: currency"                --parent 3 --check '...'           # T7, runs alongside T4
+kfk task add "schema: add invoices.currency" --parent M-3 --check '...'             # T-4
+kfk task add "API: accept currency"          --parent M-3 --dep T-4 --check '...'   # T-5
+kfk task add "UI: currency picker"           --parent M-3 --dep T-5 --check '...'   # T-6
+kfk task add "docs: currency"                --parent M-3 --check '...'             # T-7, runs alongside T-4
 ```
 
-`kfk exec 3` starts every child whose dependencies are done, up to `max_agents` at a time. A child whose
-dependency failed stays `todo` and is reported as waiting.
+`kfk exec M-3` starts every task whose dependencies are done, up to `max_agents` at a time. A task whose
+dependency failed stays `todo` and is reported as waiting. A dependency set on a milestone, or on a goal, holds
+back every task beneath it.
 
 Each task has its own branch. A task that depends on another does **not** automatically start from the other's
-branch: set `--base kfk/T4` on T5 if it needs T4's commits.
+branch: set `--base kfk/T4` on T-5 if it needs T-4's commits.
+
+## Splitting a task
+
+A task that proves too large is split into sub tasks:
+
+```sh
+kfk task add "UI: the picker component" --parent T-6 --check '...'   # T-6.1
+kfk task add "UI: wire it into the form" --parent T-6 --dep T-6.1 --check '...'   # T-6.2
+kfk exec T-6        # or kfk exec M-3: either runs the sub tasks
+```
+
+From then on agents run the sub tasks, each on a branch of its own (`kfk/T6.1`), and never T-6 itself. When they
+are done, integrate them and close the task with `kfk task done T-6`, which runs T-6's own check. A task that an
+agent is running right now cannot be split; a failed or blocked one goes back to `todo` when it is.
 
 ## Running
 
 ```sh
 kfk run 12            # one task, in the foreground, until it settles
 kfk run 12 --detach   # in the background; then: kfk wait 12
-kfk exec 3            # every open child of stream 3, in dependency order, in parallel
-kfk exec 3 --jobs 2   # at most two agents at once for this stream
-kfk exec 3 --detach
+kfk exec M-3          # every open task under milestone M-3, in dependency order, in parallel
+kfk exec M-3 --jobs 2 # at most two agents at once for this milestone
+kfk exec M-3 --detach
 ```
 
 `kfk exec` prints one summary when everything has settled:
 
 ```
-id  status  tries  last model     weighted  result
-T4  done    1      haiku/low      19k       branch kfk/T4, check passed on attempt 1 (haiku/low, slot 2)
-T5  done    2      opus/high      61k       branch kfk/T5, check passed on attempt 2 (opus/high, slot 0)
-T6  failed  3      fable/high     212k      check still failing after 3 attempts
-T7  done    1      sonnet/medium  22k       branch kfk/T7, check passed on attempt 1 (sonnet/medium, slot 2)
-stream T3: 3/4 done, 1 failed, 0 blocked | 314k weighted tokens
+id   status  tries  last model     weighted  result
+T-4  done    1      haiku/low      19k       branch kfk/T4, check passed on attempt 1 (haiku/low, slot 2)
+T-5  done    2      opus/high      61k       branch kfk/T5, check passed on attempt 2 (opus/high, slot 0)
+T-6  failed  3      fable/high     212k      check still failing after 3 attempts
+T-7  done    1      sonnet/medium  22k       branch kfk/T7, check passed on attempt 1 (sonnet/medium, slot 2)
+M-3: 3/4 done, 1 failed, 0 blocked | 314k weighted tokens
 ```
 
-Exit status: 0 when every child that was not cancelled is done, 3 otherwise.
+Exit status: 0 when every task that was not cancelled is done, 3 otherwise.
 
 Runs are detached from your terminal and from the orchestrator that started them. They survive a closed window, a
 restarted node and `kfk down --force`.

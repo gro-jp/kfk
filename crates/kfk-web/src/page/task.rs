@@ -8,11 +8,13 @@ use maud::{html, Markup};
 pub fn task_page(v: &TaskView) -> Markup {
     let t = &v.card.task;
     html! {
-        nav.crumbs aria-label="Breadcrumb" { a href="/" { "Overview" } @if let Some(p) = &v.parent { " › " (task_link(p.id)) " " (p.title) } }
-        h1 { "T" (t.id) " " (t.title) }
-        div #live hx-get=(format!("/part/task/{}", t.id)) hx-trigger="every 5s" hx-swap="innerHTML" { (task_part(v)) }
+        nav.crumbs aria-label="Breadcrumb" { a href="/" { "Overview" } @if let Some(p) = &v.parent { " › " (task_link(&p.label)) " " (p.title) } }
+        h1 { (t.label) " " (t.title) }
+        div #live hx-get=(format!("/part/task/{}", t.label)) hx-trigger="every 5s" hx-swap="innerHTML" { (task_part(v)) }
         (block("Spec", &t.spec))
         (block("Done when", &t.dod))
+        (block("Test cases", &t.tests))
+        (block("Judged on", &t.eval))
         (block("Check (exit status 0 = done)", &t.chk))
     }
 }
@@ -41,23 +43,24 @@ pub fn task_part(v: &TaskView) -> Markup {
     html! {
         p.strip { (lane_badge(v.card.lane)) " " span.muted { "status " (t.status) } " · updated " (when(Some(t.updated))) }
         dl.meta {
+            dt { "Kind" } dd { (t.kind_name()) @if !t.old.is_empty() { " " span.muted { "(was " (t.old.replace('-', "")) ")" } } }
             dt { "Owner" } dd { @if t.owner.is_empty() { "–" } @else { a href=(format!("/node/{}", t.owner)) { (t.owner) } } }
             dt { "Class" } dd { (t.class) @if !t.model.is_empty() { " (" (t.model) "/" (dash(&t.effort)) ")" } }
             dt { "Attempts" } dd.num { (t.attempts) }
-            dt { "Depends on" } dd { @if t.dep_ids().is_empty() { "–" } @else { @for d in t.dep_ids() { (task_link(d)) " " } } }
+            dt { "Depends on" } dd { @if v.deps.is_empty() { "–" } @else { @for d in &v.deps { (task_link(d)) " " } } }
             dt { "Repository" } dd { code { (dash(&t.repo)) } }
             dt { "Created" } dd { (clock(Some(t.created))) }
         }
         (block("Result", &t.result))
         @if !v.kids.is_empty() {
             section aria-labelledby="h-kids" {
-                h2 #h-kids { "Tasks " span.count { (v.card.done) "/" (v.card.total) " done" } }
+                h2 #h-kids { "Holds " span.count { (v.card.done) "/" (v.card.total) " done" } }
                 table {
                     thead { tr { th scope="col" { "Task" } th scope="col" { "State" } th scope="col" { "Title" } th scope="col" { "Class" } th scope="col" { "Tries" } th scope="col" { "Updated" } th scope="col" { "Result" } } }
                     tbody { @for k in &v.kids { tr {
-                        th scope="row" { (task_link(k.task.id)) }
+                        th scope="row" { (task_link(&k.task.label)) }
                         td { (lane_badge(k.lane)) }
-                        td { a href=(format!("/task/{}", k.task.id)) { (k.task.title) } }
+                        td { a href=(format!("/task/{}", k.task.label)) { (k.task.title) } }
                         td { (k.task.class) } td.num { (k.task.attempts) } td { (when(Some(k.task.updated))) } td { (k.task.result) }
                     } } }
                 }

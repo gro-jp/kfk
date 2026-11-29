@@ -15,20 +15,20 @@ fn the_overview_sorts_work_into_lanes_and_lists_what_needs_the_owner() {
     let o1 = &o.nodes[1];
     assert_eq!((o1.running, o1.todo, o1.blocked), (1, 5, 1));
     assert_eq!(o.agents.len(), 1);
-    assert_eq!((o.agents[0].title.as_str(), o.agents[0].stream), ("a running child", Some(w.flight)));
+    assert_eq!((o.agents[0].title.as_str(), o.agents[0].label.as_str(), o.agents[0].under.as_deref()), ("a running child", "T-1", Some("M-1")));
     let lane_of = |title: &str| o.cards.iter().find(|c| c.task.title == title).unwrap().lane;
-    assert_eq!([lane_of("stream in flight"), lane_of("stream planned"), lane_of("stream queued"), lane_of("stream stuck"), lane_of("stream that asks"), lane_of("stream done"), lane_of("stream dropped")],
+    assert_eq!([lane_of("milestone in flight"), lane_of("milestone planned"), lane_of("milestone queued"), lane_of("milestone stuck"), lane_of("milestone that asks"), lane_of("milestone done"), lane_of("milestone dropped")],
                [Lane::InFlight, Lane::Planned, Lane::Queued, Lane::Stuck, Lane::NeedsYou, Lane::Done, Lane::Dropped]);
     let f = o.cards.iter().find(|c| c.task.id == w.flight).unwrap();
     assert_eq!((f.done, f.total, f.running), (0, 2, 1));
-    assert_eq!(o.cards[0].task.title, "stream dropped"); // newest first
-    assert_eq!(o.needs.iter().map(|n| (n.who.clone(), n.href.clone())).collect::<Vec<_>>(), [("cos".to_string(), "/node/cos".to_string()), (format!("T{}", w.ask), format!("/task/{}", w.ask))]);
+    assert_eq!(o.cards[0].task.title, "milestone dropped"); // newest first
+    assert_eq!(o.needs.iter().map(|n| (n.who.clone(), n.href.clone())).collect::<Vec<_>>(), [("cos".to_string(), "/node/cos".to_string()), ("M-5".to_string(), "/task/M-5".to_string())]);
     assert_eq!(o.needs[1].what, "needs owner: which region?");
     assert!(o.day.nodes > 0);
     assert_eq!(account_label(&w.s, None), "saved login");
     assert_eq!(account_label(&w.s, Some(9)), "9");
     assert_eq!((account_label_short(-1), account_label_short(4)), ("login".to_string(), "4".to_string()));
-    // a stream that asks through its own status shows its title when it gave no reason
+    // a milestone that asks through its own status shows its title when it gave no reason
     w.s.set_status(w.ask, "blocked", Some("needs owner")).unwrap();
     w.s.c.execute("update tasks set result='' where id=?1", [w.ask]).unwrap();
     assert!(!overview(&w.s, &Fake::default()).unwrap().needs.is_empty());
@@ -40,14 +40,17 @@ fn the_overview_sorts_work_into_lanes_and_lists_what_needs_the_owner() {
 #[test]
 fn a_task_view_carries_children_runs_and_the_failing_output() {
     let w = world();
-    let v = task_view(&w.s, w.failed_kid).unwrap();
-    assert_eq!(v.parent.as_ref().unwrap().id, w.flight);
+    let v = task_view(&w.s, "T-2").unwrap();
+    assert_eq!((v.card.task.id, v.parent.as_ref().unwrap().id, v.deps.clone()), (w.failed_kid, w.flight, vec!["T-1".to_string()]));
     assert_eq!((v.runs.len(), v.check_tail.as_str(), v.last_words.as_str()), (1, "check said no", "last words"));
     assert!(v.events.iter().any(|e| e.2 == "note" && e.3 == "a note from o1"));
-    let st = task_view(&w.s, w.flight).unwrap();
-    assert_eq!((st.kids.len(), st.runs.len(), st.check_tail.as_str()), (2, 0, ""));
-    assert!(st.parent.is_none());
-    assert!(task_view(&w.s, 9999).err().unwrap().to_string().starts_with("no task"));
+    let st = task_view(&w.s, "m1").unwrap();
+    assert_eq!((st.kids.len(), st.runs.len(), st.check_tail.as_str(), st.parent.as_ref().unwrap().id), (2, 0, "", w.goal));
+    // a goal takes its lane from everything beneath it, and counts its milestones
+    let g = task_view(&w.s, "G-1").unwrap();
+    assert!(g.parent.is_none());
+    assert_eq!((g.card.lane, g.card.done, g.card.total, g.card.running, g.kids.len()), (Lane::NeedsYou, 1, 6, 1, 7));
+    assert!(task_view(&w.s, "9999").err().unwrap().to_string().starts_with("no ticket"));
 }
 
 #[test]

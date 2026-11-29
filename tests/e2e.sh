@@ -28,32 +28,41 @@ sleep 1
 ok "cos and o1 are on different accounts" '[ "$($K status --json | python3 -c "import json,sys; print(len({s[\"slot\"] for s in json.load(sys.stdin)[\"seats\"]}))")" = 2 ]'
 ok "node got its token and role" 'tmux -L $KFK_TMUX_SOCKET capture-pane -p -t "=kfk:=o1" | grep -q "fake node: o1 slot=[01] token=set"'
 
-$K task add "stream one" --owner o1 --spec s --dod d --check 'true' >/dev/null
-$K task add "easy" --parent 1 --class mech --spec "write good" --dod "out.txt is good" --check 'grep -q good out.txt' >/dev/null
-$K task add "FLAKY one" --parent 1 --spec FLAKY --dod "out.txt is good" --check 'grep -q good out.txt' --dep 2 >/dev/null
-$K task add "no check" --parent 1 --spec x --dod y >/dev/null
-ok "exec refuses a child without a check" '! $K exec 1 2>/dev/null'
-$K task cancel 4 >/dev/null
-ok "exec runs the stream to done" '$K exec 1 | grep -q "stream T1: 2/2 done"'
-ok "flaky task escalated sonnet -> opus" '$K task show 3 | grep -q "try 2: PASS | opus/high"'
-ok "agents ran on pool accounts, not the login" '[ "$($K task show 2 --json | python3 -c "import json,sys; print(json.load(sys.stdin)[\"runs\"][0][\"slot\"])")" != -1 ]'
-ok "ids are accepted as T<n>" '$K task show T3 | grep -q "^T3 "'
-ok "worktree branch exists" 'git -C "$T/repo" rev-parse -q --verify kfk/T2 >/dev/null'
-ok "task done runs the check" '$K task done 1 --result "branch x" | grep -q "check passed"'
+# four levels: a goal, a milestone under it, tasks under that, and later sub tasks under a task
+ok "a goal, a milestone and a task are labelled by kind" '[ "$($K task add "ship it" --kind goal)" = G-1 ] && [ "$($K task add "milestone one" --parent G-1 --owner o1 --spec s --dod d --check true)" = M-1 ] && [ "$($K task add "easy" --parent M-1 --class mech --spec "write good" --dod "out.txt is good" --check "grep -q good out.txt")" = T-1 ]'
+$K task add "FLAKY one" --parent M-1 --spec FLAKY --dod "out.txt is good" --check 'grep -q good out.txt' --dep T-1 >/dev/null
+$K task add "no check" --parent M-1 --spec x --dod y >/dev/null
+ok "exec refuses a task without a check" '! $K exec M-1 2>/dev/null'
+$K task cancel T-3 >/dev/null
+ok "an agent is not run on a milestone" '! $K run M-1 2>/dev/null'
+ok "exec runs the milestone to done" '$K exec M-1 | grep -q "^M-1: 2/2 done"'
+ok "flaky task escalated sonnet -> opus" '$K task show T-2 | grep -q "try 2: PASS | opus/high"'
+ok "agents ran on pool accounts, not the login" '[ "$($K task show T-1 --json | python3 -c "import json,sys; d=json.load(sys.stdin); print(d[\"id\"], d[\"parent\"], d[\"runs\"][0][\"slot\"] != -1)")" = "T-1 M-1 True" ]'
+ok "a label is accepted however it is typed" '$K task show t2 | grep -q "^T-2 " && $K task show 2 | grep -q "^T-2 " && $K task ls --kind milestone | grep -q "^M-1 "'
+ok "worktree branch exists" 'git -C "$T/repo" rev-parse -q --verify kfk/T1 >/dev/null'
+ok "task done runs the check" '$K task done M-1 --result "branch x" | grep -q "check passed"'
 ok "report counts three runs" '$K report | grep -q "tasks passed: 2 (1 on the first attempt) of 3 agent runs"'
+
+# a task split into sub tasks: agents run the parts, each on a branch of its own; the task is closed by hand
+$K task add "in two parts" --parent M-1 --spec x --dod y --check 'true' >/dev/null
+ok "sub tasks are numbered under their task" '[ "$($K task add "part one" --parent T-4 --class mech --spec "write good" --dod d --check "grep -q good out.txt" --tests "it says good" --eval "one word")" = T-4.1 ] && [ "$($K task add "part two" --parent T-4 --class mech --spec "write good" --dod d --check "grep -q good out.txt" --dep T-4.1)" = T-4.2 ]'
+ok "a task that holds sub tasks is not run itself" '! $K run T-4 2>/dev/null'
+ok "exec on the task runs its sub tasks" '$K exec T-4 | grep -q "^T-4: 2/2 done" && git -C "$T/repo" rev-parse -q --verify kfk/T4.2 >/dev/null'
+ok "the agent was given the test cases" 'grep -q "^## Test cases" "$KFK_HOME"/runs/*/prompt.md && grep -q "^## Judged on" "$KFK_HOME"/runs/*/prompt.md'
+ok "the task and the goal are closed by hand" '$K task done T-4 | grep -q "^T-4 done" && $K task done G-1 | grep -q "^G-1 done"'
 
 # rotation: o1's account reaches its limit -> diwan moves it to another account, session kept
 S=$(sqlite3 "$KFK_HOME/kfk.db" "select slot from seats where seat='o1'"); SID=$(sqlite3 "$KFK_HOME/kfk.db" "select sid from seats where seat='o1'")
 sqlite3 "$KFK_HOME/kfk.db" "update accounts set windows='{\"seven_day\":{\"util\":99.0,\"reset\":1999999999,\"status\":null}}' where slot=$S; insert into accounts(slot,label) values(2,'c@x')"
 echo '{"0":"tok-a","1":"tok-b","2":"tok-c"}' > "$KFK_TOKEN_FILE"
-$K task add "keep o1 busy" --owner o1 >/dev/null; sleep 4
+$K task add "keep o1 busy" --owner o1 >/dev/null; sleep 4 # on its own with an owner: a milestone, M-2
 ok "diwan rotated o1 to another account" '[ "$(sqlite3 "$KFK_HOME/kfk.db" "select slot from seats where seat=\"o1\"")" != "$S" ] && $K diwan | grep -q rotate'
 ok "rotation kept the session id" 'tmux -L $KFK_TMUX_SOCKET capture-pane -p -J -t "=kfk:=o1" | tr -d "\n" | grep -q -- "--resume $SID"'
 
 # a dead node is restarted; an idle orchestrator is stopped
 kill "$(sqlite3 "$KFK_HOME/kfk.db" "select pid from seats where seat='cos'")"; sleep 24
 ok "diwan restarted cos" '$K status | grep -qE "^cos +up" && $K diwan | grep -q "node-start cos"'
-$K task cancel 5 >/dev/null; $K config orch_idle_s 2 >/dev/null; sleep 6
+$K task cancel M-2 >/dev/null; $K config orch_idle_s 2 >/dev/null; sleep 6
 ok "idle orchestrator stopped" '$K status | grep -qE "^o1 +stopped"'
 
 if [ "$PGBIN" ]; then
@@ -61,13 +70,13 @@ if [ "$PGBIN" ]; then
 mkdir -p "$T/claude/p" && printf '{"type":"user","timestamp":"2026-11-22T09:00:00.000Z"}\nnot json\n{"partial":' > "$T/claude/p/sess-1.jsonl"
 $K config claude_projects "$T/claude" >/dev/null
 ok "logs init" '$K logs init | grep -q "log archive ready"'
-ok "logs sync archives sessions and agent streams" '$K logs sync | grep -qE "archived 1[0-9] new lines" && $K logs status | grep -q "oldest line 2026-11-22"'
+ok "logs sync archives sessions and agent streams" '$K logs sync | grep -qE "archived [1-3][0-9] new lines" && $K logs status | grep -q "oldest line 2026-11-22"'
 printf '"x"}\n' >> "$T/claude/p/sess-1.jsonl"
 ok "logs sync is incremental" '$K logs sync | grep -q "archived 1 new lines .* from 1 of"'
 ok "an archived file reads back after it is gone from disk" 'rm "$T/claude/p/sess-1.jsonl" && $K logs cat "$T/claude/p/sess-1.jsonl" | grep -q "\"partial\": *\"x\"" && ! $K logs cat /no/such/file 2>/dev/null'
 else echo "skip the log archive checks: no PostgreSQL (set KFK_PG_BIN)"; fi
 $K diwan once >/dev/null; $K status >/dev/null; $K status --json >/dev/null; $K report >/dev/null; $K seat ls >/dev/null; $K task ls >/dev/null; $K config >/dev/null
-ok "web starts and serves the overview" '$K web start | grep -qE "web (started|already running)" && sleep 1 && curl -sf http://127.0.0.1:$PORT/ | grep -q "stream one" && curl -sf http://127.0.0.1:$PORT/node/cos | grep -q "data-term=\"cos\""'
+ok "web starts and serves the overview" '$K web start | grep -qE "web (started|already running)" && sleep 1 && curl -sf http://127.0.0.1:$PORT/ | grep -q "milestone one" && curl -sf http://127.0.0.1:$PORT/node/cos | grep -q "data-term=\"cos\""'
 ok "a web terminal types into the node, both ways" '[ "$("$(dirname "$KFK_CLAUDE")/ws-type" $PORT cos "cos.settings.json" typed-in-the-web)" = typed ] && tmux -L $KFK_TMUX_SOCKET capture-pane -p -t "=kfk:=cos" | grep -q typed-in-the-web'
 ok "the terminal leaves the fleet as it found it" 'sleep 1; [ "$(tmux -L $KFK_TMUX_SOCKET list-sessions -F "#{session_name}" | grep -c .)" = 1 ] && $K status | grep -qE "^cos +up" && [ "$(tmux -L $KFK_TMUX_SOCKET show-options -t "=kfk" -v mouse 2>/dev/null)" != on ]'
 ok "a terminal is refused to another site and when switched off" '[ "$(curl -s -o /dev/null -w "%{http_code}" -H "Origin: https://evil.example" http://127.0.0.1:$PORT/ws/node/cos)" = 403 ] && $K config web_shell off >/dev/null && curl -s http://127.0.0.1:$PORT/ws/node/cos | grep -q "turned off" && $K config web_shell on >/dev/null'

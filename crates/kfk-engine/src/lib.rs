@@ -28,7 +28,7 @@ mod prelude {
     pub use kfk_stream::Parsed;
     pub use kfk_token::Vault;
     pub use kfk_usage::{Win, Wins};
-    pub use kfk_util::{now, tail_lines, until};
+    pub use kfk_util::{alive, now, tail_lines, until};
     pub use anyhow::{anyhow, Result};
     pub use std::fs::{self, File};
     pub use std::os::unix::process::CommandExt;

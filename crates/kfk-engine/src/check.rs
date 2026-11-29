@@ -8,7 +8,7 @@ pub fn check(s: &Store, t: &Task, wd: &str, log: &str) -> Result<i64> {
         .args(["-c", &t.chk])
         .current_dir(wd)
         .env_remove("CLAUDE_CODE_OAUTH_TOKEN")
-        .env("KFK_TASK", t.id.to_string())
+        .env("KFK_TASK", t.env_id())
         .env("KFK_DIR", wd)
         .stdin(Stdio::null())
         .stdout(f.try_clone()?)

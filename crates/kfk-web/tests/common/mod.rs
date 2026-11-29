@@ -34,8 +34,9 @@ impl Probe for Fake {
     }
 }
 
+/// a ticket one level below its parent; on its own, a milestone
 pub fn task(s: &Store, title: &str, parent: Option<i64>, owner: &str) -> i64 {
-    s.add_task(&Task { title: title.into(), parent, spec: "the spec".into(), dod: "the dod".into(), chk: "true".into(), class: "impl".into(), owner: owner.into(), ..Default::default() }).unwrap()
+    s.add_task(&Task { title: title.into(), parent, kind: if parent.is_none() { "milestone".into() } else { String::new() }, spec: "the spec".into(), dod: "the dod".into(), chk: "true".into(), class: "impl".into(), owner: owner.into(), ..Default::default() }).unwrap()
 }
 
 /// one finished run of a task, with its files; returns the run id
@@ -54,9 +55,11 @@ pub fn run(s: &Store, tid: i64, status: &str) -> i64 {
     run
 }
 
-/// a store with a fleet in it: cos, one busy orchestrator, a stopped one, an account pool, streams in every lane
+/// a store with a fleet in it: cos, one busy orchestrator, a stopped one, an account pool, and under one goal a
+/// milestone in every lane
 pub struct World {
     pub s: Store,
+    pub goal: i64,
     pub flight: i64,
     pub kid: i64,
     pub failed_kid: i64,
@@ -82,29 +85,39 @@ pub fn world() -> World {
     let hour = (kfk_util::now() / 3600.0) as i64;
     s.session_progress("sid-cos", &format!("{}/cos.jsonl", s.kh), 10, "", &[(hour, [1000, 0, 0, 10], 4), (hour - 2, [500, 0, 0, 0], 1)]).unwrap();
     std::fs::write(format!("{}/cos.jsonl", s.kh), "{\"type\":\"user\",\"timestamp\":\"2026-11-22T09:00:00Z\",\"message\":{\"content\":\"the goal\"}}\n").unwrap();
-    let flight = task(&s, "stream in flight", None, "o1");
+    let goal = s.add_task(&Task { title: "the goal".into(), kind: "goal".into(), class: "impl".into(), ..Default::default() }).unwrap();
+    let flight = task(&s, "milestone in flight", Some(goal), "o1");
     let kid = task(&s, "a running child", Some(flight), "o1");
     let failed_kid = task(&s, "a failed child", Some(flight), "o1");
-    s.set_field(failed_kid, "deps", &kid.to_string()).unwrap();
+    s.set_field(failed_kid, "deps", "T-1").unwrap();
     s.claim(kid).unwrap();
     let _live = run(&s, kid, "running");
     s.claim(failed_kid).unwrap();
     let r = run(&s, failed_kid, "fail");
     s.finish(failed_kid, "failed", "check still failing after 1 attempts").unwrap();
     s.event(Some(failed_kid), "note", "a note from o1");
-    let _planned = task(&s, "stream planned", None, "o1");
-    let queued = task(&s, "stream queued", None, "o1");
+    s.set_field(failed_kid, "tests", "the test cases").unwrap();
+    s.set_field(failed_kid, "eval", "what it is judged on").unwrap();
+    let _planned = task(&s, "milestone planned", Some(goal), "o1");
+    let queued = task(&s, "milestone queued", Some(goal), "o1");
     task(&s, "waiting child", Some(queued), "o1");
-    let stuck = task(&s, "stream stuck", None, "");
+    let stuck = task(&s, "milestone stuck", Some(goal), "");
     s.set_status(stuck, "failed", Some("it broke")).unwrap();
-    let ask = task(&s, "stream that asks", None, "o1");
+    let ask = task(&s, "milestone that asks", Some(goal), "o1");
     let ask_kid = task(&s, "asking child", Some(ask), "o1");
     s.set_status(ask_kid, "blocked", Some("needs owner: which region?")).unwrap();
-    let done = task(&s, "stream done", None, "o1");
+    let done = task(&s, "milestone done", Some(goal), "o1");
     s.set_status(done, "done", Some("branch x")).unwrap();
-    let dropped = task(&s, "stream dropped", None, "o1");
+    let dropped = task(&s, "milestone dropped", Some(goal), "o1");
     s.set_status(dropped, "cancelled", None).unwrap();
     let w: kfk_usage::Wins = [("seven_day".to_string(), kfk_usage::Win { util: Some(97.0), reset: Some(kfk_util::now() + 3600.0), status: None }), ("five_hour".to_string(), kfk_usage::Win { util: None, reset: None, status: Some("rejected".into()) }), ("old".to_string(), kfk_usage::Win { util: Some(5.0), reset: Some(1.0), status: None })].into_iter().collect();
     s.record_windows(1, &w, "fable").unwrap();
-    World { s, flight, kid, failed_kid, run: r, ask }
+    World { s, goal, flight, kid, failed_kid, run: r, ask }
+}
+
+impl World {
+    /// the label of a ticket, as pages and links write it
+    pub fn label(&self, id: i64) -> String {
+        self.s.task(id).unwrap().label
+    }
 }
