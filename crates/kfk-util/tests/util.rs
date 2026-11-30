@@ -70,3 +70,43 @@ fn the_data_home_is_the_env_then_the_pointer_then_the_default() {
     assert_eq!(home_pointer(Some(""), "/u"), "/u/.config/kfk/home");
     assert_eq!(home_pointer(None, "/u"), "/u/.config/kfk/home");
 }
+
+/// a process id is given out again; together with when the process started it names one process for good
+#[test]
+fn a_process_is_known_by_its_id_and_its_start() {
+    use std::os::unix::process::CommandExt;
+    let me = std::process::id() as i64;
+    let at = started(me).expect("this process");
+    assert_eq!(started(me), Some(at), "asked twice, the same answer");
+    assert!(alive_as(me, Some(at)) && !alive_as(me, Some(at - 1)), "another start is another process");
+    assert!(alive_as(me, None), "with no start on record the process id has to do");
+    assert!(process(0).is_none() && process(-7).is_none() && started(1).is_none(), "nothing, and another user's");
+    // a group of two: the leader and one it started; the leader leaves, the other stays in the group
+    let mut leader = std::process::Command::new("sh").args(["-c", "sleep 30 & echo up; read line"]).process_group(0).stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).spawn().unwrap();
+    let pid = leader.id() as i64;
+    let mut line = String::new();
+    std::io::BufRead::read_line(&mut std::io::BufReader::new(leader.stdout.take().unwrap()), &mut line).unwrap();
+    let (born, pgid) = process(pid).unwrap();
+    assert!(pgid == pid && born >= at, "it leads its own group, and started after this process");
+    let both = group(pid);
+    assert!(both.len() == 2 && both.contains(&(pid, born)) && both.iter().all(|m| m.1 >= born), "{both:?}");
+    drop(leader.stdin.take()); // the leader ends
+    for _ in 0..100 {
+        if !alive_as(pid, Some(born)) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    assert!(!alive_as(pid, Some(born)) && alive(pid), "ended and not collected: gone by its identity, still there by its id alone");
+    leader.wait().unwrap();
+    let left = group(pid);
+    assert!(left.len() == 1 && left[0].0 != pid && !alive(pid), "the one it started is still in the group: {left:?}");
+    unsafe { libc::kill(left[0].0 as i32, libc::SIGKILL) };
+    for _ in 0..100 {
+        if group(pid).is_empty() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    assert!(group(pid).is_empty());
+}

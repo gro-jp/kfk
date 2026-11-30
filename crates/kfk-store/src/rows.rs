@@ -53,7 +53,7 @@ pub(crate) fn spend(r: &Row) -> rusqlite::Result<Spend> {
 }
 
 /// the columns of a ticket, in the order `task_by` reads them
-pub(crate) const TASK: [&str; 28] = ["id", "kind", "num", "label", "old", "parent", "owner", "title", "spec", "dod", "chk", "tests", "eval", "repo", "base", "class", "model", "effort", "timeout_s", "max_attempts", "deps", "status", "paused", "attempts", "runner", "result", "created", "updated"];
+pub(crate) const TASK: [&str; 29] = ["id", "kind", "num", "label", "old", "parent", "owner", "title", "spec", "dod", "chk", "tests", "eval", "repo", "base", "class", "model", "effort", "timeout_s", "max_attempts", "deps", "status", "paused", "attempts", "runner", "result", "created", "updated", "runner_start"];
 
 fn task_by<I: rusqlite::RowIndex>(r: &Row, at: impl Fn(usize) -> I) -> rusqlite::Result<Task> {
     Ok(Task {
@@ -85,6 +85,7 @@ fn task_by<I: rusqlite::RowIndex>(r: &Row, at: impl Fn(usize) -> I) -> rusqlite:
         result: r.get(at(25))?,
         created: r.get::<_, Option<f64>>(at(26))?.unwrap_or(0.0),
         updated: r.get::<_, Option<f64>>(at(27))?.unwrap_or(0.0),
+        runner_start: r.get(at(28))?,
     })
 }
 
@@ -93,7 +94,7 @@ pub(crate) fn task(r: &Row) -> rusqlite::Result<Task> {
     task_by(r, |i| TASK[i])
 }
 
-/// A ticket from a row that selects exactly `TASK`, in that order. Finding 28 columns by name costs more than
+/// A ticket from a row that selects exactly `TASK`, in that order. Finding 29 columns by name costs more than
 /// reading them, which shows when every ticket is read at once.
 pub(crate) fn task_in_order(r: &Row) -> rusqlite::Result<Task> {
     task_by(r, |i| i)
@@ -109,6 +110,8 @@ pub(crate) fn run(r: &Row) -> rusqlite::Result<Run> {
         effort: r.get("effort")?,
         pid: r.get("pid")?,
         runner: r.get("runner")?,
+        pid_start: r.get("pid_start")?,
+        runner_start: r.get("runner_start")?,
         status: r.get("status")?,
         started: r.get::<_, Option<f64>>("started")?.unwrap_or(0.0),
         ended: r.get("ended")?,

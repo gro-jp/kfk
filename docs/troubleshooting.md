@@ -67,14 +67,20 @@ cd ~/.kfk/wt/T7 && bash -c "$(kfk task show 7 --json | jq -r .chk)"; echo "exit 
 ```
 
 **A task stays `running` but nothing is happening**
-Its runner died (a reboot, a kill). diwan requeues it within one round, and asks the agent the runner left to
-stop; without diwan, `kfk status` and `kfk wait` do the same. An exec loop that is still running starts the task
+Its runner died (a reboot, a kill). diwan requeues it within one round and stops the agent the runner left;
+without diwan, `kfk status` and `kfk wait` do the same. An exec loop that is still running starts the task
 again by itself.
 
 **`kfk run` says "the runner of T-7 died without a verdict"**
 The process that runs the task ended before it had said how the task went (it was killed, or it crashed). The
 task is back in the queue and the attempt is not counted. The reason, if there is one, is in the log the message
 names. Run it again.
+
+**A task is `blocked` with "what an earlier attempt started is still running in this task's worktree"**
+An attempt's runner died, the agent itself has ended, and something the agent started in the background is still
+running and ignored the request to stop. kfk does not end a process it knows only by its group, and does not start
+another agent in the same worktree beside it. Look at the process the message names (`ps -p <pid> -o pid,command`),
+end it (`kill -9 <pid>`), then `kfk task reopen <id>`.
 
 **A task is `blocked` with "its runner died 3 times without a verdict"**
 The process that runs the task could not stay alive (not the agent: the runner). `kfk exec` gave up starting it

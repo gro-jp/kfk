@@ -20,12 +20,18 @@ kfk diwan once      # run one round now, in the foreground, and print what it di
 ## What a round does
 
 1. **Recover what dead runners left.** A task marked `running` whose runner process is gone goes back to `todo`;
-   the attempt it was on is marked `lost` and not counted; the agent or check that attempt left running is asked
-   to stop. An attempt whose runner is gone is ended the same way wherever its task stands by now (dropped, closed
+   the attempt it was on is marked `lost` and not counted; the agent or check that attempt left running is
+   stopped. An attempt whose runner is gone is ended the same way wherever its task stands by now (dropped, closed
    by hand), so it stops counting against `max_agents`. `kfk status`, `kfk wait`, `kfk run` and `kfk exec` do the
-   same whenever they come across a dead runner, so nothing waits for diwan's next round, and whoever notices
-   also asks the agent to stop, and waits up to five seconds for it to go. It is not forced: with its runner
-   dead, nobody vouches any more that the process id on record is still the agent's.
+   same whenever they come across a dead runner, so nothing waits for diwan's next round.
+
+   A process is known by its process id **and when it started**: an id alone is given out again by the system,
+   and the pair is not. So a runner whose id has gone to another process counts as dead, and an agent is stopped
+   only if it is the very process that was recorded. Whoever notices asks it to stop and waits up to five seconds;
+   if it is still there then, it is made to. One thing is only asked and never made to: what an agent started
+   and left behind when the agent itself has already ended (it is known by its process group alone, and a group's
+   id is given out again too). While anything of that kind is left, the task is not started again beside it:
+   its next runner sets it `blocked` and names the process (see [Troubleshooting](troubleshooting.md)).
 
 2. For each node that should be up:
 

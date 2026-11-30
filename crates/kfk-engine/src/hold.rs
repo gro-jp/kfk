@@ -1,6 +1,6 @@
 //! pausing and resuming a ticket: what `kfk task pause` and `kfk task resume` do
 use crate::prelude::*;
-use kfk_store::{How, Run};
+use kfk_store::{How, Left, Run};
 
 /// what a pause did, in words
 pub struct Did {
@@ -27,50 +27,93 @@ pub fn at_work(s: &Store, id: i64) -> Result<Vec<String>> {
 pub const ORPHAN_GRACE: u64 = 5;
 
 /// Recover what dead runners left behind (see `Store::reconcile`): their tasks go back to todo, their unfinished
-/// attempts are marked lost, and the agents and checks those attempts left running are asked to stop. Everything
-/// that looks for dead runners (the keeper, `kfk status`, `kfk wait`, `kfk run`, `kfk exec`) goes through here, so
+/// attempts are marked lost, and the agents and checks those attempts left running are stopped. Everything that
+/// looks for dead runners (the keeper, `kfk status`, `kfk wait`, `kfk run`, `kfk exec`) goes through here, so
 /// nothing can requeue a task and leave its agent at work. Returns how many tasks went back to todo.
 pub fn recover(s: &Store) -> Result<i64> {
     recover_within(s, ORPHAN_GRACE)
 }
 
-/// The same, waiting up to `grace` seconds for what was asked to stop, so that whoever starts the task again does
-/// not find its old agent still writing in the worktree. What was asked is never forced: its runner is dead, so
-/// nobody vouches any more that the process id is still the agent's (see `stop_groups`). One that ignores the
-/// request runs on until it ends by itself.
+/// The same, waiting up to `grace` seconds for what was asked to stop before making it (see `stop_groups` for
+/// what may be made to). A runner is known dead by its process id and when it started, where that is on record.
 pub fn recover_within(s: &Store, grace: u64) -> Result<i64> {
-    let asked = std::cell::RefCell::new(vec![]);
-    let ask = |group: i64| {
-        unsafe { libc::killpg(group as i32, libc::SIGTERM) };
-        asked.borrow_mut().push((group, None));
-    };
-    let n = s.reconcile(&alive, &ask)?;
-    stop_groups(&asked.into_inner(), grace);
+    let left = std::cell::RefCell::new(vec![]);
+    let n = s.reconcile(&kfk_util::alive_as, &|l| left.borrow_mut().push(l))?;
+    stop_groups(&left.into_inner(), grace);
     Ok(n)
 }
 
-/// Something of the process group is still there: a member that runs, or the leader itself, which stays on the
-/// books after it has exited until its runner has collected it. So a stop waits, within its grace, until the
-/// process id no longer answers, which is what a script's `kill -0` and kfk's own `alive` look at.
-fn group_alive(pid: i64) -> bool {
-    let group = unsafe { libc::killpg(pid as i32, 0) == 0 };
-    group || alive(pid)
+/// what is still there of a process group that an attempt left
+#[derive(Debug, PartialEq)]
+pub enum Trace {
+    /// nothing; or the process id belongs to another process by now, and so does whatever is in its group
+    Gone,
+    /// its leader, the very process that was recorded: the whole group is the attempt's
+    Whole,
+    /// The leader has ended; these members started after it and are still in its group. (Empty: the leader has
+    /// ended and only waits to be collected by its runner.)
+    Rest(Vec<i64>),
+    /// Something answers under that process id, and no start was recorded to know it by (an attempt begun by a
+    /// kfk before v0.0.7, or a system that cannot say when a process started).
+    Unknown,
 }
 
-/// Stop process groups: ask all of them at once, give them `grace` seconds between them, then make the ones that
-/// are left. Only a group whose runner is still alive is made to: the runner recorded that process id moments
-/// ago, so it is the agent's. One whose runner is gone is only asked, as an orphan is anywhere else in kfk.
-pub fn stop_groups(pids: &[(i64, Option<i64>)], grace: u64) {
-    for (p, _) in pids {
-        unsafe { libc::killpg(*p as i32, libc::SIGTERM) };
+/// look for it (see `Trace`)
+pub fn trace(l: &Left) -> Trace {
+    let answers = || unsafe { libc::killpg(l.pid as i32, 0) == 0 } || alive(l.pid);
+    match (l.start, kfk_util::started(l.pid)) {
+        (None, _) if answers() => Trace::Unknown,
+        (Some(at), Some(now)) if now == at => Trace::Whole,
+        (Some(at), None) if answers() => Trace::Rest(kfk_util::group(l.pid).into_iter().filter(|m| m.1 >= at).map(|m| m.0).collect()),
+        _ => Trace::Gone,
     }
-    let end = Instant::now() + Duration::from_secs(grace);
-    while pids.iter().any(|(p, _)| group_alive(*p)) && Instant::now() < end {
-        std::thread::sleep(Duration::from_millis(100));
+}
+
+fn signal(l: &Left, sig: i32) {
+    match trace(l) {
+        Trace::Whole | Trace::Unknown => unsafe { libc::killpg(l.pid as i32, sig) },
+        Trace::Rest(members) => members.iter().map(|m| unsafe { libc::kill(*m as i32, sig) }).sum(),
+        Trace::Gone => 0,
+    };
+}
+
+/// Stop what attempts left running: ask all of it at once, give it `grace` seconds, then make what is left, and
+/// say what still runs after that (process ids; empty when all is gone).
+///
+/// What is made to stop, and not only asked, is what is surely the attempt's: a group whose leader is the very
+/// process that was recorded (same id, same start), or one whose runner is alive and recorded that process id
+/// moments ago. A group whose leader has ended and whose runner is gone is only asked: its members are known by
+/// the group alone, and a process id, a group's too, is given out again. The caller keeps the worktree from being
+/// used while such a rest is there (see `left_behind`).
+pub fn stop_groups(left: &[Left], grace: u64) -> Vec<i64> {
+    let there = |l: &&Left| trace(l) != Trace::Gone;
+    let wait = |secs: u64| {
+        let end = Instant::now() + Duration::from_secs(secs);
+        while left.iter().any(|l| there(&l)) && Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    };
+    left.iter().for_each(|l| signal(l, libc::SIGTERM));
+    wait(grace);
+    let sure = |l: &&Left| trace(l) == Trace::Whole || l.runner.map(alive).unwrap_or(false);
+    if left.iter().filter(there).filter(sure).map(|l| signal(l, libc::SIGKILL)).count() > 0 {
+        wait(2);
     }
-    for (p, _) in pids.iter().filter(|(p, runner)| group_alive(*p) && runner.map(alive).unwrap_or(false)) {
-        unsafe { libc::killpg(*p as i32, libc::SIGKILL) };
-    }
+    // the processes that still run (one that has ended and only waits to be collected is not among them)
+    left.iter().flat_map(|l| match trace(l) {
+        Trace::Rest(members) => members,
+        Trace::Gone => vec![],
+        _ => kfk_util::group(l.pid).into_iter().map(|m| m.0).collect(),
+    }).collect()
+}
+
+/// What earlier attempts of a task started and left running, after it was told to stop (see `stop_groups`): the
+/// process ids that are still there. While there are any, the task's worktree is theirs: a new attempt would write
+/// beside them. Only attempts that recorded when their process started are looked at; nothing can be said of
+/// older ones.
+pub fn left_behind(s: &Store, tid: i64) -> Result<Vec<i64>> {
+    let left: Vec<Left> = s.runs_of(tid)?.iter().filter(|r| r.status != "running" && r.pid_start.is_some()).filter_map(|r| r.pid.map(|pid| Left { pid, start: r.pid_start, runner: None })).filter(|l| trace(l) != Trace::Gone).collect();
+    Ok(if left.is_empty() { vec![] } else { stop_groups(&left, ORPHAN_GRACE) })
 }
 
 /// Pause a ticket and everything beneath it. `How::Stop` ends what agents are doing there now (their attempts are

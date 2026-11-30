@@ -26,7 +26,10 @@ pub fn check_with(s: &Store, t: &Task, wd: &str, log: &str, started: &dyn Fn(i64
         return Ok(-1);
     }
     Ok(match wait_timeout(&mut p, s.cfgi("check_timeout_s").max(1) as u64) {
-        Some(rc) => rc as i64,
+        Some(rc) => {
+            sweep(p.id() as i64, 5); // a check that started something in the background leaves nothing behind either
+            rc as i64
+        }
         None => {
             kill_group(&mut p, 10);
             let _ = fs::OpenOptions::new().append(true).open(log).map(|mut f| std::io::Write::write_all(&mut f, b"\n[kfk] the check itself ran past its time limit\n"));

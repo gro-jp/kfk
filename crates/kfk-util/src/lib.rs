@@ -60,6 +60,51 @@ pub fn alive(pid: i64) -> bool {
     r == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
 }
 
+/// When a live process of this user started (microseconds since 1970) and which process group it is in. A process
+/// id is given out again once its process has ended; a process id together with its start is not. None when the
+/// process is not there, has ended and only waits to be collected, is another user's, or on a system that cannot be
+/// asked (anything but macOS).
+#[cfg(target_os = "macos")]
+pub fn process(pid: i64) -> Option<(i64, i64)> {
+    let mut b: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
+    let size = std::mem::size_of::<libc::proc_bsdinfo>() as i32;
+    let n = unsafe { libc::proc_pidinfo(pid as i32, libc::PROC_PIDTBSDINFO, 0, &mut b as *mut libc::proc_bsdinfo as *mut libc::c_void, size) };
+    (pid > 0 && n == size).then(|| (b.pbi_start_tvsec as i64 * 1_000_000 + b.pbi_start_tvusec as i64, b.pbi_pgid as i64))
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn process(_: i64) -> Option<(i64, i64)> {
+    None
+}
+
+/// when the process started, where that can be told (see `process`)
+pub fn started(pid: i64) -> Option<i64> {
+    process(pid).map(|p| p.0)
+}
+
+/// The process with this id that started at `start` is still there. Where its start is not on record (it was
+/// recorded by a kfk before v0.0.7, or the system cannot say), the process id alone has to do, as it did then.
+pub fn alive_as(pid: i64, start: Option<i64>) -> bool {
+    match start {
+        Some(at) => started(pid) == Some(at),
+        None => alive(pid),
+    }
+}
+
+/// the live processes of a process group, each with when it started
+#[cfg(target_os = "macos")]
+pub fn group(pgid: i64) -> Vec<(i64, i64)> {
+    let mut pids = vec![0i32; 2048];
+    let n = unsafe { libc::proc_listpgrppids(pgid as i32, pids.as_mut_ptr() as *mut libc::c_void, (pids.len() * std::mem::size_of::<i32>()) as i32) };
+    pids.truncate(n.max(0) as usize);
+    pids.into_iter().filter_map(|p| started(p as i64).map(|at| (p as i64, at))).collect()
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn group(_: i64) -> Vec<(i64, i64)> {
+    vec![]
+}
+
 /// input-token equivalents: cache write 1.25x, cache read 0.1x, output 5x
 pub fn weighted(input: i64, cw: i64, cr: i64, out: i64) -> i64 {
     (input as f64 + 1.25 * cw as f64 + 0.1 * cr as f64 + 5.0 * out as f64) as i64

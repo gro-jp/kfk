@@ -1,5 +1,5 @@
 //! taking a task for running, the concurrency gate, and recovery of orphans
-use crate::{model::Gate, rows, Store};
+use crate::{model::{Gate, Left}, rows, Store};
 use anyhow::{bail, Result};
 use kfk_util::now;
 use rusqlite::params;
@@ -18,12 +18,13 @@ impl Store {
             if self.held_by(id)?.is_some() {
                 return Ok(false);
             }
-            let n = self.c.execute(&format!("update tasks set status='running', runner=?1, updated=?2, attempts=case when status='failed' then 0 else attempts end where id=?3 and status in ({from})"), params![runner, now(), id])?;
+            let n = self.c.execute(&format!("update tasks set status='running', runner=?1, runner_start=?4, updated=?2, attempts=case when status='failed' then 0 else attempts end where id=?3 and status in ({from})"), params![runner, now(), id, kfk_util::started(runner)])?;
             Ok(n == 1)
         })
     }
     /// Take a task for `runner`, the process that will run it. Exactly one caller wins; the winner's task is running
-    /// under that process from the same moment, so a running task always has a runner that can be asked after; and
+    /// under that process from the same moment, so a running task always has a runner that can be asked after (by
+    /// its process id and, where the system says it, when it started: an id alone is given out again); and
     /// nobody wins a task that is paused or under a paused ticket. Errors when it is not a task, or lacks a spec, a
     /// definition of done or a check. A task that failed or is blocked can be taken again: that is `kfk run`.
     pub fn claim(&self, id: i64, runner: i64) -> Result<bool> {
@@ -46,7 +47,7 @@ impl Store {
     /// A kfk up to v0.0.2 claims a task for nobody and lets the runner it starts write its own name. Such a
     /// runner takes the task here, if it is still there to take. True when the task is this runner's afterwards.
     pub fn take_over(&self, id: i64, runner: i64) -> Result<bool> {
-        self.c.execute("update tasks set runner=?1 where id=?2 and status='running' and runner is null", params![runner, id])?;
+        self.c.execute("update tasks set runner=?1, runner_start=?3 where id=?2 and status='running' and runner is null", params![runner, id, kfk_util::started(runner)])?;
         self.mine(id, runner)
     }
     /// the concurrency gate and the account choice in one transaction, for the runner the task belongs to
@@ -63,7 +64,7 @@ impl Store {
                 return Ok(Gate::Full);
             }
             let Some(slot) = self.pick_slot(model, exclude, self.cfgi("agent_max_util") as f64, &HashMap::new())? else { return Ok(Gate::NoAccount) };
-            self.c.execute("insert into runs(task,attempt,slot,model,effort,status,started,runner) values(?1,?2,?3,?4,?5,'running',?6,?7)", params![tid, attempt, slot, model, effort, now(), runner])?;
+            self.c.execute("insert into runs(task,attempt,slot,model,effort,status,started,runner,runner_start) values(?1,?2,?3,?4,?5,'running',?6,?7,(select runner_start from tasks where id=?1))", params![tid, attempt, slot, model, effort, now(), runner])?;
             let run = self.c.last_insert_rowid();
             self.c.execute("update tasks set attempts=?1, updated=?2 where id=?3", params![attempt, now(), tid])?;
             Ok(Gate::Started { run, slot })
@@ -81,7 +82,7 @@ impl Store {
     /// The runner's last word on a task: written only while the task is still that runner's. A verdict that comes
     /// late (the task was requeued, given to another runner, paused, dropped) changes nothing and is put on record.
     pub fn finish(&self, tid: i64, runner: i64, status: &str, result: &str) -> Result<bool> {
-        let n = self.c.execute("update tasks set status=?1, result=?2, runner=null, updated=?3 where id=?4 and status='running' and runner=?5", params![status, result, now(), tid, runner])?;
+        let n = self.c.execute("update tasks set status=?1, result=?2, runner=null, runner_start=null, updated=?3 where id=?4 and status='running' and runner=?5", params![status, result, now(), tid, runner])?;
         self.event(Some(tid), if n == 1 { status } else { "late-verdict" }, &if n == 1 { result.to_string() } else { format!("{status} from runner {runner}, whose task this no longer is: {result}") });
         Ok(n == 1)
     }
@@ -101,13 +102,15 @@ impl Store {
     ///   claimed it and its runner never took it (one that is only slow finds the task gone, and leaves).
     /// - Any other attempt whose runner no longer lives is marked lost too, wherever its task stands by now
     ///   (dropped, closed by hand, taken by another runner), so it stops counting against `max_agents`.
-    /// - The agent or check that such an attempt left running is stopped: `stop` is given its process group.
+    /// - The agent or check that such an attempt left running is to be stopped: `stop` is given it.
     ///
-    /// What was seen is checked again inside the transaction that acts on it, so a recovery that was overtaken
-    /// (the task was requeued by another process and has a new runner by now) changes nothing and stops nobody.
-    pub fn reconcile(&self, alive: &dyn Fn(i64) -> bool, stop: &dyn Fn(i64)) -> Result<i64> {
+    /// `alive` is asked about a runner by its process id and when it started, where that is on record. What was
+    /// seen is checked again inside the transaction that acts on it, so a recovery that was overtaken (the task was
+    /// requeued by another process and has a new runner by now) changes nothing and stops nobody.
+    pub fn reconcile(&self, alive: &dyn Fn(i64, Option<i64>) -> bool, stop: &dyn Fn(Left)) -> Result<i64> {
+        let left = |r: &crate::Run| r.pid.map(|pid| Left { pid, start: r.pid_start, runner: None });
         let mut n = 0;
-        for seen in self.list("select * from tasks where status='running'", [], rows::task)?.into_iter().filter(|t| !t.runner.map(alive).unwrap_or(false)) {
+        for seen in self.list("select * from tasks where status='running'", [], rows::task)?.into_iter().filter(|t| !t.runner.map(|p| alive(p, t.runner_start)).unwrap_or(false)) {
             let requeue = || {
                 if !self.under(seen.id, seen.runner)? {
                     return Ok(0);
@@ -115,21 +118,21 @@ impl Store {
                 // its own attempt, or one from before attempts named their runner
                 let mut lost = 0;
                 for r in self.runs_of(seen.id)?.into_iter().filter(|r| r.status == "running" && (r.runner.is_none() || r.runner == seen.runner)) {
-                    r.pid.into_iter().for_each(stop);
+                    left(&r).into_iter().for_each(stop);
                     self.run_end(r.id, "lost", None, "its runner died")?;
                     lost = 1;
                 }
-                self.c.execute("update tasks set status='todo', runner=null, attempts=max(0,attempts-?1), updated=?2 where id=?3", params![lost, now(), seen.id])?;
+                self.c.execute("update tasks set status='todo', runner=null, runner_start=null, attempts=max(0,attempts-?1), updated=?2 where id=?3", params![lost, now(), seen.id])?;
                 self.event(Some(seen.id), "requeued", if seen.runner.is_some() { "runner died" } else { "no runner took it" });
                 Ok(1)
             };
             n += self.tx(requeue)?;
         }
-        for seen in self.list("select * from runs where status='running' and runner is not null", [], rows::run)?.into_iter().filter(|r| !alive(r.runner.unwrap_or(0))) {
+        for seen in self.list("select * from runs where status='running' and runner is not null", [], rows::run)?.into_iter().filter(|r| !alive(r.runner.unwrap_or(0), r.runner_start)) {
             let end = || {
-                // the attempt may have ended meanwhile; its process is asked to stop only while it has not
+                // the attempt may have ended meanwhile; its process is to be stopped only while it has not
                 if self.c.execute("update runs set status='lost', ended=?1, note='its runner died' where id=?2 and status='running'", params![now(), seen.id])? == 1 {
-                    seen.pid.into_iter().for_each(stop);
+                    left(&seen).into_iter().for_each(stop);
                 }
                 Ok(())
             };

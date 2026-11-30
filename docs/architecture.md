@@ -117,7 +117,9 @@ sqlite3 -readonly ~/.kfk/kfk.db \
 
 1. The task is taken (`todo` → `running`), exactly once even if two try, **in the name of its runner**. Whoever
    starts the task (`kfk run`, or the exec loop) starts the runner process first, held at a gate, then writes that
-   process's id into the claim itself, then opens the gate. So a running task has a runner from its first moment,
+   process's id, and when that process started, into the claim itself, then opens the gate. (An id alone is given
+   out again by the system; with the start it names one process for good. The same is recorded for each agent and
+   check.) So a running task has a runner from its first moment,
    and a runner that finds the task is not its own (someone else was quicker) leaves. From then on every write the
    runner makes (beginning an attempt, its waiting note, its verdict) is accepted only while the task is still
    running under its name; a verdict that comes late is dropped and put on record as a `late-verdict` event.
@@ -127,14 +129,18 @@ sqlite3 -readonly ~/.kfk/kfk.db \
    spec, done-when and check, and, after a failed attempt, the tail of that attempt's check output.
 4. `claude -p --model <m> --effort <e> --output-format stream-json --verbose <agent_flags>` runs in the worktree
    with a clean environment, the prompt on standard input, output to `stream.jsonl`, in its own process group.
-5. If it runs past the time limit, the group is stopped.
+5. If it runs past the time limit, the group is stopped. If it ends by itself and something it started in the
+   background is still running, that is stopped too (asked, and after five seconds made to): it would go on
+   writing in the worktree while the check runs. The attempt's note says so.
 6. The stream is parsed: tokens, cost, turns, usage windows, and whether it ended on a limit or an auth error. The
    windows are stored on the account.
 7. On a limit or auth error: the run is marked `limit`, the account is set aside, the attempt is not counted, and
    step 2 repeats with that account excluded.
-8. Otherwise the check runs in the worktree, output to `check.log`.
-9. Exit 0: the run is `pass` and the task `done`. Anything else: the run is `fail`, and the loop continues one rung
-   up until `max_attempts`.
+8. Otherwise the check runs in the worktree, output to `check.log`. What the check starts and leaves running is
+   stopped as well.
+9. Exit 0: the run is `pass` and the task `done`, in one write, so that a runner that dies at this point leaves
+   either both or neither. Anything else: the run is `fail`, and the loop continues one rung up until
+   `max_attempts`.
 
 ## Messages between sessions
 

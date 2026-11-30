@@ -75,7 +75,7 @@ fn pausing_with_stop_gives_up_the_attempts_that_are_running() {
     let p = s.pause(m.id, How::Stop).unwrap();
     // the process of every attempt that was ended, with the runner that began it
     assert!(p.done && p.at_work.len() == 3);
-    assert_eq!(p.stop, [(4242, Some(111)), (5151, Some(333))]);
+    assert_eq!(p.stop.iter().map(|l| (l.pid, l.runner)).collect::<Vec<_>>(), [(4242, Some(111)), (5151, Some(333))]);
     let now = |i: usize| { let x = s.task(t[i].id).unwrap(); (x.status, x.attempts, x.runner) };
     // the stopped attempt is not counted and its task is back in the queue; a task that was only claimed is left
     // to its runner; one that was dropped stays dropped
@@ -105,7 +105,7 @@ fn pausing_with_stop_gives_up_the_attempts_that_are_running() {
     assert!(s.claim(t[2].id, 555).unwrap());
     let p = s.pause(t[2].id, How::Stop).unwrap();
     let x = s.task(t[2].id).unwrap();
-    assert_eq!((p.stop, s.run(old).unwrap().status, x.status.as_str(), x.runner), (vec![(6161, Some(444))], "paused".to_string(), "running", Some(555)));
+    assert_eq!((p.stop.iter().map(|l| (l.pid, l.runner)).collect::<Vec<_>>(), s.run(old).unwrap().status, x.status.as_str(), x.runner), (vec![(6161, Some(444))], "paused".to_string(), "running", Some(555)));
 }
 
 #[test]

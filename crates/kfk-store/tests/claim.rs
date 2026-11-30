@@ -70,8 +70,8 @@ fn what_a_dead_runner_left_is_recovered_and_its_agent_is_stopped() {
     let s = temp();
     let add = |title: &str| s.add_task(&t(title, None)).unwrap();
     let stopped = RefCell::new(vec![]);
-    let stop = |p: i64| stopped.borrow_mut().push(p);
-    let alive = |p: i64| p == 222; // the only runner that lives
+    let stop = |l: Left| stopped.borrow_mut().push(l.pid);
+    let alive = |p: i64, _: Option<i64>| p == 222; // the only runner that lives
     let now = |id: i64| { let x = s.task(id).unwrap(); (x.status, x.attempts, x.runner) };
     let (a, b) = (add("dead runner, its agent lives on"), add("live runner"));
     let (ra, rb) = (at_work(&s, a, 111, 333), at_work(&s, b, 222, 444));
@@ -114,9 +114,9 @@ fn a_recovery_that_was_overtaken_changes_nothing_and_stops_nobody() {
     // Between the look and the act, someone else gets there first. When this recovery asks after runner 123,
     // another process has just recovered the task and a new, living runner (222) has begun an attempt on it. When
     // it asks after runner 456, that runner's attempt has just been ended by its own agent's last word.
-    let alive = |p: i64| {
+    let alive = |p: i64, _: Option<i64>| {
         if p == 123 && first.replace(false) {
-            other.reconcile(&|p| p != 123, &|_| {}).unwrap();
+            other.reconcile(&|p, _| p != 123, &|_| {}).unwrap();
             assert_eq!(at_work(&other, g, 222, 3333), rh + 1);
         }
         if p == 456 && second.replace(false) {
@@ -124,8 +124,84 @@ fn a_recovery_that_was_overtaken_changes_nothing_and_stops_nobody() {
         }
         p == 222
     };
-    assert_eq!(s.reconcile(&alive, &|p| stopped.borrow_mut().push(p)).unwrap(), 0);
+    assert_eq!(s.reconcile(&alive, &|l: Left| stopped.borrow_mut().push(l.pid)).unwrap(), 0);
     let x = s.task(g).unwrap();
     assert_eq!((x.status.as_str(), x.runner, x.attempts, stopped.take()), ("running", Some(222), 1, vec![]));
     assert_eq!([s.run(rg).unwrap().status, s.run(rh).unwrap().status, s.run(rh + 1).unwrap().status], ["lost", "pass", "running"]);
+}
+
+/// a process id is given out again; with when the process started it names one process for good
+#[test]
+fn a_runner_and_its_agent_are_known_by_their_process_id_and_their_start() {
+    let s = temp();
+    let (me, born) = (std::process::id() as i64, kfk_util::started(std::process::id() as i64));
+    assert!(born.is_some());
+    let (a, b) = (s.add_task(&t("run by a real process", None)).unwrap(), s.add_task(&t("run by a process that is not there", None)).unwrap());
+    // the claim records when the runner started, where that can be told; and each attempt it begins carries it on
+    assert!(s.claim(a, me).unwrap() && s.claim(b, 99_999_999).unwrap());
+    assert_eq!((s.task(a).unwrap().runner_start, s.task(b).unwrap().runner_start), (born, None));
+    assert_eq!(s.all_tasks().unwrap().iter().find(|x| x.id == a).unwrap().runner_start, born, "read with every ticket at once, too");
+    let Gate::Started { run, .. } = s.begin_run(a, me, 1, "opus", "high", &[]).unwrap() else { panic!() };
+    s.run_pid(run, me).unwrap();
+    let r = s.run(run).unwrap();
+    assert_eq!((r.runner, r.runner_start, r.pid, r.pid_start), (Some(me), born, Some(me), born));
+    // recovery asks after the runner by both, and is told what to stop by both
+    let asked = RefCell::new(vec![]);
+    let left = RefCell::new(vec![]);
+    let gone = |p: i64, at: Option<i64>| { asked.borrow_mut().push((p, at)); false };
+    assert_eq!(s.reconcile(&gone, &|l: Left| left.borrow_mut().push(l)).unwrap(), 2);
+    assert!(asked.borrow().contains(&(me, born)) && asked.borrow().contains(&(99_999_999, None)));
+    assert_eq!(left.take(), [Left { pid: me, start: born, runner: None }]);
+    // a task that has no runner any more has no runner's start either: after a recovery, a verdict, a hand's change
+    assert_eq!(s.task(a).unwrap().runner_start, None);
+    assert!(s.claim(a, me).unwrap() && s.finish(a, me, "blocked", "x").unwrap());
+    assert_eq!((s.task(a).unwrap().runner, s.task(a).unwrap().runner_start), (None, None));
+    assert!(s.claim(a, me).unwrap());
+    s.set_status(a, "todo", None).unwrap();
+    assert_eq!(s.task(a).unwrap().runner_start, None);
+    // one that a kfk before v0.0.3 claimed for nobody, taken over by its runner
+    s.c.execute("update tasks set status='running' where id=?1", [a]).unwrap();
+    assert!(s.take_over(a, me).unwrap());
+    assert_eq!(s.task(a).unwrap().runner_start, born);
+}
+
+/// "the check passed" and "the task is done" are one write: a runner that dies in between leaves both or neither
+#[test]
+fn a_passed_attempt_and_its_done_task_are_written_together() {
+    let s = temp();
+    let (a, b, c) = (s.add_task(&t("passes", None)).unwrap(), s.add_task(&t("passes after it was taken away", None)).unwrap(), s.add_task(&t("passes after it was paused and stopped", None)).unwrap());
+    let ra = at_work(&s, a, 111, 1001);
+    assert!(s.pass(ra, a, 111, "check passed", "branch kfk/T1, check passed on attempt 1").unwrap());
+    let (x, r) = (s.task(a).unwrap(), s.run(ra).unwrap());
+    assert_eq!((x.status.as_str(), x.runner, x.result.as_str(), r.status.as_str(), r.check_rc, r.note.as_str()), ("done", None, "branch kfk/T1, check passed on attempt 1", "pass", Some(0), "check passed"));
+    // the task was dropped by hand while the check ran: the attempt did pass, the task stays as it was set, and
+    // the verdict that came late is on record
+    let rb = at_work(&s, b, 222, 1002);
+    s.set_status(b, "cancelled", None).unwrap();
+    assert!(!s.pass(rb, b, 222, "check passed", "x").unwrap());
+    assert_eq!((s.task(b).unwrap().status, s.run(rb).unwrap().status), ("cancelled".to_string(), "pass".to_string()));
+    assert_eq!(s.events(Some(b), &["late-verdict"], 3).unwrap().len(), 1);
+    // paused and stopped while the check ran: the attempt keeps the end the pause gave it
+    let rc = at_work(&s, c, 333, 1003);
+    assert!(s.pause(c, How::Stop).unwrap().done);
+    assert!(!s.pass(rc, c, 333, "check passed", "x").unwrap());
+    assert_eq!((s.task(c).unwrap().status, s.run(rc).unwrap().status), ("todo".to_string(), "paused".to_string()));
+    // an attempt that has ended takes no new process: what a runner says after its task was taken away is not
+    // what gets stopped later
+    s.run_pid(rc, 4040).unwrap();
+    assert_eq!(s.run(rc).unwrap().pid, Some(1003));
+}
+
+/// a data home whose database cannot be brought up to this version says so at once, and names what is missing
+#[test]
+fn a_database_that_could_not_be_brought_up_to_date_is_refused() {
+    let dir = std::env::temp_dir().join(format!("kfk-old-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let c = rusqlite::Connection::open(dir.join("kfk.db")).unwrap();
+    // something called `seats` that takes no new column: a view
+    c.execute_batch("create table s0(seat text primary key, role text, slot integer, sid text, pid integer, since real, ctx integer, model text, effort text, state text, restarts text, idle_since real); create view seats as select * from s0;").unwrap();
+    drop(c);
+    let e = Store::open(dir.to_str().unwrap()).err().expect("refused").to_string();
+    assert!(e.contains("seats.note") && e.contains("cannot be brought up to this version"), "{e}");
+    std::fs::remove_dir_all(&dir).unwrap();
 }

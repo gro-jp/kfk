@@ -39,6 +39,10 @@ pub const ADDED: &[&str] = &[
     "alter table tasks add column paused integer default 0",
     "create unique index if not exists tasks_label on tasks(label) where label!=''",
     "alter table runs add column runner integer",
+    // when a process started, which with its process id names one process for good (v0.0.7)
+    "alter table tasks add column runner_start integer",
+    "alter table runs add column pid_start integer",
+    "alter table runs add column runner_start integer",
 ];
 
 /// config keys renamed after the first release; a value set under the old name moves to the new one

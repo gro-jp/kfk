@@ -30,9 +30,23 @@ impl Store {
         self.c.execute("update runs set dir=?1, wd=?2 where id=?3", params![dir, wd, id])?;
         Ok(())
     }
+    /// The process an attempt is in now (its agent, then its check), with when that process started. Only an
+    /// attempt that is still running takes it: one that was ended meanwhile (paused, lost) keeps what it had, so
+    /// that nothing is stopped later on the word of a runner that was no longer its owner.
     pub fn run_pid(&self, id: i64, pid: i64) -> Result<()> {
-        self.c.execute("update runs set pid=?1 where id=?2", params![pid, id])?;
+        self.c.execute("update runs set pid=?1, pid_start=?3 where id=?2 and status='running'", params![pid, id, kfk_util::started(pid)])?;
         Ok(())
+    }
+    /// The check passed: the attempt ends as passed and its task is done, in one write. Between the two a runner
+    /// could die, and what it left (an attempt that passed under a task still running) was taken for a lost
+    /// runner's work and run again. True when the task was still this runner's and is now done; false when it was
+    /// taken away meanwhile (paused and stopped, dropped, requeued): then the task is left as it is, and the
+    /// verdict that came late is put on record.
+    pub fn pass(&self, run: i64, tid: i64, runner: i64, note: &str, result: &str) -> Result<bool> {
+        self.tx(|| {
+            self.run_end(run, "pass", Some(0), note)?;
+            self.finish(tid, runner, "done", result)
+        })
     }
     pub fn run_usage(&self, id: i64, p: &kfk_stream::Parsed) -> Result<()> {
         self.c.execute("update runs set in_tok=?1, cw_tok=?2, cr_tok=?3, out_tok=?4, cost=?5, turns=?6 where id=?7", params![p.input, p.cw, p.cr, p.out, p.cost, p.turns, id])?;

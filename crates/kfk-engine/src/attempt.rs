@@ -3,7 +3,9 @@ use crate::prelude::*;
 
 #[derive(Debug, PartialEq)]
 pub enum Outcome {
-    Pass,
+    /// The check passed; with what to note on the attempt. The attempt is still open: the runner ends it and
+    /// closes the task in one write.
+    Pass(String),
     Fail,
     Limit,
     /// the attempt was ended from outside while it ran: its ticket was paused and its agent stopped
@@ -44,6 +46,10 @@ pub fn attempt(s: &Store, vault: &dyn Vault, t: &Task, rid: i64, slot: i64, mode
     if wait_timeout(&mut p, timeout).is_none() {
         note = format!("killed at its {timeout}s limit; ");
         kill_group(&mut p, 10);
+    } else if sweep(p.id() as i64, 5) {
+        // what the agent started in the background and left running would go on writing in the worktree while
+        // the check runs, and after it
+        note = "stopped what the agent left running; ".to_string();
     }
     let o = stream::parse(&fs::read_to_string(format!("{rdir}/stream.jsonl")).unwrap_or_default());
     fs::write(format!("{rdir}/result.md"), &o.text)?;
@@ -68,7 +74,10 @@ pub fn attempt(s: &Store, vault: &dyn Vault, t: &Task, rid: i64, slot: i64, mode
     if ended(s) {
         return Ok(Outcome::Stopped);
     }
-    let verdict = if rc == 0 { "check passed".to_string() } else { format!("check exit {rc}: kfk task show {}", t.label) };
-    s.run_end(rid, if rc == 0 { "pass" } else { "fail" }, Some(rc), &format!("{note}{verdict}"))?;
-    Ok(if rc == 0 { Outcome::Pass } else { Outcome::Fail })
+    if rc == 0 {
+        // the runner ends the attempt and closes the task in one write (`Store::pass`)
+        return Ok(Outcome::Pass(format!("{note}check passed")));
+    }
+    s.run_end(rid, "fail", Some(rc), &format!("{note}check exit {rc}: kfk task show {}", t.label))?;
+    Ok(Outcome::Fail)
 }

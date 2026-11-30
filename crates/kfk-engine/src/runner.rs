@@ -12,6 +12,14 @@ pub fn run_task(s: &Store, vault: &dyn Vault, tid: i64) -> Result<()> {
         return Ok(());
     }
     let last = |status: &str, result: &str| s.finish(tid, me, status, result).map(|_| ());
+    // What an earlier attempt started may still be running in this task's worktree: its runner died, and what it
+    // left ignored the request to stop. It is told again, and made to where that is safe; while anything is
+    // left, nothing new is started beside it.
+    let stuck = left_behind(s, tid)?;
+    if !stuck.is_empty() {
+        let pids = stuck.iter().map(|p| p.to_string()).collect::<Vec<_>>().join(", ");
+        return last("blocked", &format!("kfk: what an earlier attempt started is still running in this task's worktree and did not stop when asked (process {pids}); end it, then kfk task reopen {}", s.task(tid)?.label));
+    }
     let mut bad: Vec<i64> = vec![];
     let mut dry: Option<f64> = None; // since when no account has had headroom
     loop {
@@ -50,9 +58,11 @@ pub fn run_task(s: &Store, vault: &dyn Vault, tid: i64) -> Result<()> {
                 bad.push(slot);
                 s.unattempt(tid, me)?;
             }
-            Ok(Outcome::Pass) => {
+            Ok(Outcome::Pass(note)) => {
                 let br = if std::path::Path::new(&format!("{}/wt/{}", s.kh, t.slug())).is_dir() { format!("branch kfk/{}, ", t.slug()) } else { String::new() };
-                return last("done", &format!("{br}check passed on attempt {attempt_no} ({model}/{effort}, slot {})", if slot == LOGIN { "login".into() } else { slot.to_string() }));
+                // the attempt passed and the task is done: one write, so that a runner that dies here leaves either both or neither
+                s.pass(rid, tid, me, &note, &format!("{br}check passed on attempt {attempt_no} ({model}/{effort}, slot {})", if slot == LOGIN { "login".into() } else { slot.to_string() }))?;
+                return Ok(());
             }
             Ok(Outcome::Fail) => {}
             Ok(Outcome::Stopped) => return Ok(()),

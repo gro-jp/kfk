@@ -98,6 +98,8 @@ pub struct Task {
     pub paused: bool,
     pub attempts: i64,
     pub runner: Option<i64>,
+    /// when that runner's process started; none where that could not be told, or the claim is from before v0.0.7
+    pub runner_start: Option<i64>,
     pub result: String,
     pub created: f64,
     pub updated: f64,
@@ -114,6 +116,9 @@ pub struct Run {
     pub pid: Option<i64>,
     /// the runner that began this attempt; none on attempts made by kfk up to v0.0.2
     pub runner: Option<i64>,
+    /// when the process `pid` and the runner's process started (see `Task::runner_start`)
+    pub pid_start: Option<i64>,
+    pub runner_start: Option<i64>,
     pub status: String,
     pub started: f64,
     pub ended: Option<f64>,
@@ -127,6 +132,16 @@ pub struct Run {
     pub cost: f64,
     pub turns: i64,
     pub note: String,
+}
+
+/// A process that an attempt left running, to be stopped: its agent or its check, the leader of a process group.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Left {
+    pub pid: i64,
+    /// when it started, if that is on record: with it, the process can be told from another that got its id
+    pub start: Option<i64>,
+    /// the runner that recorded it, where that runner is not known to be dead
+    pub runner: Option<i64>,
 }
 
 /// (time, task, actor, kind, text) of an event

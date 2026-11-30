@@ -63,6 +63,9 @@ Rules of thumb:
 - **It tests the outcome, not the effort.** "A file exists" is weak; "the test that exercises it passes" is strong.
 - **It is specific.** Run the tests for this change, plus whatever must not regress.
 - **It is self-contained.** It gets no input and cannot ask anything. It has 15 minutes (`check_timeout_s`).
+  It runs after the agent and everything the agent started has ended: a server or a watcher that the agent left
+  running in the background is stopped before the check begins. A check that needs one starts it itself (and
+  whatever the check leaves running is stopped when the check ends).
 - **It does not depend on the agent's goodwill.** If the agent could pass it by deleting a test, add
   `git diff --stat main -- tests/ | grep -q .` or pin the test file's existence.
 

@@ -37,6 +37,14 @@ impl Store {
         for sql in schema::ADDED.iter().chain(schema::RENAMED) {
             let _ = c.execute(sql, []);
         }
+        // A column that is already there fails harmlessly above; so does one that could not be added, and then
+        // this kfk would read and write a table it does not fit. Every added column is looked for.
+        for (table, column) in schema::ADDED.iter().filter_map(|sql| sql.strip_prefix("alter table ")?.split_once(" add column ")).map(|(t, c)| (t, c.split(' ').next().unwrap_or(c))) {
+            let there: i64 = c.query_row("select count(*) from pragma_table_info(?1) where name=?2", [table, column], |r| r.get(0))?;
+            if there == 0 {
+                anyhow::bail!("{kh}/kfk.db cannot be brought up to this version of kfk: it has no column {table}.{column}, and adding it failed (is the file writable, and is it a kfk database?)");
+            }
+        }
         c.execute("insert or ignore into accounts(slot,label) values(?1,'saved-login')", [kfk_usage::LOGIN])?;
         let s = Store { c, kh: kh.to_string() };
         s.adopt()?;

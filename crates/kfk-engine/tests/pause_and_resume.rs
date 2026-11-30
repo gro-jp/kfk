@@ -1,8 +1,8 @@
 mod common;
 use common::*;
-use kfk_store::{Gate, How};
+use kfk_store::{Gate, How, Left};
 use std::os::unix::process::CommandExt;
-use std::process::Command;
+use std::process::{Child, Command};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -239,7 +239,10 @@ fn processes_are_asked_together_and_only_made_to_stop_when_their_runner_vouches_
     let me = std::process::id() as i64;
     let began = Instant::now();
     // a's runner is unknown, b's is alive, c's is gone
-    stop_groups(&[(a.id() as i64, None), (b.id() as i64, Some(me)), (c.id() as i64, Some(0))], 2);
+    // (no start is on record for any of them, as for an attempt begun by a kfk before v0.0.7)
+    let left = |p: &Child, runner| Left { pid: p.id() as i64, start: None, runner };
+    let still = stop_groups(&[left(&a, None), left(&b, Some(me)), left(&c, Some(0))], 2);
+    assert!(still.contains(&(c.id() as i64)) && !still.contains(&(a.id() as i64)) && !still.contains(&(b.id() as i64)), "what still runs is said: {still:?}");
     assert!(began.elapsed() < Duration::from_secs(30));
     assert!(!a.wait().unwrap().success() && !b.wait().unwrap().success()); // asked and gone; ignored it and was made to
     assert!(c.try_wait().unwrap().is_none()); // ignored it, and nobody vouches for that process id any more: left alone
@@ -296,7 +299,9 @@ fn a_stop_returns_only_when_the_stopped_process_has_been_collected() {
         std::thread::sleep(Duration::from_millis(1500));
         agent.wait().unwrap()
     });
-    stop_groups(&[(pid, Some(std::process::id() as i64))], 60);
+    // (known by its start too: once it has ended, what is left of it is nothing that could be signalled, and it is
+    // waited for all the same)
+    assert!(stop_groups(&[Left { pid, start: kfk_util::started(pid), runner: Some(std::process::id() as i64) }], 60).is_empty());
     assert!(!kfk_util::alive(pid), "the stop returned while the process was still there");
     assert!(began.elapsed() >= Duration::from_secs(1) && began.elapsed() < Duration::from_secs(50));
     assert!(!runner.join().unwrap().success());
