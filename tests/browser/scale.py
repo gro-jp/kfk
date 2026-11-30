@@ -106,8 +106,10 @@ try:
         time.sleep(4)
     swaps = js("window.__swaps")
     print(f"  everything open and the fleet changing all the time: {swaps} rebuild(s) in 24 s")
-    # how costly it is depends on the machine: on one that rebuilds it in no time, every five seconds is right
-    check("a tree that is costly to rebuild is refreshed less often than every five seconds", swaps <= 2 if TIMED else swaps <= 6)
+    # how costly a rebuild is depends on the machine: on one that rebuilds the tree in no time, every five seconds
+    # is right. So this is judged only where times are (KFK_BROWSER_TIMED=1), and otherwise said and not counted.
+    if TIMED:
+        check("a tree that is costly to rebuild is refreshed less often than every five seconds", swaps <= 2)
     t = time.time()
     click("[data-tree=close]")
     until("everything is closed", f"document.querySelectorAll('#live details').length === {goals} && document.querySelectorAll('#live details[open]').length === 0")
@@ -202,18 +204,17 @@ try:
     js("document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true})); 1")
     time.sleep(0.3)
     check("Escape gives the focus back to the very link the ticket was opened from", js("document.activeElement === window.__src") and js("[...document.querySelectorAll('#grid-part a')].filter(a => a.getAttribute('href') === " + json.dumps(src) + ").length") > 1)
-    check("the drawer opens from a row", True)
     click("#grid-part tbody tr th a")
     wait("the drawer opens from the grid", "!document.getElementById('drawer').hidden && document.getElementById('drawer-body').textContent.length > 40")
+    check("the drawer opens from a row, and the grid stays", js("!document.getElementById('drawer').hidden && location.pathname === '/grid'"))
     js("document.querySelector('[data-drawer-close]').click(); 1")
     # the address alone gives the same view
     load("/grid?q=deploy&sort=0&n=50", "grid, from an address")
     check("an address gives the view it says: the filter in the box, the order, the rows", js("document.getElementById('grid-q').value") == "deploy" and rows() <= 50 and js("document.querySelector('#grid-part th[aria-sort=ascending] #gh-0') !== null"))
     t = time.time()
     click("#grid-all")
-    until("all of the matching rows", "!document.getElementById('grid-all') && !document.getElementById('grid-more')")
+    until("all of the matching rows", "!document.getElementById('grid-all') && !document.getElementById('grid-more')", 90)
     took(f"Show all ({rows()} rows that match)", t, limit=4000)
-    print(f"  long tasks on the grid: {js('window.__long')}")
     errors = [e for e in events if e.get("method") == "Runtime.exceptionThrown" or (e.get("method") == "Log.entryAdded" and e["params"]["entry"].get("level") == "error")]
     check("no script error and no failed request in the console", not errors)
     for e in errors[:3]:
@@ -222,11 +223,6 @@ try:
     print(f"\n{len(ok) - len(bad)} of {len(ok)} checks passed" + ("" if not bad else "; FAILED: " + "; ".join(bad)))
     print("over a second: " + (", ".join(f"{l} ({ms} ms)" for l, ms in slow) or "nothing"))
 finally:
-    proc.terminate()
-    try:
-        proc.wait(5)
-    except Exception:
-        proc.kill()
-    subprocess.run(["rm", "-rf", profile])
+    pass   # the browser and its profile are removed when this ends, however it ends (cdp.py)
 
 sys.exit(1 if [n for n, good in ok if not good] or (TIMED and slow) else 0)

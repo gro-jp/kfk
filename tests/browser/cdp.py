@@ -1,12 +1,18 @@
 """Drive a headless Chrome over its debugging protocol with nothing but the standard library, to check kfk's web
 pages as a person would use them. Not run by itself: each check in this directory reads it in (`exec`), with
-<base url> <out dir> as its first two arguments. Chrome is $KFK_CHROME, or looked for in the usual places."""
-import base64, json, os, socket, struct, subprocess, sys, tempfile, time, urllib.request
+<base url> <out dir> as its first two arguments. Chrome is $KFK_CHROME, or looked for in the usual places.
+
+The checks change the data home they are pointed at (they rename, pause and resume tickets through its database
+and its binary). So they run only on a throwaway one that tests/browser.sh made: KFK_HOME must lie under
+KFK_BROWSER_TMP. Never against a data home that is in use."""
+import atexit, base64, json, os, shutil, socket, struct, subprocess, sys, tempfile, time, urllib.request
 
 BASE, OUT = sys.argv[1], sys.argv[2]
+_home, _tmp = os.path.realpath(os.environ.get("KFK_HOME") or "/nowhere"), os.environ.get("KFK_BROWSER_TMP")
+if not _tmp or not _home.startswith(os.path.realpath(_tmp) + os.sep):
+    raise SystemExit("the browser checks run through tests/browser.sh, on a throwaway data home of its making (KFK_HOME under KFK_BROWSER_TMP)")
 os.makedirs(OUT, exist_ok=True)
-CHROME = os.environ.get("KFK_CHROME") or next((c for c in ("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/Applications/Chromium.app/Contents/MacOS/Chromium",
-                                                         "/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser") if os.path.exists(c)), None)
+CHROME = os.environ.get("KFK_CHROME") or next((c for c in ("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/Applications/Chromium.app/Contents/MacOS/Chromium") if os.path.exists(c)), None)
 if not CHROME:
     raise SystemExit("no Chrome found: set KFK_CHROME to its binary")
 # checks that depend on how fast this machine is (how long a rebuild takes) are made only when asked for
@@ -21,6 +27,16 @@ PORT = int(os.environ.get("KFK_CDP_PORT") or _free_port())
 profile = tempfile.mkdtemp(prefix="kfk-chrome-")
 proc = subprocess.Popen([CHROME, "--headless=new", f"--remote-debugging-port={PORT}", f"--user-data-dir={profile}", "--no-first-run", "--no-default-browser-check", "--disable-gpu",
                          "--window-size=1500,1000", "--force-prefers-color-scheme=dark", "about:blank"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+@atexit.register
+def _leave_nothing():
+    """however the check ends (also before it began: Chrome that did not start), no browser and no profile stay"""
+    proc.terminate()
+    try:
+        proc.wait(5)
+    except Exception:
+        proc.kill()
+    shutil.rmtree(profile, ignore_errors=True)
 
 def targets():
     for _ in range(100):
@@ -91,13 +107,22 @@ def js(expr):
         raise SystemExit(f"js failed: {expr[:80]} -> {r['exceptionDetails'].get('exception', {}).get('description', r['exceptionDetails'])}")
     return r["result"].get("value")
 
+# The parts of a page refresh themselves every few seconds, when `kfkQuiet()` says they may. A check that needs the
+# page to hold still for a moment (between the press and the release of a click, while the Tab key walks through
+# it) says so with `still(True)`; the page's own rule is asked as before once it is let go.
+HOLD = "if (window.kfkQuiet && !window.__quiet) { window.__quiet = window.kfkQuiet; window.kfkQuiet = () => !window.__still && window.__quiet(); }"
+
+def still(on):
+    js(HOLD + f" window.__still = {json.dumps(bool(on))}; 1")
+
 def goto(path):
     call("Page.navigate", url=BASE + path)
-    for _ in range(100):
+    for _ in range(300):
         if js("document.readyState") == "complete" and js("typeof htmx") == "object":
+            js(HOLD + " 1")
             return
         time.sleep(0.1)
-    raise SystemExit("page did not load: " + path)
+    fail("page did not load: " + path)
 
 def shot(name):
     data = call("Page.captureScreenshot", format="png")["data"]
@@ -118,8 +143,12 @@ def click(selector):
         time.sleep(0.1)
     else:
         fail("something else stays in front of " + selector)
+    # nothing is replaced between the press and the release: a link that was swapped in between gets no click
+    still(True)
+    box = js(aim) or box
     for kind in ("mousePressed", "mouseReleased"):
         call("Input.dispatchMouseEvent", type=kind, x=box[0], y=box[1], button="left", clickCount=1)
+    still(False)
 
 def fail(what):
     """say what the page looked like, keep a picture of it, and stop"""

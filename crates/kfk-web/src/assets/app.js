@@ -55,7 +55,9 @@
     if (e.key === 'Escape' && !drawer.hidden) close();
   });
 
-  var focused = null, inDrawer = false, last = {}, place = null;
+  var focused = null, spot = -1, inDrawer = false, last = {}, place = null;
+  // what the keyboard can be on, in the order of the page
+  function stops(part) { return [].slice.call(part.querySelectorAll('a[href], button, summary, input, select, textarea')); }
   document.body.addEventListener('htmx:beforeSwap', function (e) {
     var into = e.detail.target, status = e.detail.xhr.status, cfg = e.detail.requestConfig || {};
     var polled = into.id && (into.getAttribute('hx-trigger') || '').indexOf('every') >= 0;
@@ -76,8 +78,11 @@
       delete last[into.id]; // whatever is shown there after this (a refusal, say), the next refresh is to replace it
     }
     // where the keyboard is, if it is inside what is about to be replaced
-    var on = document.activeElement;
-    focused = on && on.id && into.contains(on) ? on.id : null;
+    // by its name where it has one; else by its place among what can be operated there (a link in a table that is
+    // rebuilt every few seconds has no name of its own)
+    var on = document.activeElement, inside = on && into.contains(on);
+    focused = inside && on.id ? on.id : null;
+    spot = inside && !on.id ? stops(into).indexOf(on) : -1;
     inDrawer = into === body && body.contains(on);
     var wrap = into.id === 'grid-part' && into.querySelector('.gridwrap');
     place = wrap ? { left: wrap.scrollLeft, top: wrap.scrollTop, rows: wrap.querySelectorAll('tbody tr').length } : null;
@@ -102,17 +107,18 @@
       // the drawer is named after the ticket in it, and a ticket that was asked for gives it the focus: a screen
       // reader says what opened, and the next Tab is inside it. Not when the drawer only refreshed itself.
       drawer.setAttribute('aria-label', 'Ticket detail' + (item && item.getAttribute('data-label') ? ': ' + item.getAttribute('data-label') + (title ? ' ' + title.textContent : '') : ''));
-      if (opening) { opening = false; focused = null; inDrawer = false; drawer.focus({ preventScroll: true }); }
+      if (opening) { opening = false; focused = null; spot = -1; inDrawer = false; drawer.focus({ preventScroll: true }); }
     } else {
       settle(into);
     }
     if (into.id === 'grid-part') grid(into, e.detail.xhr);
     // put the keyboard back where it was: only now, since a row inside a ticket that had not been opened again yet
     // could not take the focus. Something in the drawer that has no name to be found by again: the drawer itself.
-    var back = focused && document.getElementById(focused);
+    var back = (focused && document.getElementById(focused)) || (spot >= 0 && stops(into)[spot]) || null;
     if (back && document.activeElement !== back) back.focus({ preventScroll: true });
     else if (!back && inDrawer && !drawer.contains(document.activeElement)) drawer.focus({ preventScroll: true });
     focused = null;
+    spot = -1;
     inDrawer = false;
   });
   // a request that failed: a ticket that was asked for is no longer on its way, and a fetch for the tree can be

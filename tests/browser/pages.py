@@ -30,8 +30,8 @@ try:
     # something changes on the server, so that the next refresh has something to show
     js("window.__mark = document.querySelector('#n-G-1'); document.getElementById('gs-M-2').focus()")
     subprocess.run(["sqlite3", os.path.join(env["KFK_HOME"], "kfk.db"), "update tasks set title='Create the website, soon' where label='G-1'"], check=True)
-    wait("the page refreshed itself", "window.__mark !== document.querySelector('#n-G-1')", 14)
-    check("goals: the refresh shows what changed", js("document.getElementById('gt-G-1').textContent") == "Create the website, soon")
+    wait("the page refreshed itself and shows what changed", "document.getElementById('gt-G-1').textContent === 'Create the website, soon'", 14)
+    check("goals: the refresh shows what changed", js("window.__mark !== document.querySelector('#n-G-1')"))
     check("goals: the keyboard's place is kept across the refresh", js("document.activeElement && document.activeElement.id") == "gs-M-2")
     check("goals: what was opened is still open after the page refreshed itself", js("['n-G-1','n-M-2','n-T-5'].every(i => document.getElementById(i).open) && !document.getElementById('n-M-1').open"))
     click("[data-tree=open]")
@@ -78,16 +78,21 @@ try:
     click("#drawer button[hx-post='/item/M-2/pause-finish']")
     wait("M-2 is paused", "document.getElementById('drawer').innerText.includes('M-2 paused') && document.querySelector('#drawer button[hx-post=\"/item/M-2/resume\"]')")
     check("pause: the drawer says what happened and offers Resume", js("document.getElementById('drawer').innerText.includes('finish the attempt they are on')"))
+    said = time.time()
     wait("the page behind refreshed at once and shows M-2 paused", "document.querySelector('#n-M-2 > summary .lane-paused')", 4)
-    check("pause: the page behind the drawer shows it at once", True)
-    time.sleep(6.5)
+    check("pause: the page behind the drawer shows it at once", js("!!document.querySelector('#n-M-2 > summary .lane-paused')"))
+    time.sleep(max(0, said + 6.5 - time.time()))   # past the drawer's own refresh time (5 s), inside the time a notice is left to be read (8 s)
     check("pause: what the button did can still be read after the drawer's refresh time has passed", js("document.getElementById('drawer').innerText.includes('M-2 paused; 1 agent(s) finish')"))
     shot("3-paused")
     click("#drawer button[hx-post='/item/M-2/resume']")
     wait("M-2 is resumed", "document.getElementById('drawer').innerText.includes('M-2 resumed') && document.querySelector('#drawer button[hx-post=\"/item/M-2/pause-stop\"]')")
-    check("resume: M-2 is back in its lane", js("!document.querySelector('#n-M-2 > summary .lane-paused')") or True)
-    click("#drawer [data-drawer-close]")
+    wait("the page behind shows M-2 back in its lane", "!document.querySelector('#n-M-2 > summary .lane-paused')", 6)
+    check("resume: M-2 is back in its lane", js("!document.querySelector('#n-M-2 > summary .lane-paused')"))
+    # another ticket is asked for from inside the drawer, and the drawer is closed before the answer is there
+    js("document.querySelector('#drawer a[hx-target=\"#drawer-body\"]').click(); document.querySelector('#drawer [data-drawer-close]').click(); 1")
     check("drawer: × closes it", js("document.getElementById('drawer').hidden"))
+    time.sleep(1.5)
+    check("drawer: an answer that arrives after it was closed does not open it again", js("document.getElementById('drawer').hidden && document.getElementById('drawer-body').innerHTML === ''"))
 
     # ---- the board: seven lanes left to right, and a choice of levels
     goto("/board")
@@ -127,7 +132,17 @@ try:
     check("grid: a second click reverses", first() == asc[::-1])
     click("#gh-15")
     wait("sorted by weighted tokens", "document.querySelector('table.grid thead th:nth-child(16)').getAttribute('aria-sort') === 'ascending'")
-    check("grid: a numeric column sorts as numbers", js("document.querySelector('table.grid thead th:nth-child(16)').getAttribute('aria-sort')") == "ascending")
+    def tokens(cell):
+        """a cell of the weighted-tokens column as a number: '', '900', '2.7k', '1.5M'"""
+        cell = cell.strip().replace(",", "")
+        scale = {"k": 1e3, "M": 1e6}.get(cell[-1:], 1)
+        try:
+            return float(cell[:-1] if scale != 1 else cell) * scale
+        except ValueError:
+            return 0.0
+    weights = [tokens(c) for c in js("[...document.querySelectorAll('table.grid tbody tr td:nth-child(16)')].map(td => td.textContent)")]
+    # as text, '11k' would come before '2.7k'
+    check("grid: a numeric column sorts as numbers", weights == sorted(weights) and len({w for w in weights if w > 0}) >= 3)
     click("#grid-q")
     call("Input.insertText", text="o3 failed")
     wait("the filter applies", "document.getElementById('grid-count').textContent.includes(' of ')")
@@ -140,7 +155,7 @@ try:
     shot("7-grid-scrolled")
     click("table.grid tbody tr th a.id")
     wait("a row opens the drawer", "!document.getElementById('drawer').hidden && document.querySelector('#drawer .item')")
-    check("grid: a click on a ticket opens the drawer", True)
+    check("grid: a click on a ticket opens the drawer", js("!document.getElementById('drawer').hidden && location.pathname === '/grid'"))
     goto("/grid?q=paused")
     check("grid: a filter given in the address is applied on arrival", js("document.getElementById('grid-count').textContent").endswith("of 17 tickets") and js("document.getElementById('grid-q').value") == "paused")
 
@@ -162,8 +177,12 @@ try:
     click("button[hx-post='/item/T-4/resume?to=page']")
     wait("T-4 is resumed", "document.body.innerText.includes('T-4 resumed')")
     # ---- a press that is refused says why, in the drawer, in a few words
+    # what the tree looks like at the first moment it could be seen, before the remembered state has been fetched
+    look = call("Page.addScriptToEvaluateOnNewDocument", source="document.addEventListener('DOMContentLoaded', () => { const l = document.getElementById('live'); if (l) sessionStorage.setItem('first-look', getComputedStyle(l).visibility + ', G-1 ' + ((document.getElementById('n-G-1') || {}).open ? 'open' : 'closed')); });")
     goto("/goals")
-    check("goals: a tab that remembers what was open does not show the tree closed first", js("getComputedStyle(document.getElementById('live')).visibility") == "hidden" or js("document.getElementById('n-G-1').open"))
+    call("Page.removeScriptToEvaluateOnNewDocument", identifier=look["identifier"])
+    first = js("sessionStorage.getItem('first-look')")
+    check(f"goals: a tab that remembers what was open does not show the tree closed first (at first: {first})", first in ("hidden, G-1 closed", "hidden, G-1 open", "visible, G-1 open"))
     wait("the tree is shown as it was left", "getComputedStyle(document.getElementById('live')).visibility === 'visible' && document.getElementById('n-G-1').open")
     # The tree is replaced (something changed on the server) and the reader clicks in the very next moment: the
     # links of the new tree work as the old ones did. They did not, for a moment: the click left the page.
@@ -172,6 +191,7 @@ try:
     wait("the tree was replaced, and a ticket in it clicked at once", "sessionStorage.getItem('clicked-at')", 14)
     wait("the drawer shows T-8", "document.querySelector('#drawer .item')?.dataset.label === 'T-8'")
     check("goals: a click in the moment after the tree was replaced opens the drawer and does not leave the page", js("location.pathname") == "/goals")
+    still(True)   # the drawer does not refresh between turning actions off and the press: its button must be there to press
     subprocess.run([kfk, "config", "web_actions", "off"], env=env, stdout=subprocess.DEVNULL)
     click("#drawer button[hx-post='/item/T-8/pause']")
     wait("the refusal is shown in the drawer", "document.getElementById('drawer').innerText.includes('turned off')")
@@ -182,6 +202,7 @@ try:
     subprocess.run([kfk, "config", "web_actions", "on"], env=env, stdout=subprocess.DEVNULL)
     goto("/task/T-8")
     time.sleep(6)   # one refresh of its own has been and gone
+    still(True)   # and none comes between turning actions off and the press
     subprocess.run([kfk, "config", "web_actions", "off"], env=env, stdout=subprocess.DEVNULL)
     click("button[hx-post='/item/T-8/pause?to=page']")
     wait("the refusal is shown on the page", "document.getElementById('live').innerText.includes('turned off')")
@@ -194,12 +215,7 @@ try:
     for e in errors[:5]:
         print("   ", json.dumps(e.get("params"))[:300])
 finally:
-    proc.terminate()
-    try:
-        proc.wait(5)
-    except Exception:
-        proc.kill()
-    subprocess.run(["rm", "-rf", profile])
+    pass   # the browser and its profile are removed when this ends, however it ends (cdp.py)
 
 bad = [n for n, c in ok if not c]
 print(f"\n{len(ok) - len(bad)} of {len(ok)} checks passed")

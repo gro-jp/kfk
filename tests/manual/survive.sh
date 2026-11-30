@@ -8,7 +8,9 @@
 # Costs one short real session (a few thousand tokens) with `claude`.
 set -u
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
-K=${1:?the kfk binary to try}; HOW=${2:?shell or claude}; X=/tmp/kfk-x-$HOW; rm -rf $X; mkdir -p $X/repo
+K=${1:?the kfk binary to try}; HOW=${2:?shell or claude}
+case $HOW in shell|claude) ;; *) echo "survive.sh: shell or claude, not '$HOW'" >&2; exit 2 ;; esac
+X=/tmp/kfk-x-$HOW; rm -rf "$X"; mkdir -p "$X/repo"
 E="KFK_HOME=$X/h KFK_TOKEN_FILE=$X/tok.json KFK_CLAUDE=$ROOT/tests/fake-claude KFK_TMUX_SOCKET=kfk-x-inner"
 echo '{}' > $X/tok.json
 (cd $X/repo && git init -q && git -c user.email=x@example.invalid -c user.name=x commit -q --allow-empty -m init)
@@ -34,4 +36,6 @@ echo "started through a $HOW: kfk exec $C <- exec loop $L <- runner $R <- agent 
 ps -o pid=,ppid=,pgid=,sess=,command= -p $C,$L,$R,$A | cut -c1-110
 tmux -L kfk-x kill-session -t w; sleep 4
 for p in "kfk exec:$C" "exec loop:$L" "runner:$R" "agent:$A"; do printf "  %-10s %s\n" "${p%%:*}" "$(kill -0 ${p##*:} 2>/dev/null && echo survived || echo GONE)"; done
-kill $C $L $R 2>/dev/null; kill -- -$A 2>/dev/null; tmux -L kfk-x kill-server 2>/dev/null; rm -rf $X
+# end what this started: never process 1, which is what the loop's parent reads as once the loop itself is gone
+for p in $C $L $R; do [ "${p:-1}" -gt 1 ] && kill "$p" 2>/dev/null; done
+[ "${A:-1}" -gt 1 ] && kill -- "-$A" 2>/dev/null; tmux -L kfk-x kill-server 2>/dev/null; rm -rf "$X"

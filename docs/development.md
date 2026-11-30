@@ -59,9 +59,11 @@ real account.
    headless Chrome over its debugging protocol, with Python's standard library and nothing else, each against the
    built binary on a throwaway data home and a spare port:
 
-   - `a11y`: every page's accessibility tree (a name for everything that can be operated), headings, tables,
-     duplicate ids, text contrast in the light and the dark scheme, and the keyboard through the tree and the
-     drawer. It checks its own contrast check first.
+   - `a11y`: for each page the demo data shows (overview, goals, board, grid, agents, nodes, accounts, history, a
+     ticket's page, the not-found page; not the pages of one attempt, one node or one session): the accessibility
+     tree (a name for everything that can be operated), headings, tables, duplicate ids, text contrast in the
+     light and the dark scheme; the keyboard through the page, the tree and the drawer; and that a part which
+     refreshes itself leaves the keyboard where it was. It checks its own contrast check first.
    - `pages`: the goals tree, the drawer, pause and resume, the board, the grid and a ticket's page, on a small
      data home with tickets at every level and in every lane.
    - `scale`: the tree and the grid with 5,000 tickets.
@@ -71,13 +73,16 @@ real account.
    tests/browser.sh pages                       # one of them
    KFK_CHROME=/path/to/chrome tests/browser.sh  # where Chrome is, if not in the usual place
    KFK_BROWSER_TIMED=1 tests/browser.sh scale   # also fail on what takes too long (use a release build)
-   KEEP=1 tests/browser.sh                      # keep the scratch directory, with a screenshot of each step
+   KEEP=1 tests/browser.sh                      # keep the scratch directory: each pass's output, screenshots
    ```
 
    Without Chrome the checks are skipped and say so; CI sets `KFK_BROWSER_REQUIRED=1`, which makes that a
-   failure. The times `scale` measures are printed, and fail the run only when asked: they say as much about the
-   machine as about kfk. Chrome is the one browser that is checked. When you change `app.js` or the markup it
-   works on, add a check here.
+   failure, and keeps what a failed run left as an artifact of the workflow run. The times `scale` measures are
+   printed, and fail the run only when asked: they say as much about the machine as about kfk. Chrome is the one
+   browser that is checked. The checks change the data home they run on, so they refuse any but the throwaway
+   one the script makes: a data home that is in use (a fleet's `KFK_HOME` in the shell you start it from) is
+   never read or touched. The page script is compiled into the binary: the script refuses a `target/debug/kfk`
+   that is older than the sources. When you change `app.js` or the markup it works on, add a check here.
 
 4. **Checks with real Claude** ([`tests/manual/`](../tests/manual/README.md)). Not automated: they start real
    sessions and spend tokens. `survive.sh` proves that work outlives the Claude Code session that started it,

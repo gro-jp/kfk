@@ -49,7 +49,15 @@ jobs:
         # the page script runs only in a browser; without Chrome this must fail, not skip
         run: |
           cargo build --locked --bin kfk
-          KFK_BROWSER_REQUIRED=1 tests/browser.sh
+          KFK_BROWSER_REQUIRED=1 KEEP=1 KFK_E2E_TMP="$RUNNER_TEMP" tests/browser.sh
+      - name: What the browser checks left (their output, and a screenshot of the page where one failed)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-checks
+          path: ${{ runner.temp }}/kfk-browser.*/
+          if-no-files-found: ignore
+          retention-days: 7
 
   release:
     name: stamp the next version, tag, publish

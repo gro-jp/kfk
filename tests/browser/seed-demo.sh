@@ -1,15 +1,17 @@
 #!/bin/bash
 # Fill a throwaway data home with tickets at every level and in every lane, two of them with an agent "at work",
-# and serve it.   seed-demo.sh <web address>     (needs KFK_BIN, KFK_HOME and the rest of what browser.sh exports)
+# and serve it.   seed-demo.sh <web address>     (run by tests/browser.sh, which exports what this needs)
+# It empties the data home first, so it takes none but one under the directory browser.sh made for this run.
 # The runner of the two running tasks is $KFK_DEMO_RUNNER (a process that lives as long as the checks do).
-set -u
+set -euo pipefail
 K=${KFK_BIN:?}; H=${KFK_HOME:?}; ADDR=${1:?the address to serve on}
-rm -rf $H; mkdir -p $H/repo
-echo '{}' > $KFK_TOKEN_FILE
-(cd $H/repo && git init -q && git -c user.email=t@t -c user.name=t commit -q --allow-empty -m init)
-$K config project_dir $H/repo >/dev/null; $K config web_addr $ADDR >/dev/null
-q() { sqlite3 $H/kfk.db "$1"; }
-add() { $K task add "$@" --repo $H/repo >/dev/null; }
+case "$H" in "${KFK_BROWSER_TMP:?}"/?*) ;; *) echo "seed-demo.sh: $H is not under $KFK_BROWSER_TMP: this script empties the data home it is given" >&2; exit 2 ;; esac
+rm -rf "$H"; mkdir -p "$H/repo"
+echo '{}' > "$KFK_TOKEN_FILE"
+(cd "$H/repo" && git init -q && git -c user.email=t@t -c user.name=t commit -q --allow-empty -m init)
+"$K" config project_dir "$H/repo" >/dev/null; "$K" config web_addr "$ADDR" >/dev/null
+q() { sqlite3 "$H/kfk.db" "$1"; }
+add() { "$K" task add "$@" --repo "$H/repo" >/dev/null; }
 add "Create the website" --kind goal --spec "A public site for the product, with sign-up."
 add "Release to production" --kind goal --spec "The first production release."
 add "Landing page live" --parent G-1 --owner o1 --spec "Hero, pricing, footer." --dod "The page is served at /" --check 'test -f index.html'
@@ -29,14 +31,14 @@ add "Terraform for Cloud Run" --parent M-3 --class hard --spec "IaC" --dod "plan
 add "A task on its own" --spec "No milestone above it" --dod "done" --check 'true'
 add "Old stream without a goal" --kind milestone --owner o1 --spec s --dod d --check true
 q "update tasks set status='done', result='branch kfk/T1, check passed on attempt 1 (haiku/low, slot login)' where label='T-1'"
-$K task fail T-6 --result "check still failing after 3 attempts" >/dev/null
-$K task block T-4 --result "needs owner: which test account may the login test use?" >/dev/null
-$K task cancel T-3 --result "not needed" >/dev/null
-sleep 900 > /dev/null 2>&1 < /dev/null & echo $! > $H/agent.pid   # stands in for an agent; browser.sh ends it
+"$K" task fail T-6 --result "check still failing after 3 attempts" >/dev/null
+"$K" task block T-4 --result "needs owner: which test account may the login test use?" >/dev/null
+"$K" task cancel T-3 --result "not needed" >/dev/null
+sleep 900 > /dev/null 2>&1 < /dev/null & echo $! > "$H/agent.pid"   # stands in for an agent; browser.sh ends it
 q "update tasks set status='running', runner=${KFK_DEMO_RUNNER:-$$}, attempts=1 where label in ('T-2','T-5.1')"
 q "insert into runs(task,attempt,slot,model,effort,pid,status,started,dir,wd) select id,1,-1,'sonnet','medium',null,'running',strftime('%s','now')-250,'','' from tasks where label='T-2'"
-q "insert into runs(task,attempt,slot,model,effort,pid,status,started,dir,wd,in_tok,out_tok) select id,1,-1,'haiku','low',$(cat $H/agent.pid),'running',strftime('%s','now')-40,'','',1200,300 from tasks where label='T-5.1'"
+q "insert into runs(task,attempt,slot,model,effort,pid,status,started,dir,wd,in_tok,out_tok) select id,1,-1,'haiku','low',$(cat "$H/agent.pid"),'running',strftime('%s','now')-40,'','',1200,300 from tasks where label='T-5.1'"
 q "insert into runs(task,attempt,slot,model,effort,status,started,ended,check_rc,note,in_tok,cw_tok,cr_tok,out_tok,turns) select id,1,-1,'haiku','low','pass',strftime('%s','now')-3600,strftime('%s','now')-3500,0,'check passed',900,4000,22000,700,6 from tasks where label='T-1'"
 q "insert into runs(task,attempt,slot,model,effort,status,started,ended,check_rc,note,in_tok,out_tok,turns) select id,n,-1,'opus','high','fail',strftime('%s','now')-2000+n*300,strftime('%s','now')-1900+n*300,1,'check exit 1',5000,1500,9 from tasks, (select 1 n union select 2 union select 3) where label='T-6'"
-$K task pause M-4 >/dev/null
-$K web start | tail -1
+"$K" task pause M-4 >/dev/null
+"$K" web start | tail -1

@@ -14,15 +14,21 @@ q() { sqlite3 "$DB" "$1"; }
 agent_of() { q "select pid from runs where status='running' and pid is not null and task=(select id from tasks where label='$1')"; }
 wait_agent() { for i in $(seq 240); do [ -n "$(agent_of $1)" ] && return 0; sleep 0.5; done; return 1; }
 wait_status() { for i in $(seq ${3:-360}); do [ "$(q "select status from tasks where label='$1'")" = "$2" ] && return 0; sleep 0.5; done; return 1; }
-cleanup() { $K web stop >/dev/null 2>&1; }
+# also when it is interrupted: the web view, the exec loop and its runners, and the agents they started
+cleanup() {
+  $K web stop >/dev/null 2>&1
+  for p in $(sqlite3 "$DB" "select pid from runs where status='running' and pid is not null" 2>/dev/null); do kill -- "-$p" 2>/dev/null; done
+  for p in $(sqlite3 "$DB" "select runner from tasks where status='running' and runner is not null" 2>/dev/null); do l=$(ps -o ppid= -p "$p" 2>/dev/null | tr -d ' '); [ "${l:-1}" -gt 1 ] && kill "$l" 2>/dev/null; kill "$p" 2>/dev/null; done
+  [ -n "${EXEC:-}" ] && kill "$EXEC" 2>/dev/null
+}
 trap cleanup EXIT
 
 (cd $P/repo && git init -q && git -c user.email=pilot@example.invalid -c user.name=pilot commit -q --allow-empty -m init)
 echo "binary: $($K --version) | claude: $(claude --version 2>/dev/null | head -1) | data home: $KFK_HOME"
 $K config project_dir $P/repo >/dev/null; $K config web_addr 127.0.0.1:7993 >/dev/null; $K config max_agents 4 >/dev/null
 add() { $K task add "$@" --repo $P/repo; }
-[ "$(add "Pilot: small files, with real Claude" --kind goal --spec "A goal for the pilot.")" = G-1 ] || echo "FAIL the goal"
-[ "$(add "The files exist" --parent G-1 --spec "Four small files." --dod "each task's check passes" --check true)" = M-1 ] || echo "FAIL the milestone"
+ok "a goal" '[ "$(add "Pilot: small files, with real Claude" --kind goal --spec "A goal for the pilot.")" = G-1 ]'
+ok "a milestone under it" '[ "$(add "The files exist" --parent G-1 --spec "Four small files." --dod "each task'"'"'s check passes" --check true)" = M-1 ]'
 add "hello" --parent M-1 --class mech --spec "Create a file named hello.txt in the current directory whose only content is the word: hello" --dod "hello.txt holds the word hello" --check 'grep -qx hello hello.txt' --tests "The file has exactly one line" --eval "Nothing else is created" >/dev/null
 add "count" --parent M-1 --class mech --spec "Create a file named count.txt in the current directory with the numbers 1 to 5, one per line." --dod "count.txt holds 1 to 5" --check '[ "$(tr -d " \n" < count.txt)" = 12345 ]' >/dev/null
 add "slow, to be paused with --finish" --parent M-1 --class mech --spec "First run the shell command: sleep 40. When it has finished, create a file named slow.txt in the current directory whose only content is the word: ok" --dod "slow.txt holds ok" --check 'grep -qx ok slow.txt' >/dev/null
@@ -37,7 +43,7 @@ ok "a task is running under a live runner" '[ -n "$(q "select runner from tasks 
 ok "pause with a real agent at work asks how and changes nothing" '! $K task pause T-3 2>$P/pause.err && grep -q "1 agent(s) at work" $P/pause.err && [ "$(q "select status||paused from tasks where label=\"T-3\"")" = running0 ] && kill -0 $A3'
 ok "pause --finish lets the real agent go on" '$K task pause T-3 --finish | grep -q "finish the attempt" && kill -0 $A3'
 ok "pause --stop ends the real agent and does not count the attempt" '$K task pause T-4 --stop > $P/stop.out; for i in $(seq 50); do kill -0 $A4 2>/dev/null || break; sleep 0.2; done; grep -q "1 agent(s) stopped" $P/stop.out && ! kill -0 $A4 2>/dev/null && [ "$(q "select status||attempts||paused from tasks where label=\"T-4\"")" = todo01 ] && [ "$(q "select status from runs where task=(select id from tasks where label=\"T-4\") order by id desc limit 1")" = paused ]'
-ok "nothing of the stopped agent is left running" '! pgrep -g $A4 >/dev/null 2>&1'
+ok "nothing of the stopped agent is left running" '[ -n "$A4" ] && ! pgrep -g $A4 >/dev/null 2>&1'
 ok "the quick tasks pass their checks" 'wait_status T-1 done && wait_status T-2 done'
 ok "the paused task's attempt finishes and its check passes" 'wait_status T-3 done 400 && [ "$(q "select paused from tasks where label=\"T-3\"")" = 1 ]'
 ok "exec waits for the task that was stopped" 'kill -0 $EXEC && [ "$(q "select status from tasks where label=\"T-4\"")" = todo ]'
@@ -63,4 +69,4 @@ $K task cancel T-5 >/dev/null
 echo "--- attempts"
 q "select 'run '||r.id||' '||t.label||' '||r.status||' '||r.model||'/'||r.effort||' '||cast(r.ended-r.started as int)||'s in='||r.in_tok||' cw='||r.cw_tok||' cr='||r.cr_tok||' out='||r.out_tok||' turns='||r.turns||' cost='||printf('%.4f', r.cost) from runs r join tasks t on t.id=r.task order by r.id"
 echo "--- exec summary"; cat $P/exec.out
-[ $fails = 0 ] && echo "PILOT PASSED" || echo "$fails FAILED"
+[ $fails = 0 ] && echo "PILOT PASSED" || { echo "$fails FAILED"; exit 1; }

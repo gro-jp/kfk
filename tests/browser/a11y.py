@@ -117,6 +117,7 @@ def key(name, code, vk, shift=False):
 
 def keyboard(page, limit=45):
     """Tab through the page: every stop is visible, shows where the focus is, and comes in the order of the page."""
+    still(True)   # the page does not refresh itself under the walk: that is looked at by itself, below
     total = js(FOCUSABLE + ".length")
     js("document.activeElement && document.activeElement.blur(); window.scrollTo(0, 0); 1")
     stops, bare = [], []
@@ -142,6 +143,7 @@ def keyboard(page, limit=45):
         missed = [i for i in range(min(total, limit)) if i not in stops]
         flag(page, f"Tab skipped {len(missed)} of the first {min(total, limit)} things that can be operated, first at index {missed[0]}: " + str(js(FOCUSABLE + f"[{missed[0]}].outerHTML.slice(0, 120)")))
     print(f"  keyboard: {len(stops)} stops of {total} things that can be operated")
+    still(False)
 
 def look(path, name, scheme):
     call("Emulation.setEmulatedMedia", features=[{"name": "prefers-color-scheme", "value": scheme}])
@@ -163,8 +165,8 @@ try:
     for path, name in PAGES:
         print(f"== {name} {path}")
         call("Emulation.setEmulatedMedia", features=[{"name": "prefers-color-scheme", "value": "light"}])
-        call("Page.navigate", url=BASE + path)
-        time.sleep(1.2)
+        goto(path)
+        time.sleep(0.4)
         roles = ax(name)
         for finding in js(STRUCTURE):
             flag(name, finding)
@@ -230,6 +232,16 @@ try:
     print("  after Enter on a goal:", state)
     if not (state["open"] and state["focus"] and state["kids"] > 0):
         flag("tree", f"Enter on a goal did not open it with the focus kept: {state}")
+    # a part that refreshes itself while the keyboard is in it, on something that has no name to be found by again:
+    # the focus stays where it was in the part, and is not thrown back to the top of the page
+    print("== a part that refreshes itself under the keyboard")
+    goto("/agents")
+    js("(() => { const part = document.querySelector('[hx-get^=\"/part/\"]'), links = [...part.querySelectorAll('a[href]')]; window.__part = part; window.__at = links.length - 1; window.__was = part.firstElementChild; links[window.__at].focus(); })(); 1")
+    wait("the part of the agents page refreshes itself", "window.__part.firstElementChild !== window.__was", 14)
+    kept = js("(() => { const links = [...window.__part.querySelectorAll('a[href]')]; return {inside: window.__part.contains(document.activeElement), same: links.indexOf(document.activeElement) === window.__at, on: document.activeElement.tagName}; })()")
+    print("  after its refresh:", kept)
+    if not (kept["inside"] and kept["same"]):
+        flag("agents", f"the page refreshed itself and took the keyboard's place away: {kept}")
     errors = [e for e in events if e.get("method") == "Runtime.exceptionThrown"]
     if errors:
         flag("script", f"{len(errors)} script error(s): " + json.dumps(errors[0].get("params"))[:300])
@@ -240,11 +252,6 @@ try:
     for what, pages in sorted(by.items()):
         print(f"- {what}  [{', '.join(sorted(set(pages)))}]")
 finally:
-    proc.terminate()
-    try:
-        proc.wait(5)
-    except Exception:
-        proc.kill()
-    subprocess.run(["rm", "-rf", profile])
+    pass   # the browser and its profile are removed when this ends, however it ends (cdp.py)
 
 sys.exit(1 if found else 0)
