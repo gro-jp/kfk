@@ -6,6 +6,11 @@
   var drawer = document.getElementById('drawer'), body = document.getElementById('drawer-body');
   var wanted = false, opening = false, from = null;
 
+  // ---- htmx makes what it puts into the page work (its links, its buttons) a moment after it is there: twenty
+  // milliseconds by default, for transitions these pages do not have. A click in that moment followed the plain
+  // link and left the page. No wait: what is new works from the moment it is shown.
+  htmx.config.defaultSettleDelay = 0;
+
   // ---- a click with Command, Control, Shift or Option held belongs to the browser (a new tab, a new window, a
   // download): it must not reach the handler that would turn it into a request for the drawer
   document.addEventListener('click', function (e) {

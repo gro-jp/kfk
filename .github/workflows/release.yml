@@ -45,6 +45,11 @@ jobs:
       - name: What failed
         if: failure()
         run: tail -n 150 target/kfk-cov.log || true
+      - name: The web pages in Chrome
+        # the page script runs only in a browser; without Chrome this must fail, not skip
+        run: |
+          cargo build --locked --bin kfk
+          KFK_BROWSER_REQUIRED=1 tests/browser.sh
 
   release:
     name: stamp the next version, tag, publish
