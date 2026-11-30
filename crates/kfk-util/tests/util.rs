@@ -107,8 +107,9 @@ fn processes_are_found_by_what_they_carry_in_their_environment() {
     let mark = format!("kfk-test-{}-{}", std::process::id(), now() as i64);
     // A process that starts another in a session of its own, which starts a third: a program that comes with the
     // system. The first ends. The second is nobody's child now and in no group of the first, and still carries
-    // what the first was given: it is found by that. The third is not shown with its environment by the system;
-    // it is found as something the second started.
+    // what the first was given: it is found by that. The third is found as something the second started; whether
+    // it is found by the mark too depends on the system (macOS with its protection on shows nobody the environment
+    // of its own programs) and on the moment (until it has become `sleep` it is still a copy of the second).
     let script = "import os, sys, time\nif os.fork() == 0:\n    os.setsid()\n    if os.fork() == 0:\n        os.execv('/bin/sleep', ['sleep', '60'])\n    print(os.getpid(), flush=True)\n    time.sleep(60)\n";
     let mut first = std::process::Command::new("python3").args(["-c", script]).env("KFK_TEST_MARK", &mark).stdout(std::process::Stdio::piped()).spawn().unwrap();
     let mut line = String::new();
@@ -117,11 +118,12 @@ fn processes_are_found_by_what_they_carry_in_their_environment() {
     let second: i64 = line.trim().parse().unwrap();
     let began = std::time::Instant::now();
     let found: Vec<_> = carrying("KFK_TEST_MARK").into_iter().filter(|c| c.2 == mark).collect();
-    assert_eq!(found, [(second, started(second).unwrap(), mark.clone())], "found by the mark alone");
+    assert!(found.contains(&(second, started(second).unwrap(), mark.clone())), "found by the mark alone: {found:?}");
     assert!(began.elapsed() < std::time::Duration::from_secs(20), "every process on the machine was asked in {:?}", began.elapsed());
     assert!(carrying("KFK_NO_SUCH_VARIABLE_ANYWHERE").is_empty());
     let third = below(second);
     assert!(third.len() == 1 && third[0].0 != second && started(third[0].0) == Some(third[0].1), "what it started: {third:?}");
+    assert!(found.iter().all(|c| c.0 == second || c.0 == third[0].0), "and nothing else carries the mark: {found:?}");
     assert!(below(third[0].0).is_empty() && below(0).is_empty() && !below(std::process::id() as i64).iter().any(|c| c.0 == second), "nothing below the last; not ours any more");
     found.iter().map(|c| c.0).chain(third.iter().map(|c| c.0)).for_each(|p| unsafe { libc::kill(p as i32, libc::SIGKILL); });
     // the same reading, on a listing as `ps` gives it: a process id, the command line, then the environment
