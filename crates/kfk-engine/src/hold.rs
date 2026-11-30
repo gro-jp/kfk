@@ -54,7 +54,7 @@ pub enum Trace {
     /// ended and only waits to be collected by its runner.)
     Rest(Vec<i64>),
     /// Something answers under that process id, and no start was recorded to know it by (an attempt begun by a
-    /// kfk before v0.0.7, or a system that cannot say when a process started).
+    /// kfk before v0.0.8, or a system that cannot say when a process started).
     Unknown,
 }
 

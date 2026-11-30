@@ -83,7 +83,7 @@ pub fn started(pid: i64) -> Option<i64> {
 }
 
 /// The process with this id that started at `start` is still there. Where its start is not on record (it was
-/// recorded by a kfk before v0.0.7, or the system cannot say), the process id alone has to do, as it did then.
+/// recorded by a kfk before v0.0.8, or the system cannot say), the process id alone has to do, as it did then.
 pub fn alive_as(pid: i64, start: Option<i64>) -> bool {
     match start {
         Some(at) => started(pid) == Some(at),

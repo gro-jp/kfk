@@ -39,8 +39,10 @@ pub const ADDED: &[&str] = &[
     "alter table tasks add column paused integer default 0",
     "create unique index if not exists tasks_label on tasks(label) where label!=''",
     "alter table runs add column runner integer",
-    // when a process started, which with its process id names one process for good (v0.0.7)
-    "alter table tasks add column runner_start integer",
+    // When a process started, which with its process id names one process for good (v0.0.8). A task's runner is
+    // recorded as "<process id>:<start>": a kfk from before, which writes `runner` alone, cannot leave another
+    // runner's start standing beside its own process id.
+    "alter table tasks add column runner_born text",
     "alter table runs add column pid_start integer",
     "alter table runs add column runner_start integer",
 ];

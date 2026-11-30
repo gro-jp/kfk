@@ -98,7 +98,7 @@ pub struct Task {
     pub paused: bool,
     pub attempts: i64,
     pub runner: Option<i64>,
-    /// when that runner's process started; none where that could not be told, or the claim is from before v0.0.7
+    /// when that runner's process started; none where that could not be told, or the claim is from before v0.0.8
     pub runner_start: Option<i64>,
     pub result: String,
     pub created: f64,

@@ -5,6 +5,11 @@ use kfk_util::now;
 use rusqlite::params;
 use std::collections::HashMap;
 
+/// a runner as the claim records it, where the system says when its process started: "<process id>:<start>"
+fn born(runner: i64) -> Option<String> {
+    kfk_util::started(runner).map(|at| format!("{runner}:{at}"))
+}
+
 impl Store {
     fn take(&self, id: i64, runner: i64, from: &str) -> Result<bool> {
         self.tx(|| {
@@ -18,7 +23,7 @@ impl Store {
             if self.held_by(id)?.is_some() {
                 return Ok(false);
             }
-            let n = self.c.execute(&format!("update tasks set status='running', runner=?1, runner_start=?4, updated=?2, attempts=case when status='failed' then 0 else attempts end where id=?3 and status in ({from})"), params![runner, now(), id, kfk_util::started(runner)])?;
+            let n = self.c.execute(&format!("update tasks set status='running', runner=?1, runner_born=?4, updated=?2, attempts=case when status='failed' then 0 else attempts end where id=?3 and status in ({from})"), params![runner, now(), id, born(runner)])?;
             Ok(n == 1)
         })
     }
@@ -47,7 +52,7 @@ impl Store {
     /// A kfk up to v0.0.2 claims a task for nobody and lets the runner it starts write its own name. Such a
     /// runner takes the task here, if it is still there to take. True when the task is this runner's afterwards.
     pub fn take_over(&self, id: i64, runner: i64) -> Result<bool> {
-        self.c.execute("update tasks set runner=?1, runner_start=?3 where id=?2 and status='running' and runner is null", params![runner, id, kfk_util::started(runner)])?;
+        self.c.execute("update tasks set runner=?1, runner_born=?3 where id=?2 and status='running' and runner is null", params![runner, id, born(runner)])?;
         self.mine(id, runner)
     }
     /// the concurrency gate and the account choice in one transaction, for the runner the task belongs to
@@ -64,7 +69,7 @@ impl Store {
                 return Ok(Gate::Full);
             }
             let Some(slot) = self.pick_slot(model, exclude, self.cfgi("agent_max_util") as f64, &HashMap::new())? else { return Ok(Gate::NoAccount) };
-            self.c.execute("insert into runs(task,attempt,slot,model,effort,status,started,runner,runner_start) values(?1,?2,?3,?4,?5,'running',?6,?7,(select runner_start from tasks where id=?1))", params![tid, attempt, slot, model, effort, now(), runner])?;
+            self.c.execute("insert into runs(task,attempt,slot,model,effort,status,started,runner,runner_start) values(?1,?2,?3,?4,?5,'running',?6,?7,?8)", params![tid, attempt, slot, model, effort, now(), runner, self.task(tid)?.runner_start])?;
             let run = self.c.last_insert_rowid();
             self.c.execute("update tasks set attempts=?1, updated=?2 where id=?3", params![attempt, now(), tid])?;
             Ok(Gate::Started { run, slot })
@@ -82,7 +87,7 @@ impl Store {
     /// The runner's last word on a task: written only while the task is still that runner's. A verdict that comes
     /// late (the task was requeued, given to another runner, paused, dropped) changes nothing and is put on record.
     pub fn finish(&self, tid: i64, runner: i64, status: &str, result: &str) -> Result<bool> {
-        let n = self.c.execute("update tasks set status=?1, result=?2, runner=null, runner_start=null, updated=?3 where id=?4 and status='running' and runner=?5", params![status, result, now(), tid, runner])?;
+        let n = self.c.execute("update tasks set status=?1, result=?2, runner=null, runner_born=null, updated=?3 where id=?4 and status='running' and runner=?5", params![status, result, now(), tid, runner])?;
         self.event(Some(tid), if n == 1 { status } else { "late-verdict" }, &if n == 1 { result.to_string() } else { format!("{status} from runner {runner}, whose task this no longer is: {result}") });
         Ok(n == 1)
     }
@@ -122,7 +127,7 @@ impl Store {
                     self.run_end(r.id, "lost", None, "its runner died")?;
                     lost = 1;
                 }
-                self.c.execute("update tasks set status='todo', runner=null, runner_start=null, attempts=max(0,attempts-?1), updated=?2 where id=?3", params![lost, now(), seen.id])?;
+                self.c.execute("update tasks set status='todo', runner=null, runner_born=null, attempts=max(0,attempts-?1), updated=?2 where id=?3", params![lost, now(), seen.id])?;
                 self.event(Some(seen.id), "requeued", if seen.runner.is_some() { "runner died" } else { "no runner took it" });
                 Ok(1)
             };

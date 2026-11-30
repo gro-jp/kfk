@@ -239,7 +239,7 @@ fn processes_are_asked_together_and_only_made_to_stop_when_their_runner_vouches_
     let me = std::process::id() as i64;
     let began = Instant::now();
     // a's runner is unknown, b's is alive, c's is gone
-    // (no start is on record for any of them, as for an attempt begun by a kfk before v0.0.7)
+    // (no start is on record for any of them, as for an attempt begun by a kfk before v0.0.8)
     let left = |p: &Child, runner| Left { pid: p.id() as i64, start: None, runner };
     let still = stop_groups(&[left(&a, None), left(&b, Some(me)), left(&c, Some(0))], 2);
     assert!(still.contains(&(c.id() as i64)) && !still.contains(&(a.id() as i64)) && !still.contains(&(b.id() as i64)), "what still runs is said: {still:?}");

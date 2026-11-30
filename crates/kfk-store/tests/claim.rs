@@ -163,6 +163,16 @@ fn a_runner_and_its_agent_are_known_by_their_process_id_and_their_start() {
     s.c.execute("update tasks set status='running' where id=?1", [a]).unwrap();
     assert!(s.take_over(a, me).unwrap());
     assert_eq!(s.task(a).unwrap().runner_start, born);
+    // A kfk from before this version, still at work beside this one, writes the runner's process id alone. The
+    // start that stands in the row is then another runner's: it is not taken for the new one's, which would make
+    // a live runner look dead.
+    s.c.execute("update tasks set runner=4242 where id=?1", [a]).unwrap();
+    let x = s.task(a).unwrap();
+    assert_eq!((x.runner, x.runner_start), (Some(4242), None));
+    let Gate::Started { run, .. } = s.begin_run(a, 4242, 2, "opus", "high", &[]).unwrap() else { panic!() };
+    assert_eq!(s.run(run).unwrap().runner_start, None);
+    s.c.execute("update tasks set runner_born='not a record' where id=?1", [a]).unwrap();
+    assert_eq!(s.task(a).unwrap().runner_start, None);
 }
 
 /// "the check passed" and "the task is done" are one write: a runner that dies in between leaves both or neither
