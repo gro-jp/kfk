@@ -79,9 +79,10 @@ fn asks_owner(t: &Task) -> bool {
     t.status == "blocked" && t.result.to_lowercase().contains("needs owner")
 }
 
-/// Of the tickets beneath one, those that still say where it stands: not the dropped ones, nothing under a dropped
-/// one (work that was failing under a milestone that was then dropped holds nothing up any more), and nothing that
-/// was left open under a ticket closed as done: no agent will run it, as `kfk exec` does not (see `leaves`).
+/// Of the tickets beneath one, those that still say where it stands (the rule of `kfk_engine::tally`): what an
+/// agent is on, wherever it is; otherwise not the dropped ones, nothing under a dropped one (work that was failing
+/// under a milestone that was then dropped holds nothing up any more), and nothing that was left open under a
+/// ticket closed as done: `kfk exec` does not run it (see `leaves`).
 pub fn live(below: &[Task]) -> Vec<&Task> {
     let mut gone: HashSet<i64> = below.iter().filter(|k| k.status == "cancelled").map(|k| k.id).collect();
     let mut shut: HashSet<i64> = below.iter().filter(|k| k.status == "done").map(|k| k.id).collect();
@@ -93,7 +94,7 @@ pub fn live(below: &[Task]) -> Vec<&Task> {
     while let Some(k) = below.iter().find(|k| !shut.contains(&k.id) && under(k, &shut)) {
         shut.insert(k.id);
     }
-    below.iter().filter(|k| !gone.contains(&k.id) && (k.status == "done" || !shut.contains(&k.id))).collect()
+    below.iter().filter(|k| k.status == "running" || (!gone.contains(&k.id) && (k.status == "done" || !shut.contains(&k.id)))).collect()
 }
 
 /// The lane of a ticket; one that holds others takes the most urgent lane among itself and what counts beneath it

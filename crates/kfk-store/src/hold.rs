@@ -62,7 +62,7 @@ impl Store {
             self.c.execute("update tasks set paused=1, updated=?1 where id=?2", params![now(), id])?;
             let mut stop = vec![];
             for (t, r) in at_work.iter().filter(|_| how == How::Stop).filter_map(|(t, r)| r.as_ref().map(|r| (t, r))) {
-                // the runner that began the attempt (on attempts from before v0.0.3: the task's runner)
+                // the runner that began the attempt (on attempts made by kfk up to v0.0.2: the task's runner)
                 let runner = r.runner.or(t.runner);
                 stop.extend(r.pid.map(|p| (p, runner)));
                 self.run_end(r.id, "paused", None, "stopped: its ticket was paused")?;

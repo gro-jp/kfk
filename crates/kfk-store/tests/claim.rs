@@ -44,7 +44,12 @@ fn a_claim_is_exclusive_names_the_runner_and_needs_a_check() {
     assert!(s.claim(q, 81).unwrap());
     let r = s.add_task(&t("queued", None)).unwrap();
     assert!(s.claim_queued(r, 82).unwrap() && s.mine(r, 82).unwrap());
-    // a kfk from before v0.0.3 claims for nobody; the runner it starts takes the task, once
+    // giving up on a task that waits to start is one step, and only while it still waits
+    let w = s.add_task(&t("its runner cannot live", None)).unwrap();
+    assert!(s.block_queued(w, "kfk: its runner died 3 times").unwrap() && !s.block_queued(w, "again").unwrap());
+    assert_eq!((s.task(w).unwrap().status.as_str(), s.task(w).unwrap().result.as_str(), s.events(Some(w), &["blocked"], 9).unwrap().len()), ("blocked", "kfk: its runner died 3 times", 1));
+    assert!(!s.block_queued(r, "not while someone has it").unwrap() && s.mine(r, 82).unwrap() && s.task(r).unwrap().result.is_empty());
+    // a kfk up to v0.0.2 claims for nobody; the runner it starts takes the task, once
     let old = s.add_task(&t("claimed by an older kfk", None)).unwrap();
     assert!(!s.take_over(old, 90).unwrap()); // not while it is only queued
     s.c.execute("update tasks set status='running' where id=?1", [old]).unwrap();

@@ -250,20 +250,39 @@ fn processes_are_asked_together_and_only_made_to_stop_when_their_runner_vouches_
 #[test]
 fn what_a_dead_runner_left_at_work_is_stopped_by_whoever_notices() {
     let s = Store::temp();
-    let t = add(&s, "its runner dies", "", None, "x", "true");
-    // a runner that is dead by now, and the agent it left: a process group of its own, still at work
-    let mut dead = Command::new("true").spawn().unwrap();
-    dead.wait().unwrap();
-    let runner = dead.id() as i64;
-    let mut agent = Command::new("sleep").arg("90").process_group(0).spawn().unwrap();
-    assert!(s.claim(t.id, runner).unwrap());
-    let Gate::Started { run, .. } = s.begin_run(t.id, runner, 1, "sonnet", "medium", &[]).unwrap() else { panic!() };
-    s.run_pid(run, agent.id() as i64).unwrap();
+    // an agent whose runner is dead: a process group of its own that nobody collects any more, still at work
+    let orphan = |script: &str| {
+        let mut shell = Command::new("sh").args(["-c", &format!("{script} &")]).process_group(0).spawn().unwrap();
+        shell.wait().unwrap();
+        shell.id() as i64
+    };
+    let there = |group: i64| unsafe { libc::killpg(group as i32, 0) == 0 };
+    let at_work = |title: &str, group: i64| {
+        let mut dead = Command::new("true").spawn().unwrap();
+        dead.wait().unwrap();
+        let (t, runner) = (add(&s, title, "", None, "x", "true"), dead.id() as i64);
+        assert!(s.claim(t.id, runner).unwrap());
+        let Gate::Started { run, .. } = s.begin_run(t.id, runner, 1, "sonnet", "medium", &[]).unwrap() else { panic!() };
+        s.run_pid(run, group).unwrap();
+        (t.id, run)
+    };
+    let polite = orphan("sleep 90");
+    let (t, run) = at_work("its runner dies", polite);
+    assert!(there(polite));
     assert_eq!(recover(&s).unwrap(), 1);
-    assert!(!agent.wait().unwrap().success()); // stopped, not left to finish
-    let x = s.task(t.id).unwrap();
+    assert!(!there(polite)); // asked to stop, and gone by the time the recovery returns: the task can be started again
+    let x = s.task(t).unwrap();
     assert_eq!((x.status.as_str(), x.attempts, x.runner, s.run(run).unwrap().status), ("todo", 0, None, "lost".to_string()));
     assert_eq!(recover(&s).unwrap(), 0);
+    // one that ignores the request is waited for as long as the grace, and then left: its runner is dead, so nobody
+    // vouches any more that this process id is the agent's
+    let stubborn = orphan("trap '' TERM; sleep 90");
+    let (u, run) = at_work("its runner dies, and what it left ignores the request", stubborn);
+    let began = Instant::now();
+    assert_eq!(recover_within(&s, 1).unwrap(), 1);
+    assert!(began.elapsed() >= Duration::from_secs(1) && there(stubborn));
+    assert_eq!((s.task(u).unwrap().status, s.run(run).unwrap().status), ("todo".to_string(), "lost".to_string()));
+    unsafe { libc::killpg(stubborn as i32, libc::SIGKILL) };
 }
 
 #[test]

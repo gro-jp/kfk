@@ -78,6 +78,22 @@ fn what_is_beneath_a_ticket_is_found_at_any_depth() {
     assert_eq!(ids(s.ancestors(sub.id).unwrap()), vec![t1.id, m.id, g.id]);
     assert!(s.ancestors(g.id).unwrap().is_empty());
     assert_eq!((s.open_children(g.id).unwrap(), s.open_children(t1.id).unwrap(), s.open_children(other.id).unwrap()), (4, 1, 0));
+    // What was left open under a ticket that was closed between it and the one asked about is nobody's work any
+    // more, and does not keep the one above from being closed; what an agent is on counts wherever it is.
+    let set = |id: i64, status: &str| s.c.execute(&format!("update tasks set status='{status}' where id=?1"), [id]).unwrap();
+    set(t1.id, "done"); // closed by hand, its part left open
+    assert_eq!((s.open_children(g.id).unwrap(), s.open_children(m.id).unwrap(), s.open_children(t1.id).unwrap()), (2, 1, 1)); // the milestone and task two; seen from task one, its part is its own
+    set(sub.id, "running");
+    assert_eq!((s.open_children(g.id).unwrap(), s.open_children(m.id).unwrap()), (3, 2));
+    set(sub.id, "blocked");
+    set(m.id, "cancelled"); // dropped: what was under it went with it
+    assert_eq!((s.open_children(g.id).unwrap(), s.open_children(m.id).unwrap()), (0, 1));
+    s.c.execute("update tasks set parent=?1 where id=?2", [sub.id, m.id]).unwrap(); // tickets that hold each other: the count ends
+    assert!(s.open_children(g.id).unwrap() <= 4);
+    s.c.execute("update tasks set parent=?1 where id=?2", [g.id, m.id]).unwrap();
+    for id in [m.id, t1.id, sub.id] {
+        set(id, "todo");
+    }
     // dropping a goal drops everything still open beneath it, and leaves what was finished or is running
     s.set_status(t2.id, "done", None).unwrap();
     s.claim(sub.id, me()).unwrap();

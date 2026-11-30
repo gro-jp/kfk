@@ -126,8 +126,11 @@ impl Store {
         self.event(Some(id), status, result.unwrap_or(""));
         Ok(())
     }
-    /// how many tickets beneath this one are still open
+    /// How many tickets beneath this one are still open: what an agent is on, wherever it is, and what waits or
+    /// is blocked, unless a ticket between it and this one was closed (done or dropped): that is nobody's work
+    /// any more, as `kfk exec` has it.
     pub fn open_children(&self, id: i64) -> Result<i64> {
-        Ok(self.c.query_row(&format!("{BELOW} select count(*) from tasks where id in (select id from d) and status in ('todo','running','blocked')"), [id], |r| r.get(0))?)
+        let below = "with recursive d(id, shut) as (select id, status in ('done','cancelled') from tasks where parent=?1 union select t.id, d.shut or t.status in ('done','cancelled') from tasks t join d on t.parent=d.id)";
+        Ok(self.c.query_row(&format!("{below} select count(*) from tasks t where (t.status='running' and t.id in (select id from d)) or (t.status in ('todo','blocked') and t.id in (select id from d where not shut))"), [id], |r| r.get(0))?)
     }
 }

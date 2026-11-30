@@ -23,14 +23,14 @@ fn exec_orders_a_stream() {
     exec_stream(&s, stream.id, 2, &mut |id| {
         order.push(id);
         peak = peak.max(other.tasks(&kfk_store::TaskFilter { status: Some("running".into()), limit: 50, ..Default::default() }).unwrap().len());
-        stand_in(&s.kh, id, if id == d { "failed" } else { "done" }) // the runner, and its verdict
+        stand_in(&s.kh, id, if id == d { "failed" } else { "slow:done" }) // the runner, and its verdict
     })
     .unwrap();
     let st = |id: i64| s.task(id).unwrap().status;
     assert_eq!([st(a), st(b), st(c), st(d), st(e), st(f)], ["done", "done", "done", "failed", "todo", "todo"]);
     assert!(order.iter().position(|x| *x == a) < order.iter().position(|x| *x == b), "{order:?}");
     assert_eq!(order.len(), 4);
-    assert!(peak <= 2, "never more than `jobs` at once: {peak}");
+    assert_eq!(peak, 1, "with two at a time, one other is at work whenever one is started, and never two");
     assert_eq!(s.events(Some(stream.id), &["exec-settled"], 5).unwrap().len(), 1);
     // nothing open: settles at once; a failing start is an error
     exec_stream(&s, stream.id, 2, &mut |_| unreachable!()).unwrap();
@@ -59,17 +59,24 @@ fn a_runner_that_dies_without_a_verdict_is_started_again_and_then_given_up_on() 
     let s = Store::temp();
     let m = task(&s, "milestone", "x", "true", "");
     let mk = |title: &str| s.add_task(&Task { title: title.into(), parent: Some(m.id), spec: "s".into(), dod: "d".into(), chk: "true".into(), class: "impl".into(), ..Default::default() }).unwrap();
-    let (once, always) = (mk("its runner dies once"), mk("its runner dies every time"));
+    let (once, always, quiet, loud) = (mk("its runner dies once"), mk("its runner dies every time"), mk("its runner leaves once without a word"), mk("its runner ends badly after its verdict"));
     let mut starts = std::collections::HashMap::new();
-    exec_stream(&s, m.id, 2, &mut |id| {
+    exec_stream(&s, m.id, 4, &mut |id| {
         let n = starts.entry(id).or_insert(0);
         *n += 1;
-        stand_in(&s.kh, id, if id == always || *n == 1 { "" } else { "done" })
+        let first = *n == 1;
+        stand_in(&s.kh, id, if id == always || (id == once && first) { "" } else if id == quiet && first { "-" } else if id == loud { "done!" } else { "done" })
     })
     .unwrap();
     // the first: back in the queue at once, started again, done. The second: given up on, with the reason and the log
     let (a, b) = (s.task(once).unwrap(), s.task(always).unwrap());
     assert_eq!((a.status.as_str(), starts[&once], b.status.as_str(), starts[&always], b.runner), ("done", 2, "blocked", RUNNER_DEATHS, None));
     assert!(b.result.contains("its runner died 3 times without a verdict") && b.result.contains(&format!("/log/{}.log", b.slug())), "{}", b.result);
-    assert_eq!((s.events(Some(once), &["requeued"], 9).unwrap().len(), s.events(Some(always), &["requeued"], 9).unwrap().len()), (1, 3));
+    assert_eq!((s.events(Some(once), &["requeued"], 9).unwrap().len(), s.events(Some(always), &["requeued"], 9).unwrap().len(), s.events(Some(always), &["blocked"], 9).unwrap().len()), (1, 3, 1));
+    // What makes it a death is that the task is still the runner's when the runner is gone, not how the runner
+    // ended: one that left quietly without a verdict is started again; one that gave its verdict and then ended
+    // badly is not
+    let (c, d) = (s.task(quiet).unwrap(), s.task(loud).unwrap());
+    assert_eq!((c.status.as_str(), starts[&quiet], s.events(Some(quiet), &["requeued"], 9).unwrap().len()), ("done", 2, 1));
+    assert_eq!((d.status.as_str(), starts[&loud], s.events(Some(loud), &["requeued"], 9).unwrap().len()), ("done", 1, 0));
 }

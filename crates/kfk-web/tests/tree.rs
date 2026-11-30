@@ -38,7 +38,12 @@ fn the_whole_tree_is_read_at_once_with_lanes_holds_and_counts() {
     w.s.set_status(w.flight, "cancelled", None).unwrap(); // M-1: its failed task stays failed, its running one runs on
     let f = forest(&w.s).unwrap();
     let g = f.find("G-1").unwrap();
-    assert_eq!((g.lane, g.asks, g.running, g.weighted, f.find("T-2").unwrap().lane), (Lane::Stuck, false, 0, 300, Lane::Stuck)); // stuck on M-4 alone
+    // its running task runs on, and while an agent is at work under the goal the goal is in flight
+    assert_eq!((g.lane, g.asks, g.running, g.weighted, f.find("T-2").unwrap().lane), (Lane::InFlight, false, 1, 300, Lane::Stuck));
+    w.s.c.execute("update tasks set status='failed', runner=null where id=?1", [w.kid]).unwrap(); // that agent has ended
+    let f = forest(&w.s).unwrap();
+    let g = f.find("G-1").unwrap();
+    assert_eq!((g.lane, g.asks, g.running, g.weighted), (Lane::Stuck, false, 0, 300)); // stuck on M-4 alone
     // a question left open under a milestone that was closed as done by hand is nobody's question any more
     let late = task(&w.s, "left open under the done milestone", Some(w.s.find("M-6").unwrap().id), "o1");
     w.s.set_status(late, "blocked", Some("needs owner: which colour?")).unwrap();

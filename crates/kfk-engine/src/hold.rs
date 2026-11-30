@@ -23,14 +23,30 @@ pub fn at_work(s: &Store, id: i64) -> Result<Vec<String>> {
     Ok(s.at_work(id)?.iter().map(|(t, run)| line(t, run)).collect())
 }
 
+/// how long a recovery waits for the agents and checks it asked to stop
+pub const ORPHAN_GRACE: u64 = 5;
+
 /// Recover what dead runners left behind (see `Store::reconcile`): their tasks go back to todo, their unfinished
 /// attempts are marked lost, and the agents and checks those attempts left running are asked to stop. Everything
 /// that looks for dead runners (the keeper, `kfk status`, `kfk wait`, `kfk run`, `kfk exec`) goes through here, so
 /// nothing can requeue a task and leave its agent at work. Returns how many tasks went back to todo.
 pub fn recover(s: &Store) -> Result<i64> {
-    s.reconcile(&alive, &|group| unsafe {
-        libc::killpg(group as i32, libc::SIGTERM);
-    })
+    recover_within(s, ORPHAN_GRACE)
+}
+
+/// The same, waiting up to `grace` seconds for what was asked to stop, so that whoever starts the task again does
+/// not find its old agent still writing in the worktree. What was asked is never forced: its runner is dead, so
+/// nobody vouches any more that the process id is still the agent's (see `stop_groups`). One that ignores the
+/// request runs on until it ends by itself.
+pub fn recover_within(s: &Store, grace: u64) -> Result<i64> {
+    let asked = std::cell::RefCell::new(vec![]);
+    let ask = |group: i64| {
+        unsafe { libc::killpg(group as i32, libc::SIGTERM) };
+        asked.borrow_mut().push((group, None));
+    };
+    let n = s.reconcile(&alive, &ask)?;
+    stop_groups(&asked.into_inner(), grace);
+    Ok(n)
 }
 
 /// Something of the process group is still there: a member that runs, or the leader itself, which stays on the

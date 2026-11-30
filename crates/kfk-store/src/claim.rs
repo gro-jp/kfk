@@ -43,7 +43,7 @@ impl Store {
     pub fn mine(&self, id: i64, runner: i64) -> Result<bool> {
         self.under(id, Some(runner))
     }
-    /// A kfk from before v0.0.3 claims a task for nobody and lets the runner it starts write its own name. Such a
+    /// A kfk up to v0.0.2 claims a task for nobody and lets the runner it starts write its own name. Such a
     /// runner takes the task here, if it is still there to take. True when the task is this runner's afterwards.
     pub fn take_over(&self, id: i64, runner: i64) -> Result<bool> {
         self.c.execute("update tasks set runner=?1 where id=?2 and status='running' and runner is null", params![runner, id])?;
@@ -85,11 +85,20 @@ impl Store {
         self.event(Some(tid), if n == 1 { status } else { "late-verdict" }, &if n == 1 { result.to_string() } else { format!("{status} from runner {runner}, whose task this no longer is: {result}") });
         Ok(n == 1)
     }
+    /// Set a task that waits to start to blocked, with the reason: only while it still waits. One that someone
+    /// has taken, finished or dropped meanwhile is left alone. True when it was blocked.
+    pub fn block_queued(&self, id: i64, why: &str) -> Result<bool> {
+        let n = self.c.execute("update tasks set status='blocked', result=?1, updated=?2 where id=?3 and status='todo'", params![why, now(), id])?;
+        if n == 1 {
+            self.event(Some(id), "blocked", why);
+        }
+        Ok(n == 1)
+    }
     /// Recover what a dead runner left behind. Returns how many tasks went back to todo.
     ///
     /// - A task that is running under a runner that no longer lives goes back to todo. The attempt that runner
-    ///   was on, if any, is marked lost and not counted. So does a task running under nobody: a kfk from before
-    ///   v0.0.3 claimed it and its runner never took it (one that is only slow finds the task gone, and leaves).
+    ///   was on, if any, is marked lost and not counted. So does a task running under nobody: a kfk up to v0.0.2
+    ///   claimed it and its runner never took it (one that is only slow finds the task gone, and leaves).
     /// - Any other attempt whose runner no longer lives is marked lost too, wherever its task stands by now
     ///   (dropped, closed by hand, taken by another runner), so it stops counting against `max_agents`.
     /// - The agent or check that such an attempt left running is stopped: `stop` is given its process group.

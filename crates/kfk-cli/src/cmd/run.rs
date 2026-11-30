@@ -36,9 +36,14 @@ pub fn run(c: &Ctx, id: &str, detach: bool) -> Result<i32> {
         println!("{l} started; kfk wait {l}");
         return Ok(0);
     }
-    p.wait()?;
-    if c.s.mine(t.id, runner)? {
+    let end = p.wait()?;
+    // gone with the task still its own, or ended badly with the task back in the queue (someone else has recovered
+    // it already): the runner died without a verdict
+    let own = c.s.mine(t.id, runner)?;
+    if own {
         recover(&c.s)?;
+    }
+    if (own || !end.success()) && c.s.task(t.id)?.status == "todo" {
         eprintln!("kfk: the runner of {l} died without a verdict (see {}/log/{}.log); {l} is back in the queue", c.s.kh, t.slug());
         return Ok(3);
     }
@@ -77,7 +82,7 @@ pub fn summary(c: &Ctx, top: &Task) -> Result<i32> {
     println!("{}", table(&["id", "status", "tries", "last model", "weighted", "result"], &rows));
     let some = |n: usize, what: &str| if n > 0 { format!(", {n} {what}") } else { String::new() };
     println!("{}: {}/{} done, {} failed, {} blocked{}{}{} | {} weighted tokens{}", top.label, t.done, t.n, t.failed, t.blocked, some(t.paused, "paused"), some(t.waiting, "waiting on a dependency that did not finish"),
-             some(t.skipped.len(), "left open under a closed ticket and not counted"), ktok(total),
+             some(t.skipped.len(), "under a closed ticket and not counted"), ktok(total),
              if t.all() { format!(" | all of it done: integrate, then kfk task done {}", top.label) } else { String::new() });
     Ok(if t.all() { 0 } else { 3 })
 }

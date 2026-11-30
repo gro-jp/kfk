@@ -44,7 +44,7 @@ would want it. A closed pipe (`kfk task ls | head -3`) ends kfk quietly.
 | `kfk task show <id> [--json]` | The ticket, what it holds by status, every attempt, the tail of the last failing check and of the agent's last words, and its notes. |
 | `kfk task set <id> key=value ...` | Changes fields: `title spec dod tests eval check repo base class model effort timeout max_attempts owner deps parent`. A value may be `@file`. `deps` takes labels (`deps=T-3,T-4`). `parent` moves a milestone under a goal, or a task under a milestone. |
 | `kfk task note <id> "<text>"` | Records a decision or a fact on the ticket. |
-| `kfk task done <id> [--result "<text>"] [--force]` | Runs the ticket's check; marks it done only on exit 0. Refuses while anything beneath it is open unless `--force`; what is left open beneath it is then neither run nor counted. |
+| `kfk task done <id> [--result "<text>"] [--force]` | Runs the ticket's check; marks it done only on exit 0. Refuses while anything beneath it is open unless `--force`; what is left open beneath it is then nobody's work: `kfk exec` on a ticket above neither runs nor counts it. |
 | `kfk task fail <id> [--result "<why>"]` | Marks it failed. |
 | `kfk task block <id> [--result "<why>"]` | Waiting on something outside kfk. A result that starts `needs owner:` puts it under "Needs you". |
 | `kfk task cancel <id> [--result "<why>"]` | Drops it and everything still open beneath it. |

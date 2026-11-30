@@ -112,7 +112,7 @@ pub struct Run {
     pub model: String,
     pub effort: String,
     pub pid: Option<i64>,
-    /// the runner that began this attempt; none on attempts from before v0.0.3
+    /// the runner that began this attempt; none on attempts made by kfk up to v0.0.2
     pub runner: Option<i64>,
     pub status: String,
     pub started: f64,
