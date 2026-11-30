@@ -29,13 +29,16 @@ pub fn diwan_loop(c: &Ctx) -> Result<i32> {
     kfk_diwan::diwan_loop(&home(), c.v.as_ref())
 }
 
+/// The runner of one task. It is started at a gate (`spawn_gated`) and waits here until whoever started it has
+/// claimed the task in its name and opened the gate, or is gone; then it runs the task if the task is its own.
 pub fn runner(c: &Ctx, id: i64) -> Result<i32> {
+    let _ = std::io::stdin().read_to_end(&mut vec![]);
     kfk_engine::run_task(&c.s, c.v.as_ref(), id)?;
     Ok(0)
 }
 
 pub fn exec_loop(c: &Ctx, id: i64, jobs: usize) -> Result<i32> {
     let kh = c.s.kh.clone();
-    kfk_engine::exec_stream(&c.s, id, jobs, &mut |t| kfk_engine::spawn_detached(&kh, &["_runner".into(), t.to_string()], &c.s.task(t)?.slug()))?;
+    kfk_engine::exec_stream(&c.s, id, jobs, &mut |t| kfk_engine::spawn_gated(&kh, &["_runner".into(), t.to_string()], &c.s.task(t)?.slug()))?;
     Ok(0)
 }

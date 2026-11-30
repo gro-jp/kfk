@@ -4,6 +4,9 @@ use anyhow::Result;
 use kfk_util::now;
 use rusqlite::{params, OptionalExtension};
 
+/// every ticket above each ticket of an owner that has a given status (`union`: a loop of parents ends)
+const ABOVE: &str = "with recursive above(leaf, id) as (select id, parent from tasks where owner=?1 and status=?2 and parent is not null union select above.leaf, t.parent from above join tasks t on t.id=above.id where t.parent is not null)";
+
 impl Store {
     pub fn seats(&self) -> Result<Vec<Seat>> {
         self.list("select * from seats order by (seat!='cos'), length(seat), seat", [], rows::seat)
@@ -61,13 +64,17 @@ impl Store {
         self.c.execute("update seats set idle_since=?1 where seat=?2", params![since, name])?;
         Ok(())
     }
-    /// does this seat own an open task, or a task with a live agent?
+    /// does this seat own work that is still open (see `open_counts`)?
     pub fn busy(&self, owner: &str) -> Result<bool> {
-        let n: i64 = self.c.query_row("select count(*) from tasks where owner=?1 and status in ('todo','running','blocked')", [owner], |r| r.get(0))?;
-        Ok(n > 0)
+        let (running, todo, blocked) = self.open_counts(owner)?;
+        Ok(running + todo + blocked > 0)
     }
+    /// What an owner still has open: (running, waiting to start, blocked). Work that was left open under a ticket
+    /// closed above it (done with `--force`, or dropped) is not waiting for anything: no agent will run it, so it
+    /// does not keep its orchestrator up. What is running is counted wherever it is.
     pub fn open_counts(&self, owner: &str) -> Result<(i64, i64, i64)> {
-        let one = |st: &str| -> Result<i64> { Ok(self.c.query_row("select count(*) from tasks where owner=?1 and status=?2", [owner, st], |r| r.get(0))?) };
-        Ok((one("running")?, one("todo")?, one("blocked")?))
+        let one = |st: &str, shut: &str| -> Result<i64> { Ok(self.c.query_row(&format!("{ABOVE} select count(*) from tasks x where x.owner=?1 and x.status=?2 {shut}"), [owner, st], |r| r.get(0))?) };
+        let live = "and not exists(select 1 from above join tasks a on a.id=above.id where above.leaf=x.id and a.status in ('done','cancelled'))";
+        Ok((one("running", "")?, one("todo", live)?, one("blocked", live)?))
     }
 }

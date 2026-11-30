@@ -6,9 +6,10 @@ fn gate_caps_agents_and_needs_headroom() {
     let s = temp();
     s.set_cfg("max_agents", "1").unwrap();
     let a = s.add_task(&t("x", None)).unwrap();
-    let Gate::Started { run, slot } = s.begin_run(a, 1, "opus", "high", &[]).unwrap() else { panic!() };
+    assert!(s.claim(a, me()).unwrap());
+    let Gate::Started { run, slot } = s.begin_run(a, me(), 1, "opus", "high", &[]).unwrap() else { panic!() };
     assert_eq!(slot, LOGIN);
-    assert_eq!(s.begin_run(a, 2, "opus", "high", &[]).unwrap(), Gate::Full);
+    assert_eq!(s.begin_run(a, me(), 2, "opus", "high", &[]).unwrap(), Gate::Full);
     s.run_place(run, "/d", "/w").unwrap();
     s.run_pid(run, 55).unwrap();
     s.run_usage(run, &kfk_stream::Parsed { input: 10, cw: 100, cr: 1000, out: 50, cost: 0.5, turns: 4, ..Default::default() }).unwrap();
@@ -19,16 +20,16 @@ fn gate_caps_agents_and_needs_headroom() {
     assert_eq!(s.last_failed_dir(a, run + 1).unwrap().as_deref(), Some("/d"));
     assert_eq!(s.last_failed_dir(a, run).unwrap(), None);
     assert_eq!(s.task(a).unwrap().attempts, 1);
-    s.unattempt(a).unwrap();
-    s.unattempt(a).unwrap();
+    s.unattempt(a, me()).unwrap();
+    s.unattempt(a, me()).unwrap();
     assert_eq!(s.task(a).unwrap().attempts, 0);
     s.put_account(0, "a@b", "").unwrap();
     s.record_windows(0, &win(99.0), "opus").unwrap();
-    assert_eq!(s.begin_run(a, 1, "opus", "high", &[]).unwrap(), Gate::NoAccount);
+    assert_eq!(s.begin_run(a, me(), 1, "opus", "high", &[]).unwrap(), Gate::NoAccount);
     assert_eq!(s.runs_of(a).unwrap().len(), 1);
     assert_eq!(s.runs_since(0.0).unwrap().len(), 1);
     assert!(s.running().unwrap().is_empty());
     s.c.execute_batch("drop table runs").unwrap(); // a failing statement inside the gate rolls back and reports
-    assert!(s.begin_run(a, 1, "opus", "high", &[]).is_err());
+    assert!(s.begin_run(a, me(), 1, "opus", "high", &[]).is_err());
     assert!(s.c.execute_batch("begin immediate; commit").is_ok());
 }

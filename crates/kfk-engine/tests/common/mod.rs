@@ -37,3 +37,24 @@ pub fn repo(s: &Store) -> String {
     assert!(git(&r, &["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "init"]).0);
     r
 }
+
+/// this process, as the runner of the tasks a test takes
+pub fn me() -> i64 {
+    std::process::id() as i64
+}
+
+/// A runner's part of the protocol, in a shell: wait at the gate, then give `verdict` on the task if the task is
+/// this process's own. What `exec_stream` is given in place of a real runner. Other endings: `""` dies without a
+/// verdict; `"-"` leaves quietly without one; `"<verdict>!"` gives its verdict and then ends badly;
+/// `"slow:<verdict>"` takes a moment over it.
+pub fn stand_in(kh: &str, id: i64, verdict: &str) -> anyhow::Result<std::process::Child> {
+    let word = |v: &str| format!("sqlite3 -cmd '.timeout 60000' '{kh}/kfk.db' \"update tasks set status='{v}', runner=null where id={id} and status='running' and runner=$$\" > /dev/null");
+    let then = match verdict {
+        "" => "exit 1".to_string(),
+        "-" => "exit 0".to_string(),
+        v if v.ends_with('!') => format!("{}; exit 1", word(v.trim_end_matches('!'))),
+        v if v.starts_with("slow:") => format!("sleep 0.4; {}", word(&v[5..])),
+        v => word(v),
+    };
+    Ok(std::process::Command::new("sh").args(["-c", &format!("cat > /dev/null; {then}")]).stdin(std::process::Stdio::piped()).spawn()?)
+}

@@ -94,6 +94,7 @@ pub(crate) fn run(r: &Row) -> rusqlite::Result<Run> {
         model: r.get("model")?,
         effort: r.get("effort")?,
         pid: r.get("pid")?,
+        runner: r.get("runner")?,
         status: r.get("status")?,
         started: r.get::<_, Option<f64>>("started")?.unwrap_or(0.0),
         ended: r.get("ended")?,

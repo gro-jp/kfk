@@ -67,7 +67,29 @@ AGENT=$(sqlite3 "$KFK_HOME/kfk.db" "select pid from runs where status=\"running\
 ok "pause with an agent at work asks how and changes nothing" '! $K task pause T-6 2>"$T/pause.err" && grep -q "1 agent(s) at work" "$T/pause.err" && grep -q -- "--stop" "$T/pause.err" && grep -q -- "--finish" "$T/pause.err" && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select status||paused from tasks where label=\"T-6\"")" = running0 ] && kill -0 $AGENT'
 ok "pause --finish lets the agent go on" '$K task pause T-6 --finish | grep -q "1 agent(s) finish the attempt" && sleep 1 && kill -0 $AGENT && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select status||paused from tasks where label=\"T-6\"")" = running1 ]'
 ok "pause --stop ends the agent and does not count the attempt" '$K task pause T-6 --stop > "$T/stop.out"; cat "$T/stop.out" >&2; for i in $(seq 25); do kill -0 $AGENT 2>/dev/null || break; sleep 0.2; done; grep -q "1 agent(s) stopped" "$T/stop.out" && ! kill -0 $AGENT 2>/dev/null && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select status||attempts||paused from tasks where label=\"T-6\"")" = todo01 ] && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select status from runs order by id desc limit 1")" = paused ]'
-$K task cancel T-6 >/dev/null; $K task done M-2 >/dev/null
+# a runner that dies: the task was running under its name from the moment it was taken, so whoever looks next
+# (here `kfk wait`, or the keeper before it) puts the task back in the queue and asks the agent it left to stop
+$K task resume T-6 >/dev/null; $K run T-6 --detach >/dev/null
+RUNNER=$(sqlite3 "$KFK_HOME/kfk.db" "select runner from tasks where label=\"T-6\"")
+ok "a task is running under its runner from the moment it is taken" '[ -n "$RUNNER" ] && kill -0 $RUNNER'
+for i in $(seq 120); do [ -n "$(sqlite3 "$KFK_HOME/kfk.db" "select pid from runs where status=\"running\" and pid is not null")" ] && break; sleep 0.5; done
+AGENT=$(sqlite3 "$KFK_HOME/kfk.db" "select pid from runs where status=\"running\"")
+kill -9 $RUNNER
+ok "a dead runner's task goes back to the queue and its agent is stopped" '! $K wait T-6 > "$T/wait.out" 2>&1; for i in $(seq 25); do kill -0 $AGENT 2>/dev/null || break; sleep 0.2; done; grep -q "^T-6 TODO" "$T/wait.out" && ! kill -0 $AGENT 2>/dev/null && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select status||attempts||coalesce(runner,\"-\") from tasks where label=\"T-6\"")" = todo0- ] && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select status from runs order by id desc limit 1")" = lost ] && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select data from events where kind=\"requeued\" order by id desc limit 1")" = "runner died" ]'
+# and `kfk run` in the foreground says so when its runner dies
+$K run T-6 > "$T/run-died.out" 2>&1 &
+RUN=$!
+for i in $(seq 100); do RUNNER=$(sqlite3 "$KFK_HOME/kfk.db" "select runner from tasks where label=\"T-6\" and status=\"running\""); [ -n "$RUNNER" ] && break; sleep 0.2; done
+kill -9 $RUNNER
+ok "kfk run says that its runner died" 'wait $RUN; [ $? = 3 ] && grep -q "the runner of T-6 died without a verdict" "$T/run-died.out" && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select status||coalesce(runner,\"-\") from tasks where label=\"T-6\"")" = todo- ]'
+# a ticket closed by hand with work left open under it: exec does not run that work, and does not count it; and
+# the ticket above can then be closed
+$K task cancel T-6 >/dev/null
+$K task add "in parts, closed early" --parent M-2 --spec x --dod y --check true >/dev/null
+for part in a b; do $K task add "part $part" --parent T-7 --class mech --spec "write good" --dod d --check "grep -q good out.txt" >/dev/null; done
+$K task add "the rest" --parent M-2 --class mech --spec "write good" --dod d --check "grep -q good out.txt" >/dev/null
+ok "what is left open under a closed ticket is neither run nor counted" '$K task done T-7 --force | grep -q "^T-7 done" && $K exec M-2 > "$T/exec-closed.out" && grep -q "^M-2: 2/2 done, 0 failed, 0 blocked, 2 under a closed ticket and not counted" "$T/exec-closed.out" && grep -qE "^T-7.1 +todo, closed above" "$T/exec-closed.out" && grep -q "all of it done" "$T/exec-closed.out" && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select group_concat(status) from tasks where label in (\"T-7.1\",\"T-7.2\",\"T-8\")")" = todo,todo,done ]'
+ok "and the ticket above it closes without being forced" '$K task done M-2 | grep -q "^M-2 done"'
 
 # rotation: o1's account reaches its limit -> diwan moves it to another account, session kept
 S=$(sqlite3 "$KFK_HOME/kfk.db" "select slot from seats where seat='o1'"); SID=$(sqlite3 "$KFK_HOME/kfk.db" "select sid from seats where seat='o1'")

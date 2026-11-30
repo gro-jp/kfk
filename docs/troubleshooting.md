@@ -67,8 +67,23 @@ cd ~/.kfk/wt/T7 && bash -c "$(kfk task show 7 --json | jq -r .chk)"; echo "exit 
 ```
 
 **A task stays `running` but nothing is happening**
-Its runner died (a reboot, a kill). diwan requeues it within one round; without diwan, `kfk status` does the same
-check.
+Its runner died (a reboot, a kill). diwan requeues it within one round, and asks the agent the runner left to
+stop; without diwan, `kfk status` and `kfk wait` do the same. An exec loop that is still running starts the task
+again by itself.
+
+**`kfk run` says "the runner of T-7 died without a verdict"**
+The process that runs the task ended before it had said how the task went (it was killed, or it crashed). The
+task is back in the queue and the attempt is not counted. The reason, if there is one, is in the log the message
+names. Run it again.
+
+**A task is `blocked` with "its runner died 3 times without a verdict"**
+The process that runs the task could not stay alive (not the agent: the runner). `kfk exec` gave up starting it
+again. The reason is in the log the message names, `<data home>/log/T<n>.log`. When it is fixed: `kfk run <id>`,
+or `kfk task reopen <id>` and `kfk exec` again.
+
+**A ticket's page in the web view lists a `late-verdict`**
+A runner gave its verdict on a task that was no longer its own (the task had been requeued, paused and stopped,
+dropped or given to another runner meanwhile). The verdict was not applied. Nothing to do.
 
 **`kfk exec` says a child is "waiting on a dependency that did not finish"**
 The task it depends on failed or is blocked. Fix that one first.

@@ -64,10 +64,19 @@ fn every_lane_has_words_and_a_mark() {
 #[test]
 fn what_is_under_a_dropped_ticket_no_longer_says_where_the_ones_above_stand() {
     let t = |id: i64, parent: i64, status: &str| Task { id, parent: Some(parent), status: status.into(), kind: "task".into(), ..Default::default() };
-    // under goal 1: milestone 2 (dropped) with a failed task 3 that has a running part 4; milestone 5 with a queued task 6
-    let below = [t(2, 1, "cancelled"), t(3, 2, "failed"), t(4, 3, "running"), t(5, 1, "todo"), t(6, 5, "todo")];
+    // under goal 1: milestone 2 (dropped) with a failed task 3 that has a failed part 4; milestone 5 with a queued task 6
+    let below = [t(2, 1, "cancelled"), t(3, 2, "failed"), t(4, 3, "failed"), t(5, 1, "todo"), t(6, 5, "todo")];
     assert_eq!(live(&below).iter().map(|k| k.id).collect::<Vec<_>>(), [5, 6]);
     let goal = Task { id: 1, kind: "goal".into(), status: "todo".into(), ..Default::default() };
-    assert_eq!((lane(&goal, &live(&below), false), lane(&goal, &below, false)), (Lane::Queued, Lane::InFlight));
+    assert_eq!((lane(&goal, &live(&below), false), lane(&goal, &below, false)), (Lane::Queued, Lane::Stuck));
     assert!(live(&[]).is_empty());
+    // but what an agent is still on counts wherever it is: under a dropped ticket, and under one closed as done
+    let below = [t(2, 1, "cancelled"), t(3, 2, "failed"), t(4, 3, "running"), t(5, 1, "done"), t(6, 5, "running"), t(7, 5, "todo")];
+    assert_eq!(live(&below).iter().map(|k| k.id).collect::<Vec<_>>(), [4, 5, 6]);
+    assert_eq!(lane(&goal, &live(&below), false), Lane::InFlight);
+    // closed as done by hand with work left open (kfk task done --force): what had finished there still counts,
+    // what was left open no longer says anything, however deep, and what it failed on no longer holds the goal up
+    let below = [t(2, 1, "done"), t(3, 2, "done"), t(4, 2, "failed"), t(7, 3, "todo"), t(8, 4, "done"), t(5, 1, "todo"), t(6, 5, "todo")];
+    assert_eq!(live(&below).iter().map(|k| k.id).collect::<Vec<_>>(), [2, 3, 8, 5, 6]);
+    assert_eq!((lane(&goal, &live(&below), false), lane(&goal, &below, false)), (Lane::Queued, Lane::Stuck));
 }

@@ -4,10 +4,7 @@ use crate::prelude::*;
 /// one round of diwan; returns what it did
 pub fn round(s: &Store, vault: &dyn Vault) -> Result<Vec<String>> {
     let mut acts = vec![];
-    let (n, kill) = s.reconcile(&alive)?;
-    for p in kill {
-        unsafe { libc::killpg(p as i32, libc::SIGTERM) };
-    }
+    let n = kfk_engine::recover(s)?;
     if n > 0 {
         acts.push(format!("requeued {n} task(s) whose runner died"));
     }

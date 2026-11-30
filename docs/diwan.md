@@ -19,8 +19,13 @@ kfk diwan once      # run one round now, in the foreground, and print what it di
 
 ## What a round does
 
-1. **Requeue orphans.** A task marked `running` whose runner process is gone goes back to `todo`; its run is marked
-   `lost`; an agent process still alive from it is stopped. The attempt is not counted.
+1. **Recover what dead runners left.** A task marked `running` whose runner process is gone goes back to `todo`;
+   the attempt it was on is marked `lost` and not counted; the agent or check that attempt left running is asked
+   to stop. An attempt whose runner is gone is ended the same way wherever its task stands by now (dropped, closed
+   by hand), so it stops counting against `max_agents`. `kfk status`, `kfk wait`, `kfk run` and `kfk exec` do the
+   same whenever they come across a dead runner, so nothing waits for diwan's next round, and whoever notices
+   also asks the agent to stop, and waits up to five seconds for it to go. It is not forced: with its runner
+   dead, nobody vouches any more that the process id on record is still the agent's.
 
 2. For each node that should be up:
 

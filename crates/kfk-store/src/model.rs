@@ -112,6 +112,8 @@ pub struct Run {
     pub model: String,
     pub effort: String,
     pub pid: Option<i64>,
+    /// the runner that began this attempt; none on attempts made by kfk up to v0.0.2
+    pub runner: Option<i64>,
     pub status: String,
     pub started: f64,
     pub ended: Option<f64>,
@@ -174,4 +176,6 @@ pub enum Gate {
     NoAccount,
     /// the task, or a ticket above it, is paused: no new attempt begins; its runner waits to be resumed
     Held,
+    /// the task is no longer this runner's (requeued, paused and stopped, dropped, given to another): it leaves
+    Lost,
 }

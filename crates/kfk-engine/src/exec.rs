@@ -20,12 +20,13 @@ pub fn leaves<'a>(below: &'a [Task], above: &[Task]) -> Vec<Leaf<'a>> {
     let holds: HashSet<i64> = below.iter().filter_map(|t| t.parent).collect();
     let mut out = vec![];
     for t in below.iter().filter(|t| matches!(t.kind.as_str(), "task" | "sub") && !holds.contains(&t.id)) {
-        let (mut deps, mut up, mut closed, mut held) = (t.dep_ids(), t.parent.and_then(|p| by.get(&p)), false, t.paused || above.iter().any(|a| a.paused));
-        while let Some(a) = up {
+        let (mut deps, mut closed, mut held) = (t.dep_ids(), false, t.paused || above.iter().any(|a| a.paused));
+        // every ticket above it, beneath the top; no more steps than there are tickets, so that tickets that
+        // somehow hold each other do not send this round in circles
+        for a in std::iter::successors(t.parent.and_then(|p| by.get(&p)), |a| a.parent.and_then(|p| by.get(&p))).take(below.len()) {
             closed |= a.status == "done" || a.status == "cancelled";
             held |= a.paused;
             deps.extend(a.dep_ids());
-            up = a.parent.and_then(|p| by.get(&p));
         }
         if !closed {
             deps.extend(above.iter().flat_map(|a| a.dep_ids()));
@@ -35,13 +36,46 @@ pub fn leaves<'a>(below: &'a [Task], above: &[Task]) -> Vec<Leaf<'a>> {
     out
 }
 
+/// how often the runner of one task may die without a verdict before `exec_stream` stops starting it again
+pub const RUNNER_DEATHS: usize = 3;
+
 /// Run every open task and sub task under a ticket: in dependency order, `jobs` at a time, until nothing more can
 /// start. A paused task that could otherwise start is waited for, so resuming it is all it takes for the work to
-/// go on. `start` launches the runner of one claimed task.
+/// go on.
+///
+/// `start` launches the runner of one task, held at its gate (`spawn_gated`). The task is then claimed in that
+/// runner's name and the gate is opened: a running task has its runner from the first moment, and a runner that
+/// finds the task is not its own (someone else was quicker) leaves by itself.
+///
+/// A runner that is gone while its task still runs under its name died without a verdict. The task goes back to
+/// the queue at once, the agent it left is asked to stop, and the task is started again; after `RUNNER_DEATHS`
+/// such deaths it is set to blocked with the reason, so a runner that cannot live does not keep this loop busy for
+/// ever.
 pub fn exec_stream(s: &Store, root: i64, jobs: usize, start: &mut dyn FnMut(i64) -> Result<Child>) -> Result<()> {
     let mut procs: Vec<(i64, Child)> = vec![];
+    let mut deaths: HashMap<i64, usize> = HashMap::new();
     loop {
-        procs.retain_mut(|(_, p)| !matches!(p.try_wait(), Ok(Some(_))));
+        let mut gone = vec![];
+        procs.retain_mut(|(id, p)| {
+            let over = matches!(p.try_wait(), Ok(Some(_)));
+            gone.extend(over.then_some((*id, p.id() as i64)));
+            !over
+        });
+        // looked at before anything is recovered: one recovery puts back the tasks of all of them
+        let mut died = vec![];
+        for (id, runner) in gone {
+            died.extend(s.mine(id, runner)?.then_some(id));
+        }
+        if !died.is_empty() {
+            recover(s)?;
+        }
+        for id in died {
+            let n = deaths.entry(id).or_insert(0);
+            *n += 1;
+            if *n >= RUNNER_DEATHS {
+                s.block_queued(id, &format!("kfk: its runner died {n} times without a verdict; see {}/log/{}.log", s.kh, s.task(id)?.slug()))?;
+            }
+        }
         let below = s.descendants(root)?;
         let above: Vec<Task> = std::iter::once(s.task(root)?).chain(s.ancestors(root)?).collect();
         let done = |id: i64| below.iter().find(|k| k.id == id).map(|k| k.status == "done").unwrap_or_else(|| s.task(id).map(|t| t.status == "done").unwrap_or(false));
@@ -55,9 +89,13 @@ pub fn exec_stream(s: &Store, root: i64, jobs: usize, start: &mut dyn FnMut(i64)
             std::thread::sleep(Duration::from_millis(800)); // only paused work is left: wait for it to be resumed
         }
         for k in ready.into_iter().take(jobs.saturating_sub(procs.len())) {
-            if s.claim(k.id)? {
-                procs.push((k.id, start(k.id)?));
-            }
+            let mut p = start(k.id)?;
+            let won = s.claim_queued(k.id, p.id() as i64);
+            open_gate(&mut p);
+            // also when the claim was lost: that runner finds the task is not its own and leaves, and is collected
+            // above like any other
+            procs.push((k.id, p));
+            won?;
         }
         std::thread::sleep(Duration::from_millis(200));
     }

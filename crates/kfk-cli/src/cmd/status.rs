@@ -2,10 +2,10 @@
 use crate::ctx::{slot_name, Ctx};
 use anyhow::Result;
 use kfk_usage::{util, LOGIN};
-use kfk_util::{ago, alive, ktok, now, table, weighted};
+use kfk_util::{ago, ktok, now, table, weighted};
 
 pub fn status(c: &Ctx, json: bool) -> Result<i32> {
-    c.s.reconcile(&alive)?;
+    kfk_engine::recover(&c.s)?;
     let (seats, running) = (c.s.seats()?, c.s.running()?);
     let label = |id: i64| c.s.task(id).map(|t| t.label).unwrap_or_default();
     if json {

@@ -15,6 +15,27 @@ fn tasks_crud_and_filters() {
     assert_eq!(s.open_children(a).unwrap(), 1);
     assert!(s.busy("o1").unwrap() && !s.busy("o9").unwrap());
     assert_eq!(s.open_counts("o1").unwrap(), (0, 2, 0));
+    // What was left open under a ticket that was closed above it no longer counts as open: nothing will run it,
+    // so it must not keep its orchestrator up. What an agent is still on counts wherever it is.
+    let (shut, top) = (Store::open(&s.kh).unwrap(), s.add_task(&Task { owner: "o7".into(), kind: "milestone".into(), ..t("closed by hand with work left under it", None) }).unwrap());
+    let kid = |title: &str, parent: i64, status: &str| {
+        let id = shut.add_task(&Task { owner: "o7".into(), ..t(title, Some(parent)) }).unwrap();
+        shut.c.execute(&format!("update tasks set status='{status}' where id=?1"), [id]).unwrap();
+        id
+    };
+    let (waiting, split) = (kid("waiting", top, "todo"), kid("split", top, "todo"));
+    let _parts = [kid("blocked part", split, "blocked"), kid("running part", split, "running"), kid("waiting part", split, "todo")];
+    assert_eq!((s.open_counts("o7").unwrap(), s.busy("o7").unwrap()), ((1, 4, 1), true));
+    s.c.execute("update tasks set status='done' where id=?1", [top]).unwrap();
+    assert_eq!((s.open_counts("o7").unwrap(), s.busy("o7").unwrap()), ((1, 0, 0), true));
+    s.c.execute("update tasks set status='done' where status='running' and owner='o7'", []).unwrap();
+    assert_eq!((s.open_counts("o7").unwrap(), s.busy("o7").unwrap()), ((0, 0, 0), false));
+    s.c.execute("update tasks set status='todo' where id=?1", [top]).unwrap();
+    s.c.execute("update tasks set status='cancelled' where id=?1", [split]).unwrap(); // dropped: what was under it is gone too
+    assert_eq!(s.open_counts("o7").unwrap(), (0, 2, 0));
+    s.c.execute("update tasks set parent=?1 where id=?2", [waiting, top]).unwrap(); // a loop of parents ends
+    assert_eq!(s.open_counts("o7").unwrap(), (0, 2, 0));
+    s.c.execute("delete from tasks where owner='o7'", []).unwrap();
     s.set_field(b, "check", "false").unwrap();
     s.set_field(b, "timeout", "9").unwrap();
     s.set_field(b, "title", "renamed").unwrap();
@@ -57,9 +78,25 @@ fn what_is_beneath_a_ticket_is_found_at_any_depth() {
     assert_eq!(ids(s.ancestors(sub.id).unwrap()), vec![t1.id, m.id, g.id]);
     assert!(s.ancestors(g.id).unwrap().is_empty());
     assert_eq!((s.open_children(g.id).unwrap(), s.open_children(t1.id).unwrap(), s.open_children(other.id).unwrap()), (4, 1, 0));
+    // What was left open under a ticket that was closed between it and the one asked about is nobody's work any
+    // more, and does not keep the one above from being closed; what an agent is on counts wherever it is.
+    let set = |id: i64, status: &str| s.c.execute(&format!("update tasks set status='{status}' where id=?1"), [id]).unwrap();
+    set(t1.id, "done"); // closed by hand, its part left open
+    assert_eq!((s.open_children(g.id).unwrap(), s.open_children(m.id).unwrap(), s.open_children(t1.id).unwrap()), (2, 1, 1)); // the milestone and task two; seen from task one, its part is its own
+    set(sub.id, "running");
+    assert_eq!((s.open_children(g.id).unwrap(), s.open_children(m.id).unwrap()), (3, 2));
+    set(sub.id, "blocked");
+    set(m.id, "cancelled"); // dropped: what was under it went with it
+    assert_eq!((s.open_children(g.id).unwrap(), s.open_children(m.id).unwrap()), (0, 1));
+    s.c.execute("update tasks set parent=?1 where id=?2", [sub.id, m.id]).unwrap(); // tickets that hold each other: the count ends
+    assert!(s.open_children(g.id).unwrap() <= 4);
+    s.c.execute("update tasks set parent=?1 where id=?2", [g.id, m.id]).unwrap();
+    for id in [m.id, t1.id, sub.id] {
+        set(id, "todo");
+    }
     // dropping a goal drops everything still open beneath it, and leaves what was finished or is running
     s.set_status(t2.id, "done", None).unwrap();
-    s.claim(sub.id).unwrap();
+    s.claim(sub.id, me()).unwrap();
     s.set_status(g.id, "cancelled", None).unwrap();
     let st = |id: i64| s.task(id).unwrap().status;
     assert_eq!([st(m.id), st(t1.id), st(t2.id), st(sub.id), st(other.id)], ["cancelled", "cancelled", "done", "running", "todo"]);
