@@ -82,16 +82,15 @@ pub fn attempt(s: &Store, vault: &dyn Vault, t: &Task, rid: i64, slot: i64, mode
         return Ok(Outcome::Pass(format!("{note}check passed")));
     }
     s.failed(rid, t.id, run.runner.unwrap_or_default(), rc, &format!("{note}check exit {rc}: kfk task show {}", t.label))?;
-    note_left(s, rid)?;
+    note_left(s, rid);
     Ok(Outcome::Fail)
 }
 
 /// After an attempt's verdict is on record: what the attempt left running is said on the attempt, if anything of
-/// it can be found (see `left_running`). Nothing is stopped.
-pub fn note_left(s: &Store, rid: i64) -> Result<()> {
-    let left = s.run(rid)?.mark.map(|m| left_running(&m)).unwrap_or_default();
-    if !left.is_empty() {
-        s.run_noted(rid, &format!("left running: {}", left.join(", ")))?;
+/// it can be found (see `left_note`). Nothing is stopped, and the verdict stands whether or not this can be said.
+pub fn note_left(s: &Store, rid: i64) {
+    let Ok(Some(mark)) = s.run(rid).map(|r| r.mark) else { return };
+    if let Some(note) = left_note(kfk_util::carrying(MARK), &mark) {
+        let _ = s.run_noted(rid, &note);
     }
-    Ok(())
 }

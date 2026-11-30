@@ -172,19 +172,20 @@ pub fn carrying(_: &str) -> Option<Vec<Carrier>> {
 }
 
 /// What a program prints, if it ends well within `secs` seconds; one that takes longer is ended, and nothing of what
-/// it said is used.
+/// it said is used. Nor is it waited for longer than a second after the program has ended: something it started
+/// may still hold its output open.
 pub fn listed(program: &str, args: &[&str], secs: u64) -> Option<String> {
     let mut it = std::process::Command::new(program).args(args).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null()).spawn().ok()?;
     let mut out = it.stdout.take()?;
-    let read = std::thread::spawn(move || {
+    let (said, hear) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
         let mut text = vec![];
-        std::io::Read::read_to_end(&mut out, &mut text).map(|_| text)
+        let whole = std::io::Read::read_to_end(&mut out, &mut text).is_ok();
+        let _ = said.send(whole.then_some(text));
     });
     let end = std::time::Instant::now() + std::time::Duration::from_secs(secs);
     while !matches!(it.try_wait(), Ok(Some(_))) {
         if std::time::Instant::now() >= end {
-            // too long: it is ended, and what it had said is not waited for (something it started may still hold
-            // its output open)
             let _ = it.kill();
             let _ = it.wait();
             return None;
@@ -192,7 +193,8 @@ pub fn listed(program: &str, args: &[&str], secs: u64) -> Option<String> {
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
     let well = it.wait().ok()?.success();
-    read.join().ok()?.ok().filter(|_| well).map(|text| String::from_utf8_lossy(&text).into_owned())
+    let text = hear.recv_timeout(std::time::Duration::from_secs(1)).ok()??;
+    well.then(|| String::from_utf8_lossy(&text).into_owned())
 }
 
 /// From two listings of `ps`, one of command lines alone and one with each process's environment after its command

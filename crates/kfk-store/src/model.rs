@@ -138,12 +138,11 @@ pub struct Run {
     pub note: String,
 }
 
-/// What an attempt left running, to be stopped.
+/// An attempt that was cut short, and the process it had at work: to be stopped.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Left {
-    /// The attempt's mark: everything that carries it in its environment is the attempt's (its agent, its check,
-    /// and all they started). None on an attempt begun by a kfk before v0.0.8.
-    pub mark: Option<String>,
+    /// the attempt
+    pub run: i64,
     /// the process on record: its agent or its check, the leader of a process group (0: none got on record)
     pub pid: i64,
     /// when that process started, if that is on record: with it, the process can be told from another that got its id

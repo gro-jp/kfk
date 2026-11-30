@@ -106,60 +106,56 @@ impl Store {
         }
         Ok(n == 1)
     }
-    /// Recover what a dead runner left behind. Returns how many tasks went back to todo.
+    /// Recover what a dead runner left behind: the first of two steps. Returns how many tasks went back to todo.
     ///
-    /// - A task that is running under a runner that no longer lives goes back to todo. The attempt that runner
-    ///   was on, if any, is marked lost and not counted. So does a task running under nobody: a kfk up to v0.0.2
-    ///   claimed it and its runner never took it (one that is only slow finds the task gone, and leaves).
-    /// - Any other attempt whose runner no longer lives is marked lost too, wherever its task stands by now
-    ///   (dropped, closed by hand, taken by another runner), so it stops counting against `max_agents`. So is an
-    ///   attempt that names no runner (kfk up to v0.0.2) under a task that nobody runs.
-    /// - The agent or check that such an attempt left running is to be stopped: `stop` is given it.
+    /// - A task that is running under a runner that no longer lives goes back to todo; the attempt that runner was
+    ///   on, if any, is not counted. So does a task running under nobody: a kfk up to v0.0.2 claimed it and its
+    ///   runner never took it (one that is only slow finds the task gone, and leaves).
+    /// - Every attempt on record as running whose runner no longer lives is named to `stop`, wherever its task
+    ///   stands by now (put back just now, dropped, closed by hand). So is one that names no runner (kfk up to
+    ///   v0.0.2) and cannot be the attempt of whoever runs its task.
+    ///
+    /// Such an attempt **stays on record as running**. The caller stops what it had at work and then ends it
+    /// (`run_end` as lost): the second step. Until then no other attempt of its task begins (`Gate::Busy`) and it
+    /// counts against `max_agents`, as the agent that is still there should. A recovery that dies or fails between
+    /// the steps leaves it as it was, and the next recovery names it again.
     ///
     /// `alive` is asked about a runner by its process id and when it started, where that is on record. What was
-    /// seen is checked again inside the transaction that acts on it, so a recovery that was overtaken (the task was
-    /// requeued by another process and has a new runner by now) changes nothing and stops nobody.
+    /// seen is checked again before it is acted on, so a recovery that was overtaken (the task was requeued by
+    /// another process and has a new runner by now; the attempt has just ended) changes nothing and names nothing.
+    ///
+    /// A task that cannot be put back (the store refused the write) does not hold up the others: they are put
+    /// back, their attempts are named, and the error is returned at the end. The attempt of the task that stayed
+    /// is not named: it and its task are taken up together by the next recovery.
     pub fn reconcile(&self, alive: &dyn Fn(i64, Option<i64>) -> bool, stop: &dyn Fn(Left)) -> Result<i64> {
-        // an attempt that never got as far as a process still has its mark, and no process on record to name
-        let left = |r: &crate::Run| (r.mark.is_some() || r.pid.is_some()).then(|| Left { mark: r.mark.clone(), pid: r.pid.unwrap_or(0), start: r.pid_start, runner: None, runner_start: None });
-        let mut n = 0;
+        let (mut n, mut failed) = (0, Ok(()));
         for seen in self.list("select * from tasks where status='running'", [], rows::task)?.into_iter().filter(|t| !t.runner.map(|p| alive(p, t.runner_start)).unwrap_or(false)) {
             let requeue = || {
                 if !self.under(seen.id, seen.runner)? {
                     return Ok(0);
                 }
-                // its own attempt, or one from before attempts named their runner
-                let mut lost = 0;
-                for r in self.runs_of(seen.id)?.into_iter().filter(|r| r.status == "running" && (r.runner.is_none() || r.runner == seen.runner)) {
-                    left(&r).into_iter().for_each(stop);
-                    self.run_end(r.id, "lost", None, "its runner died")?;
-                    lost = 1;
-                }
-                // a death is counted against the task itself, whoever notices it: three in a row and exec stops
-                // starting it (a task claimed by a kfk before v0.0.3 that no runner took is not a death)
+                // its own attempt, or one from before attempts named their runner, is not counted
+                let lost = self.runs_of(seen.id)?.iter().any(|r| r.status == "running" && (r.runner.is_none() || r.runner == seen.runner)) as i64;
+                // a death is counted against the task itself, whoever notices it: three with no verdict in between
+                // and exec stops starting it (a task claimed by a kfk before v0.0.3 that no runner took is not a death)
                 self.c.execute("update tasks set status='todo', runner=null, runner_born=null, attempts=max(0,attempts-?1), deaths=coalesce(deaths,0)+?4, updated=?2 where id=?3", params![lost, now(), seen.id, seen.runner.is_some() as i64])?;
                 self.event(Some(seen.id), "requeued", if seen.runner.is_some() { "runner died" } else { "no runner took it" });
                 Ok(1)
             };
-            n += self.tx(requeue)?;
+            match self.tx(requeue) {
+                Ok(back) => n += back,
+                Err(e) => failed = Err(e),
+            }
         }
-        for seen in self.list("select * from runs where status='running' and runner is not null", [], rows::run)?.into_iter().filter(|r| !alive(r.runner.unwrap_or(0), r.runner_start)) {
-            let end = || {
-                // the attempt may have ended meanwhile; its process is to be stopped only while it has not
-                if self.c.execute("update runs set status='lost', ended=?1, note='its runner died' where id=?2 and status='running'", params![now(), seen.id])? == 1 {
-                    left(&seen).into_iter().for_each(stop);
-                }
-                Ok(())
-            };
-            self.tx(end)?;
+        // (not the attempt of a task that is still running under that very runner: its task could not be put back)
+        let orphans = self.list("select r.* from runs r join tasks t on t.id=r.task where r.status='running' and r.runner is not null and not (t.status='running' and t.runner is r.runner)", [], rows::run)?.into_iter().filter(|r| !alive(r.runner.unwrap_or(0), r.runner_start));
+        // An attempt that names no runner is from a kfk up to v0.0.2. Nobody will ever end it when its task is not
+        // being run any more, or is being run by a runner of this version, whose attempts all name it.
+        let unnamed = self.list("select r.* from runs r join tasks t on t.id=r.task where r.status='running' and r.runner is null and (t.status!='running' or t.runner_born is not null)", [], rows::run)?;
+        // (it may have ended while it was being asked after: then there is nothing of it to stop)
+        for seen in orphans.chain(unnamed).filter(|r| self.run(r.id).map(|now| now.status == "running").unwrap_or(false)) {
+            stop(Left { run: seen.id, pid: seen.pid.unwrap_or(0), start: seen.pid_start, runner: None, runner_start: None });
         }
-        // An attempt from before attempts named their runner (kfk up to v0.0.2), still on record as running under
-        // a task that nobody runs any more: it was put back or decided by hand. Nobody will ever end it, and while
-        // it stands no other attempt of the task begins.
-        for seen in self.list("select r.* from runs r join tasks t on t.id=r.task where r.status='running' and r.runner is null and t.status!='running'", [], rows::run)? {
-            self.run_end(seen.id, "lost", None, "nobody runs its task any more")?;
-            left(&seen).into_iter().for_each(stop);
-        }
-        Ok(n)
+        failed.map(|_| n)
     }
 }

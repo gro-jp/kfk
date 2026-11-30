@@ -8,9 +8,11 @@
   when its runner died, kfk used to stop the agent's own process group, and Claude Code runs every tool command
   in a session of its own. It now also stops everything the agent (or the check) has started, and gives all of
   it the same time to go.
-- **A dead runner's agent is stopped for good.** It used to be asked only, and when it ignored the request the task
-  was started again beside it. It is made to stop after five seconds, where it is the very process that was
-  recorded.
+- **A dead runner's agent is stopped for good, and nothing starts beside it meanwhile.** It used to be asked only,
+  and the task was put back and could be started again while the old agent was still there. It is now made to
+  stop after five seconds, where it is the very process that was recorded, and its attempt stays `running` until
+  it is gone: no other attempt of the task begins before that. What could only be asked and stayed is said, on
+  the attempt and in the answer of `kfk task pause --stop`.
 - **A runner, an agent and a check are known by process id and start.** An id alone is given out again by the
   system: a dead runner whose id had gone to another process kept its task `running` for good.
 - **One attempt at a time on a task.** An attempt does not begin while another attempt of the same task is still

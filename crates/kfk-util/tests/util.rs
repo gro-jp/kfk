@@ -81,9 +81,11 @@ fn a_process_is_known_by_its_id_and_its_start() {
     assert!(alive_as(me, Some(at)) && !alive_as(me, Some(at - 1)), "another start is another process");
     assert!(alive_as(me, None), "with no start on record the process id has to do");
     assert_eq!((process(0), process(-7), started(0)), (Proc::Gone, Proc::Gone, None));
-    // another user's process: whatever kfk recorded under that id, it is not that
-    assert_eq!(process(1), Proc::Others);
-    assert!(started(1).is_none() && !alive_as(1, Some(at)) && !alive_as(1, None) && alive(1));
+    // another user's process: whatever kfk recorded under that id, it is not that (to root there is no such thing)
+    if unsafe { libc::getuid() } != 0 {
+        assert_eq!(process(1), Proc::Others);
+        assert!(started(1).is_none() && !alive_as(1, Some(at)) && !alive_as(1, None) && alive(1));
+    }
     assert_eq!((process(i64::MAX), below(i64::MAX).len()), (Proc::Gone, 0), "an id that no process can have");
     // one that has ended and is not collected yet: gone by its identity, though its id still answers
     let mut child = std::process::Command::new("true").spawn().unwrap();
@@ -144,7 +146,10 @@ fn a_program_that_is_asked_has_to_answer_well_and_in_time() {
     assert_eq!(listed("/usr/bin/false", &[], 5), None, "it ended badly");
     assert_eq!(listed("/no/such/program", &[], 5), None, "it did not start");
     let began = std::time::Instant::now();
-    // (it leaves something behind that holds its output open: that is not waited for either)
-    assert_eq!(listed("/bin/sh", &["-c", "echo half; sleep 25 & sleep 25"], 1), None, "it took too long: what it had said is not used");
-    assert!(began.elapsed() < std::time::Duration::from_secs(15), "{:?}", began.elapsed());
+    assert_eq!(listed("/bin/sh", &["-c", "echo half; sleep 6"], 1), None, "it took too long: what it had said is not used");
+    assert!(began.elapsed() < std::time::Duration::from_secs(5), "{:?}", began.elapsed());
+    // it ended well and at once, and left something behind that holds its output open: that is not waited for
+    let began = std::time::Instant::now();
+    assert_eq!(listed("/bin/sh", &["-c", "sleep 6 & echo said"], 5), None);
+    assert!(began.elapsed() < std::time::Duration::from_secs(5), "{:?}", began.elapsed());
 }

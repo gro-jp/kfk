@@ -62,7 +62,8 @@ pub fn run_task(s: &Store, vault: &dyn Vault, tid: i64) -> Result<()> {
                 let br = if std::path::Path::new(&format!("{}/wt/{}", s.kh, t.slug())).is_dir() { format!("branch kfk/{}, ", t.slug()) } else { String::new() };
                 // the attempt passed and the task is done: one write, so that a runner that dies here leaves either both or neither
                 s.pass(rid, tid, me, &note, &format!("{br}check passed on attempt {attempt_no} ({model}/{effort}, slot {})", if slot == LOGIN { "login".into() } else { slot.to_string() }))?;
-                return note_left(s, rid);
+                note_left(s, rid);
+                return Ok(());
             }
             Ok(Outcome::Fail) => {}
             Ok(Outcome::Stopped) => return Ok(()),

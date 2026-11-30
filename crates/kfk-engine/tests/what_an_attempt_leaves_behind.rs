@@ -5,14 +5,28 @@ use std::os::unix::process::CommandExt;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-/// What a test started and must not leave behind, whatever becomes of its assertions.
-struct Started(Vec<i64>);
+/// What a test started and must not leave behind, whatever becomes of its assertions: each process with when it
+/// started, so that only that very process is ended.
+struct Started(Vec<(i64, i64)>);
+impl Started {
+    fn of(pids: &[i64]) -> Started {
+        Started(pids.iter().filter_map(|p| kfk_util::started(*p).map(|at| (*p, at))).collect())
+    }
+    fn and(&mut self, pid: i64) {
+        self.0.extend(kfk_util::started(pid).map(|at| (pid, at)));
+    }
+}
 impl Drop for Started {
     fn drop(&mut self) {
-        self.0.iter().filter(|p| **p > 1).for_each(|p| unsafe {
-            libc::kill(*p as i32, libc::SIGKILL);
+        self.0.iter().filter(|c| kfk_util::started(c.0) == Some(c.1)).for_each(|c| unsafe {
+            libc::kill(c.0 as i32, libc::SIGKILL);
         });
     }
+}
+
+/// the note for an attempt with this mark, from what carries a mark on this machine now
+fn noted(mark: &str) -> Option<String> {
+    left_note(kfk_util::carrying(MARK), mark)
 }
 
 /// A shell line that starts a process in a session of its own, nobody's child, as a server does that puts itself
@@ -81,30 +95,32 @@ fn what_an_attempt_left_running_is_said_and_not_stopped() {
     // the first task's check passes only while what the agent started is there; the second one's check fails
     let (a, b) = (task(&s, "brings something up", "x", "kill -0 $(cat left.pid)", ""), task(&s, "brings something up, and fails", "x", "false", ""));
     s.c.execute("update tasks set max_attempts=1 where id=?1", [b.id]).unwrap();
-    let mut started = Started(vec![]);
+    let mut started = Started::of(&[]);
     for t in [&a, &b] {
         assert!(s.claim(t.id, me()).unwrap());
         run_task(&s, &v, t.id).unwrap();
         let r = s.runs_of(t.id).unwrap().pop().unwrap();
         let left = pid_in(&format!("{}/left.pid", r.wd));
-        started.0.push(left);
+        started.and(left);
         // the verdict, then what was left: the program's name and its process id
         let verdict = if t.id == a.id { "check passed; left running: " } else { "check exit 1: kfk task show T-2; left running: " };
         assert!(r.note.starts_with(verdict) && r.note.to_lowercase().contains("python") && r.note.ends_with(&format!(" ({left})")), "{}", r.note);
         assert!(kfk_util::started(left).is_some(), "it is still there");
-        assert_eq!(left_running(&r.mark.unwrap()).len(), 1);
+        assert_eq!(noted(&r.mark.unwrap()), Some(r.note[verdict.len() - "left running: ".len()..].to_string()));
     }
     assert_eq!((s.task(a.id).unwrap().status, s.task(b.id).unwrap().status), ("done".to_string(), "failed".to_string()));
-    // an attempt that left nothing says nothing of it; one from before attempts had marks is not asked about
-    assert!(left_running("no such mark").is_empty());
+    // an attempt that left nothing says nothing of it; when it cannot be looked for, that is said
+    assert_eq!((noted("no such mark"), left_note(None, "any")), (None, Some("what it left running could not be looked for".to_string())));
     let c = task(&s, "leaves nothing", "x", "true", "");
     std::env::set_var("KFK_CLAUDE", fake(&s.kh, "echo '{\"type\":\"result\",\"is_error\":false,\"result\":\"done\",\"usage\":{}}'"));
     assert!(s.claim(c.id, me()).unwrap());
     run_task(&s, &v, c.id).unwrap();
     let r = s.runs_of(c.id).unwrap().pop().unwrap();
     assert_eq!(r.note, "check passed");
+    // one from before attempts had marks is not asked about; nor is one that is not there
     s.c.execute("update runs set mark=null where id=?1", [r.id]).unwrap();
-    note_left(&s, r.id).unwrap();
+    note_left(&s, r.id);
+    note_left(&s, 999_999);
     assert_eq!(s.run(r.id).unwrap().note, "check passed");
     std::env::remove_var("KFK_CLAUDE");
 }
@@ -117,14 +133,15 @@ fn what_an_attempt_left_running_is_said_and_not_stopped() {
 fn a_dead_runners_agent_is_stopped_with_everything_below_it() {
     let s = Store::temp();
     let (t, run, mut agent, tool, far) = orphaned(&s, "its runner dies; its agent and the agent's tool ignore the request");
-    let _started = Started(vec![agent.id() as i64, tool, far]);
+    let _started = Started::of(&[agent.id() as i64, tool, far]);
     assert!(kfk_util::below(agent.id() as i64).iter().any(|c| c.0 == tool) && !kfk_util::below(agent.id() as i64).iter().any(|c| c.0 == far));
     let began = Instant::now();
     assert_eq!(recover_within(&s, 1).unwrap(), 1);
     assert!(began.elapsed() >= Duration::from_secs(1), "they were given the time to go");
     assert!(!agent.wait().unwrap().success() && gone_within(tool, 5), "made to stop: the agent, and the tool below it");
     assert_eq!((s.task(t).unwrap().status, s.run(run).unwrap().status), ("todo".to_string(), "lost".to_string()));
-    assert!(kfk_util::started(far).is_some() && left_running(&s.run(run).unwrap().mark.unwrap()).len() == 1, "what is known by the mark alone is left, and can be said");
+    let said = noted(&s.run(run).unwrap().mark.unwrap()).unwrap_or_default();
+    assert!(kfk_util::started(far).is_some() && said.ends_with(&format!(" ({far})")), "what is known by the mark alone is left, and can be said: {said}");
 }
 
 /// A task is reopened by hand while its agent works, and run again. One attempt at a time in a worktree: the new
@@ -136,7 +153,7 @@ fn a_task_run_again_while_an_attempt_is_at_work_waits_for_that_attempt_to_be_ove
     let s = Store::temp();
     let v = vault(&s);
     let (t, old, mut agent, tool, far) = orphaned(&s, "reopened while its agent works");
-    let _started = Started(vec![agent.id() as i64, tool, far]);
+    let _started = Started::of(&[agent.id() as i64, tool, far]);
     s.set_status(t, "todo", None).unwrap();
     assert!(s.claim(t, me()).unwrap());
     // The new agent says whether the old agent's tool was still there when it started. (The old agent itself is
@@ -189,7 +206,7 @@ fn a_child_is_stopped_with_what_it_started_and_each_gets_its_time() {
     let mut line = String::new();
     std::io::BufRead::read_line(&mut std::io::BufReader::new(child.stdout.take().unwrap()), &mut line).unwrap();
     let (slow, stubborn) = (pid_in(&file("slow.pid")), pid_in(&file("stubborn.pid")));
-    let _started = Started(vec![child.id() as i64, slow, stubborn]);
+    let _started = Started::of(&[child.id() as i64, slow, stubborn]);
     let began = Instant::now();
     kill_group(&mut child, 4); // the child itself goes at once
     assert!(began.elapsed() >= Duration::from_secs(3), "the others were given the time, though the child had gone");
@@ -203,13 +220,14 @@ fn a_child_is_stopped_with_what_it_started_and_each_gets_its_time() {
 fn a_process_id_that_went_to_another_process_is_left_alone() {
     let mut other = Command::new("sleep").arg("300").process_group(0).spawn().unwrap();
     let pid = other.id() as i64;
-    let _started = Started(vec![pid]);
+    let _started = Started::of(&[pid]);
     let born = kfk_util::started(pid).unwrap();
-    let left = |start, runner| Left { mark: None, pid, start, runner, runner_start: None };
+    let left = |start, runner| Left { run: 0, pid, start, runner, runner_start: None };
     // (the runner that vouches is alive: without the start on record, the process would be made to stop)
     assert!(stop_groups(&[left(Some(born - 5_000_000), Some(me()))], 1).is_empty() && other.try_wait().unwrap().is_none(), "not asked, not made to");
-    // another user's process, and ids that no process of an attempt can have: nothing is signalled
-    let never = |pid: i64| Left { mark: None, pid, start: None, runner: Some(me()), runner_start: None };
+    // Ids that no process of an attempt can have are not signalled. (Of these, only 0 would show here if it were:
+    // it names the caller's own group. The others are refused by the system or by the filter, whichever comes first.)
+    let never = |pid: i64| Left { run: 0, pid, start: None, runner: Some(me()), runner_start: None };
     assert!(stop_groups(&[never(1), never(0), never(-9), never(me()), never(i64::MAX)], 1).is_empty());
     assert!(stop_groups(&[left(Some(born), None)], 5).is_empty());
     assert!(!other.wait().unwrap().success());
@@ -231,5 +249,84 @@ fn an_agent_that_cannot_be_put_on_record_is_stopped() {
     let listing = kfk_util::listed("/bin/ps", &["-axww", "-o", "pid=", "-o", "command="], 20).expect("ps");
     let running: Vec<&str> = listing.lines().filter(|l| l.contains(agent.as_str())).collect();
     assert!(running.is_empty(), "{running:?}");
+    std::env::remove_var("KFK_CLAUDE");
+}
+
+/// A recovery puts a task back before it has stopped what the dead runner's attempt had at work, and the stopping
+/// takes its time. Nothing begins on the task in between: its lost attempt is on record as running until then.
+#[test]
+fn nothing_begins_on_a_task_while_its_lost_attempt_is_being_stopped() {
+    let s = Store::temp();
+    let (t, old, mut agent, tool, far) = orphaned(&s, "its runner died, and the stopping takes a while");
+    let _started = Started::of(&[agent.id() as i64, tool, far]);
+    let home = s.kh.clone();
+    let recovery = std::thread::spawn(move || recover_within(&Store::open(&home).unwrap(), 3).unwrap());
+    let end = Instant::now() + Duration::from_secs(60);
+    while s.task(t).unwrap().status != "todo" && Instant::now() < end {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    // the task is back in the queue and someone takes it at once: the agent ignores the request, so it is still there
+    assert!(s.claim(t, me()).unwrap() && kfk_util::started(agent.id() as i64).is_some());
+    assert_eq!((s.begin_run(t, me(), 1, "sonnet", "medium", &[]).unwrap(), s.run(old).unwrap().status), (Gate::Busy, "running".to_string()));
+    assert_eq!(recovery.join().unwrap(), 1);
+    assert!(!agent.wait().unwrap().success() && gone_within(tool, 5) && s.run(old).unwrap().status == "lost");
+    assert!(matches!(s.begin_run(t, me(), 1, "sonnet", "medium", &[]).unwrap(), Gate::Started { .. }));
+}
+
+/// A recovery that the store fails part-way still stops what it had named, and says that it failed.
+#[test]
+fn a_recovery_that_fails_part_way_still_stops_what_it_named() {
+    let s = Store::temp();
+    let (a, ra, mut agent, tool, far) = orphaned(&s, "is put back, and its agent is stopped");
+    let _started = Started::of(&[agent.id() as i64, tool, far]);
+    let b = task(&s, "cannot be put back", "x", "true", "");
+    assert!(s.claim(b.id, dead()).unwrap());
+    s.c.execute_batch(&format!("create trigger stays before update of status on tasks when new.id={} and new.status='todo' begin select raise(abort, 'not today'); end;", b.id)).unwrap();
+    assert!(recover_within(&s, 1).is_err());
+    assert!(!agent.wait().unwrap().success() && gone_within(tool, 5), "the agent of the task that was put back is stopped all the same");
+    assert_eq!((s.task(a).unwrap().status, s.run(ra).unwrap().status, s.task(b.id).unwrap().status), ("todo".to_string(), "lost".to_string(), "running".to_string()));
+}
+
+/// A process that is asked to stop may start something yet (a shell runs its handler; an agent tells its tools).
+/// What it starts while it is being stopped is found too, asked, and made to stop with the rest.
+#[test]
+fn what_is_started_while_it_is_being_stopped_is_stopped_too() {
+    let s = Store::temp();
+    for by_recovery in [false, true] {
+        let late = format!("{}/late-{by_recovery}.pid", s.kh);
+        // on the request to stop it starts a tool in a session of its own, which ignores such requests, and stays
+        let script = format!("trap \"{}\" TERM\necho up\nwhile :; do sleep 0.2; done", own_session(&late, "stubborn").replace('"', "\\\"").replace('\n', "; ").replace("&; ", "& "));
+        let mut child = Command::new("bash").args(["-c", &script]).process_group(0).stdout(Stdio::piped()).spawn().unwrap();
+        let mut line = String::new();
+        std::io::BufRead::read_line(&mut std::io::BufReader::new(child.stdout.take().unwrap()), &mut line).unwrap();
+        let pid = child.id() as i64;
+        let mut started = Started::of(&[pid]);
+        if by_recovery {
+            assert!(stop_groups(&[Left { run: 0, pid, start: kfk_util::started(pid), runner: None, runner_start: None }], 3).is_empty());
+            child.wait().unwrap();
+        } else {
+            kill_group(&mut child, 3);
+        }
+        let tool = pid_in(&late);
+        started.and(tool);
+        assert!(gone_within(tool, 5), "started after the request, and stopped with the rest (by a recovery: {by_recovery})");
+    }
+}
+
+/// What an attempt left running cannot be noted (the store refuses the note): the verdict stands, and the task goes
+/// on to its next attempt as after any failed check.
+#[test]
+fn a_note_that_cannot_be_written_does_not_change_the_verdict() {
+    let _g = ENV.lock().unwrap();
+    let s = Store::temp();
+    std::env::set_var("KFK_CLAUDE", fake(&s.kh, &format!("{}\necho '{{\"type\":\"result\",\"is_error\":false,\"result\":\"done\",\"usage\":{{}}}}'", detached("left.pid"))));
+    let t = task(&s, "leaves something, fails, and cannot be noted", "x", "false", "");
+    s.c.execute("update tasks set max_attempts=2 where id=?1", [t.id]).unwrap();
+    s.c.execute_batch("create trigger no_note before update of note on runs when new.note like '%left running%' begin select raise(abort, 'not today'); end;").unwrap();
+    assert!(s.claim(t.id, me()).unwrap());
+    run_task(&s, &vault(&s), t.id).unwrap();
+    let runs = s.runs_of(t.id).unwrap();
+    let _started = Started::of(&[pid_in(&format!("{}/left.pid", runs[0].wd))]);
+    assert_eq!((s.task(t.id).unwrap().status.as_str(), runs.len(), runs[0].note.as_str()), ("failed", 2, "check exit 1: kfk task show T-1"));
     std::env::remove_var("KFK_CLAUDE");
 }

@@ -240,7 +240,7 @@ fn processes_are_asked_together_and_only_made_to_stop_when_their_runner_vouches_
     let began = Instant::now();
     // a's runner is unknown, b's is alive, c's is gone
     // (none of them has a mark or a start on record, as an attempt begun by a kfk before v0.0.8)
-    let left = |p: &Child, runner| Left { mark: None, pid: p.id() as i64, start: None, runner, runner_start: None };
+    let left = |p: &Child, runner| Left { run: 0, pid: p.id() as i64, start: None, runner, runner_start: None };
     let still = stop_groups(&[left(&a, None), left(&b, Some(me)), left(&c, Some(0))], 2);
     assert!(still.contains(&(c.id() as i64)) && !still.contains(&(a.id() as i64)) && !still.contains(&(b.id() as i64)), "what still runs is said: {still:?}");
     assert!(began.elapsed() < Duration::from_secs(30));
@@ -275,7 +275,7 @@ fn what_a_dead_runner_left_at_work_is_stopped_by_whoever_notices() {
     assert_eq!(recover(&s).unwrap(), 1);
     assert!(!there(polite)); // asked to stop, and gone by the time the recovery returns: the task can be started again
     let x = s.task(t).unwrap();
-    assert_eq!((x.status.as_str(), x.attempts, x.runner, s.run(run).unwrap().status), ("todo", 0, None, "lost".to_string()));
+    assert_eq!((x.status.as_str(), x.attempts, x.runner, s.run(run).unwrap().status, s.run(run).unwrap().note), ("todo", 0, None, "lost".to_string(), "its runner died".to_string()));
     assert_eq!(recover(&s).unwrap(), 0);
     // one that ignores the request is waited for as long as the grace, and then left: its runner is dead, so nobody
     // vouches any more that this process id is the agent's
@@ -284,7 +284,14 @@ fn what_a_dead_runner_left_at_work_is_stopped_by_whoever_notices() {
     let began = Instant::now();
     assert_eq!(recover_within(&s, 1).unwrap(), 1);
     assert!(began.elapsed() >= Duration::from_secs(1) && there(stubborn));
+    // (its leader had ended before it was put on record, so no start is known for it: it is known by its group's
+    // id alone. The attempt is ended, and says what is still there)
     assert_eq!((s.task(u).unwrap().status, s.run(run).unwrap().status), ("todo".to_string(), "lost".to_string()));
+    assert_eq!(s.run(run).unwrap().note, format!("its runner died; process group {stubborn} was asked to stop and is still there"));
+    // the same when its ticket is paused with stop: what could only be asked, and stayed, is said
+    let (v, _) = at_work("its runner is dead, and its ticket is paused with stop", stubborn);
+    let did = pause(&s, v, How::Stop).unwrap();
+    assert!(did.paused && did.says.ends_with(&format!("; still there after being asked to stop: process {stubborn}")) && there(stubborn), "{}", did.says);
     unsafe { libc::killpg(stubborn as i32, libc::SIGKILL) };
 }
 
@@ -300,7 +307,7 @@ fn a_stop_returns_only_when_the_stopped_process_has_been_collected() {
         agent.wait().unwrap()
     });
     // (with its start on record, as attempts have it now: it is asked and waited for all the same)
-    assert!(stop_groups(&[Left { mark: None, pid, start: kfk_util::started(pid), runner: Some(std::process::id() as i64), runner_start: None }], 60).is_empty());
+    assert!(stop_groups(&[Left { run: 0, pid, start: kfk_util::started(pid), runner: Some(std::process::id() as i64), runner_start: None }], 60).is_empty());
     assert!(!kfk_util::alive(pid), "the stop returned while the process was still there");
     assert!(began.elapsed() >= Duration::from_secs(1) && began.elapsed() < Duration::from_secs(50));
     assert!(!runner.join().unwrap().success());

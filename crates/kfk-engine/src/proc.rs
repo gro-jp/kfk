@@ -15,21 +15,34 @@ pub fn wait_timeout(p: &mut Child, secs: u64) -> Option<i32> {
 }
 
 /// Ask a child to stop, with its process group and everything it has started; after `grace` seconds, make what is
-/// left. What it has started is looked up first, while the child can still be asked after: an agent's tools run in
-/// sessions of their own, and once the agent is gone they are nobody's. They get the same time to go as the child.
+/// left. An agent's tools run in sessions of their own, and once the agent is gone they are nobody's: so what the
+/// child has started is looked for while the child can still be asked after, and again and again while it is there,
+/// since one that is asked to stop may start something yet. All of it gets the same time to go as the child.
 pub fn kill_group(p: &mut Child, grace: u64) {
-    let below = kfk_util::below(p.id() as i64);
-    let there = || below.iter().filter(|c| kfk_util::started(c.0) == Some(c.1)).cloned().collect::<Vec<(i64, i64)>>();
-    let each = |sig: i32| there().iter().for_each(|c| unsafe { libc::kill(c.0 as i32, sig); });
-    let end = Instant::now() + Duration::from_secs(grace);
-    unsafe { libc::killpg(p.id() as i32, libc::SIGTERM) };
-    each(libc::SIGTERM);
-    while (!matches!(p.try_wait(), Ok(Some(_))) || !there().is_empty()) && Instant::now() < end {
+    let pid = p.id() as i64;
+    let seen = std::cell::RefCell::new(std::collections::BTreeSet::new());
+    // (only while the child has not been collected: until then its process id is its own)
+    let look = || seen.borrow_mut().extend(kfk_util::below(pid));
+    let there = || seen.borrow().iter().filter(|c| kfk_util::started(c.0) == Some(c.1)).cloned().collect::<Vec<(i64, i64)>>();
+    let asked = std::cell::RefCell::new(std::collections::BTreeSet::new());
+    // each is asked once, whenever it is first found
+    let ask = || there().into_iter().filter(|c| asked.borrow_mut().insert(*c)).for_each(|c| unsafe { libc::kill(c.0 as i32, libc::SIGTERM); });
+    look();
+    unsafe { libc::killpg(pid as i32, libc::SIGTERM) };
+    ask();
+    let (end, mut over) = (Instant::now() + Duration::from_secs(grace), false);
+    while !(over && there().is_empty()) && Instant::now() < end {
         std::thread::sleep(Duration::from_millis(100));
+        over = over || matches!(p.try_wait(), Ok(Some(_)));
+        if !over {
+            look();
+            ask();
+        }
     }
     if !matches!(p.try_wait(), Ok(Some(_))) {
-        unsafe { libc::killpg(p.id() as i32, libc::SIGKILL) };
+        look();
+        unsafe { libc::killpg(pid as i32, libc::SIGKILL) };
         let _ = p.wait();
     }
-    each(libc::SIGKILL);
+    there().iter().for_each(|c| unsafe { libc::kill(c.0 as i32, libc::SIGKILL); });
 }
