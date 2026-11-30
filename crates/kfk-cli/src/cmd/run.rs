@@ -26,6 +26,7 @@ pub fn run(c: &Ctx, id: &str, detach: bool) -> Result<i32> {
     // The runner is started first, held at its gate, and the task is claimed in its name: a running task has its
     // runner from the first moment. A runner whose task was not claimed for it leaves by itself. It is started as
     // nobody's process (`launch`), so that it outlives this command and whoever ran this command.
+    let since = kfk_util::now();
     let mut p = launch(&["_runner".into(), t.id.to_string()], &t.slug(), true)?;
     let runner = p.pid;
     let won = c.s.claim(t.id, runner);
@@ -38,14 +39,17 @@ pub fn run(c: &Ctx, id: &str, detach: bool) -> Result<i32> {
         return Ok(0);
     }
     gone(runner);
-    // gone with the task still its own, or with the task back in the queue and its attempt lost (someone else has
-    // recovered it already): the runner died without a verdict
+    // The runner is not this command's child, so how it ended cannot be seen. It died without a verdict when it is
+    // gone with the task still its own; or when someone else has recovered the task already, which is on record:
+    // an attempt of this very runner that was lost, or the task put back since this command began because its
+    // runner died.
     let own = c.s.mine(t.id, runner)?;
     if own {
         recover(&c.s)?;
     }
-    let lost = c.s.runs_of(t.id)?.last().map(|r| r.status == "lost").unwrap_or(false);
-    if (own || lost) && c.s.task(t.id)?.status == "todo" {
+    let lost = c.s.runs_of(t.id)?.iter().any(|r| r.runner == Some(runner) && r.status == "lost");
+    let put_back = c.s.events(Some(t.id), &["requeued"], 20)?.iter().any(|e| e.0 >= since && e.3 == "runner died");
+    if (own || lost || put_back) && c.s.task(t.id)?.status == "todo" {
         eprintln!("kfk: the runner of {l} died without a verdict (see {}/log/{}.log); {l} is back in the queue", c.s.kh, t.slug());
         return Ok(3);
     }

@@ -146,8 +146,10 @@ M-3: 3/3 done, 0 failed, 0 blocked, 2 under a closed ticket and not counted | 31
 ```
 
 Runs are detached from your terminal and from the orchestrator that started them. They survive a closed window, a
-restarted node (an account rotation, a crash, an upgrade) and `kfk down --force`: the loop, its runners and their
-agents go on, and the orchestrator, when it is back, finds the work where it stands.
+restarted node (an account rotation, a crash) and `kfk down --force`: the loop, its runners and their agents go
+on. The command that waited for them ends with the node; `kfk exec` on the same ticket again joins the work that
+is going on, waits for it and ends with the summary. It also waits for a task that a `kfk run` elsewhere has in
+hand, rather than end with that task still running.
 
 ## Pausing
 

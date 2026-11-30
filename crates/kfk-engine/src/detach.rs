@@ -59,10 +59,14 @@ pub fn launch(args: &[String], log: &str, gated: bool) -> Result<Launched> {
     let mut mid = Command::new(std::env::current_exe()?).arg("_launch").arg(log).args(args).stdin(if gated { Stdio::piped() } else { Stdio::null() }).stdout(Stdio::piped()).spawn()?;
     let gate = mid.stdin.take();
     let mut said = String::new();
-    std::io::Read::read_to_string(&mut mid.stdout.take().expect("its output is a pipe"), &mut said)?;
-    mid.wait()?;
-    let pid = said.trim().parse::<i64>().map_err(|_| anyhow!("could not start kfk {}", args.join(" ")))?;
-    Ok(Launched { pid, gate })
+    let read = std::io::Read::read_to_string(&mut mid.stdout.take().expect("its output is a pipe"), &mut said);
+    let end = mid.wait()?; // collected whatever happened, so that it does not stay on the books
+    read?;
+    // a process id is a number above 1: anything else (nothing said, an error in words) is not one to watch
+    match said.trim().parse::<i64>() {
+        Ok(pid) if pid > 1 && end.success() => Ok(Launched { pid, gate }),
+        _ => Err(anyhow!("kfk could not start its own `kfk {}` in the background ({end}); see the log, and `ps` for one that did start, before trying again", args.join(" "))),
+    }
 }
 
 /// What `kfk _launch` does: start the process that was asked for, with this process's own input (the gate, if
@@ -71,9 +75,22 @@ pub fn launch_here(kh: &str, args: &[String], log: &str) -> Result<i64> {
     Ok(detached(kh, args, log, Stdio::inherit())?.id() as i64)
 }
 
-/// wait until a process that is not ours to collect is gone
+/// Wait until a process that is not ours to collect is gone. The system is asked to say when that very process
+/// exits (kqueue), so nothing is polled and a process id that is given out again later is not taken for it. Not
+/// for a child of the caller that has not been collected: it would count as there for ever.
 pub fn gone(pid: i64) {
-    while alive(pid) {
-        std::thread::sleep(Duration::from_millis(250));
+    unsafe {
+        let q = libc::kqueue();
+        let mut watch: libc::kevent = std::mem::zeroed();
+        watch.ident = pid as usize;
+        watch.filter = libc::EVFILT_PROC;
+        watch.flags = libc::EV_ADD | libc::EV_ONESHOT;
+        watch.fflags = libc::NOTE_EXIT;
+        // it cannot be watched when it is not there any more: then it is gone already
+        if q >= 0 && libc::kevent(q, &watch, 1, std::ptr::null_mut(), 0, std::ptr::null()) == 0 {
+            let mut exit: libc::kevent = std::mem::zeroed();
+            while libc::kevent(q, std::ptr::null(), 0, &mut exit, 1, std::ptr::null()) < 0 && std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted {}
+        }
+        libc::close(q);
     }
 }

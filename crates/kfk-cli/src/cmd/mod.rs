@@ -48,6 +48,6 @@ pub fn dispatch(c: &Ctx, cmd: Cmd) -> Result<i32> {
         Cmd::DiwanLoop => hidden::diwan_loop(c),
         Cmd::Runner { id } => hidden::runner(c, id),
         Cmd::ExecLoop { id, jobs } => hidden::exec_loop(c, id, jobs),
-        Cmd::Launch { log, argv } => hidden::launch(c, &log, &argv),
+        Cmd::Launch { .. } => unreachable!("handled before the store is opened"),
     }
 }

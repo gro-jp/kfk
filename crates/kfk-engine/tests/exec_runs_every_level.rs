@@ -84,20 +84,37 @@ fn exec_runs_what_is_under_a_goal_in_order_and_waits_for_what_is_above() {
 }
 
 #[test]
-fn exec_leaves_a_task_someone_else_is_running_alone() {
+fn exec_joins_work_that_someone_elses_runner_is_on() {
     let s = Store::temp();
     let m = add(&s, "milestone", "milestone", None, &[]);
     let a = add(&s, "a, started by hand", "", Some(m.id), &[]);
     let b = add(&s, "b, after a", "", Some(m.id), &[a.id]);
     let c = add(&s, "c", "", Some(m.id), &[]);
-    s.claim(a.id, me()).unwrap(); // `kfk run`, or another `kfk exec`, has it
+    let d = add(&s, "d, its runner is dead", "", Some(m.id), &[]);
+    s.claim(a.id, me()).unwrap(); // `kfk run`, or another `kfk exec` that outlived its node, has it: a runner that lives
+    let mut dead = std::process::Command::new("true").spawn().unwrap();
+    dead.wait().unwrap();
+    s.claim(d.id, dead.id() as i64).unwrap(); // and this one's runner is gone
+    // that other runner gives its verdict after a while
+    let (kh, a_id) = (s.kh.clone(), a.id);
+    let other = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(2500));
+        assert!(Store::open(&kh).unwrap().finish(a_id, me(), "done", "by the other runner").unwrap());
+    });
+    let began = std::time::Instant::now();
     let mut started = vec![];
-    exec_stream(&s, m.id, 2, &mut |id| {
-        started.push(id);
+    exec_stream(&s, m.id, 4, &mut |id| {
+        started.push((id, began.elapsed().as_millis()));
         stand_in(&s.kh, id, "done")
     })
     .unwrap();
-    // it runs what it can and ends: a is not started twice, and b is left waiting for it
-    assert_eq!(started, [c.id]);
-    assert_eq!([s.task(a.id).unwrap().status, s.task(b.id).unwrap().status], ["running", "todo"]);
+    other.join().unwrap();
+    // it did not start a twice, and did not end while a was at an agent's hands: it waited, and then ran b
+    let at = |id: i64| started.iter().find(|x| x.0 == id).map(|x| x.1);
+    assert!(at(a.id).is_none() && at(c.id).unwrap() < 2000 && at(b.id).unwrap() >= 2400, "{started:?}");
+    // the task whose runner was dead went back in the queue, and this loop ran it
+    assert!(at(d.id).is_some() && s.events(Some(d.id), &["requeued"], 9).unwrap().len() == 1, "{started:?}");
+    let st = |id: i64| s.task(id).unwrap().status;
+    assert_eq!([st(a.id), st(b.id), st(c.id), st(d.id)], ["done", "done", "done", "done"]);
+    assert_eq!(s.task(a.id).unwrap().result, "by the other runner");
 }
