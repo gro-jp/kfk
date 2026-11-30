@@ -62,7 +62,7 @@ service that holds real tokens.
 ## The coverage gate
 
 ```sh
-cargo install cargo-llvm-cov        # once
+cargo install cargo-llvm-cov --locked --version 0.9.2        # once; the version the runner uses
 tests/coverage.sh
 ```
 
@@ -174,22 +174,31 @@ What to expect of it:
   the head of `main`. Changes merged while a run is busy are tested together by the run for the newest of them
   and go out as one version, so merging three things within a few minutes gives one release, not three.
 - **A change that wrote nothing in `changes/`** is still released. Its section is one line per change, taken from
-  git: the title of the pull request, or the subject of a commit pushed directly.
+  git: the title of each pull request.
 - **If the job fails,** nothing is half done on `main`: the commit and the tag are pushed together or not at all.
   If it fails after that, before the release is published, the next run publishes it. Running a finished run
   again releases nothing.
 - **A tag that is not of the form `v1.2.3`** is not a version and is ignored.
-- **`main` and the version tags are protected** (two rulesets in the repository's settings, not files here):
-  - `main` cannot be force-pushed or deleted, and takes changes only through a pull request whose build
-    (`build, lint, test, coverage gate`) passed;
-  - a `v*` tag cannot be moved or deleted, and only the release job creates one.
+- **`main` and the version tags are protected** by four rulesets in the repository's settings (they are not
+  files here):
+  - `main` takes changes only through a pull request whose build (`build, lint, test, coverage gate`) passed,
+    merged as a merge commit;
+  - `main` cannot be force-pushed or deleted, by anyone;
+  - a `v*` tag can be created only by the release job;
+  - a `v*` tag cannot be moved or deleted, by anyone.
 
-  The release job is the one exception: it pushes its commit and its tag as the repository's **release deploy
-  key**, which both rulesets let through. The private half of that key is the secret `RELEASE_DEPLOY_KEY` of the
-  environment `release`, which only runs for `main` can read. To replace the key: make a new pair
-  (`ssh-keygen -t ed25519`), add the public half under Settings, Deploy keys, with write access, store the
-  private half in that secret, and remove the old deploy key. A fork, or a repository without those rulesets,
-  needs no key: the job then pushes with its own token.
+  The release job is the one exception to the first and the third: it pushes its commit and its tag over SSH as
+  a **deploy key** with write access, which those two rulesets let through. GitHub cannot name one key in a
+  ruleset: the exception is for any deploy key with write access, so the repository must have exactly one. Its
+  private half is the secret `RELEASE_DEPLOY_KEY` of the environment `release`, which only runs for `main` can
+  read. To replace the key: make a new pair (`ssh-keygen -t ed25519 -N '' -f key`), add `key.pub` under Settings,
+  Deploy keys, with write access, store the contents of `key` in that secret, remove the old deploy key, and
+  delete both files. A fork, or a repository without those rulesets, needs no key: the job then pushes with its
+  own token.
+- **A commit message that holds a skip marker** (`[skip ci]` and its like) **is not built**: that is GitHub's
+  rule, and the release job uses it for its own commit. So a pull request whose title holds one would be merged
+  without a build and without a release, and one whose newest commit holds one cannot be merged at all, since
+  its build never runs. Leave the marker out of titles and commit messages.
 
 The steps a machine does to the tree can be run by hand, and are tested like everything else
 (`crates/kfk-cli/tests/release.rs`):

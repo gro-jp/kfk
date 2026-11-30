@@ -26,13 +26,13 @@ kfk config pg_bin "$(brew --prefix postgresql@19)/bin"
 kfk logs init
 ```
 
-On an Intel Mac, build from source instead: Homebrew no longer ships prebuilt packages there, and a build with
-only the system's libraries cannot be broken by a later `brew upgrade` (a PostgreSQL from Homebrew stops loading
-when the ICU library it was built against is replaced).
-
 ```
 log archive ready at /Users/you/.kfk/pg (socket /Users/you/.kfk, port 54329): cluster created, server started, database created
 ```
+
+On an Intel Mac, build from source instead: Homebrew no longer ships prebuilt packages there, and a build with
+only the system's libraries cannot be broken by a later `brew upgrade` (a PostgreSQL from Homebrew stops loading
+when the ICU library it was built against is replaced).
 
 If the tools are already on your `PATH`, leave `pg_bin` empty.
 
@@ -66,23 +66,40 @@ kfk config pg_bin "$HOME/pg/19/bin"
 ### Moving the archive to a newer PostgreSQL
 
 A data directory belongs to the major version that made it (`cat <data home>/pg/PG_VERSION`). To move to a newer
-one, copy the archive out of the old server while it still runs, with the new version's tools:
+one, copy the archive out of the old server while it runs, with the new version's tools. First the copy, which
+changes nothing:
 
 ```sh
-NEW=$HOME/pg/19/bin; KH=${KFK_HOME:-$HOME/.kfk}      # the new tools; the data home
-$NEW/initdb -D $KH/pg-new -U kfk --auth=trust -E UTF8 --locale=C
-$NEW/pg_ctl -D $KH/pg-new -o "-p 54330 -c listen_addresses='' -c unix_socket_directories='$KH'" -w start
-$NEW/createdb -h $KH -p 54330 -U kfk kfk
-$NEW/pg_dump -h $KH -p 54329 -U kfk -d kfk -Fd -j 3 -f /tmp/kfk-archive
-$NEW/pg_restore -h $KH -p 54330 -U kfk -d kfk -j 3 /tmp/kfk-archive
-$NEW/pg_ctl -D $KH/pg-new -w stop
-kfk config pg_bin $NEW && kfk logs stop        # the old server stops
-mv $KH/pg $KH/pg-old && mv $KH/pg-new $KH/pg
-kfk logs sync                                  # starts the new one and archives what came in meanwhile
+NEW=$HOME/pg/19/bin                                    # the new version's tools
+KH=${KFK_HOME:-$(cat "${XDG_CONFIG_HOME:-$HOME/.config}/kfk/home" 2>/dev/null || echo "$HOME/.kfk")}   # the data home
+lines() { "$NEW/psql" -h "$KH" -p "$1" -U kfk -d kfk -Atc 'select count(*) from log_lines'; }
+
+kfk logs sync &&                                       # the old server is up, and up to date
+"$NEW/initdb" -D "$KH/pg-new" -U kfk --auth=trust -E UTF8 --locale=C &&
+"$NEW/pg_ctl" -D "$KH/pg-new" -o "-p 54330 -c listen_addresses='' -c unix_socket_directories='$KH'" -w start &&
+"$NEW/createdb" -h "$KH" -p 54330 -U kfk kfk &&
+"$NEW/pg_dump" -h "$KH" -p 54329 -U kfk -d kfk -Fd -j 3 -f "$KH/pg-dump" &&
+"$NEW/pg_restore" -h "$KH" -p 54330 -U kfk -d kfk -j 3 "$KH/pg-dump" &&
+echo "old: $(lines 54329) lines; new: $(lines 54330) lines"
+```
+
+The two numbers are the same, or the old one is a little higher: it went on archiving during the copy. If a step
+failed, or the new number is lower by more than that, stop here. Nothing has changed yet; undo with
+`"$NEW/pg_ctl" -D "$KH/pg-new" -w stop; rm -rf "$KH/pg-new" "$KH/pg-dump"`. Otherwise, the swap:
+
+```sh
+"$NEW/pg_ctl" -D "$KH/pg-new" -w stop &&
+kfk config pg_bin "$NEW" && kfk logs stop &&           # the old server stops
+mv "$KH/pg" "$KH/pg-old" && mv "$KH/pg-new" "$KH/pg" &&
+kfk logs sync && rm -rf "$KH/pg-dump" && kfk logs      # the new one starts and archives what came in meanwhile
 ```
 
 Nothing is lost in between: what the old server archived after the copy is read again from the files, from the
 position the copy had reached. Keep `pg-old` until `kfk logs` shows the line count you expect.
+
+The old server has to run for this. If it cannot start any more (a Homebrew upgrade broke it, as above), its data
+directory can still be opened by a PostgreSQL of the same major version built from source: build that one, point
+`pg_bin` at it, `kfk logs sync`, and then do the steps.
 
 ## Reading it back
 

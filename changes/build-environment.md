@@ -3,7 +3,8 @@
   PostgreSQL, and runs the log-archive checks too.
 - **`main` and the version tags are protected.** Changes reach `main` only through a pull request whose build
   passed; `main` cannot be force-pushed or deleted, and a version tag cannot be moved or deleted. The release job
-  pushes with a deploy key of its own, which only runs for `main` can read.
+  pushes with a deploy key of its own, which only runs for `main` can read, and no longer needs Rust: it writes
+  the version into `Cargo.lock` itself.
 - **Log archive.** Tested with PostgreSQL 19. `docs/logs.md` says how to build it from source (the way to go on an
   Intel Mac) and how to move an existing archive to a newer PostgreSQL without losing a line.
 - **Web view.** The docs say what the pages are checked in: Chrome.

@@ -3,8 +3,8 @@
 #
 #   tests/release.sh next v0.0.9                 prints v0.0.10: the next version in sequence
 #   tests/release.sh said v0.0.9..HEAD           prints one line per change in that range, as git has it
-#   tests/release.sh stamp v0.0.10 2026-12-01    writes that version into Cargo.toml and CHANGELOG.md, uses up
-#                    ["<lines>"]                 changes/*.md, and prints the release notes
+#   tests/release.sh stamp v0.0.10 2026-12-01    writes that version into Cargo.toml, Cargo.lock and CHANGELOG.md,
+#                    ["<lines>"]                 uses up changes/*.md, and prints the release notes
 #   tests/release.sh notes v0.0.10               prints the notes of a version that CHANGELOG.md has
 #
 # Versions are v<0-99>.<0-99>.<0-99>. The last number counts up; after 99 it starts again at 0 and the number
@@ -42,7 +42,8 @@ for change in sys.stdin.buffer.read().decode("utf-8", "replace").split("\x1e"):
 '
 }
 
-# The version goes under [workspace.package] in Cargo.toml (Cargo.lock follows with `cargo update --workspace`).
+# The version goes under [workspace.package] in Cargo.toml, and into Cargo.lock for every crate of the workspace
+# (crates/*), exactly as cargo would write it there: the release job needs no Rust for this.
 # The changelog gets a section for it, above the versions before it, made of what the files in changes/ say; they
 # are used up. When there are none, the section is the lines given, so that every release has an entry.
 stamp() {
@@ -55,6 +56,13 @@ cargo = read("Cargo.toml")
 cargo, n = re.subn(r'(\[workspace\.package\]\nversion = ")[^"]*(")', lambda m: m.group(1) + version[1:] + m.group(2), cargo)
 if n != 1:
     sys.exit("release.sh: Cargo.toml has no version under [workspace.package]")
+lock = read("Cargo.lock")
+for crate in sorted(glob.glob("crates/*/Cargo.toml")):
+    name = re.search(r'^name = "([^"]+)"', read(crate), re.M).group(1)
+    # a crate of the workspace is a package with no source
+    lock, n = re.subn(r'(\[\[package\]\]\nname = "%s"\nversion = ")[^"]*("\n(?!source = ))' % re.escape(name), lambda m: m.group(1) + version[1:] + m.group(2), lock)
+    if n != 1:
+        sys.exit("release.sh: Cargo.lock does not list %s of this workspace (run cargo build, commit Cargo.lock)" % name)
 log = read("CHANGELOG.md")
 if re.search(r"^## %s \(" % re.escape(version), log, re.M):
     sys.exit("release.sh: CHANGELOG.md already has %s" % version)
@@ -65,6 +73,7 @@ at = before.start() if before else len(log)
 head = log[:at].rstrip("\n")
 log = (head + "\n\n" if head else "") + "## %s (%s)\n\n%s\n" % (version, date, notes) + ("\n" + log[at:] if before else "")
 open("Cargo.toml", "w", newline="").write(cargo)
+open("Cargo.lock", "w", newline="").write(lock)
 open("CHANGELOG.md", "w", newline="").write(log)
 for f in pieces:
     os.remove(f)
