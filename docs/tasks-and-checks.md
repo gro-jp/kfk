@@ -64,14 +64,14 @@ Rules of thumb:
 - **It is specific.** Run the tests for this change, plus whatever must not regress.
 - **It is self-contained.** It gets no input and cannot ask anything. It has 15 minutes (`check_timeout_s`).
   It runs after the agent has ended, and can use what the agent left running (a database it brought up for the
-  tests). When the check has given its verdict, everything the attempt started is stopped: nothing outlives an
-  attempt. To leave something running on purpose, start it with `env -u KFK_ATTEMPT <command>`.
+  tests). kfk does not stop what an attempt leaves running; it says so on the attempt (`left running: ...`).
+  Tell the agent in the spec to stop what it starts, or have the check do it.
 - **It does not depend on the agent's goodwill.** If the agent could pass it by deleting a test, add
   `git diff --stat main -- tests/ | grep -q .` or pin the test file's existence.
 
 The check sees three extra environment variables: `KFK_TASK` (the task's number, so that `kfk/T$KFK_TASK` is its
-branch), `KFK_DIR` (the directory it runs in) and `KFK_ATTEMPT` (the attempt's mark; what carries it is stopped
-when the attempt is over).
+branch), `KFK_DIR` (the directory it runs in) and `KFK_ATTEMPT` (the attempt's mark, by which kfk finds what the
+attempt left running).
 
 Checks are not for "looks right". If you cannot write a command for a goal, the goal is not ready: narrow it.
 

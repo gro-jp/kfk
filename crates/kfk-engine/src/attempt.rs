@@ -12,21 +12,11 @@ pub enum Outcome {
     Stopped,
 }
 
-/// One attempt: the agent in the task's worktree, then the check. Whatever the two started and left running (a
-/// server, a watcher, a tool that outlived a killed agent) is stopped when the attempt is over, however it ended:
-/// after the check, so that a check can use what its agent brought up, and before anyone can start the next
-/// attempt in the same worktree.
+/// One attempt: the agent in the task's worktree, then the check. The agent and the check carry the attempt's
+/// mark in their environment (`MARK`), and with them what they start.
 pub fn attempt(s: &Store, vault: &dyn Vault, t: &Task, rid: i64, slot: i64, model: &str, effort: &str) -> Result<Outcome> {
-    // (no mark: an attempt that a kfk before v0.0.8 began and this one carries on; nothing is looked for then)
-    let marks: Vec<String> = s.run(rid)?.mark.into_iter().collect();
-    let out = work(s, vault, t, rid, slot, model, effort, &marks);
-    stop_found(&|| carriers(&marks), 5);
-    out
-}
-
-#[allow(clippy::too_many_arguments)]
-fn work(s: &Store, vault: &dyn Vault, t: &Task, rid: i64, slot: i64, model: &str, effort: &str, marks: &[String]) -> Result<Outcome> {
-    let mark = marks.first().cloned().unwrap_or_default();
+    let run = s.run(rid)?;
+    let mark = run.mark.clone().unwrap_or_default();
     let rdir = format!("{}/runs/{}", s.kh, rid);
     fs::create_dir_all(&rdir)?;
     let wd = workdir(s, t)?;
@@ -83,19 +73,25 @@ fn work(s: &Store, vault: &dyn Vault, t: &Task, rid: i64, slot: i64, model: &str
         return Ok(Outcome::Limit);
     }
     // while the check runs it is the process a pause stops; one that landed before the check was on record stops it here
-    let rc = check_with(s, t, &wd, &format!("{rdir}/check.log"), marks.first().map(String::as_str), &|pid| s.run_pid(rid, pid).is_ok() && !ended(s))?;
+    let rc = check_with(s, t, &wd, &format!("{rdir}/check.log"), run.mark.as_deref(), &|pid| s.run_pid(rid, pid).is_ok() && !ended(s))?;
     if ended(s) {
         return Ok(Outcome::Stopped);
-    }
-    // The check has given its verdict: what the attempt started and left running ends here, and the attempt says so.
-    if !carriers(marks).is_empty() {
-        stop_found(&|| carriers(marks), 5);
-        note.push_str("stopped what it left running; ");
     }
     if rc == 0 {
         // the runner ends the attempt and closes the task in one write (`Store::pass`)
         return Ok(Outcome::Pass(format!("{note}check passed")));
     }
-    s.run_end(rid, "fail", Some(rc), &format!("{note}check exit {rc}: kfk task show {}", t.label))?;
+    s.failed(rid, t.id, run.runner.unwrap_or_default(), rc, &format!("{note}check exit {rc}: kfk task show {}", t.label))?;
+    note_left(s, rid)?;
     Ok(Outcome::Fail)
+}
+
+/// After an attempt's verdict is on record: what the attempt left running is said on the attempt, if anything of
+/// it can be found (see `left_running`). Nothing is stopped.
+pub fn note_left(s: &Store, rid: i64) -> Result<()> {
+    let left = s.run(rid)?.mark.map(|m| left_running(&m)).unwrap_or_default();
+    if !left.is_empty() {
+        s.run_noted(rid, &format!("left running: {}", left.join(", ")))?;
+    }
+    Ok(())
 }

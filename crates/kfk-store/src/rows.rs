@@ -94,7 +94,7 @@ fn task_by<I: rusqlite::RowIndex>(r: &Row, at: impl Fn(usize) -> I) -> rusqlite:
 /// recorded for the runner the task has now.
 fn born(recorded: Option<String>, runner: Option<i64>) -> Option<i64> {
     let (pid, at) = recorded.as_deref()?.split_once(':')?;
-    (pid.parse().ok() == runner).then(|| at.parse().ok()).flatten()
+    (runner.is_some() && pid.parse().ok() == runner).then(|| at.parse().ok()).flatten()
 }
 
 /// a ticket from any row that has its columns, in whatever order (`select *`): each is found by its name

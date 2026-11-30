@@ -130,47 +130,44 @@ sqlite3 -readonly ~/.kfk/kfk.db \
 4. `claude -p --model <m> --effort <e> --output-format stream-json --verbose <agent_flags>` runs in the worktree
    with a clean environment, the prompt on standard input, output to `stream.jsonl`, in its own process group.
 5. If it runs past the time limit, it is stopped, with its process group and everything it has started (an
-   agent's tools run in sessions of their own).
+   agent's tools run in sessions of their own). They are asked, given ten seconds, and then made to.
 6. The stream is parsed: tokens, cost, turns, usage windows, and whether it ended on a limit or an auth error. The
    windows are stored on the account.
 7. On a limit or auth error: the run is marked `limit`, the account is set aside, the attempt is not counted, and
    step 2 repeats with that account excluded.
-8. Otherwise the check runs in the worktree, output to `check.log`.
-9. **What the attempt started and left running is stopped** (asked, and after five seconds made to), however the
-   attempt ended: a server the agent brought up, a watcher, a tool that outlived a killed agent. This is after
-   the check, so a check can use what its agent started; and before anything else can happen in the worktree. The
-   attempt's note says so when something was there. See [what belongs to an attempt](#what-belongs-to-an-attempt).
-10. Exit 0: the run is `pass` and the task `done`, in one write, so that a runner that dies at this point leaves
-    either both or neither. Anything else: the run is `fail`, and the loop continues one rung up until
-    `max_attempts`.
+8. Otherwise the check runs in the worktree, output to `check.log`. It can use what the agent left running.
+9. Exit 0: the run is `pass` and the task `done`, in one write, so that a runner that dies at this point leaves
+   either both or neither. Anything else: the run is `fail`, and the loop continues one rung up until
+   `max_attempts`.
+10. If the attempt left something running, the attempt's note says so (`left running: postgres (4711)`). Nothing
+    of it is stopped. See [what an attempt leaves running](#what-an-attempt-leaves-running).
 
+### What an attempt leaves running
 
-### What belongs to an attempt
+An agent can start things that outlive it: a database for its tests, a watcher, a search that never ended. kfk
+handles them in two ways, depending on how the attempt ended.
 
-kfk has to know which processes are an attempt's, to stop them when the attempt is over and to keep two attempts
-out of one worktree. A process group does not say: Claude Code starts every tool command in a session of its own.
-Who started whom does not say for long: once an agent is gone, what it started is nobody's child. So two things
-are used together:
+**An attempt that ended by itself: said, not stopped.** Every attempt has a random mark (`runs.mark`). Its agent
+and its check get it in their environment as `KFK_ATTEMPT`, and a process hands its environment on to whatever it
+starts, in whatever session and whoever its parent is by now. After the verdict kfk looks for processes that carry
+the mark (with the system's `ps`) and writes them on the attempt. It does not stop them: it cannot tell what was
+forgotten from what others use. A tool may start a server once that every agent on the machine then talks to (an
+`adb` server, a Gradle daemon); ending it with the attempt that happened to start it would break the others.
+What is said is not everything. macOS shows nobody the environment of the programs that come with it (`/bin/sh`,
+`/bin/bash`, `/bin/zsh` and every script they run, `sleep`, `tail`, `perl`), nor of a process that rewrote its
+title: such a leftover is not listed.
 
-- **A mark.** Every attempt has a random one (`runs.mark`). Its agent and its check get it in their environment as
-  `KFK_ATTEMPT`, and a process hands its environment on to whatever it starts. Everything that carries an
-  attempt's mark is that attempt's, wherever it is and whoever its parent is by now, and may be made to stop: the
-  mark is proof. kfk reads it with the system's `ps`.
-- **Who started whom, while the starter lives.** If the process on record (the agent, or the check) is still the
-  very process that was recorded (same process id, same start), everything it has started is the attempt's too.
+**An attempt that was cut short: stopped.** When an attempt is ended from outside (it ran past its time limit,
+its ticket was paused with `--stop`, its runner died), its agent cannot clear up after itself. kfk stops the agent
+(or the check), its process group, and everything it has started, which is looked up while the agent can still be
+asked after. They are asked, given a few seconds, and then made to. This needs the process on record to be the
+very process that was recorded: kfk keeps when each runner, agent and check started next to its process id, since
+an id alone is given out again by the system. A process id that is another process's by now is left alone. What
+had put itself in the background before, as nobody's child, is not found this way and is left.
 
-One limit is macOS's: of a program that comes with the system (`/bin/sh`, `sleep`, `tail`, the system's `git`) the
-environment is shown to nobody, so such a process is found only the second way. A system program that detached
-itself and is left when its agent has ended is therefore not found. Everything else is (an interpreter, a server,
-a build tool, a shell from Homebrew).
-
-To leave something running on purpose, start it without the mark: `env -u KFK_ATTEMPT <command>`. It is then no
-longer the attempt's, and kfk leaves it alone.
-
-One attempt at a time runs in a task's worktree. A runner that takes a task first stops what earlier attempts of
-that task left (their runner was killed before it could clear up); if something cannot be stopped, the task is set
-`blocked` with the process named. And an attempt does not begin while another attempt of the same task is still
-running, which happens when a task is put back by hand while its agent works: the new runner waits.
+One attempt at a time runs on a task. An attempt does not begin while another attempt of the same task is still
+running, which happens when a task is put back by hand (reopened, failed, blocked) while its agent works: the new
+runner waits, and the task says so. `kfk task pause <id> --stop` ends the attempt that is in the way.
 
 ## Messages between sessions
 

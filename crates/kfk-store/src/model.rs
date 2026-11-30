@@ -148,8 +148,9 @@ pub struct Left {
     pub pid: i64,
     /// when that process started, if that is on record: with it, the process can be told from another that got its id
     pub start: Option<i64>,
-    /// the runner that recorded it, where that runner is not known to be dead
+    /// the runner that recorded it, where that runner is not known to be dead; and when that runner started
     pub runner: Option<i64>,
+    pub runner_start: Option<i64>,
 }
 
 /// (time, task, actor, kind, text) of an event

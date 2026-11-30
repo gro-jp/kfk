@@ -153,8 +153,8 @@ fn a_runner_and_its_agent_are_known_by_their_process_id_and_their_start() {
     assert!(asked.borrow().contains(&(me, born)) && asked.borrow().contains(&(99_999_999, None)));
     // what it left is named by the attempt's mark, which every attempt has, and by the process on record
     let mark = r.mark.clone().expect("a mark");
-    assert!(mark.len() == 24 && s.marks_left(a).unwrap() == [mark.clone()], "the attempt has ended: what carries its mark was left behind");
-    assert_eq!(left.take(), [Left { mark: Some(mark), pid: me, start: born, runner: None }]);
+    assert_eq!(mark.len(), 24);
+    assert_eq!(left.take(), [Left { mark: Some(mark), pid: me, start: born, runner: None, runner_start: None }]);
     // a task that has no runner any more has no runner's start either: after a recovery, a verdict, a hand's change
     assert_eq!(s.task(a).unwrap().runner_start, None);
     assert!(s.claim(a, me).unwrap() && s.finish(a, me, "blocked", "x").unwrap());
@@ -229,7 +229,10 @@ fn a_task_put_back_by_hand_while_its_agent_works_waits_for_that_attempt() {
     assert!(!s.pass(old, a, 111, "check passed", "x").unwrap());
     let Gate::Started { run, .. } = s.begin_run(a, 222, 1, "opus", "high", &[]).unwrap() else { panic!() };
     assert_ne!(s.run(run).unwrap().mark, s.run(old).unwrap().mark, "each attempt has a mark of its own");
-    assert_eq!(s.marks_left(a).unwrap(), [s.run(old).unwrap().mark.unwrap()], "the attempt that has ended; not the one at work");
+    // what is noted on an attempt after its verdict is added to what is there
+    s.run_noted(old, "left running: postgres (77)").unwrap();
+    s.run_noted(run, "left running: adb (78)").unwrap();
+    assert_eq!((s.run(old).unwrap().note, s.run(run).unwrap().note), ("check passed; left running: postgres (77)".to_string(), "left running: adb (78)".to_string()));
 }
 
 /// a runner that dies is a death counted against its task, whoever notices; a verdict or a hand's decision clears it
@@ -261,7 +264,20 @@ fn runner_deaths_are_counted_against_the_task_until_someone_decides_on_it() {
     let Gate::Started { run, .. } = s.begin_run(a, 300, 1, "opus", "high", &[]).unwrap() else { panic!() };
     let left = RefCell::new(vec![]);
     assert_eq!(s.reconcile(&dead, &|l: Left| left.borrow_mut().push(l)).unwrap(), 1);
-    assert_eq!(left.take(), [Left { mark: s.run(run).unwrap().mark, pid: 0, start: None, runner: None }]);
+    assert_eq!(left.take(), [Left { mark: s.run(run).unwrap().mark, pid: 0, start: None, runner: None, runner_start: None }]);
+    // a runner that lives through an attempt and gives a verdict on it has not died: the count starts again
+    s.c.execute("update tasks set deaths=2 where id=?1", [a]).unwrap();
+    assert!(s.claim_queued(a, 400).unwrap());
+    let Gate::Started { run, .. } = s.begin_run(a, 400, 1, "opus", "high", &[]).unwrap() else { panic!() };
+    s.failed(run, a, 400, 1, "check exit 1").unwrap();
+    let r = s.run(run).unwrap();
+    assert_eq!((deaths(), r.status.as_str(), r.check_rc, s.task(a).unwrap().status.as_str()), (0, "fail", Some(1), "running"));
+    // an attempt from before attempts named their runner, left as running under a task that nobody runs: it is
+    // ended, so that the task can be run again; one under a task that is being run is left to that task's recovery
+    assert!(s.finish(a, 400, "failed", "x").unwrap());
+    s.c.execute("insert into runs(task,attempt,slot,model,effort,pid,status,started) values(?1,9,0,'opus','high',5151,'running',1)", [a]).unwrap();
+    let old = s.c.last_insert_rowid();
+    assert_eq!((s.reconcile(&|_, _| true, &|l: Left| left.borrow_mut().push(l)).unwrap(), s.run(old).unwrap().status.as_str(), left.take().iter().map(|l| l.pid).collect::<Vec<_>>()), (0, "lost", vec![5151]));
 }
 
 /// a data home whose database cannot be brought up to this version says so at once, and names what is missing

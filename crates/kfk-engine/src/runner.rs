@@ -3,11 +3,6 @@ use crate::prelude::*;
 
 /// the runner of one task: attempts with escalation until its check passes or the attempts run out
 pub fn run_task(s: &Store, vault: &dyn Vault, tid: i64) -> Result<()> {
-    run_task_with(&carriers, s, vault, tid)
-}
-
-/// the same, with the way to find what carries an attempt's mark (see `carriers`) given by the caller
-pub fn run_task_with(find: &Find<'_>, s: &Store, vault: &dyn Vault, tid: i64) -> Result<()> {
     let me = std::process::id() as i64;
     // The task was claimed in this runner's name before it was let through its gate (a runner started by an older
     // kfk finds its task claimed for nobody yet, and takes it). It is this runner's while it is running under this
@@ -17,14 +12,6 @@ pub fn run_task_with(find: &Find<'_>, s: &Store, vault: &dyn Vault, tid: i64) ->
         return Ok(());
     }
     let last = |status: &str, result: &str| s.finish(tid, me, status, result).map(|_| ());
-    // What an earlier attempt started may still be running in this task's worktree (its runner was killed before
-    // it could clear up). It is found by the attempts' marks, told to stop and made to; if anything is still there
-    // after that, nothing new is started beside it.
-    let stuck = left_behind(find, s, tid)?;
-    if !stuck.is_empty() {
-        let pids = stuck.iter().map(|p| p.to_string()).collect::<Vec<_>>().join(", ");
-        return last("blocked", &format!("kfk: what an earlier attempt started is still running and could not be stopped (process {pids}); end it, then kfk task reopen {}", s.task(tid)?.label));
-    }
     let mut bad: Vec<i64> = vec![];
     let mut dry: Option<f64> = None; // since when no account has had headroom
     loop {
@@ -43,8 +30,11 @@ pub fn run_task_with(find: &Find<'_>, s: &Store, vault: &dyn Vault, tid: i64) ->
                 Gate::Full => std::thread::sleep(Duration::from_millis(1000)),
                 Gate::Held => std::thread::sleep(Duration::from_millis(1500)), // paused: wait here to be resumed
                 Gate::Busy => {
-                    // another attempt is still at work in this worktree; if its runner is dead, that is found out here
+                    // Another attempt is still at work in this worktree (the task was put back by hand while its
+                    // agent worked). If its runner is dead, that is found out here; if not, it is waited for, and
+                    // the task says what it waits for.
                     recover(s)?;
+                    s.waiting(tid, me, "waiting: an earlier attempt of this task is still running (kfk task pause --stop ends it)")?;
                     std::thread::sleep(Duration::from_millis(1500));
                 }
                 Gate::Lost => return Ok(()), // taken away, before the first attempt or while this runner waited
@@ -72,7 +62,7 @@ pub fn run_task_with(find: &Find<'_>, s: &Store, vault: &dyn Vault, tid: i64) ->
                 let br = if std::path::Path::new(&format!("{}/wt/{}", s.kh, t.slug())).is_dir() { format!("branch kfk/{}, ", t.slug()) } else { String::new() };
                 // the attempt passed and the task is done: one write, so that a runner that dies here leaves either both or neither
                 s.pass(rid, tid, me, &note, &format!("{br}check passed on attempt {attempt_no} ({model}/{effort}, slot {})", if slot == LOGIN { "login".into() } else { slot.to_string() }))?;
-                return Ok(());
+                return note_left(s, rid);
             }
             Ok(Outcome::Fail) => {}
             Ok(Outcome::Stopped) => return Ok(()),

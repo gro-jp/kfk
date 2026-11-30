@@ -76,17 +76,17 @@ The process that runs the task ended before it had said how the task went (it wa
 task is back in the queue and the attempt is not counted. The reason, if there is one, is in the log the message
 names. Run it again.
 
-**A task is `blocked` with "what an earlier attempt started is still running and could not be stopped"**
-An earlier attempt of this task left processes running, and they are still there after kfk asked them to stop and
-then tried to make them. kfk does not start another agent in the same worktree beside them. Look at the processes
-the message names (`ps -p <pid> -o pid,command`), end them, then `kfk task reopen <id>`.
+**An attempt's note says "left running: ..."**
+The agent started something and did not end it, and it was still there after the verdict: `postgres (4711)` is the
+program and its process id. kfk says so and leaves it alone, since it may be something other agents use. Look at
+it (`ps -p 4711 -o pid,etime,command`) and end it if it was forgotten. Not everything is listed: macOS does not
+show the environment of its own programs, so a shell script left behind is not found (`ps -axo pid,ppid,etime,command
+| awk '$2 == 1'` lists what is nobody's child).
 
-**Something an agent started is still running after its task ended**
-kfk stops what an attempt started when the attempt is over. It finds it by a mark in the environment
-(`KFK_ATTEMPT`), which macOS does not show for its own programs (`/bin/sh`, `sleep`, `tail`): one of those that put
-itself in the background in a session of its own, and was still there when its agent had ended, is not found.
-`ps -axo pid,ppid,etime,command | awk '$2 == 1'` lists what is nobody's child; end what should not be there.
-Something that was started with `env -u KFK_ATTEMPT` is left running on purpose.
+**A task says "waiting: an earlier attempt of this task is still running"**
+The task was put back by hand (reopened, failed, blocked) while its agent was at work, and then run again. One
+attempt at a time runs on a task, so the new runner waits for the earlier attempt to end. To end it now:
+`kfk task pause <id> --stop`, then `kfk task resume <id>`.
 
 **A task is `blocked` with "its runner died 3 times without a verdict"**
 The process that runs the task could not stay alive (not the agent: the runner). `kfk exec` gave up starting it

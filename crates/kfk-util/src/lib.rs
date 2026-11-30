@@ -67,8 +67,10 @@ pub enum Proc {
     Live(i64, i64),
     /// no such process; or one that has ended and only waits to be collected
     Gone,
-    /// There, but nothing more can be told: another user's process, a sandbox that does not let one ask, or a
-    /// system other than macOS (where only the process id can be asked after).
+    /// a live process of another user: whatever kfk recorded under this id, it is not that
+    Others,
+    /// There, and nothing more can be told: a sandbox that does not let one ask, or a system other than macOS
+    /// (where only the process id can be asked after).
     Hidden,
 }
 
@@ -76,16 +78,22 @@ pub enum Proc {
 /// together with its start is not, so the two name one process for good.
 #[cfg(target_os = "macos")]
 pub fn process(pid: i64) -> Proc {
+    let in_range = pid > 0 && pid <= i32::MAX as i64;
     let mut b: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
     let size = std::mem::size_of::<libc::proc_bsdinfo>() as i32;
-    let n = if pid > 0 { unsafe { libc::proc_pidinfo(pid as i32, libc::PROC_PIDTBSDINFO, 0, &mut b as *mut libc::proc_bsdinfo as *mut libc::c_void, size) } } else { 0 };
-    // why not, said before anything else is asked: of a process that has ended the system says it is not there
-    let refused = n != size && std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM);
-    match (n == size, refused && alive(pid)) {
-        (true, _) => Proc::Live(b.pbi_start_tvsec as i64 * 1_000_000 + b.pbi_start_tvusec as i64, b.pbi_pgid as i64),
-        (false, true) => Proc::Hidden,
-        _ => Proc::Gone,
+    if in_range && unsafe { libc::proc_pidinfo(pid as i32, libc::PROC_PIDTBSDINFO, 0, &mut b as *mut libc::proc_bsdinfo as *mut libc::c_void, size) } == size {
+        return Proc::Live(b.pbi_start_tvsec as i64 * 1_000_000 + b.pbi_start_tvusec as i64, b.pbi_pgid as i64);
     }
+    // Why not, said before anything else is asked: of a process that is not there, and of one that has ended and
+    // only waits to be collected, the system says there is none; of one it will not describe, that it may not.
+    if !in_range || std::io::Error::last_os_error().raw_os_error() != Some(libc::EPERM) || !alive(pid) {
+        return Proc::Gone;
+    }
+    // whose it is can still be told
+    let mut short: libc::proc_bsdshortinfo = unsafe { std::mem::zeroed() };
+    let size = std::mem::size_of::<libc::proc_bsdshortinfo>() as i32;
+    let told = unsafe { libc::proc_pidinfo(pid as i32, libc::PROC_PIDT_SHORTBSDINFO, 0, &mut short as *mut libc::proc_bsdshortinfo as *mut libc::c_void, size) } == size;
+    if told && short.pbsi_uid != unsafe { libc::getuid() } { Proc::Others } else { Proc::Hidden }
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -101,45 +109,24 @@ pub fn started(pid: i64) -> Option<i64> {
     }
 }
 
-/// The process with this id that started at `start` is still there. Where its start is not on record (it was
-/// recorded by a kfk before v0.0.8), or the system will not say when the process under that id started, the
-/// process id alone has to do, as it did then: better a dead process taken for alive than a live one for dead.
+/// A process that kfk started under this id, at `start` if that is on record, is still there. Another user's
+/// process under that id is not it. Where the start is not on record (recorded by a kfk before v0.0.8), or the
+/// system will not say when the process under that id started, the process id alone has to do, as it did then:
+/// better a dead process taken for alive than a live one for dead.
 pub fn alive_as(pid: i64, start: Option<i64>) -> bool {
     match (start, process(pid)) {
         (Some(at), Proc::Live(now, _)) => now == at,
-        (None, Proc::Live(..)) | (_, Proc::Hidden) => alive(pid),
-        (_, Proc::Gone) => false,
+        (None, Proc::Live(..)) | (_, Proc::Hidden) => true,
+        (_, Proc::Gone) | (_, Proc::Others) => false,
     }
 }
 
-/// Every live process of this user that has the variable `name` in its environment: its process id, when it
-/// started, and the value. A process hands its environment on to what it starts, whatever session or group that
-/// ends up in and whoever its parent is by now: so a value that only one process was given finds everything that
-/// process started, as long as none of it wiped its environment.
-///
-/// The system's own `ps` is asked. One limit is the system's: of a program that comes with macOS (`/bin/sh`,
-/// `sleep`, `tail`) the environment is shown to nobody, so such a process is not found this way (see `below` for
-/// what is found by who started whom). Everything else is: an agent, an interpreter, a server, a build tool. Empty
-/// where `ps` cannot be run, and on systems other than macOS.
-#[cfg(target_os = "macos")]
-pub fn carrying(name: &str) -> Vec<(i64, i64, String)> {
-    let listing = std::process::Command::new("/bin/ps").args(["-axEww", "-o", "pid=", "-o", "command="]).output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
-    // its start is asked for after it was listed: an id that changed hands since is another process, with another start
-    carried(&listing, name).into_iter().filter_map(|(pid, value)| started(pid).map(|at| (pid, at, value))).collect()
-}
-
-#[cfg(not(target_os = "macos"))]
-pub fn carrying(_: &str) -> Vec<(i64, i64, String)> {
-    vec![]
-}
-
 /// Everything a live process has started that is still there, however far down: each with when it started. What
-/// has been handed to the system since (its starter ended) is not among them; that is what `carrying` is for.
-/// Empty on systems other than macOS.
+/// has been handed to the system since (its starter ended) is not among them. Empty on systems other than macOS.
 #[cfg(target_os = "macos")]
 pub fn below(pid: i64) -> Vec<(i64, i64)> {
     let mut pids = vec![0i32; 4096];
-    let n = unsafe { libc::proc_listchildpids(pid as i32, pids.as_mut_ptr() as *mut libc::c_void, (pids.len() * std::mem::size_of::<i32>()) as i32) };
+    let n = if pid > 1 && pid <= i32::MAX as i64 { unsafe { libc::proc_listchildpids(pid as i32, pids.as_mut_ptr() as *mut libc::c_void, (pids.len() * std::mem::size_of::<i32>()) as i32) } } else { 0 };
     pids.truncate(n.max(0) as usize);
     pids.into_iter().filter(|p| *p > 1).flat_map(|p| started(p as i64).map(|at| (p as i64, at)).into_iter().chain(below(p as i64))).collect()
 }
@@ -149,16 +136,80 @@ pub fn below(_: i64) -> Vec<(i64, i64)> {
     vec![]
 }
 
-/// From what `ps` lists (one process a line: its id, its command line, then its environment): the processes that
-/// have the variable `name`, each with the value.
-pub fn carried(listing: &str, name: &str) -> Vec<(i64, String)> {
+/// A live process of this user that has a certain variable in its environment.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Carrier {
+    pub pid: i64,
+    /// when it started
+    pub start: i64,
+    /// the variable's value
+    pub value: String,
+    /// its command line, as far as the first 200 characters
+    pub command: String,
+}
+
+/// Every live process of this user that has the variable `name` in its environment. A process hands its
+/// environment on to what it starts, whatever session or group that ends up in and whoever its parent is by now:
+/// so a value that only one process was given finds what that process started.
+///
+/// Not all of it. The system's own `ps` is asked, and macOS shows nobody the environment of a program that comes
+/// with it: `/bin/sh`, `/bin/bash`, `/bin/zsh` and every script they run, `sleep`, `tail`, `perl`. Nor of a
+/// process that wiped its environment or rewrote its title. What is found: an agent, an interpreter or a shell that
+/// was installed, a server, a build tool. `None` when `ps` could not be asked (it did not start, or took more than
+/// ten seconds); always `None` on systems other than macOS.
+#[cfg(target_os = "macos")]
+pub fn carrying(name: &str) -> Option<Vec<Carrier>> {
+    let before = (now() * 1e6) as i64;
+    let ps = |how: &str| listed("/bin/ps", &[how, "-o", "pid=", "-o", "command="], 10);
+    let (plain, with_env) = (ps("-axww")?, ps("-axEww")?);
+    // one that started after the listings were asked for was not in them: its id belonged to another process then
+    Some(carried(&plain, &with_env, name).into_iter().filter_map(|(pid, value, command)| started(pid).filter(|at| *at < before).map(|start| Carrier { pid, start, value, command })).collect())
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn carrying(_: &str) -> Option<Vec<Carrier>> {
+    None
+}
+
+/// What a program prints, if it ends well within `secs` seconds; one that takes longer is ended, and nothing of what
+/// it said is used.
+pub fn listed(program: &str, args: &[&str], secs: u64) -> Option<String> {
+    let mut it = std::process::Command::new(program).args(args).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null()).spawn().ok()?;
+    let mut out = it.stdout.take()?;
+    let read = std::thread::spawn(move || {
+        let mut text = vec![];
+        std::io::Read::read_to_end(&mut out, &mut text).map(|_| text)
+    });
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(secs);
+    while !matches!(it.try_wait(), Ok(Some(_))) {
+        if std::time::Instant::now() >= end {
+            // too long: it is ended, and what it had said is not waited for (something it started may still hold
+            // its output open)
+            let _ = it.kill();
+            let _ = it.wait();
+            return None;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    let well = it.wait().ok()?.success();
+    read.join().ok()?.ok().filter(|_| well).map(|text| String::from_utf8_lossy(&text).into_owned())
+}
+
+/// From two listings of `ps`, one of command lines alone and one with each process's environment after its command
+/// line: the processes that have the variable `name` in their environment (not merely in an argument), each with
+/// the value and the start of its command line.
+pub fn carried(plain: &str, with_env: &str, name: &str) -> Vec<(i64, String, String)> {
+    let split = |line: &str| line.trim_start().split_once(' ').and_then(|(pid, rest)| Some((pid.parse::<i64>().ok()?, rest.to_string())));
+    let commands: std::collections::HashMap<i64, String> = plain.lines().filter_map(split).collect();
     let key = format!(" {name}=");
     let one = |line: &str| {
-        let (pid, rest) = line.trim_start().split_once(' ')?;
-        let value = rest.split_once(&key)?.1.split(' ').next().unwrap_or_default();
-        Some((pid.parse().ok()?, value.to_string()))
+        let (pid, all) = split(line)?;
+        let command = commands.get(&pid)?;
+        // what follows the command line is the environment; a process that is another by now does not fit
+        let value = all.strip_prefix(command.as_str())?.split_once(&key)?.1.split(' ').next().unwrap_or_default().to_string();
+        Some((pid, value, command.chars().take(200).collect()))
     };
-    listing.lines().filter_map(one).collect()
+    with_env.lines().filter_map(one).collect()
 }
 
 /// input-token equivalents: cache write 1.25x, cache read 0.1x, output 5x

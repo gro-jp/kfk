@@ -1,26 +1,24 @@
-- **Nothing an attempt started outlives it.** When an attempt is over (passed, failed, killed at its time limit,
-  paused with `--stop`, or its runner died), kfk now stops what its agent and its check started and left running:
-  a server, a watcher, a tool that outlived a killed agent. It used to stop only the agent's own process group,
-  and Claude Code runs every tool command in a session of its own; such leftovers ran on for hours and could
-  write in a worktree that the next attempt used. They are stopped after the check, so a check can still use
-  what its agent brought up. The attempt's note says so when something was there.
-  - What is the attempt's is found by a mark in its environment (`KFK_ATTEMPT`, a random value that everything it
-    starts inherits) and, while the agent or check is alive, by who started whom.
-  - To leave something running on purpose: `env -u KFK_ATTEMPT <command>`.
-  - Not found: a program that comes with macOS (`/bin/sh`, `sleep`, `tail`) that detached itself and is left after
-    its agent ended. The system shows nobody the environment of its own programs.
-  - Tools that keep a daemon of their own between runs (a Gradle daemon, a compiler cache server) lose it at the
-    end of the attempt that started it, and start it again when they next run.
+- **What an attempt left running is said on the attempt.** An agent can start things that outlive it: a database
+  for its tests, a watcher, a search that never ended. They used to go unnoticed for hours. Every attempt now has
+  a mark that all it starts inherits (`KFK_ATTEMPT`), and after the verdict the attempt's note lists what still
+  carries it: `left running: postgres (4711)`. Nothing of it is stopped, since kfk cannot tell what was forgotten
+  from what other agents use (an `adb` server, a Gradle daemon). Not listed: a program that comes with macOS
+  (a shell and the scripts it runs, `sleep`, `tail`), whose environment the system shows to nobody.
+- **An attempt that is cut short is stopped with everything below it.** At a time limit, on `pause --stop`, and
+  when its runner died, kfk used to stop the agent's own process group, and Claude Code runs every tool command
+  in a session of its own. It now also stops everything the agent (or the check) has started, and gives all of
+  it the same time to go.
 - **A dead runner's agent is stopped for good.** It used to be asked only, and when it ignored the request the task
-  was started again beside it. What carries the attempt's mark is made to stop after five seconds.
-- **One attempt at a time in a task's worktree.** A runner that takes a task first stops what earlier attempts of
-  it left; if something cannot be stopped, the task is set `blocked` with the process named. And an attempt does
-  not begin while another attempt of the same task is still running (the task was reopened, failed or blocked by
-  hand while its agent worked): the new runner waits for that attempt to be over.
-- **A runner is known by its process id and when it started.** An id alone is given out again by the system: a
-  dead runner whose id had gone to another process kept its task `running` for good.
-- **Three runner deaths in a row set a task aside, whoever notices them.** The count was kept by one exec loop in
-  memory and was lost when the keeper or `kfk status` recovered the task first. It is counted against the task.
+  was started again beside it. It is made to stop after five seconds, where it is the very process that was
+  recorded.
+- **A runner, an agent and a check are known by process id and start.** An id alone is given out again by the
+  system: a dead runner whose id had gone to another process kept its task `running` for good.
+- **One attempt at a time on a task.** An attempt does not begin while another attempt of the same task is still
+  running (the task was reopened, failed or blocked by hand while its agent worked). The new runner waits, and the
+  task says what it waits for.
+- **Three runner deaths without a verdict in between set a task aside, whoever notices them.** The count was kept
+  by one exec loop in memory and was lost when the keeper or `kfk status` recovered the task first. Restart the
+  keeper after upgrading (`kfk diwan stop; kfk diwan start`): one from before does not count.
 - **"Check passed" and "task done" are one write.** A runner that died between the two left an attempt that had
   passed under a task still running; recovery took that for lost work and ran the task again.
 - **A database that cannot be brought up to the new version is refused with the reason.** A column that could

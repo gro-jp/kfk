@@ -112,7 +112,8 @@ impl Store {
     ///   was on, if any, is marked lost and not counted. So does a task running under nobody: a kfk up to v0.0.2
     ///   claimed it and its runner never took it (one that is only slow finds the task gone, and leaves).
     /// - Any other attempt whose runner no longer lives is marked lost too, wherever its task stands by now
-    ///   (dropped, closed by hand, taken by another runner), so it stops counting against `max_agents`.
+    ///   (dropped, closed by hand, taken by another runner), so it stops counting against `max_agents`. So is an
+    ///   attempt that names no runner (kfk up to v0.0.2) under a task that nobody runs.
     /// - The agent or check that such an attempt left running is to be stopped: `stop` is given it.
     ///
     /// `alive` is asked about a runner by its process id and when it started, where that is on record. What was
@@ -120,7 +121,7 @@ impl Store {
     /// requeued by another process and has a new runner by now) changes nothing and stops nobody.
     pub fn reconcile(&self, alive: &dyn Fn(i64, Option<i64>) -> bool, stop: &dyn Fn(Left)) -> Result<i64> {
         // an attempt that never got as far as a process still has its mark, and no process on record to name
-        let left = |r: &crate::Run| (r.mark.is_some() || r.pid.is_some()).then(|| Left { mark: r.mark.clone(), pid: r.pid.unwrap_or(0), start: r.pid_start, runner: None });
+        let left = |r: &crate::Run| (r.mark.is_some() || r.pid.is_some()).then(|| Left { mark: r.mark.clone(), pid: r.pid.unwrap_or(0), start: r.pid_start, runner: None, runner_start: None });
         let mut n = 0;
         for seen in self.list("select * from tasks where status='running'", [], rows::task)?.into_iter().filter(|t| !t.runner.map(|p| alive(p, t.runner_start)).unwrap_or(false)) {
             let requeue = || {
@@ -151,6 +152,13 @@ impl Store {
                 Ok(())
             };
             self.tx(end)?;
+        }
+        // An attempt from before attempts named their runner (kfk up to v0.0.2), still on record as running under
+        // a task that nobody runs any more: it was put back or decided by hand. Nobody will ever end it, and while
+        // it stands no other attempt of the task begins.
+        for seen in self.list("select r.* from runs r join tasks t on t.id=r.task where r.status='running' and r.runner is null and t.status!='running'", [], rows::run)? {
+            self.run_end(seen.id, "lost", None, "nobody runs its task any more")?;
+            left(&seen).into_iter().for_each(stop);
         }
         Ok(n)
     }

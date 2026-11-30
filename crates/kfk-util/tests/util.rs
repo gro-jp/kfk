@@ -81,10 +81,10 @@ fn a_process_is_known_by_its_id_and_its_start() {
     assert!(alive_as(me, Some(at)) && !alive_as(me, Some(at - 1)), "another start is another process");
     assert!(alive_as(me, None), "with no start on record the process id has to do");
     assert_eq!((process(0), process(-7), started(0)), (Proc::Gone, Proc::Gone, None));
-    // another user's process: it is there, and nothing more can be told. So it cannot be shown to be another
-    // process than the one on record, and counts as that one: a live process is not taken for dead
-    assert_eq!(process(1), Proc::Hidden);
-    assert!(started(1).is_none() && alive_as(1, Some(at)) && alive_as(1, None));
+    // another user's process: whatever kfk recorded under that id, it is not that
+    assert_eq!(process(1), Proc::Others);
+    assert!(started(1).is_none() && !alive_as(1, Some(at)) && !alive_as(1, None) && alive(1));
+    assert_eq!((process(i64::MAX), below(i64::MAX).len()), (Proc::Gone, 0), "an id that no process can have");
     // one that has ended and is not collected yet: gone by its identity, though its id still answers
     let mut child = std::process::Command::new("true").spawn().unwrap();
     let pid = child.id() as i64;
@@ -117,17 +117,34 @@ fn processes_are_found_by_what_they_carry_in_their_environment() {
     first.wait().unwrap();
     let second: i64 = line.trim().parse().unwrap();
     let began = std::time::Instant::now();
-    let found: Vec<_> = carrying("KFK_TEST_MARK").into_iter().filter(|c| c.2 == mark).collect();
-    assert!(found.contains(&(second, started(second).unwrap(), mark.clone())), "found by the mark alone: {found:?}");
-    assert!(began.elapsed() < std::time::Duration::from_secs(20), "every process on the machine was asked in {:?}", began.elapsed());
-    assert!(carrying("KFK_NO_SUCH_VARIABLE_ANYWHERE").is_empty());
+    let found: Vec<Carrier> = carrying("KFK_TEST_MARK").expect("ps").into_iter().filter(|c| c.value == mark).collect();
+    let it = found.iter().find(|c| c.pid == second).unwrap_or_else(|| panic!("found by the mark alone: {found:?}"));
+    assert!(it.start == started(second).unwrap() && it.command.to_lowercase().contains("python") && it.command.len() <= 200, "{it:?}");
+    assert!(began.elapsed() < std::time::Duration::from_secs(40), "every process on the machine was asked in {:?}", began.elapsed());
+    assert_eq!(carrying("KFK_NO_SUCH_VARIABLE_ANYWHERE"), Some(vec![]));
     let third = below(second);
     assert!(third.len() == 1 && third[0].0 != second && started(third[0].0) == Some(third[0].1), "what it started: {third:?}");
-    assert!(found.iter().all(|c| c.0 == second || c.0 == third[0].0), "and nothing else carries the mark: {found:?}");
+    assert!(found.iter().all(|c| c.pid == second || c.pid == third[0].0), "and nothing else carries the mark: {found:?}");
     assert!(below(third[0].0).is_empty() && below(0).is_empty() && !below(std::process::id() as i64).iter().any(|c| c.0 == second), "nothing below the last; not ours any more");
-    found.iter().map(|c| c.0).chain(third.iter().map(|c| c.0)).for_each(|p| unsafe { libc::kill(p as i32, libc::SIGKILL); });
-    // the same reading, on a listing as `ps` gives it: a process id, the command line, then the environment
-    let listing = "  101 /bin/sleep 60 HOME=/x KFK_TEST_MARK=abc TERM=dumb\n 2202 claude -p PATH=/bin\n33 sh -c x KFK_TEST_MARK=\nnot a process KFK_TEST_MARK=zzz\n   44 last KFK_TEST_MARK=end";
-    assert_eq!(carried(listing, "KFK_TEST_MARK"), [(101, "abc".to_string()), (33, String::new()), (44, "end".to_string())]);
-    assert!(carried(listing, "MARK").is_empty() && carried("", "KFK_TEST_MARK").is_empty(), "the whole name, and nothing from nothing");
+    found.iter().map(|c| c.pid).chain(third.iter().map(|c| c.0)).for_each(|p| unsafe { libc::kill(p as i32, libc::SIGKILL); });
+    // The same reading, on listings as `ps` gives them: one of command lines alone, one with the environment after
+    // each command line. A variable is one that stands in the environment: the same text in an argument is not.
+    let plain = "  101 /bin/tool --flag\n 2202 claude -p\n33 sh -c x\n   44 grep KFK_TEST_MARK=inarg\n 55 env KFK_TEST_MARK=inarg sleep 9\n 66 long-gone\n";
+    let with_env = "  101 /bin/tool --flag HOME=/x KFK_TEST_MARK=abc TERM=dumb\n 2202 claude -p PATH=/bin\n33 sh -c x KFK_TEST_MARK=\n   44 grep KFK_TEST_MARK=inarg PATH=/bin\n 55 env KFK_TEST_MARK=inarg sleep 9 A=1 KFK_TEST_MARK=real\n 66 another process by now KFK_TEST_MARK=late\n 77 new KFK_TEST_MARK=unlisted\nnot a process KFK_TEST_MARK=zzz\n";
+    assert_eq!(carried(plain, with_env, "KFK_TEST_MARK"), [(101, "abc".to_string(), "/bin/tool --flag".to_string()), (33, String::new(), "sh -c x".to_string()), (55, "real".to_string(), "env KFK_TEST_MARK=inarg sleep 9".to_string())]);
+    assert!(carried(plain, with_env, "MARK").is_empty() && carried("", "", "KFK_TEST_MARK").is_empty(), "the whole name, and nothing from nothing");
+    let long = format!("9 {}", "x".repeat(500));
+    assert_eq!(carried(&long, &format!("{long} V=1"), "V")[0].2.len(), 200, "of a long command line, the start");
+}
+
+/// asking another program is given a time limit; what it said counts only if it ended well and in time
+#[test]
+fn a_program_that_is_asked_has_to_answer_well_and_in_time() {
+    assert_eq!(listed("/bin/echo", &["one", "two"], 5).as_deref(), Some("one two\n"));
+    assert_eq!(listed("/usr/bin/false", &[], 5), None, "it ended badly");
+    assert_eq!(listed("/no/such/program", &[], 5), None, "it did not start");
+    let began = std::time::Instant::now();
+    // (it leaves something behind that holds its output open: that is not waited for either)
+    assert_eq!(listed("/bin/sh", &["-c", "echo half; sleep 25 & sleep 25"], 1), None, "it took too long: what it had said is not used");
+    assert!(began.elapsed() < std::time::Duration::from_secs(15), "{:?}", began.elapsed());
 }

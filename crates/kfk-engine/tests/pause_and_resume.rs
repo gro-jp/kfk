@@ -240,7 +240,7 @@ fn processes_are_asked_together_and_only_made_to_stop_when_their_runner_vouches_
     let began = Instant::now();
     // a's runner is unknown, b's is alive, c's is gone
     // (none of them has a mark or a start on record, as an attempt begun by a kfk before v0.0.8)
-    let left = |p: &Child, runner| Left { mark: None, pid: p.id() as i64, start: None, runner };
+    let left = |p: &Child, runner| Left { mark: None, pid: p.id() as i64, start: None, runner, runner_start: None };
     let still = stop_groups(&[left(&a, None), left(&b, Some(me)), left(&c, Some(0))], 2);
     assert!(still.contains(&(c.id() as i64)) && !still.contains(&(a.id() as i64)) && !still.contains(&(b.id() as i64)), "what still runs is said: {still:?}");
     assert!(began.elapsed() < Duration::from_secs(30));
@@ -300,7 +300,7 @@ fn a_stop_returns_only_when_the_stopped_process_has_been_collected() {
         agent.wait().unwrap()
     });
     // (with its start on record, as attempts have it now: it is asked and waited for all the same)
-    assert!(stop_groups(&[Left { mark: None, pid, start: kfk_util::started(pid), runner: Some(std::process::id() as i64) }], 60).is_empty());
+    assert!(stop_groups(&[Left { mark: None, pid, start: kfk_util::started(pid), runner: Some(std::process::id() as i64), runner_start: None }], 60).is_empty());
     assert!(!kfk_util::alive(pid), "the stop returned while the process was still there");
     assert!(began.elapsed() >= Duration::from_secs(1) && began.elapsed() < Duration::from_secs(50));
     assert!(!runner.join().unwrap().success());
