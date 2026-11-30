@@ -16,7 +16,7 @@ pub fn agents_part(agents: &[AgentRow], max: i64) -> Markup {
         p.strip { span.num { (agents.len()) " of " (max) } " agents at work. Each is one attempt at one task and exits when it is done." }
         @if agents.is_empty() { (empty("No agent is running.")) }
         @else {
-            table {
+            table aria-label="Agents at work" {
                 thead { tr { th scope="col" { "Run" } th scope="col" { "Task" } th scope="col" { "Model" } th scope="col" { "Account" } th scope="col" { "Running for" } } }
                 tbody { @for a in agents { tr {
                     td { a.id href=(format!("/run/{}", a.run.id)) { "run " (a.run.id) } }

@@ -106,11 +106,19 @@ async fn item_act(State(a): State<App>, Path((t, verb)): Path<(String, String)>,
     .await;
     ([("HX-Trigger", "kfk-changed")], shown).into_response()
 }
-async fn goals(State(a): State<App>) -> Response {
-    render(a, |s, _| Ok(p::layout("Goals", "/goals", p::goals_page(&m::forest(s)?)))).await
+/// `?open=G-1,M-2` or `?open=*&shut=M-3`: which tickets of the tree are open
+fn open(q: &HashMap<String, String>) -> m::Open {
+    m::Open::read(q.get("open").map(String::as_str), q.get("shut").map(String::as_str))
 }
-async fn goals_part(State(a): State<App>) -> Response {
-    render(a, |s, _| Ok(p::goals_part(&m::forest(s)?))).await
+async fn goals(State(a): State<App>, Query(q): Q) -> Response {
+    render(a, move |s, _| Ok(p::layout("Goals", "/goals", p::goals_page(&m::forest(s)?, &open(&q))))).await
+}
+async fn goals_part(State(a): State<App>, Query(q): Q) -> Response {
+    render(a, move |s, _| Ok(p::goals_part(&m::forest(s)?, &open(&q)))).await
+}
+/// what one ticket of the tree holds, fetched when it is opened
+async fn kids_part(State(a): State<App>, Path(t): Path<String>, Query(q): Q) -> Response {
+    render_part(a, false, move |s| p::kids_part(&m::forest(s)?, &t, &open(&q)).ok_or_else(|| anyhow!("no ticket {t}"))).await
 }
 /// `?levels=1..4`: goals only, with milestones (the default), with tasks, with sub tasks
 fn levels(q: &HashMap<String, String>) -> usize {
@@ -126,8 +134,16 @@ async fn board(State(a): State<App>, Query(q): Q) -> Response {
 async fn board_part(State(a): State<App>, Query(q): Q) -> Response {
     render(a, move |s, _| Ok(p::board_part(&m::board(&m::forest(s)?, levels(&q))))).await
 }
+/// `?q=words&lane=<slug>&sort=<column>&dir=desc&n=<rows>`: see `model::Ask`
 async fn grid(State(a): State<App>, Query(q): Q) -> Response {
-    render(a, move |s, _| Ok(p::layout("Grid", "/grid", p::grid_page(&m::forest(s)?, q.get("q").map(String::as_str).unwrap_or(""), q.get("lane").and_then(|l| crate::lane::Lane::named(l)))))).await
+    render(a, move |s, _| Ok(p::layout("Grid", "/grid", p::grid_page(&m::grid(&m::forest(s)?, &m::Ask::read(&q)))))).await
+}
+/// the grid's part of its page, after a filter, a sort or "show more"; the address of the page follows the view
+async fn grid_part(State(a): State<App>, Query(q): Q) -> Response {
+    let ask = m::Ask::read(&q);
+    let at = format!("/grid{}", ask.query());
+    let part = render(a, move |s, _| Ok(p::grid_part(&m::grid(&m::forest(s)?, &ask)))).await;
+    ([("HX-Replace-Url", at)], part).into_response()
 }
 async fn agents(State(a): State<App>) -> Response {
     render(a, |s, _| Ok(p::layout("Agents", "/agents", p::agents_page(&m::agents(s)?, s.cfgi("max_agents"))))).await
@@ -213,9 +229,11 @@ pub fn router(app: App) -> Router {
         .route("/item/{id}/{verb}", post(item_act))
         .route("/goals", get(goals))
         .route("/part/goals", get(goals_part))
+        .route("/part/kids/{id}", get(kids_part))
         .route("/board", get(board))
         .route("/part/board", get(board_part))
         .route("/grid", get(grid))
+        .route("/part/grid", get(grid_part))
         .route("/agents", get(agents))
         .route("/part/agents", get(agents_part))
         .route("/run/{id}", get(run))
@@ -236,6 +254,8 @@ pub fn router(app: App) -> Router {
         .route("/assets/term.js", get(term_js))
         .route("/assets/app.js", get(app_js))
         .route("/healthz", get(|| async { "ok" }))
+        // there is no icon; saying so once a day keeps a failed request out of every page's console
+        .route("/favicon.ico", get(|| async { (StatusCode::NO_CONTENT, [(header::CACHE_CONTROL, "max-age=86400")]) }))
         .fallback(missing)
         .with_state(app)
 }

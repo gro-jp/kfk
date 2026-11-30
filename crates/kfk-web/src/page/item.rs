@@ -64,20 +64,20 @@ pub fn item_part(v: &TaskView) -> Markup {
                 dt { "Repository" } dd { code { (dash(&t.repo)) } }
                 dt { "Created" } dd { (clock(Some(t.created))) }
             }
-            (block("Spec", &t.spec))
-            (block("Done when", &t.dod))
-            (block("Test cases", &t.tests))
-            (block("Evaluation criteria", &t.eval))
-            (block("Check (exit status 0 = done)", &t.chk))
-            (block("Result", &t.result))
+            (block_under("Spec", &t.spec))
+            (block_under("Done when", &t.dod))
+            (block_under("Test cases", &t.tests))
+            (block_under("Evaluation criteria", &t.eval))
+            (block_under("Check (exit status 0 = done)", &t.chk))
+            (block_under("Result", &t.result))
             @if !v.kids.is_empty() {
                 section { h3 { "Holds " span.count { (v.card.done) "/" (v.card.total) " done" } }
                     ul.plain { @for k in &v.kids { li { (lane_badge(k.lane)) " " (task_link(&k.task.label)) " " (k.task.title) } } }
                 }
             }
             @if !v.runs.is_empty() { section { h3 { "Attempts" } (runs_table(&v.runs)) } }
-            (block("Check output of the last attempt (tail)", &v.check_tail))
-            (block("The agent's last words", &v.last_words))
+            (block_under("Check output of the last attempt (tail)", &v.check_tail))
+            (block_under("The agent's last words", &v.last_words))
             p { a href=(format!("/task/{}", t.label)) { "Open its page" } " for its history." }
         }
     }

@@ -27,7 +27,7 @@ pub fn layout(title: &str, here: &str, body: Markup) -> Markup {
                 }
                 main #main tabindex="-1" { (body) }
                 // the detail of the ticket that was clicked, beside whatever page is open
-                aside #drawer.drawer aria-label="Ticket detail" hidden { div #drawer-body {} }
+                aside #drawer.drawer aria-label="Ticket detail" tabindex="-1" hidden { div #drawer-body {} }
                 footer { "The pages show the fleet. From them you can pause and resume a ticket, and a node's terminal types into its live session. In a terminal, talk to cos with " code { "kfk attach" } "." }
             }
         }

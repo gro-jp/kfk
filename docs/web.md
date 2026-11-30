@@ -6,6 +6,12 @@ type into a node's [live terminal](#terminals).
 It is one process inside the `kfk` binary (Axum, Maud and HTMX); there is nothing else to install and no build
 step. The pages are checked in Chrome; other browsers are not part of the checks.
 
+They are built to be read without seeing them and used without a mouse: one top heading per page and headings in
+order, a name for every table, button, link and field, a visible focus, the order of the page for the Tab key, and
+text that keeps its contrast in the light and the dark scheme. An automated pass checks this in Chrome
+(accessibility tree, keyboard, contrast) and `cargo test` keeps the structure; nobody has listened to the pages
+with a screen reader yet.
+
 ```sh
 kfk web start       # also started by `kfk up`
 kfk web             # is it running, and where
@@ -46,6 +52,12 @@ its sub tasks. Each line shows the ticket's kind and label, its title, its lane,
 are done, and who owns it. **Expand all** and **Collapse all** do what they say. What you opened stays open while
 the page refreshes (every 5 seconds) and when you come back to it in the same tab.
 
+The page holds what is open and no more: what a ticket holds is fetched when you open it, so the tree is as quick
+with thousands of tickets as with twenty. With everything expanded it does hold everything; a tree that takes long
+to rebuild is then refreshed less often than every 5 seconds. `/goals?open=G-1,M-2` is the tree with those tickets
+open, and `/goals?open=*` with all of them; without the page script, each closed ticket has a link that opens it
+this way.
+
 Milestones and tasks that are not under a goal are listed below the goals. Dropped tickets are left out; the grid
 has them.
 
@@ -76,12 +88,21 @@ own and those of everything under it), how much of what it holds is done, depend
 last changed, and the first line of its spec, done-when, test cases, criteria and check (the whole text on hover and
 in the drawer).
 
-- Click a column heading to sort by it; click again to reverse. Labels sort as numbers do (`T-9` before `T-10`).
-- Type in the filter box to keep the rows that contain every word you typed (`paused o3`, `M-2 failed`).
-  `/grid?q=...` opens the grid with a filter already in the box, and `/grid?lane=done` (or `planned`, `queued`,
-  `flight`, `paused`, `stuck`, `needs`, `dropped`) with one lane's tickets and no others.
+- It shows 200 rows at a time. **Show 200 more** adds the next 200, **Show all** the rest; the line above the table
+  says how many there are.
+- Click a column heading to sort by it; click again to reverse. Labels sort as numbers do (`T-9` before `T-10`),
+  kinds from goal to sub task, states in the order of the board.
+- Type in the filter box to keep the tickets that have every word you typed, in any of their fields
+  (`paused o3`, `M-2 failed`); the filter looks through all the tickets, not only the rows that are shown.
+- The address follows what you see, so it can be kept or passed on: `/grid?q=paused+o3&sort=0&dir=desc&n=400`.
+  `q` is the filter, `sort` the column (0 is the first) and `dir=desc` downwards, `n` the number of rows (`all`
+  for every one), and `lane=done` (or `planned`, `queued`, `flight`, `paused`, `stuck`, `needs`, `dropped`) one
+  lane's tickets and no others.
 - The headings and the first column stay in view while you scroll.
 - The grid does not refresh by itself, so you can read, select and copy in peace. **Reload** fetches it again.
+
+The server filters, sorts and cuts the rows, so the grid stays quick with thousands of tickets; without the page
+script the headings, the filter (press Enter) and **Show more** are ordinary links and a form.
 
 ### The detail drawer
 
@@ -92,6 +113,9 @@ spec, done-when, test cases, evaluation criteria, check, result, the tickets it 
 of the last failing check. The drawer keeps itself up to date, except while you have text selected in the page and
 for a few seconds after you pressed a button, so that what the button did can be read. Close it with × or Escape.
 Hold Command or Control while you click to open the ticket's own page in a new tab instead.
+
+When a ticket opens in the drawer the keyboard focus goes to the drawer, so that the next Tab is inside it and a
+screen reader says what opened; Escape gives the focus back to the link it came from.
 
 ### A ticket `/task/<label>`
 

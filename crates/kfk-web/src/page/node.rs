@@ -21,7 +21,7 @@ pub fn nodes_part(v: &[(NodeRow, Spend)]) -> Markup {
         (nodes_table(v.iter().map(|x| &x.0)))
         @if !v.is_empty() {
             section aria-labelledby="h-spend" { h2 #h-spend { "All time" }
-            table {
+            table aria-labelledby="h-spend" {
                 thead { tr { th scope="col" { "Node" } th scope="col" { "Role" } th scope="col" { "State" } th scope="col" { "Model" } th scope="col" { "Account" } th scope="col" { "Turns, all time" } th scope="col" { "Weighted, all time" } th scope="col" { "Since" } } }
                 tbody { @for (n, sp) in v { tr {
                     th scope="row" { a.id href=(format!("/node/{}", n.seat.seat)) { (n.seat.seat) } }
@@ -45,7 +45,7 @@ pub fn node_page(v: &NodeView) -> Markup {
             h2 #h-sess { "Sessions" }
             @if v.sessions.is_empty() { (empty("No session recorded for this node yet.")) }
             @else {
-                table {
+                table aria-labelledby="h-sess" {
                     thead { tr { th scope="col" { "Session" } th scope="col" { "State" } th scope="col" { "Started" } th scope="col" { "Ended" } th scope="col" { "Model" } th scope="col" { "Account" } th scope="col" { "Turns" } th scope="col" { "Weighted" } } }
                     tbody { @for (s, sp) in &v.sessions { tr {
                         th scope="row" { a.id href=(format!("/session/{}", s.sid)) { (s.sid.get(..8).unwrap_or(&s.sid)) "…" } }
