@@ -84,8 +84,9 @@ pub fn stop_groups(left: &[Left], grace: u64) -> Vec<i64> {
     let groups: Vec<&Left> = left.iter().filter(|l| l.pid > 1 && l.pid <= i32::MAX as i64 && l.pid != me && !changed_hands(l)).collect();
     let sure: Vec<i64> = groups.iter().filter(|l| l.start.is_some() && kfk_util::started(l.pid) == l.start).map(|l| l.pid).collect();
     let own: Vec<(i64, i64)> = sure.iter().flat_map(|p| kfk_util::started(*p).map(|at| (*p, at)).into_iter().chain(kfk_util::below(*p))).filter(|c| c.0 != me).collect();
-    let there = || own.iter().filter(|c| kfk_util::started(c.0) == Some(c.1)).cloned().collect::<Vec<(i64, i64)>>();
-    let each = |sig: i32| there().iter().for_each(|c| unsafe { libc::kill(c.0 as i32, sig); });
+    // of what is surely the attempt's, what still runs: process ids
+    let there = || own.iter().filter(|c| kfk_util::started(c.0) == Some(c.1)).map(|c| c.0).collect::<Vec<i64>>();
+    let each = |sig: i32| there().iter().for_each(|p| unsafe { libc::kill(*p as i32, sig); });
     let within = |secs: u64, gone: &dyn Fn() -> bool| {
         let end = Instant::now() + Duration::from_secs(secs);
         while !gone() && Instant::now() < end {
@@ -106,7 +107,7 @@ pub fn stop_groups(left: &[Left], grace: u64) -> Vec<i64> {
         }
     }
     within(grace, &|| there().is_empty()); // a busy machine takes a moment to take a process apart
-    still.extend(there().iter().map(|c| c.0));
+    still.extend(there());
     still
 }
 
