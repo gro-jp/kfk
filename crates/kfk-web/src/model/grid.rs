@@ -1,6 +1,7 @@
 //! the grid: every ticket and every field, filtered, sorted and cut to a page by the server
 use super::{label_key, level, Forest, Item};
 use crate::lane::Lane;
+use kfk_util::{ktok, stamp};
 use std::collections::HashMap;
 
 /// (heading, numeric): the columns, in order; a numeric column is right-aligned
@@ -117,7 +118,7 @@ fn key(col: usize, i: &Item, labels: &HashMap<i64, &str>) -> Key {
         14 => Key::Num(i.runs),
         15 => Key::Num(i.weighted),
         16 => Key::Num(i.total as i64),
-        17 => text(&deps(i, labels)),
+        17 => Key::Text(t.dep_ids().iter().map(|d| label_key(labels.get(d).copied().unwrap_or_default())).collect::<Vec<_>>().join(" ")),
         18 => Key::Num(t.created as i64),
         19 => Key::Num(t.updated as i64),
         20 => text(&t.spec),
@@ -128,10 +129,19 @@ fn key(col: usize, i: &Item, labels: &HashMap<i64, &str>) -> Key {
     }
 }
 
-/// everything a row says in words, in lower case: what the filter looks in
+/// when a ticket was made or changed, as the grid writes it
+pub fn written(ts: f64) -> String {
+    if ts > 0.0 { stamp(ts, "%Y-%m-%d %H:%M") } else { String::new() }
+}
+
+/// Everything a row says, as the grid shows it, in lower case: what the filter looks in. Every column is in it:
+/// the numbers and the dates too, written as the cells write them.
 fn words(i: &Item, labels: &HashMap<i64, &str>) -> String {
     let (t, opt) = (&i.task, |l: &Option<String>| l.clone().unwrap_or_default());
-    [t.label.as_str(), kfk_store::kind_name(&t.kind), &t.title, i.lane.label(), &t.status, held(i), &t.owner, &opt(&i.parent), &opt(&i.goal), &opt(&i.milestone), &t.class, &t.model, &t.effort, &deps(i, labels), &t.spec, &t.dod, &t.tests, &t.eval, &t.chk]
+    let holds = if i.total > 0 { format!("{}/{}", i.done, i.total) } else { String::new() };
+    let weighted = if i.weighted > 0 { ktok(i.weighted) } else { String::new() };
+    [t.label.as_str(), kfk_store::kind_name(&t.kind), &t.title, i.lane.label(), &t.status, held(i), &t.owner, &opt(&i.parent), &opt(&i.goal), &opt(&i.milestone), &t.class, &t.model, &t.effort,
+     &t.attempts.to_string(), &i.runs.to_string(), &weighted, &holds, &deps(i, labels), &written(t.created), &written(t.updated), &t.spec, &t.dod, &t.tests, &t.eval, &t.chk]
         .join("\n")
         .to_lowercase()
 }

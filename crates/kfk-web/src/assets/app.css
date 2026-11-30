@@ -36,6 +36,7 @@ h1 { font-size: 1.55rem; line-height: 1.25; margin: .2rem 0 .8rem; letter-spacin
 h2 { font-size: 1.05rem; margin: 2rem 0 .6rem; }
 h3, .col > h2, .block > h2 { font-size: .9rem; margin: 0 0 .3rem; }
 section > h2:first-child { margin-top: 1.8rem; }
+.col > h2, .block > h2 { margin-top: 0; }
 code, pre, .num, .id { font-family: var(--mono); font-size: .88em; }
 .num { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .id { font-weight: 600; white-space: nowrap; }
@@ -182,7 +183,7 @@ a.stat { text-decoration: none; color: inherit; } a.stat:hover { border-color: v
 .t-title:hover { text-decoration: underline; }
 .t-prog .meter { width: 4rem; } .t-owner { font-size: .85rem; }
 .tree .more { padding: .3rem .8rem .3rem 2rem; font-size: .85rem; }
-.tree ul[data-loading] .more { color: var(--muted); }
+.tree ul[data-loading] .more a { color: var(--muted); }
 
 /* the grid: every ticket and every field, with the headings and the first column staying in view */
 .gridwrap { overflow: auto; max-height: calc(100vh - 13rem); border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }

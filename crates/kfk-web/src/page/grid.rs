@@ -1,7 +1,7 @@
 //! every ticket and every field in one table, like a spreadsheet: filtered, sorted and cut to a page by the server
 use super::parts::*;
-use crate::model::{Ask, GridView, Item, COLUMNS, STEP};
-use kfk_util::{ktok, stamp};
+use crate::model::{written, Ask, GridView, Item, COLUMNS, STEP};
+use kfk_util::ktok;
 use maud::{html, Markup};
 use std::collections::HashMap;
 
@@ -13,7 +13,7 @@ fn text(v: &str) -> Markup {
 }
 
 fn time(ts: f64) -> Markup {
-    html! { td.num { @if ts > 0.0 { (stamp(ts, "%Y-%m-%d %H:%M")) } } }
+    html! { td.num { (written(ts)) } }
 }
 
 fn line(labels: &HashMap<i64, &str>, i: &Item) -> Markup {
@@ -49,18 +49,23 @@ fn to(id: &str, ask: &Ask, class: &str, text: Markup) -> Markup {
     html! { a id=(id) class=[(!class.is_empty()).then_some(class)] href=(format!("/grid{q}")) hx-get=(format!("/part/grid{q}")) { (text) } }
 }
 
-/// how many tickets are shown, in words
-fn count(v: &GridView) -> String {
+/// how many tickets are shown, in words; when none is, why
+pub fn count(v: &GridView) -> String {
     let (shown, filtered) = (v.rows.len(), v.matching < v.total);
-    match (shown < v.matching, filtered) {
-        (false, false) => format!("{} tickets", v.total),
-        (false, true) => format!("{} of {} tickets", v.matching, v.total),
-        (true, false) => format!("The first {shown} of {} tickets", v.total),
-        (true, true) => format!("The first {shown} of {} ({} tickets in all)", v.matching, v.total),
+    match (shown, shown < v.matching, filtered) {
+        (0, ..) if v.total == 0 => "No ticket yet. Give cos a goal.".into(),
+        (0, ..) if v.ask.q.is_empty() => "No ticket stands in this lane.".into(),
+        (0, ..) => format!("No ticket has all of these words: {}", v.ask.q),
+        (_, false, false) => format!("{} tickets", v.total),
+        (_, false, true) => format!("{} of {} tickets", v.matching, v.total),
+        (_, true, false) => format!("The first {shown} of {} tickets", v.total),
+        (_, true, true) => format!("The first {shown} of {} ({} tickets in all)", v.matching, v.total),
     }
 }
 
-/// the part of the grid's page that a filter, a sort or "show more" replaces
+/// The part of the grid's page that a filter, a sort or "show more" replaces. How many tickets there are is said
+/// in the page around it, in a place that stays (a screen reader hears a text change there, not a new element);
+/// this part carries the words for it (`data-count`).
 pub fn grid_part(v: &GridView) -> Markup {
     let a = &v.ask;
     let left = v.matching - v.rows.len();
@@ -69,14 +74,9 @@ pub fn grid_part(v: &GridView) -> Markup {
         @if let Some(l) = a.only { input type="hidden" form="gridform" name="lane" value=(l.slug()); }
         @if let Some(c) = a.sort { input type="hidden" form="gridform" name="sort" value=(c); }
         @if a.down { input type="hidden" form="gridform" name="dir" value="desc"; }
-        @if v.rows.is_empty() {
-            p.empty role="status" {
-                @if v.total == 0 { "No ticket yet. Give cos a goal." }
-                @else if a.q.is_empty() { "No ticket stands in this lane." }
-                @else { "No ticket has all of these words: " (a.q) }
-            }
-        } @else {
-            p.toolbar { span.count role="status" { (count(v)) } " " (to("grid-reload", a, "btn", html! { "Reload" })) }
+        span hidden data-count=(count(v)) {}
+        @if !v.rows.is_empty() {
+            p.toolbar { (to("grid-reload", a, "btn", html! { "Reload" })) }
             div.gridwrap {
                 table.grid aria-label="Tickets" {
                     thead { tr { @for (c, (name, num)) in COLUMNS.iter().enumerate() {
@@ -105,6 +105,7 @@ pub fn grid_page(v: &GridView) -> Markup {
                 hx-get="/part/grid" hx-trigger="input changed delay:250ms, search" hx-target="#grid-part" hx-swap="innerHTML" hx-include="#grid-part input[type=hidden]" hx-sync="#grid-part:replace"; }
             " " button.btn type="submit" { "Filter" }
             @if a.only.is_some() || !a.q.is_empty() || a.sort.is_some() { " " a.btn href="/grid" { "Show every ticket" } }
+            " " span.count #grid-count role="status" { (count(v)) }
         }
         @if let Some(l) = a.only { p.strip { "Only what stands in " (lane_badge(l)) "." } }
         p.hint { "Every ticket, one per row, " (STEP) " rows at a time. Click a heading to sort, again to reverse. Click a ticket for its detail. The table does not refresh by itself, so that it can be read and copied in peace." }

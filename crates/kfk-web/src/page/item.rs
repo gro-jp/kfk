@@ -50,7 +50,7 @@ pub fn item_part(v: &TaskView) -> Markup {
         div.item data-label=(t.label) hx-get=(format!("/part/item/{}", t.label)) hx-trigger=(format!("every 5s {WHEN_QUIET}")) hx-target="#drawer-body" hx-swap="innerHTML" hx-sync="#drawer-body:drop" {
             header.item-head {
                 (kind_tag(&t.kind)) " " span.id { (t.label) } @if !t.old.is_empty() { " " span.muted { "was " (t.old.replace('-', "")) } }
-                button.x type="button" data-drawer-close aria-label="Close" { "×" }
+                button.x #d-close type="button" data-drawer-close aria-label="Close" { "×" }
             }
             h2 { (t.title) }
             @if !v.above.is_empty() { nav.crumbs aria-label="Above it" { @for (i, (label, title)) in v.above.iter().enumerate() { @if i > 0 { " › " } (task_link(label)) " " (title) } } }

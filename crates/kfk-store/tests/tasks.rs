@@ -2,6 +2,29 @@ mod common;
 use common::*;
 
 #[test]
+fn every_ticket_read_at_once_is_what_each_is_when_read_alone() {
+    // `all_tasks` reads the columns by position, `task` by name: the same ticket, field for field. Also in a data
+    // home whose table got its later columns added one by one, in another order than a new one has them.
+    let s = temp();
+    s.c.execute_batch("alter table tasks rename to old_tasks; create table tasks(id integer primary key autoincrement, title text not null, parent integer, status text default 'todo', owner text default '', spec text default '', dod text default '', chk text default '', repo text default '', base text default '', class text default 'impl', model text default '', effort text default '', timeout_s integer, max_attempts integer, deps text default '', attempts integer default 0, runner integer, result text default '', created real, updated real); drop table old_tasks;").unwrap();
+    let s = Store::open(&s.kh).unwrap(); // the columns that came later are added at the end, as on an old data home
+    let g = add(&s, "a goal", "goal", None);
+    let m = s.add_task(&Task { kind: "milestone".into(), owner: "o3".into(), deps: "7,8".into(), timeout_s: Some(90), max_attempts: Some(5), model: "opus".into(), effort: "high".into(), base: "main".into(), repo: "/r".into(), tests: "the tests".into(), eval: "the eval".into(), ..t("a milestone", Some(g.id)) }).unwrap();
+    let task = add(&s, "a task", "", Some(m));
+    s.claim(task.id, 4242).unwrap();
+    s.pause(m, How::Finish).unwrap();
+    s.set_status(g.id, "done", Some("the result")).unwrap();
+    let all = s.all_tasks().unwrap();
+    assert_eq!(all.len(), 3);
+    for one in &all {
+        assert_eq!(format!("{one:?}"), format!("{:?}", s.task(one.id).unwrap()));
+    }
+    let milestone = &all[1];
+    assert_eq!((milestone.label.as_str(), milestone.kind.as_str(), milestone.owner.as_str(), milestone.dep_ids(), milestone.timeout_s, milestone.max_attempts, milestone.paused, milestone.tests.as_str(), milestone.eval.as_str(), milestone.base.as_str()), ("M-1", "milestone", "o3", vec![7, 8], Some(90), Some(5), true, "the tests", "the eval", "main"));
+    assert_eq!((all[2].status.as_str(), all[2].runner, all[0].result.as_str()), ("running", Some(4242), "the result"));
+}
+
+#[test]
 fn tasks_crud_and_filters() {
     let s = temp();
     let a = s.add_task(&t("holds another", None)).unwrap();

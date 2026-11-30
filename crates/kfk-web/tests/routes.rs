@@ -301,10 +301,11 @@ async fn goals_board_grid_agents_and_nodes_each_have_a_page() {
     let all = w.s.all_tasks().unwrap().len();
     let lane = get(&app, "/grid?lane=planned").await.1;
     assert!(rows(&lane) == 32 && lane.contains("Only what stands in") && lane.contains("planned 0<") && !lane.contains("milestone done"));
-    for needle in [format!("role=\"status\">32 of {all} tickets<"), "id=\"grid-reload\" class=\"btn\" href=\"/grid?lane=planned\" hx-get=\"/part/grid?lane=planned\">Reload<".into(), "<input type=\"hidden\" form=\"gridform\" name=\"lane\" value=\"planned\">".into(), "href=\"/grid\">Show every ticket<".into()] {
+    for needle in [format!("<span class=\"count\" id=\"grid-count\" role=\"status\">32 of {all} tickets</span>"), format!("<span hidden data-count=\"32 of {all} tickets\"></span>"), "id=\"grid-reload\" class=\"btn\" href=\"/grid?lane=planned\" hx-get=\"/part/grid?lane=planned\">Reload<".into(), "<input type=\"hidden\" form=\"gridform\" name=\"lane\" value=\"planned\">".into(), "href=\"/grid\">Show every ticket<".into()] {
         assert!(lane.contains(&needle), "the lane in the grid lacks {needle:?}");
     }
-    assert!(get(&app, "/grid?lane=paused").await.1.contains("No ticket stands in this lane."));
+    let empty = get(&app, "/grid?lane=paused").await.1;
+    assert!(empty.contains("role=\"status\">No ticket stands in this lane.</span>") && empty.contains("data-count=\"No ticket stands in this lane.\"") && !empty.contains("<table"));
 
     // the grid: every ticket, dropped ones too, one row each, with every field
     task(&w.s, "a part of the failed child", Some(w.failed_kid), "o1");
@@ -313,7 +314,7 @@ async fn goals_board_grid_agents_and_nodes_each_have_a_page() {
     assert_eq!(st, StatusCode::OK);
     for needle in ["<h1>Grid</h1>", "<form class=\"toolbar\" id=\"gridform\" method=\"get\" action=\"/grid\" role=\"search\"", "id=\"grid-q\" type=\"search\" name=\"q\" value=\"\"", "hx-trigger=\"input changed delay:250ms, search\"", "<div id=\"grid-part\" hx-target=\"#grid-part\" hx-swap=\"innerHTML\" hx-sync=\"#grid-part:replace\">",
         "<table class=\"grid\" aria-label=\"Tickets\">", "Depends on", "Eval criteria", "milestone dropped", "<tr data-label=\"T-2\">", "the test cases", "what it is judged on", "title=\"the spec\"", "sub task", "<tr data-label=\"T-2.1\">", "0/2",
-        "<th scope=\"col\" aria-sort=\"none\"><a id=\"gh-0\" href=\"/grid?sort=0\" hx-get=\"/part/grid?sort=0\">Ticket</a>", "<th scope=\"col\" class=\"num\" aria-sort=\"none\"><a id=\"gh-13\"", &format!("role=\"status\">{all} tickets<")] {
+        "<th scope=\"col\" aria-sort=\"none\"><a id=\"gh-0\" href=\"/grid?sort=0\" hx-get=\"/part/grid?sort=0\">Ticket</a>", "<th scope=\"col\" class=\"num\" aria-sort=\"none\"><a id=\"gh-13\"", &format!("role=\"status\">{all} tickets</span>")] {
         assert!(grid.contains(needle), "grid lacks {needle:?}");
     }
     assert!(rows(&grid) == all && rows(&get(&app, "/grid?lane=junk&sort=99&n=0&dir=sideways").await.1) == all); // what makes no sense is not asked
@@ -324,11 +325,14 @@ async fn goals_board_grid_agents_and_nodes_each_have_a_page() {
     assert!(get(&app, "/grid").await.1.contains(&format!("title=\"{}…\"", "x".repeat(400))));
     // the filter: every word has to be somewhere in the row, in any field and any case; the box keeps the words
     let found = get(&app, "/grid?q=%20FLIGHT%20%20milestone%20").await.1;
-    assert!(rows(&found) == 1 && found.contains("<tr data-label=\"M-1\">") && found.contains("value=\"FLIGHT milestone\"") && found.contains(&format!("role=\"status\">1 of {all} tickets<")));
+    assert!(rows(&found) == 1 && found.contains("<tr data-label=\"M-1\">") && found.contains("value=\"FLIGHT milestone\"") && found.contains(&format!("role=\"status\">1 of {all} tickets</span>")));
     // an owner and a state are words of the row (M-5 stands in "Needs you" and says so nowhere else); a result is not
     assert!(get(&app, "/grid?q=o1%20needs%20asks").await.1.contains("<tr data-label=\"M-5\">") && rows(&get(&app, "/grid?q=which%20region").await.1) == 0);
     let none = get(&app, "/grid?q=no%20such%20%3Cword%3E").await.1;
-    assert!(rows(&none) == 0 && none.contains("role=\"status\">No ticket has all of these words: no such &lt;word&gt;<") && !none.contains("<table"));
+    assert!(rows(&none) == 0 && none.contains("role=\"status\">No ticket has all of these words: no such &lt;word&gt;</span>") && !none.contains("<table"));
+    // numbers and dates are words of the row too, written as the cells write them
+    let today = kfk_util::stamp(kfk_util::now(), "%Y-%m-%d");
+    assert!(rows(&get(&app, &format!("/grid?q={today}")).await.1) == all && get(&app, "/grid?q=0/2").await.1.contains("<tr data-label=\"M-1\">") && rows(&get(&app, "/grid?q=0/2%201999-01-01").await.1) == 0);
     // the order: by any column, upwards and then downwards; labels the way a person counts
     let order = |page: &str| page.match_indices("<tr data-label=\"").map(|(at, m)| page[at + m.len()..].split('"').next().unwrap().to_string()).collect::<Vec<_>>();
     let up = get(&app, "/grid?sort=0").await.1;
@@ -340,12 +344,12 @@ async fn goals_board_grid_agents_and_nodes_each_have_a_page() {
     assert_eq!(order(&get(&app, "/grid?sort=16&dir=desc").await.1)[0], "G-1"); // a number column: the ticket that holds the most
     // a page of it at a time
     let few = get(&app, "/grid?n=5&sort=0").await.1;
-    assert!(rows(&few) == 5 && few.contains(&format!("role=\"status\">The first 5 of {all} tickets<")) && few.contains(&format!("id=\"grid-more\" class=\"btn\" href=\"/grid?sort=0&amp;n=205\" hx-get=\"/part/grid?sort=0&amp;n=205\">Show {} more<", all - 5)) && !few.contains("grid-all"));
+    assert!(rows(&few) == 5 && few.contains(&format!("role=\"status\">The first 5 of {all} tickets</span>")) && few.contains(&format!("id=\"grid-more\" class=\"btn\" href=\"/grid?sort=0&amp;n=205\" hx-get=\"/part/grid?sort=0&amp;n=205\">Show {} more<", all - 5)) && !few.contains("grid-all"));
     for i in 0..210 {
         task(&w.s, &format!("one of many {i}"), Some(w.goal), "o9");
     }
     let page = get(&app, "/grid?q=o9").await.1;
-    assert!(rows(&page) == 200 && page.contains(&format!("role=\"status\">The first 200 of 210 ({} tickets in all)<", all + 210)) && page.contains(">Show 10 more<") && !page.contains("grid-all"));
+    assert!(rows(&page) == 200 && page.contains(&format!("role=\"status\">The first 200 of 210 ({} tickets in all)</span>", all + 210)) && page.contains(">Show 10 more<") && !page.contains("grid-all"));
     let page = get(&app, "/grid").await.1;
     assert!(rows(&page) == 200 && page.contains(&format!(">Show {} more<", all + 10)) && !page.contains("grid-all"));
     let page = get(&app, "/grid?n=5").await.1; // more than one step is left: the next step, or all of it
@@ -353,9 +357,14 @@ async fn goals_board_grid_agents_and_nodes_each_have_a_page() {
     assert!(rows(&get(&app, "/grid?n=400").await.1) == all + 210 && rows(&get(&app, "/grid?n=all").await.1) == all + 210);
     // the part that a filter, a sort or "show more" replaces, and the address the page then has
     let r = router(app.clone()).oneshot(Request::builder().uri("/part/grid?q=one%20of&sort=2&dir=desc&n=all&lane=planned").body(Body::empty()).unwrap()).await.unwrap();
-    assert_eq!((r.status(), r.headers().get("hx-replace-url").unwrap().to_str().unwrap()), (StatusCode::OK, "/grid?q=one%20of&lane=planned&sort=2&dir=desc&n=all"));
+    assert_eq!((r.status(), r.headers().get("x-kfk-address").unwrap().to_str().unwrap()), (StatusCode::OK, "/grid?q=one%20of&lane=planned&sort=2&dir=desc&n=all"));
     let part = String::from_utf8(r.into_body().collect().await.unwrap().to_bytes().to_vec()).unwrap();
     assert!(!part.contains("<html") && !part.contains("gridform\" class") && rows(&part) == 210 && order(&part)[0] != "M-8" && part.starts_with("<input type=\"hidden\" form=\"gridform\" name=\"lane\" value=\"planned\">"));
+    // the part carries the words for how many there are; the place that says them is in the page, and stays; and
+    // nothing in the answer asks htmx to keep a copy of the page
+    assert!(part.contains(&format!("<span hidden data-count=\"210 of {} tickets\"></span>", all + 210)) && !part.contains("role=\"status\""));
+    let r = router(app.clone()).oneshot(Request::builder().uri("/part/grid").body(Body::empty()).unwrap()).await.unwrap();
+    assert!(r.headers().get("x-kfk-address").unwrap() == "/grid" && r.headers().keys().all(|k| !k.as_str().starts_with("hx-")));
 
     // the agents at work, and the nodes with their terminals
     let (st, a) = get(&app, "/agents").await;
@@ -376,7 +385,7 @@ async fn a_click_on_a_ticket_shows_it_in_the_drawer_with_its_buttons() {
     let app = App { kh: w.s.kh.clone(), probe: Arc::new(Fake::default()), local: true };
     let (st, d) = get(&app, "/part/item/t2").await;
     assert_eq!(st, StatusCode::OK);
-    for needle in ["data-label=\"T-2\"", "hx-get=\"/part/item/T-2\"", "every 5s", "data-drawer-close", "kind-task", "a failed child", "href=\"/task/G-1\"", "href=\"/task/M-1\"", "the spec", "the dod", "the test cases", "what it is judged on",
+    for needle in ["data-label=\"T-2\"", "hx-get=\"/part/item/T-2\"", "every 5s", "<button class=\"x\" id=\"d-close\" type=\"button\" data-drawer-close aria-label=\"Close\">", "kind-task", "a failed child", "href=\"/task/G-1\"", "href=\"/task/M-1\"", "the spec", "the dod", "the test cases", "what it is judged on",
         "check still failing", "check said no", "last words", &format!("/run/{}", w.run), "Open its page", "hx-post=\"/item/T-2/pause\"", "hx-target=\"#drawer-body\"", ">Pause</button>"] {
         assert!(d.contains(needle), "drawer lacks {needle:?}");
     }

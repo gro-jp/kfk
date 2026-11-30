@@ -138,12 +138,14 @@ async fn board_part(State(a): State<App>, Query(q): Q) -> Response {
 async fn grid(State(a): State<App>, Query(q): Q) -> Response {
     render(a, move |s, _| Ok(p::layout("Grid", "/grid", p::grid_page(&m::grid(&m::forest(s)?, &m::Ask::read(&q)))))).await
 }
-/// the grid's part of its page, after a filter, a sort or "show more"; the address of the page follows the view
+/// The grid's part of its page, after a filter, a sort or "show more". The address the page then has is said in a
+/// header of kfk's own, which the page script puts in the address bar. htmx's `HX-Replace-Url` would do that too,
+/// and would also keep a copy of the whole page, tickets and all, in the browser's storage at every step.
 async fn grid_part(State(a): State<App>, Query(q): Q) -> Response {
     let ask = m::Ask::read(&q);
     let at = format!("/grid{}", ask.query());
     let part = render(a, move |s, _| Ok(p::grid_part(&m::grid(&m::forest(s)?, &ask)))).await;
-    ([("HX-Replace-Url", at)], part).into_response()
+    ([("X-Kfk-Address", at)], part).into_response()
 }
 async fn agents(State(a): State<App>) -> Response {
     render(a, |s, _| Ok(p::layout("Agents", "/agents", p::agents_page(&m::agents(s)?, s.cfgi("max_agents"))))).await

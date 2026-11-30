@@ -52,8 +52,9 @@ its sub tasks. Each line shows the ticket's kind and label, its title, its lane,
 are done, and who owns it. **Expand all** and **Collapse all** do what they say. What you opened stays open while
 the page refreshes (every 5 seconds) and when you come back to it in the same tab.
 
-The page holds what is open and no more: what a ticket holds is fetched when you open it, so the tree is as quick
-with thousands of tickets as with twenty. With everything expanded it does hold everything; a tree that takes long
+The tree does not refresh while you have text selected in the page, nor for a few seconds after you pressed a
+button. The page holds what is open and no more: what a ticket holds is fetched when you open it, so the tree is
+as quick with thousands of tickets as with twenty. With everything expanded it does hold everything; a tree that takes long
 to rebuild is then refreshed less often than every 5 seconds. `/goals?open=G-1,M-2` is the tree with those tickets
 open, and `/goals?open=*` with all of them; without the page script, each closed ticket has a link that opens it
 this way.
@@ -92,13 +93,15 @@ in the drawer).
   says how many there are.
 - Click a column heading to sort by it; click again to reverse. Labels sort as numbers do (`T-9` before `T-10`),
   kinds from goal to sub task, states in the order of the board.
-- Type in the filter box to keep the tickets that have every word you typed, in any of their fields
-  (`paused o3`, `M-2 failed`); the filter looks through all the tickets, not only the rows that are shown.
+- Type in the filter box to keep the tickets that have every word you typed, in any of their columns, as the
+  cells write them (`paused o3`, `M-2 failed`, `2026-11-29`); the filter looks through all the tickets, not only
+  the rows that are shown.
 - The address follows what you see, so it can be kept or passed on: `/grid?q=paused+o3&sort=0&dir=desc&n=400`.
   `q` is the filter, `sort` the column (0 is the first) and `dir=desc` downwards, `n` the number of rows (`all`
   for every one), and `lane=done` (or `planned`, `queued`, `flight`, `paused`, `stuck`, `needs`, `dropped`) one
   lane's tickets and no others.
-- The headings and the first column stay in view while you scroll.
+- The headings and the first column stay in view while you scroll, and the table stays where you scrolled it to
+  when you sort or ask for more rows.
 - The grid does not refresh by itself, so you can read, select and copy in peace. **Reload** fetches it again.
 
 The server filters, sorts and cuts the rows, so the grid stays quick with thousands of tickets; without the page
@@ -114,8 +117,9 @@ of the last failing check. The drawer keeps itself up to date, except while you 
 for a few seconds after you pressed a button, so that what the button did can be read. Close it with × or Escape.
 Hold Command or Control while you click to open the ticket's own page in a new tab instead.
 
-When a ticket opens in the drawer the keyboard focus goes to the drawer, so that the next Tab is inside it and a
-screen reader says what opened; Escape gives the focus back to the link it came from.
+When a ticket opens in the drawer the keyboard focus goes to the drawer, which is named after the ticket, so that
+a screen reader says what opened and the next Tab is inside it; Escape gives the focus back to the link the ticket
+was opened from.
 
 ### A ticket `/task/<label>`
 
