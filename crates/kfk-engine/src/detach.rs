@@ -75,22 +75,49 @@ pub fn launch_here(kh: &str, args: &[String], log: &str) -> Result<i64> {
     Ok(detached(kh, args, log, Stdio::inherit())?.id() as i64)
 }
 
-/// Wait until a process that is not ours to collect is gone. The system is asked to say when that very process
-/// exits (kqueue), so nothing is polled and a process id that is given out again later is not taken for it. Not
-/// for a child of the caller that has not been collected: it would count as there for ever.
+/// Wait until a process that is not ours to collect is gone. Where the system can be asked to say when that very
+/// process exits (macOS: kqueue), it is: nothing is polled, and a process id that is given out again later is not
+/// taken for it. Where it cannot, or the asking fails, the process id is looked at every quarter second. Not for
+/// a child of the caller that has not been collected: it would count as there for ever.
 pub fn gone(pid: i64) {
+    if !exited(pid) {
+        while alive(pid) {
+            std::thread::sleep(Duration::from_millis(250));
+        }
+    }
+}
+
+/// whether the system was asked about the process and said that it has exited, or that it is not there
+#[cfg(target_os = "macos")]
+fn exited(pid: i64) -> bool {
     unsafe {
         let q = libc::kqueue();
+        if q < 0 {
+            return false;
+        }
         let mut watch: libc::kevent = std::mem::zeroed();
         watch.ident = pid as usize;
         watch.filter = libc::EVFILT_PROC;
         watch.flags = libc::EV_ADD | libc::EV_ONESHOT;
         watch.fflags = libc::NOTE_EXIT;
+        let mut said = libc::kevent(q, &watch, 1, std::ptr::null_mut(), 0, std::ptr::null()) == 0;
         // it cannot be watched when it is not there any more: then it is gone already
-        if q >= 0 && libc::kevent(q, &watch, 1, std::ptr::null_mut(), 0, std::ptr::null()) == 0 {
+        let absent = !said && std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH);
+        if said {
             let mut exit: libc::kevent = std::mem::zeroed();
-            while libc::kevent(q, std::ptr::null(), 0, &mut exit, 1, std::ptr::null()) < 0 && std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted {}
+            while libc::kevent(q, std::ptr::null(), 0, &mut exit, 1, std::ptr::null()) < 0 {
+                if std::io::Error::last_os_error().kind() != std::io::ErrorKind::Interrupted {
+                    said = false;
+                    break;
+                }
+            }
         }
         libc::close(q);
+        said || absent
     }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn exited(_: i64) -> bool {
+    false
 }

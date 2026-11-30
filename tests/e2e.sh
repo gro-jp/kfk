@@ -88,6 +88,13 @@ for i in $(seq 100); do RUNNER=$(sqlite3 "$KFK_HOME/kfk.db" "select runner from 
 ok "a runner started by a waiting kfk run is nobody's child either" '[ "$(ps -o ppid= -p $RUNNER | tr -d " ")" = 1 ] && kill -0 $RUN'
 kill -9 $RUNNER
 ok "kfk run says that its runner died" 'wait $RUN; [ $? = 3 ] && grep -q "the runner of T-7 died without a verdict" "$T/run-died.out" && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select status||coalesce(runner,\"-\") from tasks where label=\"T-7\"")" = todo- ]'
+# the same when someone else got to recover the task first: this command is held while `kfk status` does it, and
+# then goes by what is on record (this runner's own attempt lost, or the task put back because its runner died)
+$K run T-7 > "$T/run-died-2.out" 2>&1 &
+RUN=$!
+for i in $(seq 100); do RUNNER=$(sqlite3 "$KFK_HOME/kfk.db" "select runner from tasks where label=\"T-7\" and status=\"running\""); [ -n "$RUNNER" ] && break; sleep 0.2; done
+kill -STOP $RUN; kill -9 $RUNNER; $K status >/dev/null
+ok "kfk run says so too when someone else recovered the task first" '[ "$(sqlite3 "$KFK_HOME/kfk.db" "select status||coalesce(runner,\"-\") from tasks where label=\"T-7\"")" = todo- ] && kill -CONT $RUN && wait $RUN; [ $? = 3 ] && grep -q "the runner of T-7 died without a verdict" "$T/run-died-2.out"'
 # What `kfk exec` starts is nobody's process: the loop, its runners and their agents outlive the command and
 # whoever ran it. A session of Claude Code, when it ends, ends every process its commands started, found by who
 # started whom; an orchestrator's node that is restarted does that to its `kfk exec`. A shell stands in for it.
