@@ -14,7 +14,7 @@ pub fn history_page(h: &History) -> Markup {
         (numbers(r))
         @if !r.spend.is_empty() {
             section aria-labelledby="h-nspend" { h2 #h-nspend { "Node spend" }
-                table {
+                table aria-labelledby="h-nspend" {
                     thead { tr { th scope="col" { "Node" } th scope="col" { "Turns" } th scope="col" { "Weighted" } th scope="col" { "Input + cache write" } th scope="col" { "Cache read" } th scope="col" { "Output" } } }
                     tbody { @for x in &r.spend { tr { th scope="row" { a.id href=(format!("/node/{}", x.seat)) { (x.seat) } } td.num { (x.turns) } td { (tok(x.weighted())) } td.num { (ktok(x.in_tok + x.cw_tok)) } td.num { (ktok(x.cr_tok)) } td.num { (ktok(x.out_tok)) } } } }
                 }
@@ -22,7 +22,7 @@ pub fn history_page(h: &History) -> Markup {
         }
         @if !r.rungs.is_empty() {
             section aria-labelledby="h-rungs" { h2 #h-rungs { "Agent runs by class and model" }
-                table {
+                table aria-labelledby="h-rungs" {
                     thead { tr { th scope="col" { "Class" } th scope="col" { "Model/effort" } th scope="col" { "Runs" } th scope="col" { "Pass" } th scope="col" { "Fail" } th scope="col" { "Limit" } th scope="col" { "Pass rate" } th scope="col" { "Weighted per run" } th scope="col" { "Average time" } } }
                     tbody { @for a in &r.rungs { tr { th scope="row" { (a.class) } td { (a.model) } td.num { (a.runs) } td.num { (a.pass) } td.num { (a.fail) } td.num { (a.limit) } td.num { (a.pass_rate()) "%" } td { (tok(a.weighted / a.runs.max(1))) } td.num { (dur((a.secs / a.runs.max(1)) as f64)) } } } }
                 }
@@ -30,7 +30,7 @@ pub fn history_page(h: &History) -> Markup {
         }
         @if !r.milestones.is_empty() {
             section aria-labelledby="h-milestones" { h2 #h-milestones { "Milestones touched in this period" }
-                table {
+                table aria-labelledby="h-milestones" {
                     thead { tr { th scope="col" { "Milestone" } th scope="col" { "Status" } th scope="col" { "Owner" } th scope="col" { "Tasks done" } th scope="col" { "Weighted" } th scope="col" { "Title" } } }
                     tbody { @for s in &r.milestones { tr { th scope="row" { (task_link(&s.label)) } td { (state_badge(&s.status)) } td { (dash(&s.owner)) } td.num { (s.done) "/" (s.children) } td { (tok(s.weighted)) } td { a href=(format!("/task/{}", s.label)) { (s.title) } } } } }
                 }

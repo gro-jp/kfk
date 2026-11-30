@@ -10,7 +10,7 @@ pub fn accounts_page(v: &[AccountRow]) -> Markup {
         p.hint { "Usage is learned from what the agents and nodes report as they work; kfk makes no calls to ask. An account at its limit is skipped until its window resets." }
         @if v.is_empty() { (empty("The pool is empty: everything runs on the saved login. Add accounts with kfk auth.")) }
         @else {
-            table {
+            table aria-label="Accounts" {
                 thead { tr { th scope="col" { "Slot" } th scope="col" { "Account" } th scope="col" { "In the pool" } th scope="col" { "Usage windows" } th scope="col" { "Used by" } th scope="col" { "Last seen" } } }
                 tbody { @for a in v { tr {
                     th scope="row" .num { (a.account.slot) }
