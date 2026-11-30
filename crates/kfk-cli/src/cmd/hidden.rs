@@ -42,3 +42,10 @@ pub fn exec_loop(c: &Ctx, id: i64, jobs: usize) -> Result<i32> {
     kfk_engine::exec_stream(&c.s, id, jobs, &mut |t| kfk_engine::spawn_gated(&kh, &["_runner".into(), t.to_string()], &c.s.task(t)?.slug()))?;
     Ok(0)
 }
+
+/// The step between a command that waits and what it waits for (see `kfk_engine::launch`): start it, say its
+/// process id, and leave.
+pub fn launch(c: &Ctx, log: &str, argv: &[String]) -> Result<i32> {
+    println!("{}", kfk_engine::launch_here(&c.s.kh, argv, log)?);
+    Ok(0)
+}

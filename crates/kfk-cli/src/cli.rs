@@ -78,6 +78,9 @@ pub enum Cmd {
     Runner { #[arg(value_parser = tid)] id: i64 },
     #[command(name = "_exec", hide = true)]
     ExecLoop { #[arg(value_parser = tid)] id: i64, jobs: usize },
+    /// start `kfk <argv>` with its output in `<log>`, say its process id, and leave it to itself
+    #[command(name = "_launch", hide = true)]
+    Launch { log: String, #[arg(trailing_var_arg = true, allow_hyphen_values = true, required = true)] argv: Vec<String> },
 }
 
 #[derive(Subcommand)]

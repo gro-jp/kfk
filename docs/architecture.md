@@ -14,17 +14,21 @@ kfk up
  ├─ kfk _diwan       the round loop, every 30 s
  └─ kfk _web         the web view
 
-kfk exec <ticket>    (run by an orchestrator, or by you)
- └─ kfk _exec        detached; starts runners as dependencies allow
-     ├─ kfk _runner T8  ──▶ claude -p ... ──▶ bash -c '<check>'      (repeat per attempt)
-     └─ kfk _runner T9  ──▶ ...
+kfk exec <ticket>    (run by an orchestrator, or by you; it watches the loop, it does not own it)
+kfk _exec            nobody's child; starts runners as dependencies allow
+ ├─ kfk _runner T8  ──▶ claude -p ... ──▶ bash -c '<check>'      (repeat per attempt)
+ └─ kfk _runner T9  ──▶ ...
 
 PostgreSQL           started by `kfk logs init|sync`; a private cluster in the data home
 ```
 
 Every long-running piece is the same `kfk` binary started with a hidden subcommand (`_node`, `_diwan`, `_web`,
-`_exec`, `_runner`, `_statusline`). Runners and the exec loop are started in their own session, so they outlive the
-terminal, the orchestrator and `kfk down`.
+`_exec`, `_runner`, `_statusline`, and `_launch`, the short step that starts the next two). The exec loop, and a
+runner started by `kfk run`, are started in a session of their own and as nobody's child, so they outlive the
+terminal, the orchestrator and `kfk down`. Being nobody's child matters: Claude Code, when it ends, ends every
+process its commands started, however far down, and finds them by who started whom. So `kfk exec` and `kfk run`
+start the process through `kfk _launch`, which starts it, says its process id and leaves at once; the command
+then watches the process instead of waiting for a child.
 
 All of them share state through one SQLite file in WAL mode. There is no server between them. The concurrency gate
 and the account choice run inside a single `begin immediate` transaction, which is what makes parallel runners
