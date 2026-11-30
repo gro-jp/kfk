@@ -26,12 +26,13 @@ Nodes pick it up at their next start. Agents use whatever is installed when they
 cargo test                   # everything, including the end-to-end test (about a minute)
 cargo test -p kfk-store      # one crate
 tests/coverage.sh            # everything, under coverage, with the gate
+tests/browser.sh             # the web pages in headless Chrome (about five minutes); needs a built kfk
 ```
 
 The tests need `git`, `tmux`, `sqlite3`, `curl` and `python3` on `PATH`. None of them talks to Claude or uses a
 real account.
 
-### Three layers
+### Four layers
 
 1. **Unit and integration tests per crate** (`crates/*/tests/`). Pure crates are tested as functions. The store
    is tested against a temporary SQLite file. The engine is tested with a fake `claude`: a shell script the test
@@ -53,8 +54,40 @@ real account.
 
    Without PostgreSQL the archive checks are skipped and say so.
 
-3. **Pilots with real Claude.** Not automated. Before a release, run a real goal through cos in a scratch
-   repository and read `kfk report`.
+3. **The browser checks** (`tests/browser.sh`, with what it runs in `tests/browser/`). The page script
+   (`crates/kfk-web/src/assets/app.js`) runs only in a browser, so nothing above reaches it. Three passes drive
+   headless Chrome over its debugging protocol, with Python's standard library and nothing else, each against the
+   built binary on a throwaway data home and a spare port:
+
+   - `a11y`: for each page the demo data shows (overview, goals, board, grid, agents, nodes, accounts, history, a
+     ticket's page, the not-found page; not the pages of one attempt, one node or one session): the accessibility
+     tree (a name for everything that can be operated), headings, tables, duplicate ids, text contrast in the
+     light and the dark scheme; the keyboard through the page, the tree and the drawer; and that a part which
+     refreshes itself leaves the keyboard where it was. It checks its own contrast check first.
+   - `pages`: the goals tree, the drawer, pause and resume, the board, the grid and a ticket's page, on a small
+     data home with tickets at every level and in every lane.
+   - `scale`: the tree and the grid with 5,000 tickets.
+
+   ```sh
+   cargo build && tests/browser.sh              # all three
+   tests/browser.sh pages                       # one of them
+   KFK_CHROME=/path/to/chrome tests/browser.sh  # where Chrome is, if not in the usual place
+   KFK_BROWSER_TIMED=1 tests/browser.sh scale   # also fail on what takes too long (use a release build)
+   KEEP=1 tests/browser.sh                      # keep the scratch directory: each pass's output, screenshots
+   ```
+
+   Without Chrome the checks are skipped and say so; CI sets `KFK_BROWSER_REQUIRED=1`, which makes that a
+   failure, and keeps what a failed run left as an artifact of the workflow run. The times `scale` measures are
+   printed, and fail the run only when asked: they say as much about the machine as about kfk. Chrome is the one
+   browser that is checked. The checks change the data home they run on, so they refuse any but the throwaway
+   one the script makes: a data home that is in use (a fleet's `KFK_HOME` in the shell you start it from) is
+   never read or touched. The page script is compiled into the binary: the script refuses a `target/debug/kfk`
+   that is older than the sources. When you change `app.js` or the markup it works on, add a check here.
+
+4. **Checks with real Claude** ([`tests/manual/`](../tests/manual/README.md)). Not automated: they start real
+   sessions and spend tokens. `survive.sh` proves that work outlives the Claude Code session that started it,
+   which the end-to-end test can only imitate; `pilot.sh` runs real agents through pause, resume and recovery.
+   Run them before a release that touches what they prove; the README there says which.
 
 One Keychain test writes and deletes an entry under the service name `kfk-selftest`. It never touches the `kfk`
 service that holds real tokens.
@@ -160,7 +193,8 @@ another's version.
 
 1. **Every pull request, and every push to `main`,** is built on a macOS runner with the Rust that
    `rust-toolchain.toml` names, linted (`cargo clippy`, warnings are errors, `Cargo.lock` must be up to date) and
-   run through `tests/coverage.sh`: every test, and the rule that core logic is at 100% of lines.
+   run through `tests/coverage.sh`: every test, and the rule that core logic is at 100% of lines. Then the web
+   pages are checked in Chrome (`tests/browser.sh`).
 2. **On `main`, when that passes,** the release job takes the newest version tag, works out the version after
    it, writes it into `Cargo.toml` and `Cargo.lock`, gathers the files in `changes/` into a new section
    `## v<version> (<date>)` of [`CHANGELOG.md`](../CHANGELOG.md) and removes them, commits that as
@@ -224,7 +258,8 @@ Cargo.toml            the workspace
 crates/               one crate per concern (see docs/architecture.md)
 roles/                cos.md, orch.md, agent.md
 tests/                e2e.sh, fake-claude, ws-type (a WebSocket client for the terminal check), coverage.sh,
-                      release.sh (the next version, and stamping it into the tree)
+                      release.sh (the next version, and stamping it into the tree), browser.sh and browser/
+                      (the pages in Chrome), manual/ (checks that need a real Claude session)
 changes/              what each pull request says it changes; the release job gathers these into CHANGELOG.md
 .github/workflows/    release.yml: build, test and release every change to main
 docs/                 this documentation

@@ -4,7 +4,8 @@ A view of the fleet: what needs you, every goal with what is under it, what is r
 done, and every transcript. From the pages you can also [pause and resume](#pausing-and-resuming) a ticket and
 type into a node's [live terminal](#terminals).
 It is one process inside the `kfk` binary (Axum, Maud and HTMX); there is nothing else to install and no build
-step. The pages are checked in Chrome; other browsers are not part of the checks.
+step. The pages are checked in Chrome on every change ([`tests/browser.sh`](development.md#four-layers)); other
+browsers are not part of the checks.
 
 They are built to be read without seeing them and used without a mouse: one top heading per page and headings in
 order, a name for every table, button, link and field, a visible focus, the order of the page for the Tab key, and
