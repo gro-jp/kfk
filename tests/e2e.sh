@@ -8,7 +8,9 @@ PGBIN=${KFK_PG_BIN:-$(dirname "$(command -v initdb 2>/dev/null)" 2>/dev/null)}; 
 export KFK_HOME=$T/h KFK_TOKEN_FILE=$T/tok.json KFK_CLAUDE=$(cd "$(dirname "$0")" && pwd)/fake-claude KFK_TMUX_SOCKET=kfk-e2e-$$
 fails=0
 ok() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fails=$((fails+1)); fi; }
-cleanup() { $K web stop >/dev/null 2>&1; $K logs stop >/dev/null 2>&1; $K diwan stop >/dev/null 2>&1; tmux -L "$KFK_TMUX_SOCKET" kill-server 2>/dev/null; [ "${KEEP:-}" ] || rm -rf "$T"; }
+# what a failed check may leave at work: an exec loop and its runner, if they are still this test's
+ours() { [ -n "${1:-}" ] && ps -o command= -p "$1" 2>/dev/null | grep -q "^$K _"; }
+cleanup() { for p in "${LOOP:-}" "${RUNNER:-}"; do ours "$p" && kill "$p" 2>/dev/null; done; $K web stop >/dev/null 2>&1; $K logs stop >/dev/null 2>&1; $K diwan stop >/dev/null 2>&1; tmux -L "$KFK_TMUX_SOCKET" kill-server 2>/dev/null; [ "${KEEP:-}" ] || rm -rf "$T"; }
 trap cleanup EXIT
 cd "$T/repo" && git init -q && git -c user.email=t@t -c user.name=t commit -q --allow-empty -m init
 
@@ -71,24 +73,53 @@ ok "pause --stop ends the agent and does not count the attempt" '$K task pause T
 # (here `kfk wait`, or the keeper before it) puts the task back in the queue and asks the agent it left to stop
 $K task resume T-6 >/dev/null; $K run T-6 --detach >/dev/null
 RUNNER=$(sqlite3 "$KFK_HOME/kfk.db" "select runner from tasks where label=\"T-6\"")
-ok "a task is running under its runner from the moment it is taken" '[ -n "$RUNNER" ] && kill -0 $RUNNER'
+ok "a task is running under its runner from the moment it is taken, and the runner is nobody's child" '[ -n "$RUNNER" ] && kill -0 $RUNNER && [ "$(ps -o ppid= -p $RUNNER | tr -d " ")" = 1 ]'
 for i in $(seq 120); do [ -n "$(sqlite3 "$KFK_HOME/kfk.db" "select pid from runs where status=\"running\" and pid is not null")" ] && break; sleep 0.5; done
 AGENT=$(sqlite3 "$KFK_HOME/kfk.db" "select pid from runs where status=\"running\"")
 kill -9 $RUNNER
 ok "a dead runner's task goes back to the queue and its agent is stopped" '! $K wait T-6 > "$T/wait.out" 2>&1; for i in $(seq 25); do kill -0 $AGENT 2>/dev/null || break; sleep 0.2; done; grep -q "^T-6 TODO" "$T/wait.out" && ! kill -0 $AGENT 2>/dev/null && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select status||attempts||coalesce(runner,\"-\") from tasks where label=\"T-6\"")" = todo0- ] && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select status from runs order by id desc limit 1")" = lost ] && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select data from events where kind=\"requeued\" order by id desc limit 1")" = "runner died" ]'
-# and `kfk run` in the foreground says so when its runner dies
-$K run T-6 > "$T/run-died.out" 2>&1 &
+# and `kfk run` in the foreground says so when its runner dies: on a task that has no lost attempt from before,
+# and whoever gets to recover it first, this command or the keeper
+$K task cancel T-6 >/dev/null
+$K task add "slow, run in the foreground" --parent M-2 --class mech --spec "SLOW write good" --dod d --check 'grep -q good out.txt' >/dev/null
+$K run T-7 > "$T/run-died.out" 2>&1 &
 RUN=$!
-for i in $(seq 100); do RUNNER=$(sqlite3 "$KFK_HOME/kfk.db" "select runner from tasks where label=\"T-6\" and status=\"running\""); [ -n "$RUNNER" ] && break; sleep 0.2; done
+for i in $(seq 100); do RUNNER=$(sqlite3 "$KFK_HOME/kfk.db" "select runner from tasks where label=\"T-7\" and status=\"running\""); [ -n "$RUNNER" ] && break; sleep 0.2; done
+ok "a runner started by a waiting kfk run is nobody's child either" '[ "$(ps -o ppid= -p $RUNNER | tr -d " ")" = 1 ] && kill -0 $RUN'
 kill -9 $RUNNER
-ok "kfk run says that its runner died" 'wait $RUN; [ $? = 3 ] && grep -q "the runner of T-6 died without a verdict" "$T/run-died.out" && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select status||coalesce(runner,\"-\") from tasks where label=\"T-6\"")" = todo- ]'
+ok "kfk run says that its runner died" 'wait $RUN; [ $? = 3 ] && grep -q "the runner of T-7 died without a verdict" "$T/run-died.out" && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select status||coalesce(runner,\"-\") from tasks where label=\"T-7\"")" = todo- ]'
+# the same when someone else got to recover the task first: this command is held while `kfk status` does it, and
+# then goes by what is on record (this runner's own attempt lost, or the task put back because its runner died)
+$K run T-7 > "$T/run-died-2.out" 2>&1 &
+RUN=$!
+for i in $(seq 100); do RUNNER=$(sqlite3 "$KFK_HOME/kfk.db" "select runner from tasks where label=\"T-7\" and status=\"running\""); [ -n "$RUNNER" ] && break; sleep 0.2; done
+kill -STOP $RUN; kill -9 $RUNNER; $K status >/dev/null
+ok "kfk run says so too when someone else recovered the task first" '[ "$(sqlite3 "$KFK_HOME/kfk.db" "select status||coalesce(runner,\"-\") from tasks where label=\"T-7\"")" = todo- ] && kill -CONT $RUN && wait $RUN; [ $? = 3 ] && grep -q "the runner of T-7 died without a verdict" "$T/run-died-2.out"'
+# What `kfk exec` starts is nobody's process: the loop, its runners and their agents outlive the command and
+# whoever ran it. A session of Claude Code, when it ends, ends every process its commands started, found by who
+# started whom; an orchestrator's node that is restarted does that to its `kfk exec`. A shell stands in for it.
+bash -c "$K exec M-2 > '$T/exec-outlive.out' 2>&1" &
+SESSION=$!
+for i in $(seq 120); do AGENT=$(sqlite3 "$KFK_HOME/kfk.db" "select pid from runs where status=\"running\" and pid is not null"); [ -n "$AGENT" ] && break; sleep 0.5; done
+RUNNER=$(sqlite3 "$KFK_HOME/kfk.db" "select runner from tasks where label=\"T-7\""); LOOP=$(ps -o ppid= -p $RUNNER | tr -d " ")
+started() { local c; for c in $(pgrep -P $1); do started $c; echo $c; done; }   # everything a process started, however far down
+WAITING=$(started $SESSION | tr "\n" " ")
+ok "the exec loop is nobody's child, and is not found from the session that started it" '[ "$(ps -o ppid= -p $LOOP | tr -d " ")" = 1 ] && ours $LOOP && [ -n "$WAITING" ] && ! echo " $WAITING" | grep -q " $LOOP " && ! echo " $WAITING" | grep -q " $RUNNER "'
+kill $WAITING $SESSION 2>/dev/null; wait $SESSION 2>/dev/null
+ok "the session and the command that waited are gone; the loop, its runner and the agent are not" '! { for p in $WAITING $SESSION; do kill -0 $p 2>/dev/null && echo there; done; } | grep -q there && kill -0 $LOOP && kill -0 $RUNNER && kill -0 $AGENT && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select status from tasks where label=\"T-7\"")" = running ]'
+# a second `kfk exec` on the ticket joins the work that is going on: it does not end, and does not say how
+# things stand, while an agent is at it
+$K exec M-2 > "$T/exec-joined.out" 2>&1 &
+JOINED=$!; sleep 3
+ok "a second kfk exec on the ticket waits for the work that is going on" 'kill -0 $JOINED && ! grep -q "^M-2:" "$T/exec-joined.out" && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select count(*) from runs where status=\"running\"")" = 1 ]'
+$K task pause T-7 --stop >/dev/null; $K task cancel T-7 >/dev/null
+ok "and both loops end by themselves when nothing is left for them" 'wait $JOINED; grep -q "^M-2: 1/1 done" "$T/exec-joined.out" && for i in $(seq 50); do kill -0 $LOOP 2>/dev/null || break; sleep 0.2; done; ! kill -0 $LOOP 2>/dev/null && ! kill -0 $AGENT 2>/dev/null'
 # a ticket closed by hand with work left open under it: exec does not run that work, and does not count it; and
 # the ticket above can then be closed
-$K task cancel T-6 >/dev/null
 $K task add "in parts, closed early" --parent M-2 --spec x --dod y --check true >/dev/null
-for part in a b; do $K task add "part $part" --parent T-7 --class mech --spec "write good" --dod d --check "grep -q good out.txt" >/dev/null; done
+for part in a b; do $K task add "part $part" --parent T-8 --class mech --spec "write good" --dod d --check "grep -q good out.txt" >/dev/null; done
 $K task add "the rest" --parent M-2 --class mech --spec "write good" --dod d --check "grep -q good out.txt" >/dev/null
-ok "what is left open under a closed ticket is neither run nor counted" '$K task done T-7 --force | grep -q "^T-7 done" && $K exec M-2 > "$T/exec-closed.out" && grep -q "^M-2: 2/2 done, 0 failed, 0 blocked, 2 under a closed ticket and not counted" "$T/exec-closed.out" && grep -qE "^T-7.1 +todo, closed above" "$T/exec-closed.out" && grep -q "all of it done" "$T/exec-closed.out" && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select group_concat(status) from tasks where label in (\"T-7.1\",\"T-7.2\",\"T-8\")")" = todo,todo,done ]'
+ok "what is left open under a closed ticket is neither run nor counted" '$K task done T-8 --force | grep -q "^T-8 done" && $K exec M-2 > "$T/exec-closed.out" && grep -q "^M-2: 2/2 done, 0 failed, 0 blocked, 2 under a closed ticket and not counted" "$T/exec-closed.out" && grep -qE "^T-8.1 +todo, closed above" "$T/exec-closed.out" && grep -q "all of it done" "$T/exec-closed.out" && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select group_concat(status) from tasks where label in (\"T-8.1\",\"T-8.2\",\"T-9\")")" = todo,todo,done ]'
 ok "and the ticket above it closes without being forced" '$K task done M-2 | grep -q "^M-2 done"'
 
 # rotation: o1's account reaches its limit -> diwan moves it to another account, session kept

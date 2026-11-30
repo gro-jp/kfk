@@ -85,6 +85,11 @@ or `kfk task reopen <id>` and `kfk exec` again.
 A runner gave its verdict on a task that was no longer its own (the task had been requeued, paused and stopped,
 dropped or given to another runner meanwhile). The verdict was not applied. Nothing to do.
 
+**"kfk could not start its own `kfk _exec ...` in the background"**
+The short step that starts an exec loop or a runner ended before it had said what it started (it was killed, or
+could not write its log under `<data home>/log/`). Look whether one did start (`ps ax | grep "kfk _"`) before
+running the command again: a second loop on the same ticket does no harm, it joins the first.
+
 **`kfk exec` says a child is "waiting on a dependency that did not finish"**
 The task it depends on failed or is blocked. Fix that one first.
 

@@ -1,7 +1,7 @@
 //! running tasks: one agent per attempt; everything under a ticket in parallel
 use crate::ctx::Ctx;
 use anyhow::{bail, Result};
-use kfk_engine::{open_gate, recover, spawn_detached, spawn_gated};
+use kfk_engine::{gone, launch, recover};
 use kfk_store::Task;
 use kfk_util::{alive, ktok, table};
 
@@ -24,11 +24,13 @@ pub fn run(c: &Ctx, id: &str, detach: bool) -> Result<i32> {
         bail!("{l} is {}: not runnable (already claimed, or finished); kfk task show {l}", t.status);
     }
     // The runner is started first, held at its gate, and the task is claimed in its name: a running task has its
-    // runner from the first moment. A runner whose task was not claimed for it leaves by itself.
-    let mut p = spawn_gated(&c.s.kh, &["_runner".into(), t.id.to_string()], &t.slug())?;
-    let runner = p.id() as i64;
+    // runner from the first moment. A runner whose task was not claimed for it leaves by itself. It is started as
+    // nobody's process (`launch`), so that it outlives this command and whoever ran this command.
+    let since = kfk_util::now();
+    let mut p = launch(&["_runner".into(), t.id.to_string()], &t.slug(), true)?;
+    let runner = p.pid;
     let won = c.s.claim(t.id, runner);
-    open_gate(&mut p);
+    p.open_gate();
     if !won? {
         bail!("{l} is {}: not runnable (already claimed, or finished); kfk task show {l}", c.s.task(t.id)?.status);
     }
@@ -36,14 +38,18 @@ pub fn run(c: &Ctx, id: &str, detach: bool) -> Result<i32> {
         println!("{l} started; kfk wait {l}");
         return Ok(0);
     }
-    let end = p.wait()?;
-    // gone with the task still its own, or ended badly with the task back in the queue (someone else has recovered
-    // it already): the runner died without a verdict
+    gone(runner);
+    // The runner is not this command's child, so how it ended cannot be seen. It died without a verdict when it is
+    // gone with the task still its own; or when someone else has recovered the task already, which is on record:
+    // an attempt of this very runner that was lost, or the task put back since this command began because its
+    // runner died.
     let own = c.s.mine(t.id, runner)?;
     if own {
         recover(&c.s)?;
     }
-    if (own || !end.success()) && c.s.task(t.id)?.status == "todo" {
+    let lost = c.s.runs_of(t.id)?.iter().any(|r| r.runner == Some(runner) && r.status == "lost");
+    let put_back = c.s.events(Some(t.id), &["requeued"], 20)?.iter().any(|e| e.0 >= since && e.3 == "runner died");
+    if (own || lost || put_back) && c.s.task(t.id)?.status == "todo" {
         eprintln!("kfk: the runner of {l} died without a verdict (see {}/log/{}.log); {l} is back in the queue", c.s.kh, t.slug());
         return Ok(3);
     }
@@ -100,12 +106,14 @@ pub fn exec(c: &Ctx, id: &str, jobs: Option<usize>, detach: bool) -> Result<i32>
         bail!("these lack a spec, a definition of done or a check: {} (kfk task set <id> spec=... dod=... check='...')", bad.join(", "));
     }
     let jobs = jobs.unwrap_or(c.s.cfgi("max_agents") as usize).max(1);
-    let mut p = spawn_detached(&c.s.kh, &["_exec".into(), t.id.to_string(), jobs.to_string()], &format!("exec-{}", t.slug()))?;
+    // the loop is nobody's process (`launch`): it, its runners and their agents outlive this command and whoever
+    // ran it, an orchestrator whose node is restarted among them
+    let p = launch(&["_exec".into(), t.id.to_string(), jobs.to_string()], &format!("exec-{}", t.slug()), false)?;
     if detach {
         println!("{l} executing ({} tasks); kfk task ls --parent {l}", kids.len());
         return Ok(0);
     }
-    p.wait()?;
+    gone(p.pid);
     recover(&c.s)?; // a runner that died as the loop ended: its task is back in the queue before the count
     summary(c, &t)
 }

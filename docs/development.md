@@ -83,7 +83,7 @@ except the process edges, which are listed by name in the script:
 | `kfk-logs/src/{pg,sync,status,read}.rs` | PostgreSQL. |
 | `kfk-web/src/{live,serve,ws}.rs` | The real probe, the listening socket, the terminal's WebSocket. |
 | `kfk-term/src/pty.rs` | A child process on a pseudo-terminal. |
-| `kfk-engine/src/detach.rs` | A closure that runs in a forked child, where coverage cannot see. |
+| `kfk-engine/src/detach.rs` | Starting kfk itself in the background and watching it: a closure in a forked child, a pipe to a short-lived process, a wait on the system. |
 
 Edges are still run by the end-to-end test and their coverage is printed, so a drop is visible. When you add logic
 to an edge file, move the logic into a core file and leave only the call behind. That is how `kfk-web` keeps its

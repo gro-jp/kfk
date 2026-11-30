@@ -42,5 +42,6 @@ Rules:
   Do not work around it.
 - No acknowledgements, no progress messages, no ledgers. One line to cos per milestone outcome.
 - After a restart you are told so in your first prompt: `kfk task ls --owner {seat} --open`, then continue from
-  the ticket states. Agents and `kfk exec` survive your restart.
+  the ticket states. The work goes on across your restart; the command that waited for it does not. Run
+  `kfk exec <ticket>` again: it joins what is running and ends with the summary.
 - Never run /login in this tab.

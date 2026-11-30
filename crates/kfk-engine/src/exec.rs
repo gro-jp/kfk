@@ -51,6 +51,11 @@ pub const RUNNER_DEATHS: usize = 3;
 /// the queue at once, the agent it left is asked to stop, and the task is started again; after `RUNNER_DEATHS`
 /// such deaths it is set to blocked with the reason, so a runner that cannot live does not keep this loop busy for
 /// ever.
+///
+/// Work under the ticket that a runner of someone else's is on (another loop for the same ticket, which outlived
+/// the node that started it; a `kfk run`) is waited for like a runner of this loop's own: the loop does not end,
+/// and does not say how things stand, while an agent is still at it. A second `kfk exec` on a ticket so joins the
+/// first. If that runner is dead, its task is recovered and this loop runs it.
 pub fn exec_stream(s: &Store, root: i64, jobs: usize, start: &mut dyn FnMut(i64) -> Result<Child>) -> Result<()> {
     let mut procs: Vec<(i64, Child)> = vec![];
     let mut deaths: HashMap<i64, usize> = HashMap::new();
@@ -80,13 +85,21 @@ pub fn exec_stream(s: &Store, root: i64, jobs: usize, start: &mut dyn FnMut(i64)
         let above: Vec<Task> = std::iter::once(s.task(root)?).chain(s.ancestors(root)?).collect();
         let done = |id: i64| below.iter().find(|k| k.id == id).map(|k| k.status == "done").unwrap_or_else(|| s.task(id).map(|t| t.status == "done").unwrap_or(false));
         let open = leaves(&below, &above);
+        let elsewhere: Vec<&Task> = open.iter().map(|l| l.task).filter(|t| t.status == "running" && !procs.iter().any(|p| p.0 == t.id)).collect();
+        if elsewhere.iter().any(|t| !t.runner.map(alive).unwrap_or(false)) {
+            // one of them is running under a runner that is gone: back in the queue with it, and look again
+            recover(s)?;
+            std::thread::sleep(Duration::from_millis(200));
+            continue;
+        }
         let could: Vec<&Leaf> = open.iter().filter(|l| l.task.status == "todo" && !procs.iter().any(|p| p.0 == l.task.id) && l.deps.iter().all(|d| done(*d))).collect();
         let ready: Vec<&Task> = could.iter().filter(|l| !l.held).map(|l| l.task).collect();
         if procs.is_empty() && ready.is_empty() {
-            if could.is_empty() {
+            if could.is_empty() && elsewhere.is_empty() {
                 break;
             }
-            std::thread::sleep(Duration::from_millis(800)); // only paused work is left: wait for it to be resumed
+            // only paused work is left, or work at someone else's runner: wait for the resume, or for that runner
+            std::thread::sleep(Duration::from_millis(800));
         }
         for k in ready.into_iter().take(jobs.saturating_sub(procs.len())) {
             let mut p = start(k.id)?;
