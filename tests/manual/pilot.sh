@@ -45,7 +45,9 @@ ok "pause --finish lets the real agent go on" '$K task pause T-3 --finish | grep
 ok "pause --stop ends the real agent and does not count the attempt" '$K task pause T-4 --stop > $P/stop.out; for i in $(seq 50); do kill -0 $A4 2>/dev/null || break; sleep 0.2; done; grep -q "1 agent(s) stopped" $P/stop.out && ! kill -0 $A4 2>/dev/null && [ "$(q "select status||attempts||paused from tasks where label=\"T-4\"")" = todo01 ] && [ "$(q "select status from runs where task=(select id from tasks where label=\"T-4\") order by id desc limit 1")" = paused ]'
 ok "nothing of the stopped agent is left running" '[ -n "$A4" ] && ! pgrep -g $A4 >/dev/null 2>&1'
 ok "the quick tasks pass their checks" 'wait_status T-1 done && wait_status T-2 done'
-ok "the paused task's attempt finishes and its check passes" 'wait_status T-3 done 400 && [ "$(q "select paused from tasks where label=\"T-3\"")" = 1 ]'
+# (how long a real agent takes over "sleep 40, then write a file" is its own business: one put the sleep in the
+# background and then waited until no process called sleep was left on the whole machine, which took twelve minutes)
+ok "the paused task's attempt finishes and its check passes" 'wait_status T-3 done 2400 && [ "$(q "select paused from tasks where label=\"T-3\"")" = 1 ]'
 ok "exec waits for the task that was stopped" 'kill -0 $EXEC && [ "$(q "select status from tasks where label=\"T-4\"")" = todo ]'
 $K web start >/dev/null 2>&1; sleep 1
 W=http://127.0.0.1:7993
