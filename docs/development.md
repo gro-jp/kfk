@@ -62,7 +62,7 @@ service that holds real tokens.
 ## The coverage gate
 
 ```sh
-cargo install cargo-llvm-cov        # once
+cargo install cargo-llvm-cov --locked --version 0.9.2        # once; the version the runner uses
 tests/coverage.sh
 ```
 
@@ -158,9 +158,9 @@ another's version.
 
 **What happens** ([`.github/workflows/release.yml`](../.github/workflows/release.yml)):
 
-1. **Every pull request, and every push to `main`,** is built on a macOS runner, linted (`cargo clippy`, warnings
-   are errors, `Cargo.lock` must be up to date) and run through `tests/coverage.sh`: every test, and the rule
-   that core logic is at 100% of lines.
+1. **Every pull request, and every push to `main`,** is built on a macOS runner with the Rust that
+   `rust-toolchain.toml` names, linted (`cargo clippy`, warnings are errors, `Cargo.lock` must be up to date) and
+   run through `tests/coverage.sh`: every test, and the rule that core logic is at 100% of lines.
 2. **On `main`, when that passes,** the release job takes the newest version tag, works out the version after
    it, writes it into `Cargo.toml` and `Cargo.lock`, gathers the files in `changes/` into a new section
    `## v<version> (<date>)` of [`CHANGELOG.md`](../CHANGELOG.md) and removes them, commits that as
@@ -174,13 +174,31 @@ What to expect of it:
   the head of `main`. Changes merged while a run is busy are tested together by the run for the newest of them
   and go out as one version, so merging three things within a few minutes gives one release, not three.
 - **A change that wrote nothing in `changes/`** is still released. Its section is one line per change, taken from
-  git: the title of the pull request, or the subject of a commit pushed directly.
+  git: the title of each pull request.
 - **If the job fails,** nothing is half done on `main`: the commit and the tag are pushed together or not at all.
   If it fails after that, before the release is published, the next run publishes it. Running a finished run
   again releases nothing.
 - **A tag that is not of the form `v1.2.3`** is not a version and is ignored.
-- **The job pushes to `main` with the workflow's own token.** If `main` is ever protected (required pull
-  requests or checks), that push is refused until the rule lets the job through.
+- **`main` and the version tags are protected** by four rulesets in the repository's settings (they are not
+  files here):
+  - `main` takes changes only through a pull request whose build (`build, lint, test, coverage gate`) passed,
+    merged as a merge commit;
+  - `main` cannot be force-pushed or deleted, by anyone;
+  - a `v*` tag can be created only by the release job;
+  - a `v*` tag cannot be moved or deleted, by anyone.
+
+  The release job is the one exception to the first and the third: it pushes its commit and its tag over SSH as
+  a **deploy key** with write access, which those two rulesets let through. GitHub cannot name one key in a
+  ruleset: the exception is for any deploy key with write access, so the repository must have exactly one. Its
+  private half is the secret `RELEASE_DEPLOY_KEY` of the environment `release`, which only runs for `main` can
+  read. To replace the key: make a new pair (`ssh-keygen -t ed25519 -N '' -f key`), add `key.pub` under Settings,
+  Deploy keys, with write access, store the contents of `key` in that secret, remove the old deploy key, and
+  delete both files. A fork, or a repository without those rulesets, needs no key: the job then pushes with its
+  own token.
+- **A commit message that holds a skip marker** (`[skip ci]` and its like) **is not built**: that is GitHub's
+  rule, and the release job uses it for its own commit. So a pull request whose title holds one would be merged
+  without a build and without a release, and one whose newest commit holds one cannot be merged at all, since
+  its build never runs. Leave the marker out of titles and commit messages.
 
 The steps a machine does to the tree can be run by hand, and are tested like everything else
 (`crates/kfk-cli/tests/release.rs`):
@@ -192,10 +210,12 @@ tests/release.sh stamp v0.0.10 2026-12-01     # writes Cargo.toml and CHANGELOG.
 tests/release.sh notes v0.0.10                # the notes of a version that is in the changelog
 ```
 
-Releases are source only: install with `./install.sh` from the tagged tree. The runner has no PostgreSQL, so
-the log-archive checks of the end-to-end test are skipped there; run them on your own machine when you change
-`kfk-logs`. The runner's Rust is whatever is stable that day, so a new lint can fail a run that changed nothing:
-fix what it names.
+Releases are source only: install with `./install.sh` from the tagged tree.
+
+The build is the same everywhere. `rust-toolchain.toml` names the one Rust version that your machine and the
+runner use (rustup fetches it the first time); moving to a newer Rust is a pull request that changes that
+number. The runner installs tmux and PostgreSQL 19 with Homebrew, so the end-to-end test runs there in full,
+log archive included.
 
 ## Layout
 

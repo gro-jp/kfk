@@ -28,10 +28,16 @@ jobs:
       - uses: actions/checkout@v4
       - name: Tools the tests need
         run: |
-          brew install tmux
-          rustup toolchain install stable --profile minimal --component clippy --component llvm-tools-preview
-          rustup default stable
-          cargo install cargo-llvm-cov --locked
+          brew install tmux postgresql@19
+          # for the log archive checks: without PostgreSQL the end-to-end test skips them and stays green, so it
+          # has to be there
+          pg=$(brew --prefix postgresql@19)/bin
+          "$pg/initdb" --version
+          echo "KFK_PG_BIN=$pg" >> "$GITHUB_ENV"
+          # the Rust that rust-toolchain.toml names, and one version of the coverage tool: a run fails for what
+          # the change did, not for what was published that morning
+          rustup toolchain install
+          cargo install cargo-llvm-cov --locked --version 0.9.2
       - name: Lint
         run: cargo clippy --locked --all-targets -- -D warnings   # --locked: a stale Cargo.lock fails here
       - name: Tests under coverage; core logic must be at 100% of lines
@@ -46,13 +52,19 @@ jobs:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # The key that may push to main past its protection is a secret of this environment, and the environment is
+    # open to main only: a workflow run for any other branch cannot read it.
+    environment: release
     permissions:
-      contents: write   # the release commit, the tag and the release
+      contents: write   # the release itself (and, where no key is set, the release commit and the tag)
     steps:
       - uses: actions/checkout@v4
         with:
           ref: main
           fetch-depth: 0   # the tags say which version comes next
+          # Push as the repository's release deploy key. Without the secret (a fork, a repository whose main is
+          # not protected) this is empty and the push is made with the job's own token, as before.
+          ssh-key: ${{ secrets.RELEASE_DEPLOY_KEY }}
       - name: Stamp, tag and publish
         env:
           GH_TOKEN: ${{ github.token }}
@@ -77,10 +89,10 @@ jobs:
           fi
           version=$(tests/release.sh next "${last:-v0.0.0}")
           tests/release.sh stamp "$version" "$(date -u +%F)" "$said" > "$RUNNER_TEMP/notes.md"
-          cargo update --workspace
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -qam "Release $version"
+          # a push made with the deploy key starts workflows like anyone's; this commit has nothing to build
+          git commit -qam "Release $version" -m "[skip ci]"
           git tag -a "$version" -m "kfk $version"
           # both or neither: if main moved meanwhile, nothing is pushed and the run for its head does the release
           git push --atomic origin HEAD:main "$version"

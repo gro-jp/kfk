@@ -4,7 +4,7 @@ A view of the fleet: what needs you, every goal with what is under it, what is r
 done, and every transcript. From the pages you can also [pause and resume](#pausing-and-resuming) a ticket and
 type into a node's [live terminal](#terminals).
 It is one process inside the `kfk` binary (Axum, Maud and HTMX); there is nothing else to install and no build
-step.
+step. The pages are checked in Chrome; other browsers are not part of the checks.
 
 ```sh
 kfk web start       # also started by `kfk up`

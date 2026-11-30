@@ -49,7 +49,7 @@ re-reading long contexts, status messages and hand-off notes. kfk is built on fo
 | --- | --- |
 | macOS | Account tokens are kept in the macOS Keychain. Linux is not supported yet; see [the FAQ](docs/faq.md). |
 | [Claude Code](https://claude.com/claude-code) CLI, signed in | kfk drives `claude`. Developed against version 2.1.330. |
-| Rust (stable) and Cargo | To build. Tested with Rust 1.100. |
+| Rust, through [rustup](https://rustup.rs) | To build. `rust-toolchain.toml` names the version (1.100.1); rustup fetches it the first time. |
 | `git` | Each task runs in its own worktree. |
 | `tmux` | cos and the orchestrators live in one tmux session. |
 | PostgreSQL (optional) | Only for the permanent log archive. |
