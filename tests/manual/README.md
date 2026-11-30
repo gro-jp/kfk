@@ -7,7 +7,7 @@ uses a data home, a repository and a tmux server of its own under `/tmp`, and ne
 | Script | What it proves | Run it when you change | Cost |
 | --- | --- | --- | --- |
 | `survive.sh <kfk> claude` | A real Claude Code session runs `kfk exec` and is closed: the exec loop, its runner and the agent go on. | How `kfk exec` and `kfk run` start their processes (`kfk_engine::launch`, `detach.rs`), the exec loop | One short session |
-| `pilot.sh <kfk>` | The whole path with real agents: four small tasks under a milestone, pause with `--finish` and `--stop`, resume from the web page, a killed runner, the report. 22 checks. | The runner, an attempt, pause and resume, recovery, how an agent's output is read | Six short agent runs; a few minutes, more when an agent dawdles |
+| `pilot.sh <kfk>` | The whole path with real agents: four small tasks under a milestone, pause with `--finish` and `--stop`, resume from the web page, a killed runner, the report, and a server that a real agent leaves running (there for its check, stopped when the attempt is over). 23 checks. | The runner, an attempt, pause and resume, recovery, how an agent's output is read | Seven short agent runs; a few minutes, more when an agent dawdles |
 
 ```sh
 cargo build --release

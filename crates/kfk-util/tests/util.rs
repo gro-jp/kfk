@@ -74,39 +74,58 @@ fn the_data_home_is_the_env_then_the_pointer_then_the_default() {
 /// a process id is given out again; together with when the process started it names one process for good
 #[test]
 fn a_process_is_known_by_its_id_and_its_start() {
-    use std::os::unix::process::CommandExt;
     let me = std::process::id() as i64;
-    let at = started(me).expect("this process");
-    assert_eq!(started(me), Some(at), "asked twice, the same answer");
+    let Proc::Live(at, group) = process(me) else { panic!("this process") };
+    assert!(group > 0 && process(me) == Proc::Live(at, group), "asked twice, the same answer");
+    assert_eq!(started(me), Some(at));
     assert!(alive_as(me, Some(at)) && !alive_as(me, Some(at - 1)), "another start is another process");
     assert!(alive_as(me, None), "with no start on record the process id has to do");
-    assert!(process(0).is_none() && process(-7).is_none() && started(1).is_none(), "nothing, and another user's");
-    // a group of two: the leader and one it started; the leader leaves, the other stays in the group
-    let mut leader = std::process::Command::new("sh").args(["-c", "sleep 30 & echo up; read line"]).process_group(0).stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).spawn().unwrap();
-    let pid = leader.id() as i64;
+    assert_eq!((process(0), process(-7), started(0)), (Proc::Gone, Proc::Gone, None));
+    // another user's process: it is there, and nothing more can be told. So it cannot be shown to be another
+    // process than the one on record, and counts as that one: a live process is not taken for dead
+    assert_eq!(process(1), Proc::Hidden);
+    assert!(started(1).is_none() && alive_as(1, Some(at)) && alive_as(1, None));
+    // one that has ended and is not collected yet: gone by its identity, though its id still answers
+    let mut child = std::process::Command::new("true").spawn().unwrap();
+    let pid = child.id() as i64;
+    let born = (0..100).find_map(|_| started(pid)); // it may be gone before it is asked about
+    for _ in 0..200 {
+        if process(pid) == Proc::Gone {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(25));
+    }
+    assert!(process(pid) == Proc::Gone && alive(pid) && !alive_as(pid, born.or(Some(1))) && !alive_as(pid, None), "ended, not collected");
+    child.wait().unwrap();
+    assert!(!alive(pid));
+}
+
+/// what a process was started with in its environment is handed on to everything it starts, wherever that ends up
+#[test]
+fn processes_are_found_by_what_they_carry_in_their_environment() {
+    use std::io::BufRead;
+    let mark = format!("kfk-test-{}-{}", std::process::id(), now() as i64);
+    // A process that starts another in a session of its own, which starts a third: a program that comes with the
+    // system. The first ends. The second is nobody's child now and in no group of the first, and still carries
+    // what the first was given: it is found by that. The third is not shown with its environment by the system;
+    // it is found as something the second started.
+    let script = "import os, sys, time\nif os.fork() == 0:\n    os.setsid()\n    if os.fork() == 0:\n        os.execv('/bin/sleep', ['sleep', '60'])\n    print(os.getpid(), flush=True)\n    time.sleep(60)\n";
+    let mut first = std::process::Command::new("python3").args(["-c", script]).env("KFK_TEST_MARK", &mark).stdout(std::process::Stdio::piped()).spawn().unwrap();
     let mut line = String::new();
-    std::io::BufRead::read_line(&mut std::io::BufReader::new(leader.stdout.take().unwrap()), &mut line).unwrap();
-    let (born, pgid) = process(pid).unwrap();
-    assert!(pgid == pid && born >= at, "it leads its own group, and started after this process");
-    let both = group(pid);
-    assert!(both.len() == 2 && both.contains(&(pid, born)) && both.iter().all(|m| m.1 >= born), "{both:?}");
-    drop(leader.stdin.take()); // the leader ends
-    for _ in 0..100 {
-        if !alive_as(pid, Some(born)) {
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(50));
-    }
-    assert!(!alive_as(pid, Some(born)) && alive(pid), "ended and not collected: gone by its identity, still there by its id alone");
-    leader.wait().unwrap();
-    let left = group(pid);
-    assert!(left.len() == 1 && left[0].0 != pid && !alive(pid), "the one it started is still in the group: {left:?}");
-    unsafe { libc::kill(left[0].0 as i32, libc::SIGKILL) };
-    for _ in 0..100 {
-        if group(pid).is_empty() {
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(50));
-    }
-    assert!(group(pid).is_empty());
+    std::io::BufReader::new(first.stdout.take().unwrap()).read_line(&mut line).unwrap();
+    first.wait().unwrap();
+    let second: i64 = line.trim().parse().unwrap();
+    let began = std::time::Instant::now();
+    let found: Vec<_> = carrying("KFK_TEST_MARK").into_iter().filter(|c| c.2 == mark).collect();
+    assert_eq!(found, [(second, started(second).unwrap(), mark.clone())], "found by the mark alone");
+    assert!(began.elapsed() < std::time::Duration::from_secs(20), "every process on the machine was asked in {:?}", began.elapsed());
+    assert!(carrying("KFK_NO_SUCH_VARIABLE_ANYWHERE").is_empty());
+    let third = below(second);
+    assert!(third.len() == 1 && third[0].0 != second && started(third[0].0) == Some(third[0].1), "what it started: {third:?}");
+    assert!(below(third[0].0).is_empty() && below(0).is_empty() && !below(std::process::id() as i64).iter().any(|c| c.0 == second), "nothing below the last; not ours any more");
+    found.iter().map(|c| c.0).chain(third.iter().map(|c| c.0)).for_each(|p| unsafe { libc::kill(p as i32, libc::SIGKILL); });
+    // the same reading, on a listing as `ps` gives it: a process id, the command line, then the environment
+    let listing = "  101 /bin/sleep 60 HOME=/x KFK_TEST_MARK=abc TERM=dumb\n 2202 claude -p PATH=/bin\n33 sh -c x KFK_TEST_MARK=\nnot a process KFK_TEST_MARK=zzz\n   44 last KFK_TEST_MARK=end";
+    assert_eq!(carried(listing, "KFK_TEST_MARK"), [(101, "abc".to_string()), (33, String::new()), (44, "end".to_string())]);
+    assert!(carried(listing, "MARK").is_empty() && carried("", "KFK_TEST_MARK").is_empty(), "the whole name, and nothing from nothing");
 }

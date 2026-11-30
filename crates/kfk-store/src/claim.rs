@@ -23,7 +23,7 @@ impl Store {
             if self.held_by(id)?.is_some() {
                 return Ok(false);
             }
-            let n = self.c.execute(&format!("update tasks set status='running', runner=?1, runner_born=?4, updated=?2, attempts=case when status='failed' then 0 else attempts end where id=?3 and status in ({from})"), params![runner, now(), id, born(runner)])?;
+            let n = self.c.execute(&format!("update tasks set status='running', runner=?1, runner_born=?4, updated=?2, attempts=case when status='failed' then 0 else attempts end, deaths=case when status='todo' then deaths else 0 end where id=?3 and status in ({from})"), params![runner, now(), id, born(runner)])?;
             Ok(n == 1)
         })
     }
@@ -64,12 +64,18 @@ impl Store {
             if self.held_by(tid)?.is_some() {
                 return Ok(Gate::Held);
             }
+            // One attempt at a time in a task's worktree. Another is still running there when the task was put back
+            // by hand while its agent worked (reopened, failed, blocked): that attempt runs to its end first.
+            let busy: i64 = self.c.query_row("select count(*) from runs where task=?1 and status='running'", [tid], |r| r.get(0))?;
+            if busy > 0 {
+                return Ok(Gate::Busy);
+            }
             let n: i64 = self.c.query_row("select count(*) from runs where status='running'", [], |r| r.get(0))?;
             if n >= self.cfgi("max_agents") {
                 return Ok(Gate::Full);
             }
             let Some(slot) = self.pick_slot(model, exclude, self.cfgi("agent_max_util") as f64, &HashMap::new())? else { return Ok(Gate::NoAccount) };
-            self.c.execute("insert into runs(task,attempt,slot,model,effort,status,started,runner,runner_start) values(?1,?2,?3,?4,?5,'running',?6,?7,?8)", params![tid, attempt, slot, model, effort, now(), runner, self.task(tid)?.runner_start])?;
+            self.c.execute("insert into runs(task,attempt,slot,model,effort,status,started,runner,runner_start,mark) values(?1,?2,?3,?4,?5,'running',?6,?7,?8,lower(hex(randomblob(12))))", params![tid, attempt, slot, model, effort, now(), runner, self.task(tid)?.runner_start])?;
             let run = self.c.last_insert_rowid();
             self.c.execute("update tasks set attempts=?1, updated=?2 where id=?3", params![attempt, now(), tid])?;
             Ok(Gate::Started { run, slot })
@@ -87,7 +93,7 @@ impl Store {
     /// The runner's last word on a task: written only while the task is still that runner's. A verdict that comes
     /// late (the task was requeued, given to another runner, paused, dropped) changes nothing and is put on record.
     pub fn finish(&self, tid: i64, runner: i64, status: &str, result: &str) -> Result<bool> {
-        let n = self.c.execute("update tasks set status=?1, result=?2, runner=null, runner_born=null, updated=?3 where id=?4 and status='running' and runner=?5", params![status, result, now(), tid, runner])?;
+        let n = self.c.execute("update tasks set status=?1, result=?2, runner=null, runner_born=null, deaths=0, updated=?3 where id=?4 and status='running' and runner=?5", params![status, result, now(), tid, runner])?;
         self.event(Some(tid), if n == 1 { status } else { "late-verdict" }, &if n == 1 { result.to_string() } else { format!("{status} from runner {runner}, whose task this no longer is: {result}") });
         Ok(n == 1)
     }
@@ -113,7 +119,8 @@ impl Store {
     /// seen is checked again inside the transaction that acts on it, so a recovery that was overtaken (the task was
     /// requeued by another process and has a new runner by now) changes nothing and stops nobody.
     pub fn reconcile(&self, alive: &dyn Fn(i64, Option<i64>) -> bool, stop: &dyn Fn(Left)) -> Result<i64> {
-        let left = |r: &crate::Run| r.pid.map(|pid| Left { pid, start: r.pid_start, runner: None });
+        // an attempt that never got as far as a process still has its mark, and no process on record to name
+        let left = |r: &crate::Run| (r.mark.is_some() || r.pid.is_some()).then(|| Left { mark: r.mark.clone(), pid: r.pid.unwrap_or(0), start: r.pid_start, runner: None });
         let mut n = 0;
         for seen in self.list("select * from tasks where status='running'", [], rows::task)?.into_iter().filter(|t| !t.runner.map(|p| alive(p, t.runner_start)).unwrap_or(false)) {
             let requeue = || {
@@ -127,7 +134,9 @@ impl Store {
                     self.run_end(r.id, "lost", None, "its runner died")?;
                     lost = 1;
                 }
-                self.c.execute("update tasks set status='todo', runner=null, runner_born=null, attempts=max(0,attempts-?1), updated=?2 where id=?3", params![lost, now(), seen.id])?;
+                // a death is counted against the task itself, whoever notices it: three in a row and exec stops
+                // starting it (a task claimed by a kfk before v0.0.3 that no runner took is not a death)
+                self.c.execute("update tasks set status='todo', runner=null, runner_born=null, attempts=max(0,attempts-?1), deaths=coalesce(deaths,0)+?4, updated=?2 where id=?3", params![lost, now(), seen.id, seen.runner.is_some() as i64])?;
                 self.event(Some(seen.id), "requeued", if seen.runner.is_some() { "runner died" } else { "no runner took it" });
                 Ok(1)
             };

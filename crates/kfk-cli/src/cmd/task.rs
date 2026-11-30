@@ -3,7 +3,7 @@ use crate::cli::{AddArgs, LsArgs, TaskCmd};
 use crate::ctx::Ctx;
 use anyhow::{bail, Result};
 use kfk_store::{Task, TaskFilter};
-use kfk_util::{ago, alive, now, table, tail_lines};
+use kfk_util::{ago, alive_as, now, table, tail_lines};
 use std::io::Read;
 
 /// text as given, `-` for stdin, `@file` for a file
@@ -72,7 +72,7 @@ pub fn ls(c: &Ctx, a: LsArgs) -> Result<i32> {
 /// done only when the ticket's own check passes
 fn done(c: &Ctx, t: &Task, result: Option<String>, force: bool) -> Result<i32> {
     let l = &t.label;
-    if t.status == "running" && t.runner.map(alive).unwrap_or(false) {
+    if t.status == "running" && t.runner.map(|p| alive_as(p, t.runner_start)).unwrap_or(false) {
         bail!("{l} is being run by kfk right now (kfk wait {l})");
     }
     let open = c.s.open_children(t.id)?;

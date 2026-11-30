@@ -123,6 +123,7 @@ Where the data home comes from, in order: `$KFK_HOME`; the path in `~/.config/kf
 | `KFK_SLOT` | Nodes and agents | The slot number (`-1` for the saved login). |
 | `KFK_TASK` | Agents and checks | The task's number: `12` for `T-12`, `12.1` for a sub task, so `kfk/T$KFK_TASK` is its branch. For a goal or a milestone, its label. |
 | `KFK_DIR` | Checks | The directory the check runs in. |
+| `KFK_ATTEMPT` | Agents and checks | The attempt's mark, a random value. Everything that carries it in its environment is stopped when the attempt is over; a command started with `env -u KFK_ATTEMPT` is left running. |
 | `KFK_HOME` | Nodes | The data home, so `kfk` commands run by a node reach the same store. |
 
 Sessions do not inherit `CLAUDE_CODE_*`, `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN` from the shell that started

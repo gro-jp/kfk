@@ -151,7 +151,10 @@ fn a_runner_and_its_agent_are_known_by_their_process_id_and_their_start() {
     let gone = |p: i64, at: Option<i64>| { asked.borrow_mut().push((p, at)); false };
     assert_eq!(s.reconcile(&gone, &|l: Left| left.borrow_mut().push(l)).unwrap(), 2);
     assert!(asked.borrow().contains(&(me, born)) && asked.borrow().contains(&(99_999_999, None)));
-    assert_eq!(left.take(), [Left { pid: me, start: born, runner: None }]);
+    // what it left is named by the attempt's mark, which every attempt has, and by the process on record
+    let mark = r.mark.clone().expect("a mark");
+    assert!(mark.len() == 24 && s.marks_left(a).unwrap() == [mark.clone()], "the attempt has ended: what carries its mark was left behind");
+    assert_eq!(left.take(), [Left { mark: Some(mark), pid: me, start: born, runner: None }]);
     // a task that has no runner any more has no runner's start either: after a recovery, a verdict, a hand's change
     assert_eq!(s.task(a).unwrap().runner_start, None);
     assert!(s.claim(a, me).unwrap() && s.finish(a, me, "blocked", "x").unwrap());
@@ -200,6 +203,65 @@ fn a_passed_attempt_and_its_done_task_are_written_together() {
     // what gets stopped later
     s.run_pid(rc, 4040).unwrap();
     assert_eq!(s.run(rc).unwrap().pid, Some(1003));
+}
+
+/// the two writes really are one: if the task cannot be closed, the attempt is not marked passed either
+#[test]
+fn a_pass_that_cannot_close_its_task_does_not_end_the_attempt() {
+    let s = temp();
+    let a = s.add_task(&t("cannot be closed", None)).unwrap();
+    let ra = at_work(&s, a, 111, 1001);
+    s.c.execute_batch("create trigger no_done before update of status on tasks when new.status='done' begin select raise(abort, 'not today'); end;").unwrap();
+    assert!(s.pass(ra, a, 111, "check passed", "x").is_err());
+    assert_eq!((s.run(ra).unwrap().status, s.task(a).unwrap().status), ("running".to_string(), "running".to_string()), "neither, not one of the two");
+}
+
+/// one attempt at a time in a task's worktree, whatever was done to the task by hand meanwhile
+#[test]
+fn a_task_put_back_by_hand_while_its_agent_works_waits_for_that_attempt() {
+    let s = temp();
+    let a = s.add_task(&t("reopened while its agent works", None)).unwrap();
+    let old = at_work(&s, a, 111, 1001);
+    s.set_status(a, "todo", None).unwrap(); // kfk task reopen: the task is nobody's, its attempt runs on
+    assert!(s.claim(a, 222).unwrap());
+    assert_eq!(s.begin_run(a, 222, 1, "opus", "high", &[]).unwrap(), Gate::Busy);
+    // the first attempt ends with its verdict, which comes late and changes nothing; then the second begins
+    assert!(!s.pass(old, a, 111, "check passed", "x").unwrap());
+    let Gate::Started { run, .. } = s.begin_run(a, 222, 1, "opus", "high", &[]).unwrap() else { panic!() };
+    assert_ne!(s.run(run).unwrap().mark, s.run(old).unwrap().mark, "each attempt has a mark of its own");
+    assert_eq!(s.marks_left(a).unwrap(), [s.run(old).unwrap().mark.unwrap()], "the attempt that has ended; not the one at work");
+}
+
+/// a runner that dies is a death counted against its task, whoever notices; a verdict or a hand's decision clears it
+#[test]
+fn runner_deaths_are_counted_against_the_task_until_someone_decides_on_it() {
+    let s = temp();
+    let a = s.add_task(&t("its runners keep dying", None)).unwrap();
+    let dead = |_: i64, _: Option<i64>| false;
+    let deaths = || s.task(a).unwrap().deaths;
+    for n in 1..=3 {
+        assert!(s.claim_queued(a, 100 + n).unwrap());
+        assert_eq!((s.reconcile(&dead, &|_| {}).unwrap(), deaths()), (1, n));
+    }
+    assert_eq!(s.all_tasks().unwrap().iter().find(|x| x.id == a).unwrap().deaths, 3, "read with every ticket at once, too");
+    // a runner's verdict clears the count; so does a decision by hand, and taking up a task that was set aside
+    assert!(s.claim_queued(a, 200).unwrap() && s.finish(a, 200, "blocked", "x").unwrap());
+    assert_eq!(deaths(), 0);
+    s.c.execute("update tasks set deaths=3, status='blocked' where id=?1", [a]).unwrap();
+    assert!(s.claim(a, 201).unwrap());
+    assert_eq!(deaths(), 0);
+    s.c.execute("update tasks set deaths=2 where id=?1", [a]).unwrap();
+    s.set_status(a, "todo", None).unwrap();
+    assert_eq!(deaths(), 0);
+    // a task that a kfk before v0.0.3 claimed for nobody and that no runner took is put back, and is no death
+    s.c.execute("update tasks set status='running' where id=?1", [a]).unwrap();
+    assert_eq!((s.reconcile(&dead, &|_| {}).unwrap(), deaths()), (1, 0));
+    // an attempt that never got as far as a process is still named by its mark, for what it may have started
+    assert!(s.claim(a, 300).unwrap());
+    let Gate::Started { run, .. } = s.begin_run(a, 300, 1, "opus", "high", &[]).unwrap() else { panic!() };
+    let left = RefCell::new(vec![]);
+    assert_eq!(s.reconcile(&dead, &|l: Left| left.borrow_mut().push(l)).unwrap(), 1);
+    assert_eq!(left.take(), [Left { mark: s.run(run).unwrap().mark, pid: 0, start: None, runner: None }]);
 }
 
 /// a data home whose database cannot be brought up to this version says so at once, and names what is missing

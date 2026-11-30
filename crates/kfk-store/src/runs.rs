@@ -14,6 +14,11 @@ impl Store {
     pub fn runs_since(&self, since: f64) -> Result<Vec<Run>> {
         self.list("select * from runs where started>?1 order by id", [since], rows::run)
     }
+    /// The marks of the attempts of this task that have ended (see `Run::mark`): what still carries one of them
+    /// was left behind. An attempt that is still running is somebody's, and is not among them.
+    pub fn marks_left(&self, task: i64) -> Result<Vec<String>> {
+        self.list("select mark from runs where task=?1 and status!='running' and mark is not null order by id", [task], |r| r.get(0))
+    }
     pub fn running(&self) -> Result<Vec<Run>> {
         self.list("select * from runs where status='running' order by id", [], rows::run)
     }

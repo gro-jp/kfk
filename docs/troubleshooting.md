@@ -76,11 +76,17 @@ The process that runs the task ended before it had said how the task went (it wa
 task is back in the queue and the attempt is not counted. The reason, if there is one, is in the log the message
 names. Run it again.
 
-**A task is `blocked` with "what an earlier attempt started is still running in this task's worktree"**
-An attempt's runner died, the agent itself has ended, and something the agent started in the background is still
-running and ignored the request to stop. kfk does not end a process it knows only by its group, and does not start
-another agent in the same worktree beside it. Look at the process the message names (`ps -p <pid> -o pid,command`),
-end it (`kill -9 <pid>`), then `kfk task reopen <id>`.
+**A task is `blocked` with "what an earlier attempt started is still running and could not be stopped"**
+An earlier attempt of this task left processes running, and they are still there after kfk asked them to stop and
+then tried to make them. kfk does not start another agent in the same worktree beside them. Look at the processes
+the message names (`ps -p <pid> -o pid,command`), end them, then `kfk task reopen <id>`.
+
+**Something an agent started is still running after its task ended**
+kfk stops what an attempt started when the attempt is over. It finds it by a mark in the environment
+(`KFK_ATTEMPT`), which macOS does not show for its own programs (`/bin/sh`, `sleep`, `tail`): one of those that put
+itself in the background in a session of its own, and was still there when its agent had ended, is not found.
+`ps -axo pid,ppid,etime,command | awk '$2 == 1'` lists what is nobody's child; end what should not be there.
+Something that was started with `env -u KFK_ATTEMPT` is left running on purpose.
 
 **A task is `blocked` with "its runner died 3 times without a verdict"**
 The process that runs the task could not stay alive (not the agent: the runner). `kfk exec` gave up starting it

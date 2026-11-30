@@ -186,7 +186,7 @@ fn an_attempt_that_was_ended_before_its_agent_was_on_record_stops_the_agent_itse
     assert!(!wrote(&s, t.id, "late.txt") && !wrote(&s, t.id, "checked.txt") && s.run(run).unwrap().status == "paused");
     // the same for a check: told to stop as soon as it is on record, it is stopped and gives no verdict
     let began = Instant::now();
-    let rc = check_with(&s, &Task { chk: "sleep 90; echo late > late-check.txt".into(), ..t.clone() }, &s.kh, &format!("{}/c.log", s.kh), &|pid| pid < 0).unwrap();
+    let rc = check_with(&s, &Task { chk: "sleep 90; echo late > late-check.txt".into(), ..t.clone() }, &s.kh, &format!("{}/c.log", s.kh), None, &|pid| pid < 0).unwrap();
     assert!(rc == -1 && began.elapsed() < Duration::from_secs(60) && !std::path::Path::new(&format!("{}/late-check.txt", s.kh)).exists());
     std::env::remove_var("KFK_CLAUDE");
 }
@@ -239,8 +239,8 @@ fn processes_are_asked_together_and_only_made_to_stop_when_their_runner_vouches_
     let me = std::process::id() as i64;
     let began = Instant::now();
     // a's runner is unknown, b's is alive, c's is gone
-    // (no start is on record for any of them, as for an attempt begun by a kfk before v0.0.8)
-    let left = |p: &Child, runner| Left { pid: p.id() as i64, start: None, runner };
+    // (none of them has a mark or a start on record, as an attempt begun by a kfk before v0.0.8)
+    let left = |p: &Child, runner| Left { mark: None, pid: p.id() as i64, start: None, runner };
     let still = stop_groups(&[left(&a, None), left(&b, Some(me)), left(&c, Some(0))], 2);
     assert!(still.contains(&(c.id() as i64)) && !still.contains(&(a.id() as i64)) && !still.contains(&(b.id() as i64)), "what still runs is said: {still:?}");
     assert!(began.elapsed() < Duration::from_secs(30));
@@ -299,9 +299,8 @@ fn a_stop_returns_only_when_the_stopped_process_has_been_collected() {
         std::thread::sleep(Duration::from_millis(1500));
         agent.wait().unwrap()
     });
-    // (known by its start too: once it has ended, what is left of it is nothing that could be signalled, and it is
-    // waited for all the same)
-    assert!(stop_groups(&[Left { pid, start: kfk_util::started(pid), runner: Some(std::process::id() as i64) }], 60).is_empty());
+    // (with its start on record, as attempts have it now: it is asked and waited for all the same)
+    assert!(stop_groups(&[Left { mark: None, pid, start: kfk_util::started(pid), runner: Some(std::process::id() as i64) }], 60).is_empty());
     assert!(!kfk_util::alive(pid), "the stop returned while the process was still there");
     assert!(began.elapsed() >= Duration::from_secs(1) && began.elapsed() < Duration::from_secs(50));
     assert!(!runner.join().unwrap().success());

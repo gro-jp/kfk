@@ -58,7 +58,6 @@ pub const RUNNER_DEATHS: usize = 3;
 /// first. If that runner is dead, its task is recovered and this loop runs it.
 pub fn exec_stream(s: &Store, root: i64, jobs: usize, start: &mut dyn FnMut(i64) -> Result<Child>) -> Result<()> {
     let mut procs: Vec<(i64, Child)> = vec![];
-    let mut deaths: HashMap<i64, usize> = HashMap::new();
     loop {
         let mut gone = vec![];
         procs.retain_mut(|(id, p)| {
@@ -66,27 +65,29 @@ pub fn exec_stream(s: &Store, root: i64, jobs: usize, start: &mut dyn FnMut(i64)
             gone.extend(over.then_some((*id, p.id() as i64)));
             !over
         });
-        // looked at before anything is recovered: one recovery puts back the tasks of all of them
-        let mut died = vec![];
+        // A runner of this loop's that has ended with its task still its own died without a verdict: the task is
+        // put back. Each death is counted against the task by whoever puts it back (this loop, the keeper, a
+        // `kfk status`), so the count holds whoever notices first and outlives this loop.
+        let mut died = false;
         for (id, runner) in gone {
-            died.extend(s.mine(id, runner)?.then_some(id));
+            died |= s.mine(id, runner)?;
         }
-        if !died.is_empty() {
+        if died {
             recover(s)?;
         }
-        for id in died {
-            let n = deaths.entry(id).or_insert(0);
-            *n += 1;
-            if *n >= RUNNER_DEATHS {
-                s.block_queued(id, &format!("kfk: its runner died {n} times without a verdict; see {}/log/{}.log", s.kh, s.task(id)?.slug()))?;
-            }
-        }
         let below = s.descendants(root)?;
+        let mut gave_up = false;
+        for t in below.iter().filter(|t| t.status == "todo" && t.deaths >= RUNNER_DEATHS as i64) {
+            gave_up |= s.block_queued(t.id, &format!("kfk: its runner died {} times without a verdict; see {}/log/{}.log", t.deaths, s.kh, t.slug()))?;
+        }
+        if gave_up {
+            continue; // look again: what was just set aside is not to be started below
+        }
         let above: Vec<Task> = std::iter::once(s.task(root)?).chain(s.ancestors(root)?).collect();
         let done = |id: i64| below.iter().find(|k| k.id == id).map(|k| k.status == "done").unwrap_or_else(|| s.task(id).map(|t| t.status == "done").unwrap_or(false));
         let open = leaves(&below, &above);
         let elsewhere: Vec<&Task> = open.iter().map(|l| l.task).filter(|t| t.status == "running" && !procs.iter().any(|p| p.0 == t.id)).collect();
-        if elsewhere.iter().any(|t| !t.runner.map(alive).unwrap_or(false)) {
+        if elsewhere.iter().any(|t| !t.runner.map(|p| kfk_util::alive_as(p, t.runner_start)).unwrap_or(false)) {
             // one of them is running under a runner that is gone: back in the queue with it, and look again
             recover(s)?;
             std::thread::sleep(Duration::from_millis(200));

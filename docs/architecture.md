@@ -129,18 +129,48 @@ sqlite3 -readonly ~/.kfk/kfk.db \
    spec, done-when and check, and, after a failed attempt, the tail of that attempt's check output.
 4. `claude -p --model <m> --effort <e> --output-format stream-json --verbose <agent_flags>` runs in the worktree
    with a clean environment, the prompt on standard input, output to `stream.jsonl`, in its own process group.
-5. If it runs past the time limit, the group is stopped. If it ends by itself and something it started in the
-   background is still running, that is stopped too (asked, and after five seconds made to): it would go on
-   writing in the worktree while the check runs. The attempt's note says so.
+5. If it runs past the time limit, it is stopped, with its process group and everything it has started (an
+   agent's tools run in sessions of their own).
 6. The stream is parsed: tokens, cost, turns, usage windows, and whether it ended on a limit or an auth error. The
    windows are stored on the account.
 7. On a limit or auth error: the run is marked `limit`, the account is set aside, the attempt is not counted, and
    step 2 repeats with that account excluded.
-8. Otherwise the check runs in the worktree, output to `check.log`. What the check starts and leaves running is
-   stopped as well.
-9. Exit 0: the run is `pass` and the task `done`, in one write, so that a runner that dies at this point leaves
-   either both or neither. Anything else: the run is `fail`, and the loop continues one rung up until
-   `max_attempts`.
+8. Otherwise the check runs in the worktree, output to `check.log`.
+9. **What the attempt started and left running is stopped** (asked, and after five seconds made to), however the
+   attempt ended: a server the agent brought up, a watcher, a tool that outlived a killed agent. This is after
+   the check, so a check can use what its agent started; and before anything else can happen in the worktree. The
+   attempt's note says so when something was there. See [what belongs to an attempt](#what-belongs-to-an-attempt).
+10. Exit 0: the run is `pass` and the task `done`, in one write, so that a runner that dies at this point leaves
+    either both or neither. Anything else: the run is `fail`, and the loop continues one rung up until
+    `max_attempts`.
+
+
+### What belongs to an attempt
+
+kfk has to know which processes are an attempt's, to stop them when the attempt is over and to keep two attempts
+out of one worktree. A process group does not say: Claude Code starts every tool command in a session of its own.
+Who started whom does not say for long: once an agent is gone, what it started is nobody's child. So two things
+are used together:
+
+- **A mark.** Every attempt has a random one (`runs.mark`). Its agent and its check get it in their environment as
+  `KFK_ATTEMPT`, and a process hands its environment on to whatever it starts. Everything that carries an
+  attempt's mark is that attempt's, wherever it is and whoever its parent is by now, and may be made to stop: the
+  mark is proof. kfk reads it with the system's `ps`.
+- **Who started whom, while the starter lives.** If the process on record (the agent, or the check) is still the
+  very process that was recorded (same process id, same start), everything it has started is the attempt's too.
+
+One limit is macOS's: of a program that comes with the system (`/bin/sh`, `sleep`, `tail`, the system's `git`) the
+environment is shown to nobody, so such a process is found only the second way. A system program that detached
+itself and is left when its agent has ended is therefore not found. Everything else is (an interpreter, a server,
+a build tool, a shell from Homebrew).
+
+To leave something running on purpose, start it without the mark: `env -u KFK_ATTEMPT <command>`. It is then no
+longer the attempt's, and kfk leaves it alone.
+
+One attempt at a time runs in a task's worktree. A runner that takes a task first stops what earlier attempts of
+that task left (their runner was killed before it could clear up); if something cannot be stopped, the task is set
+`blocked` with the process named. And an attempt does not begin while another attempt of the same task is still
+running, which happens when a task is put back by hand while its agent works: the new runner waits.
 
 ## Messages between sessions
 

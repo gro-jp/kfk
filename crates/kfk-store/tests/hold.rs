@@ -95,7 +95,9 @@ fn pausing_with_stop_gives_up_the_attempts_that_are_running() {
     assert!(s.claim(t[2].id, me()).unwrap());
     let Gate::Started { run: early, .. } = s.begin_run(t[2].id, me(), 1, "sonnet", "medium", &[]).unwrap() else { panic!() };
     let p = s.pause(t[2].id, How::Stop).unwrap();
-    assert!(p.stop.is_empty() && s.run(early).unwrap().status == "paused" && s.task(t[2].id).unwrap().status == "todo");
+    // (no process is on record for it yet; what it may have started is still named, by the attempt's mark)
+    assert!(p.stop.len() == 1 && p.stop[0].pid == 0 && p.stop[0].mark == s.run(early).unwrap().mark && p.stop[0].mark.is_some());
+    assert!(s.run(early).unwrap().status == "paused" && s.task(t[2].id).unwrap().status == "todo");
     // An attempt that outlived its claim: the task was put back by hand while its agent ran, and another runner has
     // it now. The stop ends that attempt and names its own runner; the new runner's claim is not touched.
     s.resume(m.id).unwrap();
