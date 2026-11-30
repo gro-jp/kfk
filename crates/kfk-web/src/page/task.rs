@@ -21,7 +21,7 @@ pub fn task_page(v: &TaskView) -> Markup {
 
 pub fn runs_table(runs: &[Run]) -> Markup {
     html! {
-        table {
+        table aria-label="Attempts" {
             thead { tr { th scope="col" { "Run" } th scope="col" { "Try" } th scope="col" { "Outcome" } th scope="col" { "Model" } th scope="col" { "Account" } th scope="col" { "Time" } th scope="col" { "Turns" } th scope="col" { "Weighted" } th scope="col" { "Note" } } }
             tbody { @for r in runs { tr {
                 th scope="row" { a.id href=(format!("/run/{}", r.id)) { "run " (r.id) } }
@@ -56,7 +56,7 @@ pub fn task_part(v: &TaskView) -> Markup {
         @if !v.kids.is_empty() {
             section aria-labelledby="h-kids" {
                 h2 #h-kids { "Holds " span.count { (v.card.done) "/" (v.card.total) " done" } }
-                table {
+                table aria-labelledby="h-kids" {
                     thead { tr { th scope="col" { "Task" } th scope="col" { "State" } th scope="col" { "Title" } th scope="col" { "Class" } th scope="col" { "Tries" } th scope="col" { "Updated" } th scope="col" { "Result" } } }
                     tbody { @for k in &v.kids { tr {
                         th scope="row" { (task_link(&k.task.label)) }

@@ -44,7 +44,7 @@ pub fn nodes_table<'a>(nodes: impl Iterator<Item = &'a NodeRow>) -> Markup {
     html! {
         @if nodes.is_empty() { (empty("No node has been started yet. Start the fleet with kfk up.")) }
         @else {
-            table {
+            table aria-label="Nodes" {
                 thead { tr { th scope="col" { "Node" } th scope="col" { "State" } th scope="col" { "Model" } th scope="col" { "Account" } th scope="col" { "Account usage" } th scope="col" { "Context" } th scope="col" { "Running" } th scope="col" { "Queued" } th scope="col" { "Blocked" } th scope="col" { "Terminal" } } }
                 tbody { @for n in nodes { tr {
                     th scope="row" { a.id href=(format!("/node/{}", n.seat.seat)) { (n.seat.seat) } }

@@ -72,7 +72,7 @@ impl Store {
     }
     /// every ticket, oldest first
     pub fn all_tasks(&self) -> Result<Vec<Task>> {
-        self.list("select * from tasks order by id", [], rows::task)
+        self.list(&format!("select {} from tasks order by id", rows::TASK.join(",")), [], rows::task_in_order)
     }
     pub fn tasks(&self, f: &TaskFilter) -> Result<Vec<Task>> {
         let mut q = String::from("select * from tasks where (?1 is null or owner=?1) and (?2 is null or parent=?2) and (?3 is null or status=?3) and (?4 is null or kind=?4)");

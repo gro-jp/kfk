@@ -95,9 +95,12 @@ ok "and the ticket above it closes without being forced" '$K task done M-2 | gre
 S=$(sqlite3 "$KFK_HOME/kfk.db" "select slot from seats where seat='o1'"); SID=$(sqlite3 "$KFK_HOME/kfk.db" "select sid from seats where seat='o1'")
 sqlite3 "$KFK_HOME/kfk.db" "update accounts set windows='{\"seven_day\":{\"util\":99.0,\"reset\":1999999999,\"status\":null}}' where slot=$S; insert into accounts(slot,label) values(2,'c@x')"
 echo '{"0":"tok-a","1":"tok-b","2":"tok-c"}' > "$KFK_TOKEN_FILE"
-$K task add "keep o1 busy" --owner o1 >/dev/null; sleep 4 # on its own with an owner: a milestone, M-3
+$K task add "keep o1 busy" --owner o1 >/dev/null # on its own with an owner: a milestone, M-3
+# The keeper gets to it within a round or two; on a busy machine that can take a while, so it is waited for. A
+# read that finds the database busy says nothing, which is not an answer: only another slot is.
+for i in $(seq 120); do NOW=$(sqlite3 -cmd ".timeout 5000" "$KFK_HOME/kfk.db" "select slot from seats where seat=\"o1\"" 2>/dev/null); [ -n "$NOW" ] && [ "$NOW" != "$S" ] && break; sleep 0.5; done
 ok "diwan rotated o1 to another account" '[ "$(sqlite3 "$KFK_HOME/kfk.db" "select slot from seats where seat=\"o1\"")" != "$S" ] && $K diwan | grep -q rotate'
-ok "rotation kept the session id" 'tmux -L $KFK_TMUX_SOCKET capture-pane -p -J -t "=kfk:=o1" | tr -d "\n" | grep -q -- "--resume $SID"'
+ok "rotation kept the session id" 'for i in $(seq 60); do tmux -L $KFK_TMUX_SOCKET capture-pane -p -J -t "=kfk:=o1" | tr -d "\n" | grep -q -- "--resume $SID" && break; sleep 0.5; done; tmux -L $KFK_TMUX_SOCKET capture-pane -p -J -t "=kfk:=o1" | tr -d "\n" | grep -q -- "--resume $SID"'
 
 # a dead node is restarted; an idle orchestrator is stopped
 kill "$(sqlite3 "$KFK_HOME/kfk.db" "select pid from seats where seat='cos'")"; sleep 24
@@ -106,7 +109,9 @@ $K task cancel M-3 >/dev/null; $K config orch_idle_s 2 >/dev/null; sleep 6
 ok "idle orchestrator stopped" '$K status | grep -qE "^o1 +stopped"'
 
 if [ "$PGBIN" ]; then
-# the log archive
+# the log archive. The keeper archives too, every round, and would get to a new line before the command that is
+# checked here: it is stopped for these checks
+$K diwan stop >/dev/null
 mkdir -p "$T/claude/p" && printf '{"type":"user","timestamp":"2026-11-22T09:00:00.000Z"}\nnot json\n{"partial":' > "$T/claude/p/sess-1.jsonl"
 $K config claude_projects "$T/claude" >/dev/null
 ok "logs init" '$K logs init | grep -q "log archive ready"'
@@ -114,15 +119,18 @@ ok "logs sync archives sessions and agent streams" '$K logs sync | grep -qE "arc
 printf '"x"}\n' >> "$T/claude/p/sess-1.jsonl"
 ok "logs sync is incremental" '$K logs sync | grep -q "archived 1 new lines .* from 1 of"'
 ok "an archived file reads back after it is gone from disk" 'rm "$T/claude/p/sess-1.jsonl" && $K logs cat "$T/claude/p/sess-1.jsonl" | grep -q "\"partial\": *\"x\"" && ! $K logs cat /no/such/file 2>/dev/null'
+$K diwan start >/dev/null
 else echo "skip the log archive checks: no PostgreSQL (set KFK_PG_BIN)"; fi
 $K diwan once >/dev/null; $K status >/dev/null; $K status --json >/dev/null; $K report >/dev/null; $K seat ls >/dev/null; $K task ls >/dev/null; $K config >/dev/null
-ok "web starts and serves the overview" '$K web start | grep -qE "web (started|already running)" && sleep 1 && curl -sf http://127.0.0.1:$PORT/ | grep -q "Needs you" && curl -sf http://127.0.0.1:$PORT/goals | grep -q "milestone one" && curl -sf http://127.0.0.1:$PORT/node/cos | grep -q "data-term=\"cos\""'
+ok "web starts and serves the overview" '$K web start | grep -qE "web (started|already running)" && sleep 1 && curl -sf http://127.0.0.1:$PORT/ | grep -q "Needs you" && curl -sf http://127.0.0.1:$PORT/goals | grep -q "ship it" && curl -sf "http://127.0.0.1:$PORT/goals?open=*" | grep -q "milestone one" && curl -sf http://127.0.0.1:$PORT/node/cos | grep -q "data-term=\"cos\""'
 ok "a web terminal types into the node, both ways" '[ "$("$(dirname "$KFK_CLAUDE")/ws-type" $PORT cos "cos.settings.json" typed-in-the-web)" = typed ] && tmux -L $KFK_TMUX_SOCKET capture-pane -p -t "=kfk:=cos" | grep -q typed-in-the-web'
 ok "the terminal leaves the fleet as it found it" 'sleep 1; [ "$(tmux -L $KFK_TMUX_SOCKET list-sessions -F "#{session_name}" | grep -c .)" = 1 ] && $K status | grep -qE "^cos +up" && [ "$(tmux -L $KFK_TMUX_SOCKET show-options -t "=kfk" -v mouse 2>/dev/null)" != on ]'
 ok "a terminal is refused to another site and when switched off" '[ "$(curl -s -o /dev/null -w "%{http_code}" -H "Origin: https://evil.example" http://127.0.0.1:$PORT/ws/node/cos)" = 403 ] && $K config web_shell off >/dev/null && curl -s http://127.0.0.1:$PORT/ws/node/cos | grep -q "turned off" && $K config web_shell on >/dev/null'
 ok "web serves a run with its transcript" 'curl -sf http://127.0.0.1:$PORT/run/1 | grep -q "did it"'
 W=http://127.0.0.1:$PORT
 ok "goals, board, grid and agents each have a page" 'curl -sf $W/goals | grep -q "id=\"n-G-1\"" && curl -sf "$W/board?levels=4" | grep -q "part two" && curl -sf $W/grid | grep -q "data-label=\"T-4.2\"" && curl -sf $W/agents | grep -q "agents at work" && curl -sf $W/part/item/T-4.1 | grep -q "it says good"'
+ok "the goals tree sends what is open, and the rest when it is asked for" '! curl -sf $W/goals | grep -q "milestone one" && curl -sf $W/goals | grep -q "href=\"/goals?open=G-1#n-G-1\"" && curl -sf "$W/goals?open=G-1" | grep -q "milestone one" && curl -sf "$W/part/kids/G-1" | grep -q "id=\"n-M-1\"" && [ "$(curl -s -o /dev/null -w "%{http_code}" $W/part/kids/T-999)" = 404 ]'
+ok "the grid is filtered, sorted and cut by the server" '[ "$(curl -sf "$W/grid?q=part+two" | grep -o "<tr data-label=\"[^\"]*\"" | tr "\n" " ")" = "<tr data-label=\"T-4\" <tr data-label=\"T-4.2\" " ] && [ "$(curl -sf "$W/grid" | grep -o "<tr data-label=" | wc -l | tr -d " ")" -gt 5 ] && curl -sf "$W/grid?sort=0&dir=desc&n=1" | grep -q "The first 1 of" && curl -sf "$W/grid?sort=0&n=1" | grep -q "<tr data-label=\"G-1\">" && curl -sfI "$W/part/grid?q=part+two&sort=0" | grep -qi "^x-kfk-address: /grid?q=part%20two&sort=0"'
 ok "a ticket is paused and resumed from a page" 'curl -sf -X POST -H "Origin: $W" -H "HX-Request: true" $W/item/M-1/pause | grep -q "M-1 paused" && $K task show M-1 | grep -q "paused" && curl -sf -X POST -H "Origin: $W" -H "HX-Request: true" $W/item/M-1/resume | grep -q "M-1 resumed" && ! $K task show M-1 | grep -q "paused"'
 ok "and from nowhere else" '[ "$(curl -s -o /dev/null -w "%{http_code}" -X POST -H "HX-Request: true" $W/item/M-1/pause)" = 403 ] && [ "$(curl -s -o /dev/null -w "%{http_code}" -X POST -H "Origin: https://evil.example" -H "HX-Request: true" $W/item/M-1/pause)" = 403 ] && $K config web_actions off >/dev/null && [ "$(curl -s -o /dev/null -w "%{http_code}" -X POST -H "Origin: $W" -H "HX-Request: true" $W/item/M-1/pause)" = 403 ] && $K config web_actions on >/dev/null && ! $K task show M-1 | grep -q "paused"'
 ok "web stops" '$K web stop | grep -q "web stopped" && sleep 1 && ! curl -sf -m 2 http://127.0.0.1:$PORT/healthz >/dev/null'

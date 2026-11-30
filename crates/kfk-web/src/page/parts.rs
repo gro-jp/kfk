@@ -96,8 +96,13 @@ pub fn dash(s: &str) -> &str {
     if s.trim().is_empty() { "–" } else { s }
 }
 
-/// a labelled block of preformatted text; nothing when the text is empty
+/// a labelled block of preformatted text on a page, under the page's heading; nothing when the text is empty
 pub fn block(title: &str, text: &str) -> Markup {
+    html! { @if !text.trim().is_empty() { section.block { h2 { (title) } pre { (text.trim()) } } } }
+}
+
+/// the same in the drawer, where it stands under the ticket's title
+pub fn block_under(title: &str, text: &str) -> Markup {
     html! { @if !text.trim().is_empty() { section.block { h3 { (title) } pre { (text.trim()) } } } }
 }
 

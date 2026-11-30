@@ -52,37 +52,51 @@ pub(crate) fn spend(r: &Row) -> rusqlite::Result<Spend> {
     Ok(Spend { seat: r.get(0)?, role: r.get(1)?, in_tok: r.get(2)?, cw_tok: r.get(3)?, cr_tok: r.get(4)?, out_tok: r.get(5)?, turns: r.get(6)? })
 }
 
-pub(crate) fn task(r: &Row) -> rusqlite::Result<Task> {
+/// the columns of a ticket, in the order `task_by` reads them
+pub(crate) const TASK: [&str; 28] = ["id", "kind", "num", "label", "old", "parent", "owner", "title", "spec", "dod", "chk", "tests", "eval", "repo", "base", "class", "model", "effort", "timeout_s", "max_attempts", "deps", "status", "paused", "attempts", "runner", "result", "created", "updated"];
+
+fn task_by<I: rusqlite::RowIndex>(r: &Row, at: impl Fn(usize) -> I) -> rusqlite::Result<Task> {
     Ok(Task {
-        id: r.get("id")?,
-        kind: r.get("kind")?,
-        num: r.get("num")?,
-        label: r.get("label")?,
-        old: r.get("old")?,
-        parent: r.get("parent")?,
-        owner: r.get("owner")?,
-        title: r.get("title")?,
-        spec: r.get("spec")?,
-        dod: r.get("dod")?,
-        chk: r.get("chk")?,
-        tests: r.get("tests")?,
-        eval: r.get("eval")?,
-        repo: r.get("repo")?,
-        base: r.get("base")?,
-        class: r.get("class")?,
-        model: r.get("model")?,
-        effort: r.get("effort")?,
-        timeout_s: r.get("timeout_s")?,
-        max_attempts: r.get("max_attempts")?,
-        deps: r.get("deps")?,
-        status: r.get("status")?,
-        paused: r.get::<_, Option<i64>>("paused")?.unwrap_or(0) != 0,
-        attempts: r.get("attempts")?,
-        runner: r.get("runner")?,
-        result: r.get("result")?,
-        created: r.get::<_, Option<f64>>("created")?.unwrap_or(0.0),
-        updated: r.get::<_, Option<f64>>("updated")?.unwrap_or(0.0),
+        id: r.get(at(0))?,
+        kind: r.get(at(1))?,
+        num: r.get(at(2))?,
+        label: r.get(at(3))?,
+        old: r.get(at(4))?,
+        parent: r.get(at(5))?,
+        owner: r.get(at(6))?,
+        title: r.get(at(7))?,
+        spec: r.get(at(8))?,
+        dod: r.get(at(9))?,
+        chk: r.get(at(10))?,
+        tests: r.get(at(11))?,
+        eval: r.get(at(12))?,
+        repo: r.get(at(13))?,
+        base: r.get(at(14))?,
+        class: r.get(at(15))?,
+        model: r.get(at(16))?,
+        effort: r.get(at(17))?,
+        timeout_s: r.get(at(18))?,
+        max_attempts: r.get(at(19))?,
+        deps: r.get(at(20))?,
+        status: r.get(at(21))?,
+        paused: r.get::<_, Option<i64>>(at(22))?.unwrap_or(0) != 0,
+        attempts: r.get(at(23))?,
+        runner: r.get(at(24))?,
+        result: r.get(at(25))?,
+        created: r.get::<_, Option<f64>>(at(26))?.unwrap_or(0.0),
+        updated: r.get::<_, Option<f64>>(at(27))?.unwrap_or(0.0),
     })
+}
+
+/// a ticket from any row that has its columns, in whatever order (`select *`): each is found by its name
+pub(crate) fn task(r: &Row) -> rusqlite::Result<Task> {
+    task_by(r, |i| TASK[i])
+}
+
+/// A ticket from a row that selects exactly `TASK`, in that order. Finding 28 columns by name costs more than
+/// reading them, which shows when every ticket is read at once.
+pub(crate) fn task_in_order(r: &Row) -> rusqlite::Result<Task> {
+    task_by(r, |i| i)
 }
 
 pub(crate) fn run(r: &Row) -> rusqlite::Result<Run> {

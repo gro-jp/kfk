@@ -39,7 +39,7 @@ pub fn board_part(lanes: &[(Lane, Vec<&Item>)]) -> Markup {
             div.board {
                 @for (lane, mine) in lanes {
                     section.col aria-label=(lane.label()) {
-                        h3 { (lane_badge(*lane)) " " span.count { (mine.len()) } }
+                        h2 { (lane_badge(*lane)) " " span.count { (mine.len()) } }
                         p.hint { (lane.hint()) }
                         @if mine.is_empty() { p.empty { "–" } }
                         @else {
