@@ -23,22 +23,27 @@ pub fn run_task(s: &Store, tid: i64) -> Result<()> {
         }
         // A worktree that git has not finished making is not worked in. The git of an earlier attempt's runner may
         // still be at it (the task was stopped and resumed meanwhile, or that runner died): it is waited for,
-        // before a place among the agents is asked for. One that stays unfinished was left half-made, and the
-        // task is set aside with what to do. While the task is paused that time does not run: nothing is decided
-        // on a task that someone is holding. And a task that was taken away meanwhile is left.
-        if let Some(why) = worktree_unfinished(s, &t) {
+        // before a place among the agents is asked for, and the task says what it waits for. One that stays
+        // unfinished was left half-made: the task is set aside, and only then told what to do about it (a command
+        // that removes a worktree is not left standing on a task whose worktree git is busy with). While the task
+        // is paused nothing is decided on it and its time does not run. A task that was taken away is left.
+        if let Some((why, what_to_do)) = worktree_unfinished(s, &t) {
             if !s.mine(tid, me)? {
                 return Ok(());
             }
-            let since = if s.held_by(tid)?.is_some() { unmade.insert(now()) } else { unmade.get_or_insert_with(now) };
-            if now() - *since >= s.cfgi("worktree_wait_s") as f64 {
-                return last("blocked", &format!("kfk could not run it: {why}"));
+            let held = s.held_by(tid)?.is_some();
+            let since = *if held { unmade.insert(now()) } else { unmade.get_or_insert_with(now) };
+            if !held && now() - since >= s.cfgi("worktree_wait_s") as f64 {
+                return last("blocked", &format!("kfk could not run it: {why}. {what_to_do}"));
             }
             s.waiting(tid, me, &format!("waiting: {why}"))?;
             std::thread::sleep(Duration::from_millis(1500));
             continue;
         }
-        unmade = None;
+        // (the wait is over: what the task was waiting for is not left on it beside an agent at work)
+        if unmade.take().is_some() {
+            s.waiting(tid, me, "")?;
+        }
         let (model, effort) = route::route(&s.cfg(&format!("ladder_{}", t.class)), attempt_no, &t.model, &t.effort);
         let (rid, slot) = loop {
             match s.begin_run(tid, me, attempt_no, &model, &effort, &bad)? {

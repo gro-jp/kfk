@@ -70,7 +70,7 @@ Sessions compact their context when it reaches this many tokens. Small windows k
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `worktree_wait_s` | `600` | When a task's worktree is there and git has not finished making it: how long the task waits for it before it becomes `blocked`. Long enough for the checkout of your largest repository on a busy machine. |
+| `worktree_wait_s` | `600` | When a task's worktree is there and git has not finished making it: how long the task waits for it before it becomes `blocked`. `0` blocks at once. Long enough for the checkout of your largest repository on a busy machine. The time does not run while the task is paused. |
 
 ### diwan
 

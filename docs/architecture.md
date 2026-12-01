@@ -136,10 +136,16 @@ sqlite3 -readonly ~/.kfk/kfk.db \
    the runner, so git is left to finish.
 
    A worktree that git has not finished is not worked in. Git keeps a lock on a worktree while it makes it (a
-   file `locked` beside the worktree's administrative files), and leaves the lock when it is killed in the
-   middle. A runner that finds its task's worktree in that state waits, before it asks for a slot, and says what
-   it waits for: the git of an earlier attempt's runner may still be at it (the task was stopped and resumed
-   meanwhile, or that runner died). After `worktree_wait_s` the task is set `blocked` with what to do. Nor is a
+   file `locked` among the worktree's administrative files, which the `.git` in the worktree names), from before
+   the directory is there until the last file is in place, and leaves the lock when it is killed outright in the
+   middle. A git that is asked to stop in the middle takes apart what it made, the administrative files first,
+   and what it may leave when it is cut short over that is a directory whose `.git` names administrative files
+   that are not there: that is not a worktree either. A runner that finds its task's worktree in one of these
+   states waits, before it asks for a slot, and says what it waits for: the git of an earlier attempt's runner
+   may still be at it (the task was stopped and resumed meanwhile, or that runner died). After `worktree_wait_s`
+   the task is set `blocked`, and told then what to do; while it is paused that time does not run. (Git takes
+   its lock off before it runs a `post-checkout` hook of the repository: the files are all there, and the hook
+   is not waited for.) Nor is a
    repository taken for a plain directory, in which the agent would work on the repository's own files: where
    the repository a task names is not there, git does not accept it, or git cannot be run, the attempt is ended
    with that reason and the task set `blocked`.

@@ -7,42 +7,65 @@ pub fn git(repo: &str, args: &[&str]) -> (bool, String) {
 
 /// (succeeded, what it printed) of `<bin> -C <repo> <args>`; one that could not be run did not succeed
 pub fn git_with(bin: &str, repo: &str, args: &[&str]) -> (bool, String) {
-    git_ran(bin, repo, args).unwrap_or_else(|e| (false, e.to_string()))
+    git_ran(bin, repo, args).map(|(ok, out, err)| (ok, format!("{out}\n{err}").trim().to_string())).unwrap_or_else(|e| (false, e.to_string()))
 }
 
-/// the same, telling a git that could not be run from one that ran and failed
-fn git_ran(bin: &str, repo: &str, args: &[&str]) -> std::io::Result<(bool, String)> {
-    let o = Command::new(bin).arg("-C").arg(repo).args(args).output()?;
-    Ok((o.status.success(), format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr)).trim().to_string()))
+/// The same, telling a git that could not be run from one that ran and failed, and what it printed from what it
+/// had to say beside it. The repository is the one that is named: whatever the caller's environment says of
+/// another (a kfk that was started from inside a git hook has `GIT_DIR` set) is not handed on.
+fn git_ran(bin: &str, repo: &str, args: &[&str]) -> std::io::Result<(bool, String, String)> {
+    let o = Command::new(bin).arg("-C").arg(repo).args(args).env_remove("GIT_DIR").env_remove("GIT_WORK_TREE").env_remove("GIT_INDEX_FILE").output()?;
+    Ok((o.status.success(), String::from_utf8_lossy(&o.stdout).trim().to_string(), String::from_utf8_lossy(&o.stderr).trim().to_string()))
 }
 
 /// The top of the git repository a directory is in; none when it is in none, which makes it a plain directory.
 ///
 /// A repository must not be taken for a plain directory: the agent would then work on the repository's own files,
-/// with no branch of its own. So when git cannot be run, or does not accept a directory that is in a repository
-/// by the look of it (a `.git` in it or above it), that is an error, with git's words.
+/// with no branch of its own. So these are errors, with git's words: git cannot be run; git knows a repository
+/// here that has no work tree (a bare one, the inside of a `.git`); git does not accept a directory that is in a
+/// repository by the look of it (a `.git` in it or above it).
 fn toplevel(dir: &str) -> Result<Option<String>> {
-    let (ok, said) = git_ran("git", dir, &["rev-parse", "--show-toplevel"]).map_err(|e| anyhow!("git could not be run ({e}), so {dir} cannot be told from a plain directory"))?;
-    let above = || fs::canonicalize(dir).map(|d| d.ancestors().any(|a| a.join(".git").exists())).unwrap_or(false);
-    match ok {
-        true => Ok(Some(said)),
-        false if above() => Err(anyhow!("{dir} is in a git repository that git does not accept: {}", tail_lines(&said, 3, 300))),
-        false => Ok(None),
+    let ask = |what: &str| git_ran("git", dir, &["rev-parse", what]).map_err(|e| anyhow!("git could not be run ({e}), so {dir} cannot be told from a plain directory"));
+    let (ok, top, said) = ask("--show-toplevel")?;
+    if ok {
+        return Ok(Some(top));
+    }
+    if ask("--git-dir")?.0 {
+        return Err(anyhow!("{dir} is in a git repository that has no work tree (a bare one, or the inside of a `.git`): {}", tail_lines(&said, 6, 600)));
+    }
+    match fs::canonicalize(dir).ok().and_then(|d| d.ancestors().map(|a| a.join(".git")).find(|g| g.exists())) {
+        Some(found) => Err(anyhow!("{dir} is in a git repository by {}, and git does not accept it: {}", found.display(), tail_lines(&said, 6, 600))),
+        None => Ok(None),
     }
 }
 
-/// Why a directory is not a worktree to work in, if it is not: git has not finished making it.
+/// Why a directory is not a worktree to work in, if it is not; and whether that is because git still holds its lock
+/// on it.
 ///
-/// `git worktree add` keeps a lock on the worktree it is making (a file `locked` beside the worktree's
-/// administrative files) from before the first file is put there until the last one is in place. A git that is
-/// killed in between leaves the lock, and the worktree half-made. A worktree that someone has locked by hand has
-/// the same file, and is not worked in either: the reason says where the lock is.
-pub fn unfinished(wt: &str) -> Option<String> {
+/// `git worktree add` keeps a lock on the worktree it is making (a file `locked` among the worktree's
+/// administrative files, which the `.git` in the worktree names) from before the directory is there until the
+/// last file is in place. A git that is killed outright in between leaves the lock, and the worktree half-made.
+/// A git that is asked to stop in between takes apart what it made, the administrative files first, and may be
+/// cut short over that, or leave what another of its processes was still writing: a directory whose `.git` names
+/// administrative files that are not there. Neither is worked in; nor is a directory without a `.git` that names
+/// any. A worktree that someone has locked by hand has the same lock, and is not worked in either.
+///
+/// (Git takes its lock off before it runs the repository's `post-checkout` hook, if there is one: the files are
+/// all there then, and the hook is not waited for.)
+fn state(wt: &str) -> Option<(String, bool)> {
     let names = fs::read_to_string(format!("{wt}/.git")).unwrap_or_default();
     let Some(admin) = names.trim().strip_prefix("gitdir: ").map(|a| std::path::Path::new(wt).join(a)) else {
-        return Some(format!("{wt} is not a worktree that git has made: there is no `.git` in it that names one"));
+        return Some((format!("{wt} is not a worktree that git has made: there is no `.git` in it that names one"), false));
     };
-    admin.join("locked").exists().then(|| format!("git has not finished making the worktree {wt}, or was stopped while it did: {} is there", admin.join("locked").display()))
+    if !admin.join("HEAD").exists() {
+        return Some((format!("{wt} is not a worktree any more: its administrative files ({}) are not there, as when git took apart what it had begun", admin.display()), false));
+    }
+    admin.join("locked").exists().then(|| (format!("git has not finished making the worktree {wt}, or was stopped while it did: {} is there", admin.join("locked").display()), true))
+}
+
+/// why a directory is not a worktree to work in, if it is not (see `state`)
+pub fn unfinished(wt: &str) -> Option<String> {
+    state(wt).map(|(why, _)| why)
 }
 
 /// the task's repository, if it is a git repository, and where the task's worktree of it is or will be
@@ -56,15 +79,19 @@ fn worktree(s: &Store, t: &Task) -> Result<Option<(String, String)>> {
     Ok(toplevel(&t.repo)?.map(|top| (top, format!("{}/wt/{}", s.kh, t.slug()))))
 }
 
-/// Why the task's worktree, if there is one already, is not one to work in yet (see `unfinished`); with what to do
-/// about it if no git is at work on it any more.
-pub fn worktree_unfinished(s: &Store, t: &Task) -> Option<String> {
+/// Why the task's worktree, if there is one already, is not one to work in (see `state`); and what to do about it
+/// when nothing is at work on it any more. The two are apart because the second is for someone who has looked:
+/// it is not left standing on a task whose worktree git is busy with.
+pub fn worktree_unfinished(s: &Store, t: &Task) -> Option<(String, String)> {
     let (top, wt) = worktree(s, t).ok().flatten().filter(|(_, wt)| std::path::Path::new(wt).is_dir())?;
-    unfinished(&wt).map(|why| with_what_to_do(&why, &top, &wt))
+    state(&wt).map(|(why, locked)| (why, what_to_do(locked, &top, &wt)))
 }
 
-fn with_what_to_do(why: &str, top: &str, wt: &str) -> String {
-    format!("{why}. If no git is at work on it any more: git -C {top} worktree remove --force --force {wt}")
+fn what_to_do(locked: bool, top: &str, wt: &str) -> String {
+    match locked {
+        true => format!("If no git is at work on it any more: git -C {top} worktree remove --force --force {wt}"),
+        false => format!("If nothing is at work in it, move {wt} away (it may hold work that was not committed)"),
+    }
 }
 
 /// a worktree of the task's repo on a branch named after its label (`kfk/T12`, `kfk/T12.1`), kept across attempts;
@@ -74,8 +101,8 @@ pub fn workdir(s: &Store, t: &Task) -> Result<String> {
     match worktree(s, t)? {
         Some((top, wt)) => {
             let br = format!("kfk/{}", t.slug());
-            if let Some(why) = std::path::Path::new(&wt).is_dir().then(|| unfinished(&wt)).flatten() {
-                return Err(anyhow!("{}", with_what_to_do(&why, &top, &wt)));
+            if let Some((why, locked)) = std::path::Path::new(&wt).is_dir().then(|| state(&wt)).flatten() {
+                return Err(anyhow!("{why}. {}", what_to_do(locked, &top, &wt)));
             }
             if !std::path::Path::new(&wt).is_dir() {
                 fs::create_dir_all(format!("{}/wt", s.kh))?;

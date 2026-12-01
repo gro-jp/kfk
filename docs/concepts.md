@@ -133,7 +133,7 @@ kfk does not work in a worktree that git has not finished making (one whose `git
 or was killed in the middle): the task waits for it, and after `worktree_wait_s` is set `blocked` with what to do.
 
 A task whose `repo` is a plain directory runs in that directory (plain: no `.git` in it or above it; a repository
-that git cannot open is not taken for one). A task with no repo runs in
+that git cannot open, or a bare one, is not taken for one). A task with no repo runs in
 `<data home>/work/T<n>`.
 
 ## Accounts, slots and seats
