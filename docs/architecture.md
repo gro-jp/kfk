@@ -80,7 +80,7 @@ in a test without any of them.
 │                               `kfk task new-worktree` gave it is T<n>-2 (branch kfk/T<n>-2), T<n>-3, ...
 ├── work/T<n>/                  the working directory of a task that has no repository
 ├── nodes/<seat>.settings.json  the Claude Code settings a node is started with
-├── log/                        diwan.log, web.log, pg.log, exec-M<n>.log, T<n>.log
+├── log/                        diwan.log, web.log, pg.log, exec-M<n>.log, T<n>.log, T<n>.worktree.log (git's words)
 ├── done-M<n>.log               the check output from `kfk task done`
 ├── pg/                         the PostgreSQL cluster of the log archive
 ├── .s.PGSQL.<port>             its socket
@@ -90,7 +90,7 @@ in a test without any of them.
 Nothing in `runs/` is ever deleted by kfk. Worktrees stay until you remove them:
 
 ```sh
-git -C <repo> worktree remove ~/.kfk/wt/T12 && git -C <repo> branch -D kfk/T12
+git -C <repo> worktree remove ~/.kfk/wt/T12 && git -C <repo> branch -D kfk/T12    # and T12-2, if there is one
 ```
 
 Outside the data home, kfk writes two things: the pointer `~/.config/kfk/home`, and Keychain entries (service
@@ -139,16 +139,19 @@ sqlite3 -readonly ~/.kfk/kfk.db \
    A worktree that is not whole is not worked in. Git keeps a lock on a worktree while it makes it (a file
    `locked` among the worktree's administrative files, which the `.git` in the worktree names), from before the
    directory is there until the last file is in place; the worktree's index is the last thing it writes, just
-   before it takes the lock off. A git that is killed outright in the middle leaves the lock. A git that is asked
-   to stop in the middle takes apart what it made, the lock first and then the other administrative files, and
-   can be cut short over that. So a worktree is whole when none of `HEAD`, `commondir`, `gitdir` and `index` among
-   its administrative files is missing or empty (a lock on one that has them all is somebody's who wants it kept,
-   and does not matter); when those files are its own (a copy of a worktree has the original's); and when they are in
-   the repository the task names (a task that was filed against another one and corrected does not go on there).
-   Anything else in its place is not worked in. What this cannot tell: a worktree of which some files are gone (a
-   `git worktree remove` that was cut short) from one whose agent deleted them; and one whose git has written the
-   index and is asked to stop in the moment before it is done. And git takes its lock off before it runs a
-   `post-checkout` hook of the repository: the files are all there, and the hook is not waited for.
+   before it takes the lock off. That lock says `initializing`. A git that is killed outright in the middle leaves
+   it. A git that is asked to stop in the middle takes apart what it made, the lock first and then the other
+   administrative files, and can be cut short over that. So a worktree is whole when git's own lock is off and none
+   of `HEAD`, `commondir`, `gitdir` and `index` among its administrative files is missing or empty (any other lock is
+   somebody's who wants it kept, and does not matter); when those files are its own (a copy of a worktree has the
+   original's); and when they are in the repository the task names (a task that was filed against another one and
+   corrected does not go on there). Anything else in its place is not worked in. What this cannot tell: a worktree
+   of which some files are gone (a `git worktree remove` that was cut short) from one whose agent deleted them. And
+   git takes its lock off before it runs a `post-checkout` hook of the repository: the files are all there, and the
+   hook is not waited for.
+
+   Git's words go into a file (`log/T<n>.worktree.log`), not into a pipe to the runner: a git whose runner dies would
+   end over the next word it has to say, and take the worktree apart.
 
    A runner that finds its task's worktree not whole waits, before it asks for a slot, and says what it waits
    for: the git of an earlier attempt's runner may still be at it (the task was stopped and resumed meanwhile, or
@@ -158,15 +161,19 @@ sqlite3 -readonly ~/.kfk/kfk.db \
    decided is waited for in the same way. An attempt that never had a process (no place for it, or kfk could not be
    started) is on record as `error` and is not counted.
 
-   What cannot be worked in is left as it is, and the task is given another: `kfk task new-worktree` counts up which
-   worktree of its own the task is on (`tasks.tree`), and the next attempt makes that one (`T<n>-2`) with a branch of
-   its own. The branch begins where the branch is that an attempt of the task worked on last, by what is on record of
-   the attempts (another data home's tasks have the same names), or at the task's base. No command of kfk's moves or
-   removes a worktree, or changes what git has on record of one.
+   What cannot be worked in is left as it is, and the task is given another: `kfk task new-worktree` makes a branch
+   of its own for it and counts up which worktree of its own the task is on (`tasks.tree`); the next attempt makes
+   that one (`T<n>-2`). The branch begins where the branch is that an attempt of the task worked on last, by what is
+   on record of the attempts (another data home's tasks have the same names; a worktree that is seen to be of another
+   repository does not count); where that branch is gone, at what its worktree is on; or at the task's base. Open tasks
+   of the repository whose base was one of the task's branches get the new one. It is refused where it would not help,
+   and a message advises it only where it would (something is in the worktree's place, or git has the place or the
+   branch on record for a worktree). No command of kfk's moves or removes a worktree, or changes what git has on record
+   of one. A passed task's result names what the worktree it worked in is on when its check has passed.
 
-   `git worktree add` is tried again for some seconds when it fails: several at once in one repository can fail over
-   one another's first moment. The branch gets no upstream (setting one writes the repository's configuration, which
-   several at once contend for).
+   `git worktree add` is tried again for some seconds when it fails, for as long as the attempt is wanted: several at
+   once in one repository can fail over one another's first moment. The branch gets no upstream (setting one writes
+   the repository's configuration, which several at once contend for).
 
    What kfk itself said had kept a task from running (what it waited for, why it could not run it) is taken off
    the task when an attempt of it begins; the store marks kfk's own words (`tasks.said`), and what a person or an
@@ -175,7 +182,7 @@ sqlite3 -readonly ~/.kfk/kfk.db \
    Nor is a repository taken for a plain directory, in which the agent would work on the repository's own files,
    or for another repository around it: where the repository a task names is not there, git does not accept it
    or passes over it, or git cannot be run, the attempt is ended with that reason and the task set `blocked`. A
-   task that has a worktree does not go on in a plain directory.
+   task that has a worktree whose repository has gone does not go on in a plain directory.
 4. The runner starts the attempt as **a process of its own**, `kfk _attempt <run>`, and waits for it. That process
    puts itself on record as the attempt's (its process id, and when it started); only the first to do so for a
    run is the attempt, so a second one would leave at once. It leads a process group, and the agent and the check

@@ -479,20 +479,26 @@ fn what_a_runner_waited_for_does_not_stay_on_a_task_that_nobody_runs() {
 }
 
 /// The task's next attempt works in another worktree: not while an attempt of it is running, and once for each time
-/// that it was asked for. An attempt that never had a process ends as an error and is not counted.
+/// that it was asked for. An attempt that never had a process ends as an error and is not counted; what is decided for
+/// one that was ended meanwhile is not put on record.
 #[test]
 fn a_task_is_given_another_worktree_between_two_attempts() {
     let s = temp();
     let me = std::process::id() as i64;
     let a = s.add_task(&t("x", None)).unwrap();
+    let next = |from: i64, to: i64| s.next_tree(&Task { tree: from, ..s.task(a).unwrap() }, to, &["b".into()], "n").unwrap();
     assert_eq!(s.task(a).unwrap().tree, 0);
-    assert!(s.next_tree(a, 0, 1).unwrap() && !s.next_tree(a, 0, 1).unwrap() && s.next_tree(a, 1, 4).unwrap());
+    assert_eq!((next(0, 1), next(0, 1), next(1, 4)), (Some(vec![]), None, Some(vec![])));
     assert!(s.claim(a, me).unwrap());
     let Gate::Started { run, .. } = s.begin_run(a, me, 1, "sonnet", "medium", &[]).unwrap() else { panic!() };
-    assert!(!s.next_tree(a, 4, 5).unwrap() && s.task(a).unwrap().attempts == 1);
+    assert!(next(4, 5).is_none() && s.task(a).unwrap().attempts == 1);
     s.never_ran(run, a, me, "no place for it").unwrap();
     let (x, r) = (s.task(a).unwrap(), s.run(run).unwrap());
     assert_eq!((x.tree, x.attempts, r.status.as_str(), r.note.as_str()), (4, 0, "error", "no place for it"));
-    assert!(s.next_tree(a, 4, 5).unwrap() && s.task(a).unwrap().tree == 5);
-    assert!(!s.next_tree(99, 0, 1).unwrap());
+    s.run_place(run, "/d", "/w").unwrap();
+    assert_eq!((s.run(run).unwrap().dir.as_str(), s.run(run).unwrap().wd.as_str()), ("", ""));
+    // another task's attempt that is running does not matter
+    let b = s.add_task(&t("another", None)).unwrap();
+    assert!(s.claim(b, me).unwrap() && matches!(s.begin_run(b, me, 1, "sonnet", "medium", &[]).unwrap(), Gate::Started { .. }));
+    assert_eq!((next(4, 5), s.task(a).unwrap().tree), (Some(vec![]), 5));
 }

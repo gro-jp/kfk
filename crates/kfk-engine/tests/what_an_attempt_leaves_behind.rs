@@ -385,9 +385,9 @@ fn an_attempt_that_was_ended_as_it_began_starts_nothing() {
     let t = task(&s, "paused as it began", "x", "true", "");
     assert!(s.claim(t.id, me()).unwrap());
     let Gate::Started { run, .. } = s.begin_run(t.id, me(), 1, "sonnet", "medium", &[]).unwrap() else { panic!() };
+    place(&s, run).unwrap();
     assert!(s.admit(run, me()).unwrap());
     s.run_end(run, "paused", None, "stopped: its ticket was paused").unwrap();
-    place(&s, run).unwrap();
     attempt(&s, &vault(&s), run).unwrap();
     let r = s.run(run).unwrap();
     assert!(r.status == "paused" && !std::path::Path::new(&format!("{}/started.txt", r.wd)).exists());

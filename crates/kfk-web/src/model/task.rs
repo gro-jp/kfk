@@ -28,7 +28,7 @@ pub struct TaskView {
     pub last_words: String,
 }
 
-const KINDS: [&str; 13] = ["add", "note", "done", "failed", "blocked", "cancelled", "todo", "requeued", "late-verdict", "exec-settled", "running", "paused", "resumed"];
+const KINDS: [&str; 14] = ["add", "note", "new-worktree", "done", "failed", "blocked", "cancelled", "todo", "requeued", "late-verdict", "exec-settled", "running", "paused", "resumed"];
 
 /// `typed` is a label as someone would write it: `M-2`, `T-3`, `T3`, `3`. `local`: the server listens on a
 /// loopback address.
@@ -42,7 +42,8 @@ pub fn task_view(s: &Store, typed: &str, local: bool) -> Result<TaskView> {
     let deps = task.dep_ids().into_iter().filter_map(|d| s.task(d).ok()).map(|d| d.label).collect();
     let kids = s.children(id)?.into_iter().map(|k| card(s, k)).collect::<Result<Vec<_>>>()?;
     let runs = s.runs_of(id)?;
-    let tail = |file: &str| match runs.last().filter(|_| task.status != "done") {
+    // (an attempt that was never given a place to work in has no files to show)
+    let tail = |file: &str| match runs.iter().rev().find(|r| !r.dir.is_empty()).filter(|_| task.status != "done") {
         Some(r) => tail_lines(std::fs::read_to_string(format!("{}/{file}", r.dir)).unwrap_or_default().trim(), 40, 4000),
         None => String::new(),
     };

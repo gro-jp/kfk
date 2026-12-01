@@ -34,8 +34,8 @@ fn gate_caps_agents_and_needs_headroom() {
     assert_eq!(s.run(run).unwrap().work, r.work);
     s.c.execute("update runs set work='not a process' where id=?1", [run]).unwrap();
     assert_eq!(s.run(run).unwrap().work, None);
-    assert_eq!(s.last_failed_dir(a, run + 1).unwrap().as_deref(), Some("/d"));
-    assert_eq!(s.last_failed_dir(a, run).unwrap(), None);
+    assert_eq!(s.last_failed(a, run + 1).unwrap(), Some(("/d".to_string(), "/w".to_string())));
+    assert_eq!(s.last_failed(a, run).unwrap(), None);
     assert_eq!(s.task(a).unwrap().attempts, 1);
     s.unattempt(a, me()).unwrap();
     s.unattempt(a, me()).unwrap();

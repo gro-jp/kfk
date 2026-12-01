@@ -29,7 +29,9 @@ What kfk does on its side:
 - Each agent works in its own git worktree on its own branch, so parallel agents do not overwrite each other and
   nothing lands on your main branch by itself. A worktree is not a sandbox: an agent can still reach outside it.
 - Sessions get a clean environment: `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` and every `CLAUDE_CODE_*` variable
-  of the calling shell are dropped. Other variables in your shell are inherited.
+  of the calling shell are dropped, and so are the variables that point git at a repository (`GIT_DIR`,
+  `GIT_WORK_TREE`, `GIT_INDEX_FILE`, `GIT_COMMON_DIR`, `GIT_OBJECT_DIRECTORY`), from nodes, agents, checks and `kfk
+  as`. Other variables in your shell are inherited.
 - Checks run without the account token in their environment.
 
 ## The folder trust dialog

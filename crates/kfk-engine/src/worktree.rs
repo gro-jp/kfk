@@ -22,12 +22,13 @@ pub fn admin_of(wt: &str) -> Option<PathBuf> {
 
 /// Why what is in the place of a worktree is not a whole one, if it is not.
 ///
-/// The index of a worktree is the last thing that `git worktree add` writes, once every file is in place. Until then
-/// it holds a lock on the worktree. A git that is killed outright leaves the lock; one that is asked to stop takes
-/// apart what it made, the administrative files first, and may be cut short over that. So a worktree is whole when
-/// none of `HEAD`, `commondir`, `gitdir` and `index` among its administrative files is missing or empty. A lock on one
-/// that has all four is somebody's, who wants it kept, and does not matter here. (`HEAD` can be a link that leads
-/// nowhere from there: `core.preferSymlinkRefs`.)
+/// The index of a worktree is the last thing that `git worktree add` writes, once every file is in place. Until then, and
+/// for a moment longer, it holds a lock of its own on the worktree, which says `initializing`. A git that is killed
+/// outright leaves that lock; one that is asked to stop takes apart what it made, the lock and the other administrative
+/// files first, and may be cut short over that. So a worktree is whole when that lock is off and none of `HEAD`,
+/// `commondir`, `gitdir` and `index` among its administrative files is missing or empty. Any other lock is somebody's,
+/// who wants the worktree kept, and does not matter here. (`HEAD` can be a link that leads nowhere from there:
+/// `core.preferSymlinkRefs`.)
 ///
 /// (A worktree of which some files are gone because a `git worktree remove` was cut short has all four: that cannot be
 /// told from an agent's own deletions.)
@@ -35,33 +36,50 @@ pub fn not_whole(wt: &str) -> Option<NotWhole> {
     let Some(admin) = admin_of(wt) else {
         return Some(NotWhole(format!("{wt} is not a worktree that git has made: there is no `.git` in it that names one")));
     };
-    let gone: Vec<&str> = ["HEAD", "commondir", "gitdir", "index"].into_iter().filter(|f| fs::symlink_metadata(admin.join(f)).map(|m| m.len() == 0).unwrap_or(true)).collect();
-    if gone.is_empty() {
-        return None;
+    if fs::read_to_string(admin.join("locked")).is_ok_and(|why| why.trim() == "initializing") {
+        return Some(NotWhole(format!("git has not finished making the worktree {wt}, or was stopped while it did")));
     }
-    Some(NotWhole(match admin.join("locked").exists() {
-        true => format!("git has not finished making the worktree {wt}, or was stopped while it did"),
-        false => format!("{wt} is not a whole worktree: of its administrative files in {} these are missing or empty: {}", admin.display(), gone.join(", ")),
-    }))
+    let gone: Vec<&str> = ["HEAD", "commondir", "gitdir", "index"].into_iter().filter(|f| fs::symlink_metadata(admin.join(f)).map(|m| m.len() == 0).unwrap_or(true)).collect();
+    (!gone.is_empty()).then(|| NotWhole(format!("{wt} is not a whole worktree: of its administrative files in {} these are missing or empty: {}", admin.display(), gone.join(", "))))
+}
+
+/// what one of a worktree's administrative files names, if it names anything
+fn named(wt: &str, file: &str) -> Option<PathBuf> {
+    let admin = admin_of(wt)?;
+    let names = fs::read_to_string(admin.join(file)).ok()?;
+    (!names.trim().is_empty()).then_some(admin.join(names.trim()))
+}
+
+/// what is at a path, by what it is and not by the path
+fn same(p: &Path) -> Option<(u64, u64)> {
+    fs::metadata(p).ok().map(|m| (m.dev(), m.ino()))
+}
+
+/// the repository of a worktree is seen to be another one
+pub fn another_repositorys(wt: &str, common: &Path) -> bool {
+    named(wt, "commondir").and_then(|c| same(&c)).is_some_and(|c| Some(c) != same(common))
+}
+
+/// The administrative files of a worktree are its own, and not those of another that it is a copy of. One that was moved,
+/// with its data home, is named by where it was, where nothing is now: its name is the same.
+pub fn its_own(wt: &str) -> bool {
+    let (names, own) = (named(wt, "gitdir").unwrap_or_default(), Path::new(wt).join(".git"));
+    let name = |p: &Path| p.parent().and_then(|d| d.file_name().map(|n| n.to_os_string()));
+    if same(&names).is_some() { same(&names) == same(&own) } else { name(&names) == name(&own) }
 }
 
 /// A worktree of the task's that is whole, and its own: with the administrative files of no other worktree (a copy has
 /// the original's, and work in it would go to the original's index and branch), in the repository the task names now
-/// (it may have been filed against another one). Files and directories are compared by what they are, not by a path.
+/// (it may have been filed against another one).
 pub fn whole(t: &Task, wt: &str, common: &Path) -> Result<()> {
     if let Some(NotWhole(why)) = not_whole(wt) {
         return Err(NotWhole(format!("{why}. {}", another(t))).into());
     }
-    let admin = admin_of(wt).unwrap_or_default();
-    let named = |file: &str| admin.join(fs::read_to_string(admin.join(file)).unwrap_or_default().trim());
-    let id = |p: &Path| fs::metadata(p).ok().map(|m| (m.dev(), m.ino()));
-    // (one that was moved, with its data home, is named by where it was, where nothing is now: it is still the one)
-    let (names, own) = (named("gitdir"), Path::new(wt).join(".git"));
-    if id(&names).is_some() && id(&names) != id(&own) {
-        return Err(anyhow!("{wt} has the administrative files of another worktree ({}). {}", names.display(), another(t)));
+    if !its_own(wt) {
+        return Err(anyhow!("{wt} has the administrative files of another worktree ({}). {}", named(wt, "gitdir").unwrap_or_default().display(), another(t)));
     }
-    if id(&named("commondir")) != id(common) {
-        return Err(anyhow!("{wt} is a worktree of another repository than the task names now ({}). {}", named("commondir").display(), another(t)));
+    if another_repositorys(wt, common) {
+        return Err(anyhow!("{wt} is a worktree of another repository than the task names now ({}). {}", named(wt, "commondir").unwrap_or_default().display(), another(t)));
     }
     Ok(())
 }
@@ -78,23 +96,4 @@ pub fn worktree_unfinished(s: &Store, t: &Task, waiting: bool) -> Option<NotWhol
     let wt = worktree_of(s, t);
     let why = if t.repo.is_empty() || !Path::new(&wt).is_dir() { None } else { not_whole(&wt) };
     why.filter(|_| repository(s, t).map(|top| top.is_some()).unwrap_or(waiting))
-}
-
-/// Give the task another worktree, with a branch of its own: its next attempt makes it, from where the branch is that
-/// an attempt of it worked on last. What there was stays as it is, with whatever is in it. Not while an attempt of the
-/// task is running.
-pub fn new_worktree(s: &Store, t: &Task) -> Result<String> {
-    let _ = recover(s); // (an attempt whose runner died is not running)
-    let (t, l) = (s.task(t.id)?, &t.label);
-    if t.repo.is_empty() {
-        return Err(anyhow!("{l} has no repository, and so no worktree"));
-    }
-    let at = |n: i64| worktree_of(s, &Task { tree: n, ..t.clone() });
-    let free = |n: &i64| fs::symlink_metadata(at(*n)).is_err() && !has_branch(&t.repo, &branch_of(&t, *n));
-    let next = (t.tree + 1..).find(free).unwrap_or(t.tree + 1);
-    if !s.next_tree(t.id, t.tree, next)? {
-        return Err(anyhow!("an attempt of {l} is running (kfk task pause {l} --stop ends it)"));
-    }
-    s.event(Some(t.id), "new-worktree", &tree_name(&t, next));
-    Ok(format!("{l}: its next attempt works in {}, on a branch of its own, {}, which begins at {}. What is in {} stays as it is.", at(next), branch_of(&t, next), begins_at(s, &t, &t.repo, next)?, at(t.tree)))
 }

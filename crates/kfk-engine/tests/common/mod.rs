@@ -13,12 +13,10 @@ pub static ENV: Mutex<()> = Mutex::new(()); // KFK_CLAUDE is process-wide
 /// started (a test that wants an agent names a fake one), an attempt is this binary, and git has neither a
 /// configuration of the machine's nor a repository it was pointed at; when it is dropped, also by a test that failed,
 /// the environment is what it was. A test that failed does not fail the others.
-pub struct EnvLock(#[allow(dead_code)] std::sync::MutexGuard<'static, ()>, pub String, Vec<(&'static str, Option<String>)>);
+pub struct EnvLock(#[allow(dead_code)] std::sync::MutexGuard<'static, ()>, pub String, Vec<(String, String)>);
 pub fn env_lock() -> EnvLock {
     let held = ENV.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    let ours = ["GIT_TRACE", "GIT_CEILING_DIRECTORIES", "GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM", "KFK_CLAUDE", "KFK_ATTEMPT_CMD", "PATH"];
-    let was = GIT_ELSEWHERE.into_iter().chain(ours).map(|name| (name, std::env::var(name).ok())).collect();
-    let held = EnvLock(held, std::env::var("PATH").unwrap_or_default(), was);
+    let held = EnvLock(held, std::env::var("PATH").unwrap_or_default(), ours());
     held.2.iter().filter(|(name, _)| name.starts_with("GIT_")).for_each(|(name, _)| std::env::remove_var(name));
     std::env::set_var("GIT_CONFIG_GLOBAL", "/dev/null");
     std::env::set_var("GIT_CONFIG_NOSYSTEM", "1");
@@ -26,11 +24,14 @@ pub fn env_lock() -> EnvLock {
     attempts_are_this_binary();
     held
 }
+/// what of the environment a test may change
+fn ours() -> Vec<(String, String)> {
+    std::env::vars().filter(|(name, _)| name.starts_with("GIT_") || name.starts_with("KFK_") || ["PATH", "CLAUDE_CODE_OAUTH_TOKEN"].contains(&name.as_str())).collect()
+}
 impl Drop for EnvLock {
     fn drop(&mut self) {
-        for (name, was) in &self.2 {
-            was.as_ref().map(|v| std::env::set_var(name, v)).unwrap_or_else(|| std::env::remove_var(name));
-        }
+        ours().iter().for_each(|(name, _)| std::env::remove_var(name));
+        self.2.iter().for_each(|(name, was)| std::env::set_var(name, was));
     }
 }
 
@@ -81,6 +82,30 @@ fn stopper_below() {
     fs::write(format!("{said}.part"), format!("survived {still:?}")).unwrap();
     fs::rename(format!("{said}.part"), said).unwrap();
     std::process::exit(0);
+}
+
+/// What one test needs as a process of its own: one that makes a task's worktree and can be killed over it, as a runner
+/// can. In an ordinary run of the tests it does nothing.
+#[test]
+fn placer() {
+    let args: Vec<String> = std::env::args().collect();
+    let (Some(at), Ok(home)) = (args.iter().position(|a| a == "kfk-place"), std::env::var("KFK_PLACE_IN")) else { return };
+    let s = Store::open(&home).unwrap();
+    let _ = workdir(&s, &s.task(args[at + 1].parse().unwrap()).unwrap());
+    std::process::exit(0);
+}
+pub fn placing(s: &Store, t: &Task) -> std::process::Child {
+    std::process::Command::new(std::env::current_exe().unwrap()).args(["--exact", "common::placer", "--nocapture", "kfk-place", &t.id.to_string()]).env("KFK_PLACE_IN", &s.kh).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn().unwrap()
+}
+
+/// puts a `git` of the test's before the real one on the PATH: a shell script that is given the real one's PATH, what
+/// it does with a `git worktree add`, and goes on to the real one
+pub fn git_is(s: &Store, path: &str, on_add: &str) {
+    let bin = format!("{}/bin", s.kh);
+    fs::create_dir_all(&bin).unwrap();
+    fs::write(format!("{bin}/git"), format!("#!/bin/sh\nPATH='{path}'\ncase \"$*\" in {on_add} esac\nexec git \"$@\"\n")).unwrap();
+    fs::set_permissions(format!("{bin}/git"), fs::Permissions::from_mode(0o755)).unwrap();
+    std::env::set_var("PATH", format!("{bin}:{path}"));
 }
 
 /// wait (up to two minutes: the machine may be busy) until `f` holds

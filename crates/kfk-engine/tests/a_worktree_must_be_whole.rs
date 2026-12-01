@@ -115,10 +115,19 @@ fn a_task_with_a_worktree_does_not_go_on_in_a_plain_directory() {
     let at = workdir(&s, &t).unwrap();
     fs::rename(&r, format!("{r}-moved")).unwrap();
     fs::create_dir_all(&r).unwrap();
-    assert_eq!(workdir(&s, &t).unwrap_err().to_string(), format!("{r} is not a git repository now, and the task has a worktree that was made from one: {at}. Is the volume of the repository there?"));
+    assert_eq!(workdir(&s, &t).unwrap_err().to_string(), format!("{r} is not a git repository now, and the task has a worktree whose repository has gone: {at}. Is its volume there?"));
     // also one that was given another worktree, which is not made yet
-    assert!(s.next_tree(t.id, 0, 1).unwrap());
-    assert!(workdir(&s, &s.task(t.id).unwrap()).unwrap_err().to_string().contains(&format!("was made from one: {at}. ")));
+    assert!(s.next_tree(&t, 1, &[], "kfk/x").unwrap().is_some());
+    assert!(workdir(&s, &s.task(t.id).unwrap()).unwrap_err().to_string().contains(&format!("whose repository has gone: {at}. ")));
+    // where that repository is still there, the task was corrected to the plain directory
+    fs::remove_dir(&r).unwrap();
+    fs::rename(format!("{r}-moved"), &r).unwrap();
+    let corrected = format!("{}/corrected", s.kh);
+    fs::create_dir_all(&corrected).unwrap();
+    s.set_field(t.id, "repo", &corrected).unwrap();
+    assert_eq!(workdir(&s, &s.task(t.id).unwrap()).unwrap(), corrected);
+    fs::rename(&r, format!("{r}-moved")).unwrap();
+    fs::create_dir_all(&r).unwrap();
     // a task without a repository has nothing to do with what is in the place a worktree of it would have
     let free = task(&s, "no repository", "x", "true", "");
     fs::create_dir_all(wt(&s, &free)).unwrap();
@@ -156,6 +165,10 @@ fn a_worktree_that_git_has_not_finished_is_not_one_to_work_in() {
     git_add.wait().unwrap();
     assert_eq!((worktree_unfinished(&s, &t, false), Path::new(&format!("{at}/file.txt")).exists()), (Some(not), false), "the same for good, and half-made");
     let files = admin(&at);
+    // (also where its index is there: git is not done before it has taken its lock off)
+    fs::write(format!("{files}/index"), "x").unwrap();
+    assert_eq!(why(&s, &t), format!("git has not finished making the worktree {at}, or was stopped while it did"));
+    fs::remove_file(format!("{files}/index")).unwrap();
     fs::remove_file(format!("{files}/locked")).unwrap();
     assert_eq!(worktree_unfinished(&s, &t, false), Some(NotWhole(format!("{at} is not a whole worktree: of its administrative files in {files} these are missing or empty: index"))));
 }
@@ -187,6 +200,8 @@ fn a_whole_worktree_has_all_of_its_administrative_files() {
     assert_eq!((not_whole(&at), git(&at, &["branch", "--show-current"]).1), (None, format!("kfk/{}", t.slug())), "as git writes it when it is told to");
     assert!(git(&r, &["worktree", "lock", "--reason", "mine, keep", &at]).0);
     assert_eq!((worktree_unfinished(&s, &t, false), workdir(&s, &t).unwrap()), (None, at.clone()), "locked, and worked in");
+    assert!(git(&r, &["worktree", "unlock", &at]).0 && git(&r, &["worktree", "lock", &at]).0);
+    assert_eq!(workdir(&s, &t).unwrap(), at, "with no reason given as well");
     assert!(git(&r, &["worktree", "unlock", &at]).0);
     // a directory that git did not make; and what is no directory at all
     let other = task(&s, "not a worktree", "x", "true", &r);
@@ -202,6 +217,9 @@ fn a_whole_worktree_has_all_of_its_administrative_files() {
     // a worktree that was moved with its data home: where it was there is nothing now, and it is still the one
     fs::write(format!("{files}/gitdir"), "/nonexistent/kfk-test/wt/T1/.git\n").unwrap();
     assert_eq!(workdir(&s, &t).unwrap(), at);
+    // which is not so of another task's that was moved into its place
+    fs::write(format!("{files}/gitdir"), "/nonexistent/kfk-test/wt/T10/.git\n").unwrap();
+    assert_eq!(why(&s, &t), format!("{at} has the administrative files of another worktree (/nonexistent/kfk-test/wt/T10/.git)"));
 }
 
 /// Whose administrative files they are. A copy of a worktree has the original's, and work in it would go to the
@@ -234,17 +252,82 @@ fn a_worktree_of_another_is_not_worked_in() {
     // (which is told by asking git, where the attempt's place is decided; a look between does not ask it)
     assert_eq!(worktree_unfinished(&s, &corrected, false), None);
     // where git cannot say whose it is, it is not worked in either
-    let bin = format!("{}/bin", s.kh);
-    fs::create_dir_all(&bin).unwrap();
-    fs::write(format!("{bin}/git"), format!("#!/bin/sh\nPATH='{}'\ncase \"$*\" in *--git-common-dir*) exit 1;; esac\nexec git \"$@\"\n", _g.1)).unwrap();
-    fs::set_permissions(format!("{bin}/git"), fs::Permissions::from_mode(0o755)).unwrap();
-    std::env::set_var("PATH", format!("{bin}:{}", _g.1));
+    git_is(&s, &_g.1, "*--git-common-dir*) exit 1;;");
     let cannot = workdir(&s, &corrected);
     std::env::set_var("PATH", &_g.1);
     assert!(cannot.unwrap_err().to_string().starts_with("git could not say where the repository of "));
     // a worktree of its repository whose administrative files are gone is neither
     fs::remove_dir_all(admin(&at)).unwrap();
     assert!(why(&s, &a).starts_with(&format!("{at} is not a whole worktree: of its administrative files in ")));
+}
+
+/// A git that makes a worktree goes on when the runner that started it dies, and finishes: the worktree is whole then,
+/// and stays. (Through a pipe it would end over the next word it has to say, and take the worktree apart.) And what a
+/// hook of the repository's leaves at work does not keep the runner.
+#[test]
+fn a_git_whose_runner_dies_finishes_the_worktree() {
+    let _g = env_lock();
+    let s = Store::temp();
+    let (r, making, go) = slow_to_check_out(&s);
+    let _let_go = LetGo(go.clone());
+    let t = task(&s, "its runner dies", "x", "true", &r);
+    let mut runner = placing(&s, &t);
+    until("git is in the middle of making the worktree", || Path::new(&making).exists());
+    let gits: Vec<_> = kfk_util::below(runner.id() as i64);
+    runner.kill().unwrap();
+    runner.wait().unwrap();
+    assert!(!gits.is_empty() && worktree_unfinished(&s, &t, false).is_some());
+    fs::write(&go, "").unwrap();
+    until("git is done", || gits.iter().all(|(pid, at)| kfk_util::started(*pid) != Some(*at)));
+    assert_eq!((workdir(&s, &t).unwrap(), fs::read_to_string(format!("{}/file.txt", wt(&s, &t))).unwrap().as_str()), (wt(&s, &t), "whole\n"));
+    let hook = format!("{r}/.git/hooks/post-checkout");
+    fs::write(&hook, "#!/bin/sh\nsleep 20 &\n").unwrap();
+    fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+    let t = task(&s, "a hook leaves something at work", "x", "true", &r);
+    let began = std::time::Instant::now();
+    assert!(workdir(&s, &t).is_ok() && began.elapsed() < std::time::Duration::from_secs(15), "{:?}", began.elapsed());
+}
+
+/// A worktree that cannot be made is tried for some seconds, not over and over where each try takes long; and no more
+/// once its attempt was stopped.
+#[test]
+fn a_worktree_is_tried_to_be_made_for_a_time() {
+    let _g = env_lock();
+    let s = Store::temp();
+    let r = repo(&s);
+    let tries = format!("{}/tries", s.kh);
+    let tried = || fs::read_to_string(&tries).unwrap_or_default().lines().count();
+    git_is(&s, &_g.1, &format!("*worktree\\ add*) echo x >> '{tries}'; sleep 6; echo 'fatal: no' >&2; exit 1;;"));
+    assert!(workdir(&s, &task(&s, "slow to fail", "x", "true", &r)).is_err());
+    assert_eq!(tried(), 2, "the second began within ten seconds of the first, a third would not have");
+    git_is(&s, &_g.1, &format!("*worktree\\ add*) echo x >> '{tries}'; echo 'fatal: no' >&2; exit 1;;"));
+    assert!(workdir(&s, &task(&s, "quick to fail", "x", "true", &r)).is_err());
+    assert_eq!(tried(), 7);
+    let wanted = || tried() < 9;
+    assert!(workdir_while(&s, &task(&s, "stopped meanwhile", "x", "true", &r), &wanted).is_err());
+    assert_eq!(tried(), 9);
+    std::env::set_var("PATH", &_g.1);
+}
+
+/// What an attempt's work is on is told by the worktree it worked in, not by the name it was given.
+#[test]
+fn what_an_attempts_work_is_on_is_told_by_its_worktree() {
+    let _g = env_lock();
+    let s = Store::temp();
+    let r = repo(&s);
+    let t = task(&s, "x", "x", "true", &r);
+    let at = workdir(&s, &t).unwrap();
+    let on = || work_is_on(&s, &s.task(t.id).unwrap(), &at);
+    assert_eq!(on(), format!("branch kfk/{}, ", t.slug()));
+    assert!(git(&at, &["branch", "-m", "a-better-name"]).0);
+    assert_eq!(on(), "branch a-better-name, ");
+    assert!(git(&at, &["checkout", "-q", "--detach"]).0);
+    assert_eq!(on(), format!("commit {}, ", git(&at, &["rev-parse", "--short", "HEAD"]).1));
+    // an attempt of a runner from before worked in the first one, though the task is on another
+    assert!(s.next_tree(&t, 1, &[], "kfk/x").unwrap().is_some() && !on().is_empty());
+    assert_eq!((work_is_on(&s, &t, &r), work_is_on(&s, &t, "/nonexistent/kfk-test")), (String::new(), String::new()));
+    fs::remove_dir_all(admin(&at)).unwrap();
+    assert_eq!(on(), "");
 }
 
 /// Several worktrees can be made at once in one repository, from a branch of a remote's as well. A git that is at it
@@ -285,23 +368,44 @@ fn a_worktree_that_cannot_be_made_says_why() {
     let r = repo(&s);
     let bad = Task { base: "no-such-base".into(), ..task(&s, "bad base", "x", "true", &r) };
     let why = workdir(&s, &bad).unwrap_err().to_string();
-    assert_eq!(why, format!("git worktree add failed: fatal: invalid reference: no-such-base. {}", another(&bad)));
+    assert_eq!(why, format!("git worktree add failed: fatal: invalid reference: no-such-base. Its base, no-such-base, is not there: kfk task set {0} base=<a branch or a commit>; then kfk task reopen {0}", bad.label));
     // What git advises is about its own records, and can cost other worktrees: it is left out.
     let gone = task(&s, "its worktree was deleted by hand", "x", "true", &r);
     let at = workdir(&s, &gone).unwrap();
     fs::remove_dir_all(&at).unwrap();
     let why = workdir(&s, &gone).unwrap_err().to_string();
     assert!(git(&r, &["worktree", "add", &at, &format!("kfk/{}", gone.slug())]).1.contains("prune"), "git advises it");
-    assert!(why.starts_with("git worktree add failed: fatal: ") && why.contains("missing but already registered worktree") && !why.contains("prune") && !why.contains("add -f"), "{why}");
+    assert!(why.starts_with("git worktree add failed: fatal: ") && why.contains("missing but already registered worktree") && !why.contains("prune") && !why.contains("add -f") && why.ends_with(&another(&gone)), "{why}");
+    // its branch is in use elsewhere
+    let used = task(&s, "its branch is in use", "x", "true", &r);
+    assert!(git(&r, &["worktree", "add", "-q", "-b", &format!("kfk/{}", used.slug()), &format!("{}/elsewhere", s.kh)]).0);
+    assert!(workdir(&s, &used).unwrap_err().to_string().ends_with(&another(&used)));
+    // what git is stopped by in the whole repository, no other worktree helps against; nor is a branch taken not to be
+    // there when git cannot be asked for it
+    let stuck = format!("{r}/.git/worktrees/stuck");
+    fs::create_dir_all(&stuck).unwrap();
+    fs::write(format!("{stuck}/gitdir"), "/nonexistent/kfk-test/.git\n").unwrap();
+    fs::write(format!("{stuck}/commondir"), "").unwrap();
+    let stopped = task(&s, "git is stopped", "x", "true", &r);
+    let why = workdir(&s, &stopped).unwrap_err().to_string();
+    assert!(why.contains("worktrees/stuck/commondir") && !why.contains("kfk task"), "{why}");
+    fs::remove_dir_all(&stuck).unwrap();
+    let cannot = has_branch("/nonexistent/kfk-test", "x").unwrap_err().to_string();
+    assert!(cannot.starts_with("git could not say whether /nonexistent/kfk-test has a branch x: fatal: "), "{cannot}");
+    // a repository that git refuses is passed on without git's advice to change its configuration
+    let refused = format!("{}/refused", s.kh);
+    fs::create_dir_all(format!("{refused}/.git")).unwrap();
+    git_is(&s, &_g.1, "*rev-parse*) printf 'fatal: detected dubious ownership\\nTo add an exception, call:\\n\\tgit config --global x\\n' >&2; exit 128;;");
+    let cannot = toplevel(&refused);
+    std::env::set_var("PATH", &_g.1);
+    let cannot = cannot.unwrap_err().to_string();
+    assert!(cannot.ends_with("git does not accept it: fatal: detected dubious ownership"), "{cannot}");
     // what is none of git's own words is passed on whole
-    let (bin, t) = (format!("{}/bin", s.kh), task(&s, "a git that is not git", "x", "true", &r));
-    fs::create_dir_all(&bin).unwrap();
-    fs::write(format!("{bin}/git"), format!("#!/bin/sh\nPATH='{}'\ncase \"$*\" in *worktree\\ add*) echo 'not today' >&2; exit 1;; esac\nexec git \"$@\"\n", _g.1)).unwrap();
-    fs::set_permissions(format!("{bin}/git"), fs::Permissions::from_mode(0o755)).unwrap();
-    std::env::set_var("PATH", format!("{bin}:{}", _g.1));
+    let t = task(&s, "a git that is not git", "x", "true", &r);
+    git_is(&s, &_g.1, "*worktree\\ add*) echo 'not today' >&2; exit 1;;");
     let cannot = workdir(&s, &t);
     std::env::set_var("PATH", &_g.1);
-    assert_eq!(cannot.unwrap_err().to_string(), format!("git worktree add failed: not today. {}", another(&t)));
+    assert_eq!(cannot.unwrap_err().to_string(), "git worktree add failed: not today", "for which nothing is advised that would not help");
     let hook = format!("{r}/.git/hooks/post-checkout");
     fs::write(&hook, "#!/bin/sh\necho no such tool here >&2\nexit 2\n").unwrap();
     fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();

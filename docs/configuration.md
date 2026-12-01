@@ -133,7 +133,8 @@ Where the data home comes from, in order: `$KFK_HOME`; the path in `~/.config/kf
 | `KFK_HOME` | Nodes | The data home, so `kfk` commands run by a node reach the same store. |
 
 Sessions do not inherit `CLAUDE_CODE_*`, `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN` from the shell that started
-kfk.
+kfk, nor what points git at a repository (`GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`, `GIT_COMMON_DIR`,
+`GIT_OBJECT_DIRECTORY`).
 
 ## Several fleets on one machine
 

@@ -22,7 +22,8 @@ pub fn run_task(s: &Store, tid: i64) -> Result<()> {
             if s.held_by(tid)?.is_none() {
                 return last("failed", &format!("check still failing after {} attempts", t.attempts));
             }
-            std::thread::sleep(Duration::from_millis(1500)); // paused: nothing is decided on it
+            s.waiting(tid, me, "waiting: to be resumed; it has no attempt left")?; // (nothing is decided on it before)
+            std::thread::sleep(Duration::from_millis(1500));
             continue;
         }
         // A worktree that is not whole is not worked in. The git of an earlier attempt's runner may still be making
@@ -52,7 +53,7 @@ pub fn run_task(s: &Store, tid: i64) -> Result<()> {
         }
         // (the wait is over: what the task was waiting for is not left on it)
         if unmade.take().is_some() {
-            s.waiting(tid, me, "")?;
+            s.runs_again(tid, me)?;
         }
         // (asked again after every wait below, with the task and its worktree looked at anew: a wait can be long)
         let (model, effort) = route::route(&s.cfg(&format!("ladder_{}", t.class)), attempt_no, &t.model, &t.effort);
@@ -108,10 +109,12 @@ pub fn run_task(s: &Store, tid: i64) -> Result<()> {
             }
             // It never had a process: there was no place for it to work, or kfk could not be started. It is not
             // counted. A worktree that turned out not to be whole is waited for, above; for anything else the task
-            // is set aside.
+            // is set aside, if it is not paused: then its place is decided again when it is resumed.
             (Err(e), "running") => {
                 s.never_ran(rid, tid, me, &e.to_string())?;
-                if !e.is::<NotWhole>() {
+                if e.is::<NotWhole>() {
+                    unmade.get_or_insert_with(Instant::now);
+                } else if s.held_by(tid)?.is_none() {
                     return last("blocked", &format!("kfk could not run it: {e}"));
                 }
                 std::thread::sleep(Duration::from_millis(1500));

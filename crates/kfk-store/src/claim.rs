@@ -1,5 +1,5 @@
 //! taking a task for running, the concurrency gate, and recovery of orphans
-use crate::{model::{Gate, Left}, rows, Store};
+use crate::{model::{Gate, Left, Task}, rows, Store};
 use anyhow::{bail, Result};
 use kfk_util::now;
 use rusqlite::params;
@@ -101,11 +101,23 @@ impl Store {
             self.unattempt(tid, runner)
         })
     }
-    /// The task's next attempt works in another worktree than `tree`. Not while an attempt of it is running, and not
-    /// when it is on another one already.
-    pub fn next_tree(&self, id: i64, tree: i64, next: i64) -> Result<bool> {
-        let free = "coalesce(tree,0)=?4 and not exists (select 1 from runs where task=?3 and status='running')";
-        Ok(self.c.execute(&format!("update tasks set tree=?1, updated=?2 where id=?3 and {free}"), params![next, now(), id, tree])? == 1)
+    /// The task's next attempt works in another worktree than `tree`, on `branch`. Not while an attempt of it is running,
+    /// and not when it is on another one already: then none. Open tasks of the same repository that are to begin where
+    /// one of its branches was begin at the new one; returns which.
+    pub fn next_tree(&self, t: &Task, next: i64, was: &[String], branch: &str) -> Result<Option<Vec<String>>> {
+        self.tx(|| {
+            let free = "coalesce(tree,0)=?4 and not exists (select 1 from runs where task=?3 and status='running')";
+            if self.c.execute(&format!("update tasks set tree=?1, updated=?2 where id=?3 and {free}"), params![next, now(), t.id, t.tree])? == 0 {
+                return Ok(None);
+            }
+            let open = "select * from tasks where repo=?1 and status not in ('done','cancelled','running') order by id";
+            let based: Vec<Task> = self.list(open, [&t.repo], rows::task)?.into_iter().filter(|b| was.contains(&b.base)).collect();
+            for b in &based {
+                self.c.execute("update tasks set base=?1, updated=?2 where id=?3", params![branch, now(), b.id])?;
+                self.event(Some(b.id), "note", &format!("its base is {branch} now, which was {}", b.base));
+            }
+            Ok(Some(based.into_iter().map(|b| b.label).collect()))
+        })
     }
     pub fn unattempt(&self, tid: i64, runner: i64) -> Result<()> {
         self.c.execute("update tasks set attempts=max(0,attempts-1) where id=?1 and status='running' and runner=?2", params![tid, runner])?;

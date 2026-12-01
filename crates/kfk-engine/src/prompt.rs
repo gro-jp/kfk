@@ -9,9 +9,15 @@ pub fn prompt(s: &Store, t: &Task, rid: i64, wd: &str) -> String {
         }
     }
     p += &format!("\n## Check (kfk runs this in {wd} after you exit; exit status 0 = pass)\n    {}\n", t.chk.trim());
-    if let Ok(Some(dir)) = s.last_failed_dir(t.id, rid) {
+    if let Ok(Some((dir, at))) = s.last_failed(t.id, rid) {
         if let Ok(log) = fs::read_to_string(format!("{dir}/check.log")) {
-            p += &format!("\n## A previous attempt left this work tree and failed the check. Its output (tail):\n```\n{}\n```\nFix what it shows; do not start over unless the approach is wrong.\n", tail_lines(&log, 40, 4000));
+            // (by name: a data home that was moved has the same worktrees in another place)
+            let name = |p: &str| std::path::Path::new(p).file_name().map(|n| n.to_os_string());
+            let left = match name(&at) == name(wd) {
+                true => "left this work tree and failed the check".to_string(),
+                false => format!("worked in another work tree, {at}, and failed the check (what it did not commit is only there; do not work there)"),
+            };
+            p += &format!("\n## A previous attempt {left}. Its output (tail):\n```\n{}\n```\nFix what it shows; do not start over unless the approach is wrong.\n", tail_lines(&log, 40, 4000));
         }
     }
     p

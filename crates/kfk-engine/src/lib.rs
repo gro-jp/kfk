@@ -1,4 +1,5 @@
 //! running agents: one short-lived `claude -p` per attempt, in the task's own worktree, judged by the task's check
+mod another;
 mod attempt;
 mod check;
 mod detach;
@@ -13,6 +14,7 @@ mod tally;
 mod workdir;
 mod worktree;
 
+pub use another::*;
 pub use attempt::*;
 pub use check::*;
 pub use detach::*;

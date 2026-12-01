@@ -128,8 +128,7 @@ pub fn attempt(s: &Store, vault: &dyn Vault, rid: i64) -> Result<()> {
     let runner = run.runner.unwrap_or_default();
     if rc == 0 {
         // the attempt has passed and its task is done: one write, so that a process that dies here leaves both or neither
-        let br = if wd == worktree_of(s, &t) { format!("branch {}, ", branch_of(&t, t.tree)) } else { String::new() };
-        s.pass(rid, t.id, runner, &format!("{note}check passed"), &format!("{br}check passed on attempt {} ({}/{}, slot {})", run.attempt, run.model, run.effort, if slot == LOGIN { "login".into() } else { slot.to_string() }))?;
+        s.pass(rid, t.id, runner, &format!("{note}check passed"), &format!("{}check passed on attempt {} ({}/{}, slot {})", work_is_on(s, &t, &wd), run.attempt, run.model, run.effort, if slot == LOGIN { "login".into() } else { slot.to_string() }))?;
     } else {
         s.failed(rid, t.id, runner, rc, &format!("{note}check exit {rc}: kfk task show {}", t.label))?;
     }
@@ -146,7 +145,7 @@ pub fn attempt(s: &Store, vault: &dyn Vault, rid: i64) -> Result<()> {
 /// leaves half a worktree, which no later attempt could work in.
 pub fn place(s: &Store, rid: i64) -> Result<String> {
     let t = s.task(s.run(rid)?.task)?;
-    let wd = workdir(s, &t)?;
+    let wd = workdir_while(s, &t, &|| s.run(rid).map(|r| r.status == "running").unwrap_or(true))?;
     s.run_place(rid, &format!("{}/runs/{rid}", s.kh), &wd)?;
     Ok(wd)
 }

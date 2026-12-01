@@ -7,8 +7,6 @@ fn env_is_scrubbed() {
     std::env::set_var("CLAUDE_CODE_OAUTH_TOKEN", "leak");
     std::env::set_var("KFK_SEAT", "cos");
     let e = clean_env(Some("tok"), &[("X", "1".into())]);
-    std::env::remove_var("CLAUDE_CODE_OAUTH_TOKEN");
-    std::env::remove_var("KFK_SEAT");
     assert_eq!(e.iter().filter(|(k, _)| k == "CLAUDE_CODE_OAUTH_TOKEN").map(|(_, v)| v.as_str()).collect::<Vec<_>>(), ["tok"]);
     assert!(!e.iter().any(|(k, _)| k == "KFK_SEAT") && e.iter().any(|(k, v)| k == "X" && v == "1"));
     assert!(!clean_env(None, &[]).iter().any(|(k, _)| k == "CLAUDE_CODE_OAUTH_TOKEN"));
@@ -32,4 +30,28 @@ fn what_points_git_at_another_repository_is_not_handed_on() {
     for file in ["agent.txt", "check.txt"] {
         assert_eq!(fs::read_to_string(at.join(file)).unwrap(), format!("{}\n0\n", at.display()), "{file}");
     }
+}
+
+/// What the tests rely on: while the guard is held there is no real Claude to be started, and git is pointed at nothing;
+/// and when it is dropped everything is what it was, whatever a test set.
+#[test]
+fn the_guard_puts_everything_back() {
+    let _outer = ENV.lock().unwrap_or_else(|p| p.into_inner());
+    let names = ["KFK_CLAUDE", "GIT_DIR", "GIT_TEMPLATE_DIR", "KFK_SEAT", "PATH", "GIT_TRACE"];
+    let now = || names.map(|n| std::env::var(n).ok());
+    std::env::set_var("GIT_TEMPLATE_DIR", "/nonexistent/was");
+    std::env::set_var("KFK_CLAUDE", "/nonexistent/was");
+    let before = now();
+    drop(_outer);
+    let held = env_lock();
+    assert_eq!((std::env::var("KFK_CLAUDE").unwrap().as_str(), std::env::var("GIT_CONFIG_GLOBAL").unwrap().as_str(), std::env::var("GIT_CONFIG_NOSYSTEM").unwrap().as_str()), ("/nonexistent/the-tests-have-no-claude", "/dev/null", "1"));
+    assert!(std::env::var("GIT_TEMPLATE_DIR").is_err() && std::env::var("KFK_ATTEMPT_CMD").unwrap().contains("attempt_process"));
+    for n in names {
+        std::env::set_var(n, "/nonexistent/changed");
+    }
+    drop(held);
+    let _outer = ENV.lock().unwrap_or_else(|p| p.into_inner());
+    assert_eq!(now(), before);
+    std::env::remove_var("GIT_TEMPLATE_DIR");
+    std::env::remove_var("KFK_CLAUDE");
 }
