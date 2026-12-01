@@ -64,10 +64,11 @@ pub fn wait_heeding(p: &mut Child, secs: u64) -> Waited {
 /// This process was asked to stop while a child of its is at work. The request went to the child too (it is sent
 /// to the whole process group). This process stays until the child has gone: while it is there, what the child
 /// started can be found by who started whom, by whoever is stopping them. A child that is still there after ten
-/// seconds is made to stop, with what it started.
+/// seconds was not asked, or does not heed it (this process alone was asked, by someone's `kill`): it is asked
+/// here, with what it started, and after five more seconds made to stop.
 pub fn hold(p: &mut Child) {
     if wait_timeout(p, 10).is_none() {
-        kill_group(p, 0);
+        kill_group(p, 5);
     }
 }
 
@@ -85,8 +86,8 @@ pub fn hold(p: &mut Child) {
 /// in the background by a script that has ended) is stopped with it, as it is in a group of the child's own.
 pub fn kill_group(p: &mut Child, grace: u64) {
     let (pid, me) = (p.id() as i64, std::process::id() as i64);
-    // when the child started, and its process group (one that has ended has neither, and nothing came after it)
-    let (born, group) = if let kfk_util::Proc::Live(at, group) = kfk_util::process(pid) { (at, group) } else { (i64::MAX, 0) };
+    // its process group, and when it started (one whose start cannot be told has nothing that came after it)
+    let (group, born) = (unsafe { libc::getpgid(pid as i32) } as i64, kfk_util::started(pid).unwrap_or(i64::MAX));
     let leads = group == pid;
     let seen = std::cell::RefCell::new(std::collections::BTreeSet::new());
     // (only while the child has not been collected: until then its process id is its own)
@@ -101,7 +102,7 @@ pub fn kill_group(p: &mut Child, grace: u64) {
     // each is asked once: the group as one, and what is in other groups by itself
     let signal = |sig: i32| unsafe { if leads { libc::killpg(pid as i32, sig) } else { libc::kill(pid as i32, sig) } };
     signal(libc::SIGTERM);
-    there().iter().filter(|c| !(leads && matches!(kfk_util::process(c.0), kfk_util::Proc::Live(_, group) if group == pid))).for_each(|c| unsafe { libc::kill(c.0 as i32, libc::SIGTERM); });
+    there().iter().filter(|c| !(leads && unsafe { libc::getpgid(c.0 as i32) } as i64 == pid)).for_each(|c| unsafe { libc::kill(c.0 as i32, libc::SIGTERM); });
     let (end, mut over) = (Instant::now() + Duration::from_secs(grace), false);
     while !(over && there().is_empty()) && Instant::now() < end {
         std::thread::sleep(Duration::from_millis(100));

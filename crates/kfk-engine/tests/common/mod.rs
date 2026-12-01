@@ -20,9 +20,26 @@ pub fn attempts_are_this_binary() {
 #[test]
 fn attempt_process() {
     let args: Vec<String> = std::env::args().collect();
-    let (Some(at), Ok(home)) = (args.iter().position(|a| a == "kfk-attempt-of"), std::env::var("KFK_HOME")) else { return };
+    let (Some(at), Ok(home)) = (args.iter().position(|a| a == "kfk-attempt-of"), std::env::var("KFK_ATTEMPT_HOME")) else { return };
     let s = Store::open(&home).unwrap();
     std::process::exit(guard(&s, &vault(&s), args[at + 1].parse().unwrap()));
+}
+
+/// What one test needs as a process of its own: a stop of an attempt by a process that is itself below what it
+/// stops, as an agent's tool is that runs `kfk task pause --stop` on the agent's own ticket. It takes its parent
+/// for the attempt's process on record, in a session of its own (as an agent's tools are), stops it, and says in
+/// the file it is given that it is still there afterwards. In an ordinary run of the tests it does nothing.
+#[test]
+fn stopper_below() {
+    let args: Vec<String> = std::env::args().collect();
+    let Some(at) = args.iter().position(|a| a == "kfk-stop-from-below") else { return };
+    let above = unsafe {
+        libc::setsid();
+        libc::getppid() as i64
+    };
+    let still = stop_groups(&[kfk_store::Left { run: 0, pid: above, start: kfk_util::started(above), runner: None, runner_start: None, work: None }], 5);
+    fs::write(&args[at + 1], format!("survived {still:?}")).unwrap();
+    std::process::exit(0);
 }
 
 /// a fake `claude`: writes out.txt as the prompt asks, commits, prints a stream

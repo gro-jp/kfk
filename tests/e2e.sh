@@ -80,6 +80,8 @@ AGENT=$(sqlite3 "$KFK_HOME/kfk.db" "select pid from runs where status=\"running\
 # a process group, and the agent it started is in that group.
 for i in $(seq 100); do CLAUDE=$(pgrep -P $AGENT | head -1); [ -n "$CLAUDE" ] && break; sleep 0.1; done
 ok "an attempt is a process of its own, and its agent is in its group" 'ps -o command= -p $AGENT | grep -q "^$K _attempt [0-9]*\$" && [ "$(ps -o ppid= -p $AGENT | tr -d " ")" = "$RUNNER" ] && [ "$(ps -o pgid= -p $AGENT | tr -d " ")" = "$AGENT" ] && [ -n "$CLAUDE" ] && [ "$(ps -o pgid= -p $CLAUDE | tr -d " ")" = "$AGENT" ]'
+# its runner tells it where the data home is, whatever else the environment says: another home is not opened
+ok "an attempt's process opens the data home its runner names" 'H=$KFK_HOME; KFK_HOME="$T/elsewhere" KFK_ATTEMPT_HOME="$H" $K _attempt 999999 && [ ! -e "$T/elsewhere" ]'
 kill -9 $RUNNER
 # Whoever notices first recovers it: this `kfk wait`, or the keeper. The task goes back at once; its attempt is ended
 # when its agent has been stopped, which the keeper may still be doing when `kfk wait` has returned.

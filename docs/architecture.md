@@ -129,12 +129,14 @@ sqlite3 -readonly ~/.kfk/kfk.db \
    running under its name; a verdict that comes late is dropped and put on record as a `late-verdict` event.
 2. It asks the store for a slot: if fewer than `max_agents` runs are live and an account has headroom, a `runs`
    row is inserted and the slot returned, in one transaction. The row says which account, model and effort.
-3. The runner starts the attempt as **a process of its own**, `kfk _attempt <run>`, and waits for it. That process
+3. A worktree is created or reused, by the runner. This comes before the attempt has a process: a stop reaches
+   the attempt's process and all it has started, and a `git worktree add` that is stopped half-way leaves half a
+   worktree, which the next attempt would take for a whole one.
+4. The runner starts the attempt as **a process of its own**, `kfk _attempt <run>`, and waits for it. That process
    puts itself on record as the attempt's (its process id, and when it started); only the first to do so for a
    run is the attempt, so a second one would leave at once. It leads a process group, and the agent and the check
    run in that group: whoever has to stop the attempt reaches all of it by the one process on record. Everything
-   below is done by that process.
-4. A worktree is created or reused; the prompt is written to `runs/<id>/prompt.md`: the agent role, the task's
+   below is done by that process. It writes the prompt to `runs/<id>/prompt.md`: the agent role, the task's
    spec, done-when and check, and, after a failed attempt, the tail of that attempt's check output.
 5. `claude -p --model <m> --effort <e> --output-format stream-json --verbose <agent_flags>` runs in the worktree
    with a clean environment, the prompt on standard input, output to `stream.jsonl`.
@@ -159,12 +161,18 @@ work is stopped, the run is marked `error` with the reason, and the task is set 
 
 Asked to stop (a pause with `--stop`, a recovery), the attempt's process does not end at once. The request goes to
 its whole group, so the agent or the check has it too; the attempt's process stays until that one has gone, so that
-what the agent started can still be found by who started whom, gives no verdict, and leaves.
+what the agent started can still be found by who started whom. Then it puts on record what the agent had spent,
+gives no verdict, and leaves. An agent that does not go within the few seconds it is given is made to stop, and
+the attempt's process with it; what the agent had spent is then put on record by the runner, if there is one. An
+agent or a check that the attempt started in the very moment it was ended was not reached by the request: the
+attempt's process looks again right after each start, and stops it.
 
-Between a runner and its attempts there is only that command line, the data home in `KFK_HOME` (so that the
-attempt opens the store its runner has open), and the attempt's row in the store. A runner starts the kfk that
-is installed when an attempt begins, which after an upgrade is newer than the runner itself; so none of the three
-is changed in a way that an older runner would not fit.
+Between a runner and its attempts there is only that command line, the data home in `KFK_ATTEMPT_HOME` (so that
+the attempt opens the store its runner has open; the agent and the check are not given it), and the attempt's row
+in the store. A runner starts the kfk that is installed when an attempt begins, which after an upgrade is newer
+than the runner itself; so none of the three is changed in a way that an older runner would not fit. The other
+way round does not work: a runner of this version that finds an older kfk installed (one from before v0.0.9, put
+back while it was at work) cannot start its next attempt, and sets its task `blocked`.
 
 ### What an attempt leaves running
 
@@ -198,7 +206,15 @@ check, is on record beside it (`runs.work`, a process id with its start). Where 
 it is the attempt's for sure, with what it has started and with the group it is in: they are asked and then made
 to stop as above. Only when neither the attempt's process nor what it had at work is left to tell the group by,
 and the runner is dead too, is the group asked and not made to; `kfk task pause --stop` and the attempt's note
-then say which process is still there.
+then say which process is still there. An attempt of which something is surely still there after a recovery has
+done what it can is not ended: it stays on record as running, nothing begins beside it, and the next recovery
+takes it up again.
+
+A kfk from before v0.0.9 that is still at work in the fleet after an upgrade (an exec loop, a runner) does not
+know what an attempt has at work. It stops an attempt of this version by the group on record, which is right
+while the attempt's own process is there. If that process was killed outright together with its runner, such an
+older kfk only asks the group, and ends the attempt whether or not the agent went: let those older processes
+finish, or restart what started them, as for the rule above.
 
 **A dead runner's attempt is ended only after it was stopped.** Recovery takes two steps: the task goes back to
 the queue, and its attempt stays on record as `running` while what it had at work is stopped; only then is the

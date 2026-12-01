@@ -8,11 +8,13 @@ pub struct Ctx {
     pub v: Box<dyn Vault>,
 }
 
-/// the data home: $KFK_HOME, else what the installer recorded, else ~/.kfk
+/// The data home: $KFK_HOME, else what the installer recorded, else ~/.kfk. Before all of these, what a runner
+/// tells the attempt it starts ($KFK_ATTEMPT_HOME: the store that runner has open; see `kfk_engine::start_attempt`).
 pub fn home() -> String {
     let user = std::env::var("HOME").unwrap_or_default();
     let pointer = std::fs::read_to_string(kfk_util::home_pointer(std::env::var("XDG_CONFIG_HOME").ok().as_deref(), &user)).ok();
-    kfk_util::resolve_home(std::env::var("KFK_HOME").ok().as_deref(), pointer.as_deref(), &user)
+    let named = std::env::var("KFK_ATTEMPT_HOME").ok().filter(|h| !h.is_empty()).or(std::env::var("KFK_HOME").ok());
+    kfk_util::resolve_home(named.as_deref(), pointer.as_deref(), &user)
 }
 
 impl Ctx {

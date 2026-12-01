@@ -14,13 +14,18 @@ pub fn check(s: &Store, t: &Task, wd: &str, log: &str) -> Result<i64> {
 pub fn check_with(s: &Store, t: &Task, wd: &str, log: &str, attempt: Option<(i64, &str)>) -> Result<i64> {
     let f = File::create(log)?;
     let mut c = Command::new("bash");
-    c.args(["-c", &t.chk]).current_dir(wd).env_remove("CLAUDE_CODE_OAUTH_TOKEN").env_remove(MARK).envs(attempt.map(|a| (MARK, a.1)));
+    c.args(["-c", &t.chk]).current_dir(wd).env_remove("CLAUDE_CODE_OAUTH_TOKEN").env_remove("KFK_ATTEMPT_HOME").env_remove("KFK_ATTEMPT_CMD").env_remove(MARK).envs(attempt.map(|a| (MARK, a.1)));
     c.env("KFK_TASK", t.env_id()).env("KFK_DIR", wd).stdin(Stdio::null()).stdout(f.try_clone()?).stderr(f);
     if attempt.is_none() {
         c.process_group(0);
     }
     let mut p = c.spawn()?;
     let _ = attempt.map(|a| s.run_work(a.0, p.id() as i64));
+    // (ended or asked to stop in the moment before the check was there: see the same for the agent)
+    if attempt.is_some_and(|a| over(s, a.0)) {
+        kill_group(&mut p, 5);
+        return Ok(-1);
+    }
     Ok(match wait_heeding(&mut p, s.cfgi("check_timeout_s").max(1) as u64) {
         Waited::Ended(rc) => rc as i64,
         Waited::Asked => {

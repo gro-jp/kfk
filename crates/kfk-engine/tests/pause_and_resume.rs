@@ -310,3 +310,70 @@ fn a_stop_returns_only_when_the_stopped_process_has_been_collected() {
     assert!(began.elapsed() >= Duration::from_secs(1) && began.elapsed() < Duration::from_secs(50));
     assert!(!runner.join().unwrap().success());
 }
+
+/// The worktree is made by the runner, before the attempt's process is there to be stopped: a `git worktree add`
+/// that is stopped half-way leaves half a worktree, which the next attempt would take for a whole one. A pause with
+/// stop that lands while the worktree is being made finds no process to stop; the worktree is finished whole, and
+/// no agent starts in it.
+#[test]
+fn a_stop_while_the_worktree_is_being_made_leaves_it_whole() {
+    let _g = ENV.lock().unwrap();
+    let s = Store::temp();
+    std::env::set_var("KFK_CLAUDE", fake(&s.kh, "echo started > started.txt"));
+    let r = repo(&s);
+    fs::write(format!("{r}/file.txt"), "whole\n").unwrap();
+    assert!(git(&r, &["add", "-A"]).0 && git(&r, &["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m", "a file"]).0);
+    // git says when it is in the middle of making a worktree (the files are there, the rest is not), and waits
+    let (making, go) = (format!("{}/making", s.kh), format!("{}/go", s.kh));
+    let hook = format!("{r}/.git/hooks/post-checkout");
+    fs::write(&hook, format!("#!/bin/sh\ntouch {making}\nwhile [ ! -e {go} ]; do sleep 0.1; done\n")).unwrap();
+    fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+    let t = task(&s, "a worktree that takes its time", "x", "true", &r);
+    let run = runner(&s, t.id);
+    until("git is making the worktree", || std::path::Path::new(&making).exists());
+    let at = s.runs_of(t.id).unwrap().remove(0);
+    assert_eq!((at.status.as_str(), at.pid), ("running", None), "the attempt has begun, and has no process yet");
+    assert_eq!(pause(&s, t.id, How::Stop).unwrap().says, "T-1 paused; 1 agent(s) stopped, their attempts are not counted");
+    fs::write(&go, "").unwrap();
+    run.join().unwrap();
+    let wt = format!("{}/wt/{}", s.kh, t.slug());
+    assert_eq!((fs::read_to_string(format!("{wt}/file.txt")).unwrap().as_str(), git(&wt, &["status", "--porcelain"])), ("whole\n", (true, String::new())), "the worktree is whole");
+    let at = s.run(at.id).unwrap();
+    assert!(at.status == "paused" && at.pid.is_none() && !std::path::Path::new(&format!("{wt}/started.txt")).exists(), "and no agent started in it");
+    std::env::remove_var("KFK_CLAUDE");
+}
+
+/// An agent that does not go when it is asked is made to stop, and the attempt's own process with it, which was
+/// waiting for the agent. What the agent had spent by then is on record all the same, and what it said is kept:
+/// the runner sees to it.
+#[test]
+fn what_a_stopped_agent_had_spent_is_on_record_also_when_it_had_to_be_made_to_stop() {
+    let _g = ENV.lock().unwrap();
+    let s = Store::temp();
+    let spent = r#"echo '{"type":"assistant","message":{"id":"m1","usage":{"input_tokens":1000,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":500}}}'"#;
+    std::env::set_var("KFK_CLAUDE", fake(&s.kh, &format!("trap '' TERM\n{spent}\necho started > started.txt\nwhile :; do sleep 0.2; done")));
+    let t = add(&s, "an agent that stays", "", None, "x", "true");
+    let run = runner(&s, t.id);
+    until("the agent runs", || wrote(&s, t.id, "started.txt") && s.runs_of(t.id).unwrap()[0].work.is_some());
+    assert!(pause(&s, t.id, How::Stop).unwrap().says.contains("1 agent(s) stopped"));
+    run.join().unwrap();
+    let r = s.runs_of(t.id).unwrap().remove(0);
+    assert_eq!((r.status.as_str(), r.in_tok, r.out_tok, std::path::Path::new(&format!("{}/result.md", r.dir)).exists()), ("paused", 1000, 500, true));
+    std::env::remove_var("KFK_CLAUDE");
+}
+
+/// The agent and the check get the environment they always got. What a runner tells the attempt's own process
+/// (where the data home is; in these tests, what to run as the attempt) is not handed on to them.
+#[test]
+fn what_the_attempts_process_is_told_is_not_handed_on_to_the_agent_or_the_check() {
+    let _g = ENV.lock().unwrap();
+    let s = Store::temp();
+    let said = |to: &str| format!("echo \"${{KFK_ATTEMPT_HOME-unset}} ${{KFK_ATTEMPT_CMD-unset}} ${{KFK_HOME-unset}}\" > {to}-env.txt");
+    std::env::set_var("KFK_CLAUDE", fake(&s.kh, &format!("{}\n{OK}", said("agent"))));
+    let t = add(&s, "what they are given", "", None, "x", &said("check"));
+    runner(&s, t.id).join().unwrap();
+    let r = s.runs_of(t.id).unwrap().remove(0);
+    let ours = format!("unset unset {}\n", std::env::var("KFK_HOME").unwrap_or("unset".to_string()));
+    assert_eq!((r.status.as_str(), fs::read_to_string(format!("{}/agent-env.txt", r.wd)).unwrap(), fs::read_to_string(format!("{}/check-env.txt", r.wd)).unwrap()), ("pass", ours.clone(), ours));
+    std::env::remove_var("KFK_CLAUDE");
+}

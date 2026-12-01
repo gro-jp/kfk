@@ -43,8 +43,8 @@ pub fn recover(s: &Store) -> Result<i64> {
 /// runner is known dead by its process id and when it started, where that is on record.
 ///
 /// An attempt is ended only after what it had at work was stopped: while it is on record as running, no other
-/// attempt of its task begins. One whose process is surely still there after all that (the very process that was
-/// recorded) stays as it is, and the next recovery takes it up again. One that was only asked, and is still
+/// attempt of its task begins. One of which something is surely still there after all that (the very process that
+/// was recorded, or the very process it had at work) stays as it is, and the next recovery takes it up again. One that was only asked, and is still
 /// there, is ended with that said in its note: it is known by a process group's id alone, and nothing more can be
 /// done about it from here.
 pub fn recover_within(s: &Store, grace: u64) -> Result<i64> {
@@ -53,7 +53,9 @@ pub fn recover_within(s: &Store, grace: u64) -> Result<i64> {
     let recovered = s.reconcile(&kfk_util::alive_as, &|l| left.borrow_mut().push(l));
     let left = left.into_inner();
     let still = stop_groups(&left, grace);
-    for l in left.iter().filter(|l| !(l.start.is_some() && kfk_util::started(l.pid) == l.start)) {
+    // (surely still there: the very process on record, or the very process the attempt had at work)
+    let there = |l: &&Left| (l.start.is_some() && kfk_util::started(l.pid) == l.start) || l.work.is_some_and(|w| kfk_util::started(w.0) == Some(w.1));
+    for l in left.iter().filter(|l| !there(l)) {
         let more = if still.contains(&l.pid) { format!("; process group {} was asked to stop and is still there", l.pid) } else { String::new() };
         s.run_end(l.run, "lost", None, &format!("its runner died{more}"))?;
     }
@@ -112,6 +114,8 @@ pub fn stop_groups(left: &[Left], grace: u64) -> Vec<i64> {
     let sure: Vec<i64> = groups.iter().filter(it).map(|l| l.pid).collect();
     // What the attempts had at work (an agent, a check), where that very process is still there: it is the
     // attempt's for sure, and so is the group it is in, also when the process on record is gone.
+    // (not this process, should it be what an attempt has at work: neither it nor what it has started is the
+    // attempt's to be stopped from here)
     let work: Vec<(i64, i64)> = left.iter().filter_map(|l| l.work).filter(|w| w.0 != me).collect();
     let still_it = |w: &&(i64, i64)| kfk_util::started(w.0) == Some(w.1);
     let anchored: Vec<i64> = work.iter().filter(still_it).filter_map(|w| if let Proc::Live(_, group) = kfk_util::process(w.0) { Some(group) } else { None }).collect();
@@ -120,17 +124,18 @@ pub fn stop_groups(left: &[Left], grace: u64) -> Vec<i64> {
     let look = || {
         for l in groups.iter().filter(it) {
             own.borrow_mut().insert((l.pid, l.start.unwrap_or_default()));
-            own.borrow_mut().extend(kfk_util::below(l.pid).into_iter().filter(|c| c.0 != me));
+            own.borrow_mut().extend(kfk_util::below(l.pid));
         }
         for w in work.iter().filter(still_it) {
             own.borrow_mut().insert(*w);
-            own.borrow_mut().extend(kfk_util::below(w.0).into_iter().filter(|c| c.0 != me));
+            own.borrow_mut().extend(kfk_util::below(w.0));
         }
     };
-    // of it, what still runs: process ids
+    // Of it, what still runs: process ids. Never this process itself, which may be below what it is stopping (an
+    // agent's own `kfk task pause --stop`).
     let there = || {
         look();
-        own.borrow().iter().filter(|c| kfk_util::started(c.0) == Some(c.1)).map(|c| c.0).collect::<Vec<i64>>()
+        own.borrow().iter().filter(|c| c.0 != me && kfk_util::started(c.0) == Some(c.1)).map(|c| c.0).collect::<Vec<i64>>()
     };
     let within = |secs: u64, gone: &dyn Fn() -> bool| {
         let end = Instant::now() + Duration::from_secs(secs);

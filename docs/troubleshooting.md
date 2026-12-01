@@ -95,10 +95,12 @@ new runner waits for the earlier attempt to end. To end it now: `kfk task pause 
 `kfk task resume <id>`.
 
 **A task is `blocked` with "kfk could not run it: ..."**
-The attempt could not do its work: the agent could not be started (the reason follows, for example the Claude Code
-binary is not found), or the attempt's own process ended without a verdict (it was killed from outside). What it
-had to say for itself is in `<data home>/runs/<run>/kfk.log`; the run is marked `error`. When the cause is gone:
-`kfk task reopen <id>`.
+The attempt could not do its work: the worktree could not be made or the agent could not be started (the reason
+follows, for example the Claude Code binary is not found), or the attempt's own process ended without a verdict:
+it was killed or asked to stop from outside by something other than a pause, it could not write to the store, or
+the kfk that is installed is older than the one that was running the task. The message names the file with what
+that process had to say for itself, `<data home>/runs/<run>/kfk.log`; the run is marked `error`. When the cause
+is gone: `kfk task reopen <id>`.
 
 **A task is `blocked` with "its runner died 3 times without a verdict"**
 The process that runs the task could not stay alive (not the agent: the runner). `kfk exec` gave up starting it

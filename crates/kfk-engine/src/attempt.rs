@@ -9,8 +9,9 @@ fn own() -> Result<Vec<String>> {
 }
 
 /// Start an attempt as a process of its own: `kfk _attempt <run>`, which leads a process group of its own and
-/// writes what it has to say for itself into `runs/<run>/kfk.log`. It is told the data home (`KFK_HOME`), so that it
-/// opens the store its runner has open whatever else would be found, and finds everything else in that store.
+/// writes what it has to say for itself into `runs/<run>/kfk.log`. It is told the data home (`KFK_ATTEMPT_HOME`), so
+/// that it opens the store its runner has open whatever else would be found, and finds everything else in that
+/// store. The agent and the check are not given that variable: their environment is what it was.
 ///
 /// This command line and the attempt's row in the store are all that pass between a runner and its attempts. A
 /// runner starts the kfk that is installed when the attempt begins, which may be newer than the runner itself: so
@@ -21,7 +22,7 @@ pub fn start_attempt(s: &Store, rid: i64) -> Result<Child> {
     let log = fs::OpenOptions::new().create(true).append(true).open(format!("{rdir}/kfk.log"))?;
     let cmd = own()?;
     let mut c = Command::new(&cmd[0]);
-    c.args(&cmd[1..]).arg(rid.to_string()).env("KFK_HOME", &s.kh).stdin(Stdio::null()).stdout(log.try_clone()?).stderr(log).process_group(0);
+    c.args(&cmd[1..]).arg(rid.to_string()).env("KFK_ATTEMPT_HOME", &s.kh).stdin(Stdio::null()).stdout(log.try_clone()?).stderr(log).process_group(0);
     c.spawn().map_err(|e| anyhow!("cannot start {} for the attempt: {e}", cmd[0]))
 }
 
@@ -36,8 +37,13 @@ pub fn start_attempt(s: &Store, rid: i64) -> Result<Child> {
 ///   leaves (see `hold`).
 pub fn guard(s: &Store, vault: &dyn Vault, rid: i64) -> i32 {
     heed();
-    if !s.admit(rid, std::process::id() as i64).unwrap_or(false) {
-        return 0;
+    match s.admit(rid, std::process::id() as i64) {
+        Ok(true) => {}
+        Ok(false) => return 0,
+        Err(e) => {
+            eprintln!("kfk: attempt {rid} could not put itself on record: {e}");
+            return 1;
+        }
     }
     match attempt(s, vault, rid) {
         Ok(()) => 0,
@@ -59,6 +65,7 @@ pub fn attempt(s: &Store, vault: &dyn Vault, rid: i64) -> Result<()> {
     let (t, slot, mark) = (s.task(run.task)?, run.slot, run.mark.clone().unwrap_or_default());
     let rdir = format!("{}/runs/{}", s.kh, rid);
     fs::create_dir_all(&rdir)?;
+    // (the runner has made the worktree, before this process was there to be stopped: see `run_task`)
     let wd = workdir(s, &t)?;
     fs::write(format!("{rdir}/prompt.md"), prompt(s, &t, rid, &wd))?;
     s.run_place(rid, &rdir, &wd)?;
@@ -67,8 +74,7 @@ pub fn attempt(s: &Store, vault: &dyn Vault, rid: i64) -> Result<()> {
     let env = clean_env(tok.as_deref(), &[("KFK_TASK", t.env_id().to_string()), ("KFK_SLOT", slot.to_string()), (MARK, mark.clone()), ("CLAUDE_CODE_AUTO_COMPACT_WINDOW", s.cfg("agent_compact"))]);
     let out = File::create(format!("{rdir}/stream.jsonl"))?;
     // ended from outside (a pause that stops), or asked to stop: nothing more is started, and no verdict is given
-    let over = |s: &Store| asked() || s.run(rid).map(|r| r.status != "running").unwrap_or(false);
-    if over(s) {
+    if over(s, rid) {
         return Ok(());
     }
     let mut p = Command::new(claude_bin())
@@ -85,6 +91,11 @@ pub fn attempt(s: &Store, vault: &dyn Vault, rid: i64) -> Result<()> {
     // (what the attempt has at work is put on record beside the attempt's own process: by it the agent is still
     // known for sure if this process is killed. The attempt goes on without it if it cannot be written.)
     let _ = s.run_work(rid, p.id() as i64);
+    // Ended or asked to stop in the moment before the agent was there: the request did not reach the agent, so it
+    // is asked here, and given five seconds.
+    if over(s, rid) {
+        kill_group(&mut p, 5);
+    }
     let mut note = String::new();
     match wait_heeding(&mut p, timeout) {
         Waited::Ended(_) => {}
@@ -94,13 +105,10 @@ pub fn attempt(s: &Store, vault: &dyn Vault, rid: i64) -> Result<()> {
             kill_group(&mut p, 10);
         }
     }
-    let o = stream::parse(&fs::read_to_string(format!("{rdir}/stream.jsonl")).unwrap_or_default());
-    fs::write(format!("{rdir}/result.md"), &o.text)?;
-    s.record_windows(slot, &o.wins, &run.model)?;
-    s.run_usage(rid, &o)?;
+    let o = account(s, &run)?;
     // stopped: what it spent is on record; its cut-off output says nothing about the account, there is no check to
     // run and no verdict to give
-    if over(s) {
+    if over(s, rid) {
         return Ok(());
     }
     if o.auth || (o.limited && (o.error || !o.result)) {
@@ -112,7 +120,7 @@ pub fn attempt(s: &Store, vault: &dyn Vault, rid: i64) -> Result<()> {
         return s.run_end(rid, "limit", None, &format!("{} on this account; moved to another", if o.auth { "auth rejected" } else { "usage limit" }));
     }
     let rc = check_with(s, &t, &wd, &format!("{rdir}/check.log"), Some((rid, &mark)))?;
-    if over(s) {
+    if over(s, rid) {
         return Ok(());
     }
     let runner = run.runner.unwrap_or_default();
@@ -125,6 +133,25 @@ pub fn attempt(s: &Store, vault: &dyn Vault, rid: i64) -> Result<()> {
     }
     note_left(s, rid);
     Ok(())
+}
+
+/// An attempt is over before its verdict: it was ended from outside (its ticket was paused with stop, its runner was
+/// taken for dead), or the process that is the attempt was asked to stop.
+pub fn over(s: &Store, rid: i64) -> bool {
+    asked() || s.run(rid).map(|r| r.status != "running").unwrap_or(false)
+}
+
+/// What an attempt's agent spent and said, read from what it printed: put on record with the attempt, and its last
+/// words into `result.md`. The attempt's own process does this when the agent has gone. Its runner does it once
+/// more for an attempt that was stopped from outside: whoever stopped it may have had to make the attempt's own
+/// process stop, with the agent, before it got this far.
+pub fn account(s: &Store, run: &kfk_store::Run) -> Result<Parsed> {
+    let rdir = format!("{}/runs/{}", s.kh, run.id);
+    let o = stream::parse(&fs::read_to_string(format!("{rdir}/stream.jsonl")).unwrap_or_default());
+    fs::write(format!("{rdir}/result.md"), &o.text)?;
+    s.record_windows(run.slot, &o.wins, &run.model)?;
+    s.run_usage(run.id, &o)?;
+    Ok(o)
 }
 
 /// After an attempt's verdict is on record: what the attempt left running is said on the attempt, if anything of
