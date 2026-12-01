@@ -16,27 +16,27 @@ pub fn wait_timeout(p: &mut Child, secs: u64) -> Option<i32> {
 
 /// Ask a child to stop, with its process group and everything it has started; after `grace` seconds, make what is
 /// left. An agent's tools run in sessions of their own, and once the agent is gone they are nobody's: so what the
-/// child has started is looked for while the child can still be asked after, and again and again while it is there,
-/// since one that is asked to stop may start something yet. All of it gets the same time to go as the child.
+/// child has started is looked for while the child can still be asked after.
+///
+/// A process that is asked to stop may start something yet: a shell runs its handler, which clears up after it.
+/// What is started then is not asked to stop. It has what is left of the grace to do its work, and is made to stop
+/// with the rest when the grace is over.
 pub fn kill_group(p: &mut Child, grace: u64) {
     let pid = p.id() as i64;
     let seen = std::cell::RefCell::new(std::collections::BTreeSet::new());
     // (only while the child has not been collected: until then its process id is its own)
     let look = || seen.borrow_mut().extend(kfk_util::below(pid));
     let there = || seen.borrow().iter().filter(|c| kfk_util::started(c.0) == Some(c.1)).cloned().collect::<Vec<(i64, i64)>>();
-    let asked = std::cell::RefCell::new(std::collections::BTreeSet::new());
-    // each is asked once, whenever it is first found
-    let ask = || there().into_iter().filter(|c| asked.borrow_mut().insert(*c)).for_each(|c| unsafe { libc::kill(c.0 as i32, libc::SIGTERM); });
     look();
+    // each is asked once: the child's group as one, and what is in other groups by itself
     unsafe { libc::killpg(pid as i32, libc::SIGTERM) };
-    ask();
+    there().iter().filter(|c| !matches!(kfk_util::process(c.0), kfk_util::Proc::Live(_, group) if group == pid)).for_each(|c| unsafe { libc::kill(c.0 as i32, libc::SIGTERM); });
     let (end, mut over) = (Instant::now() + Duration::from_secs(grace), false);
     while !(over && there().is_empty()) && Instant::now() < end {
         std::thread::sleep(Duration::from_millis(100));
         over = over || matches!(p.try_wait(), Ok(Some(_)));
         if !over {
             look();
-            ask();
         }
     }
     if !matches!(p.try_wait(), Ok(Some(_))) {

@@ -6,8 +6,9 @@
   (a shell and the scripts it runs, `sleep`, `tail`), whose environment the system shows to nobody.
 - **An attempt that is cut short is stopped with everything below it.** At a time limit, on `pause --stop`, and
   when its runner died, kfk used to stop the agent's own process group, and Claude Code runs every tool command
-  in a session of its own. It now also stops everything the agent (or the check) has started, and gives all of
-  it the same time to go.
+  in a session of its own. It now also stops everything the agent (or the check) has started: asked together,
+  and made to stop when the grace is over. What a process starts on the request to stop (a shell's handler that
+  clears up) is left to work until then.
 - **A dead runner's agent is stopped for good, and nothing starts beside it meanwhile.** It used to be asked only,
   and the task was put back and could be started again while the old agent was still there. It is now made to
   stop after five seconds, where it is the very process that was recorded, and its attempt stays `running` until

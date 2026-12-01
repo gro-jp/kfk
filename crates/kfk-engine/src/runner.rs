@@ -27,7 +27,11 @@ pub fn run_task(s: &Store, vault: &dyn Vault, tid: i64) -> Result<()> {
                     dry = None;
                     break (run, slot);
                 }
-                Gate::Full => std::thread::sleep(Duration::from_millis(1000)),
+                Gate::Full => {
+                    // (a place may be held by the attempt of a dead runner that nobody has ended yet)
+                    recover(s)?;
+                    std::thread::sleep(Duration::from_millis(1000));
+                }
                 Gate::Held => std::thread::sleep(Duration::from_millis(1500)), // paused: wait here to be resumed
                 Gate::Busy => {
                     // Another attempt is still at work in this worktree (the task was put back by hand while its

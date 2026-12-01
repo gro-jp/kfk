@@ -84,9 +84,12 @@ fn group_alive(pid: i64) -> bool {
 /// and say what still runs after that (process ids; empty when all is gone).
 ///
 /// Asked to stop, all at once: the process group on record, which was the attempt's a moment ago; and, where the
-/// process on record is still that very process (same id, same start), that process and everything it has
-/// started (an agent's tools run in sessions of their own). What it has started is looked for while it can be
-/// asked after, and again and again while it is there, since one that is asked to stop may start something yet.
+/// process on record is still that very process (same id, same start), everything it has started (an agent's
+/// tools run in sessions of their own), which is looked for while it can be asked after.
+///
+/// A process that is asked to stop may start something yet: a shell runs its handler, which clears up after it.
+/// What is started then is not asked to stop. It has what is left of the grace to do its work, and is made to stop
+/// with the rest when the grace is over.
 ///
 /// Made to stop after `grace` seconds: what is surely the attempt's. That is the process on record with what it
 /// had started, where it was that very process; and its group, where it was, or where the runner that recorded it
@@ -118,20 +121,18 @@ pub fn stop_groups(left: &[Left], grace: u64) -> Vec<i64> {
         look();
         own.borrow().iter().filter(|c| kfk_util::started(c.0) == Some(c.1)).map(|c| c.0).collect::<Vec<i64>>()
     };
-    let asked = std::cell::RefCell::new(std::collections::BTreeSet::new());
-    // each is asked once, whenever it is first found
-    let ask = || there().into_iter().filter(|p| asked.borrow_mut().insert(*p)).for_each(|p| unsafe { libc::kill(p as i32, libc::SIGTERM); });
     let within = |secs: u64, gone: &dyn Fn() -> bool| {
         let end = Instant::now() + Duration::from_secs(secs);
         while !gone() && Instant::now() < end {
             std::thread::sleep(Duration::from_millis(100));
         }
     };
+    // each is asked once: the groups on record as one each, and what is in other groups by itself
+    let in_them = |p: &i64| matches!(kfk_util::process(*p), Proc::Live(_, group) if groups.iter().any(|l| l.pid == group));
+    let apart: Vec<i64> = there().into_iter().filter(|p| !in_them(p)).collect();
     groups.iter().for_each(|l| unsafe { libc::killpg(l.pid as i32, libc::SIGTERM); });
-    within(grace, &|| {
-        ask();
-        there().is_empty() && !groups.iter().any(|l| group_alive(l.pid))
-    });
+    apart.iter().for_each(|p| unsafe { libc::kill(*p as i32, libc::SIGTERM); });
+    within(grace, &|| there().is_empty() && !groups.iter().any(|l| group_alive(l.pid)));
     there().iter().for_each(|p| unsafe { libc::kill(*p as i32, libc::SIGKILL); });
     let vouched = |l: &Left| sure.contains(&l.pid) || l.runner.map(|r| kfk_util::alive_as(r, l.runner_start)).unwrap_or(false);
     let mut still = vec![];

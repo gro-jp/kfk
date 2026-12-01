@@ -24,8 +24,9 @@ kfk diwan once      # run one round now, in the foreground, and print what it di
    attempt is marked `lost`. In that order: until its agent is gone the attempt stays `running`, and nothing else
    begins on the task. An attempt whose runner is gone is ended the same way wherever its task stands by now
    (dropped, closed by hand), so it stops counting against `max_agents`. `kfk status`, `kfk wait`, `kfk run` and
-   `kfk exec` do the same whenever they come across a dead runner, so nothing waits for diwan's next round (and
-   each of them can take up to ten seconds over it, when an agent has to be made to stop).
+   `kfk exec` do the same whenever they come across a dead runner, and so does a runner that waits for a free
+   place, so nothing waits for diwan's next round (and each of them can take up to ten seconds over it, when an
+   agent has to be made to stop).
 
    A runner is known by its process id **and when it started**: an id alone is given out again by the system,
    and the pair is not. So a runner whose id has gone to another process counts as dead (and so does one whose

@@ -97,6 +97,7 @@ fn what_a_dead_runner_left_is_recovered_and_its_agent_is_stopped() {
     s.c.execute("update tasks set status='running' where id=?1", [d]).unwrap();
     let re = at_work(&s, e, 777, 888);
     s.c.execute("update runs set runner=null where id=?1", [re]).unwrap();
+    s.c.execute("update tasks set runner_born=null where id=?1", [e]).unwrap(); // (a claim from then recorded no start)
     assert_eq!((recover(), now(d), now(e)), ((2, vec![888]), ("todo".into(), 0, None), ("todo".into(), 0, None)));
     assert_eq!(s.events(None, &["requeued"], 9).unwrap().into_iter().map(|x| x.3).collect::<Vec<_>>(), ["runner died", "runner died", "no runner took it", "runner died"]);
     // an attempt whose runner died after its task was dropped by hand: lost, its agent stopped, the task as it was set
@@ -330,7 +331,7 @@ fn a_dead_runners_attempt_is_ended_only_after_it_was_stopped() {
     // the first step: the task is back in the queue, its attempt is not counted, and the attempt is named
     assert_eq!(s.reconcile(&dead, &|l: Left| named.borrow_mut().push(l)).unwrap(), 1);
     let x = s.task(a).unwrap();
-    assert_eq!((x.status.as_str(), x.attempts, x.runner, named.take()), ("todo", 0, None, vec![Left { run, pid: 333, start: None, runner: None, runner_start: None }]));
+    assert_eq!((x.status.as_str(), x.attempts, x.runner, named.take().iter().map(|l| (l.run, l.pid, l.runner)).collect::<Vec<_>>()), ("todo", 0, None, vec![(run, 333, None)]));
     assert_eq!((s.run(run).unwrap().status, s.running().unwrap().len()), ("running".to_string(), 1));
     // someone takes the task at once: no attempt begins beside the one that is being stopped
     assert!(s.claim(a, 222).unwrap());
@@ -349,16 +350,50 @@ fn a_dead_runners_attempt_is_ended_only_after_it_was_stopped() {
 #[test]
 fn a_recovery_that_fails_on_one_task_still_recovers_the_others() {
     let s = temp();
-    let (a, b) = (s.add_task(&t("is put back", None)).unwrap(), s.add_task(&t("cannot be put back", None)).unwrap());
+    // (the one that cannot be put back is the first the recovery comes to)
+    let (a, b) = (s.add_task(&t("cannot be put back", None)).unwrap(), s.add_task(&t("is put back", None)).unwrap());
     let (ra, rb) = (at_work(&s, a, 111, 1001), at_work(&s, b, 112, 1002));
-    s.c.execute_batch(&format!("create trigger stays before update of status on tasks when new.id={b} and new.status='todo' begin select raise(abort, 'not today'); end;")).unwrap();
+    s.c.execute_batch(&format!("create trigger stays before update of status on tasks when new.id={a} and new.status='todo' begin select raise(abort, 'not today'); end;")).unwrap();
     let named = RefCell::new(vec![]);
     let dead = |_: i64, _: Option<i64>| false;
     let e = s.reconcile(&dead, &|l: Left| named.borrow_mut().push(l.run)).expect_err("the error").to_string();
     assert!(e.contains("not today"), "{e}");
     // the one that could be put back was, and its attempt is named; the other and its attempt are as they were
-    assert_eq!((s.task(a).unwrap().status, s.task(b).unwrap().status, named.take()), ("todo".to_string(), "running".to_string(), vec![ra]));
+    assert_eq!((s.task(a).unwrap().status, s.task(b).unwrap().status, named.take()), ("running".to_string(), "todo".to_string(), vec![rb]));
     s.c.execute_batch("drop trigger stays").unwrap();
     assert_eq!((s.reconcile(&dead, &|l: Left| named.borrow_mut().push(l.run)).unwrap(), named.take()), (1, vec![ra, rb]));
-    assert_eq!(s.task(b).unwrap().attempts, 0, "its attempt is not counted");
+    assert_eq!(s.task(a).unwrap().attempts, 0, "its attempt is not counted");
+}
+
+/// "The attempt of the runner that runs its task" means that very runner: the same process id and the same start.
+/// A task taken again by a runner that was given the dead runner's process id does not hide the dead one's attempt.
+#[test]
+fn a_new_runner_with_a_dead_runners_process_id_does_not_hide_its_attempt() {
+    let s = temp();
+    let (me, a) = (std::process::id() as i64, s.add_task(&t("taken again under the same process id", None)).unwrap());
+    let born = kfk_util::started(me).expect("this process");
+    assert!(s.claim(a, me).unwrap());
+    let Gate::Started { run, .. } = s.begin_run(a, me, 1, "opus", "high", &[]).unwrap() else { panic!() };
+    // the attempt is that of an earlier process with this id; the task's runner is the one that lives now
+    s.c.execute("update runs set runner_start=?1 where id=?2", [born - 7, run]).unwrap();
+    let named = RefCell::new(vec![]);
+    assert_eq!(s.reconcile(&|_, at| at == Some(born), &|l: Left| named.borrow_mut().push(l.run)).unwrap(), 0);
+    assert_eq!((named.take(), s.task(a).unwrap().status), (vec![run], "running".to_string()));
+}
+
+/// An attempt that names no runner (kfk up to v0.0.2) is uncounted once, when the runner of its time is found dead;
+/// not again each time a later runner of its task dies while that attempt is still waiting to be ended.
+#[test]
+fn an_attempt_that_names_no_runner_is_uncounted_once() {
+    let s = temp();
+    let a = s.add_task(&t("attempted by a kfk from before", None)).unwrap();
+    let dead = |_: i64, _: Option<i64>| false;
+    assert!(s.claim(a, 500).unwrap());
+    let Gate::Started { run, .. } = s.begin_run(a, 500, 3, "opus", "high", &[]).unwrap() else { panic!() };
+    s.c.execute("update tasks set runner_born=null where id=?1", [a]).unwrap();
+    s.c.execute("update runs set runner=null where id=?1", [run]).unwrap();
+    assert_eq!((s.reconcile(&dead, &|_| {}).unwrap(), s.task(a).unwrap().attempts), (1, 2));
+    // a runner of this version takes the task, waits for that attempt to be ended, and dies
+    assert!(s.claim(a, std::process::id() as i64).unwrap() && s.task(a).unwrap().runner_start.is_some());
+    assert_eq!((s.reconcile(&dead, &|_| {}).unwrap(), s.task(a).unwrap().attempts, s.task(a).unwrap().deaths), (1, 2, 2));
 }

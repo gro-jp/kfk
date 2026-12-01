@@ -134,8 +134,11 @@ impl Store {
                 if !self.under(seen.id, seen.runner)? {
                     return Ok(0);
                 }
-                // its own attempt, or one from before attempts named their runner, is not counted
-                let lost = self.runs_of(seen.id)?.iter().any(|r| r.status == "running" && (r.runner.is_none() || r.runner == seen.runner)) as i64;
+                // Its own attempt is not counted. Nor is one from before attempts named their runner, under a
+                // claim from then (which recorded no start): under a later claim it was uncounted already, when
+                // the runner of that time was found dead.
+                let own = |r: &crate::Run| if r.runner.is_some() { r.runner == seen.runner } else { seen.runner_start.is_none() };
+                let lost = self.runs_of(seen.id)?.iter().any(|r| r.status == "running" && own(r)) as i64;
                 // a death is counted against the task itself, whoever notices it: three with no verdict in between
                 // and exec stops starting it (a task claimed by a kfk before v0.0.3 that no runner took is not a death)
                 self.c.execute("update tasks set status='todo', runner=null, runner_born=null, attempts=max(0,attempts-?1), deaths=coalesce(deaths,0)+?4, updated=?2 where id=?3", params![lost, now(), seen.id, seen.runner.is_some() as i64])?;
@@ -147,8 +150,10 @@ impl Store {
                 Err(e) => failed = Err(e),
             }
         }
-        // (not the attempt of a task that is still running under that very runner: its task could not be put back)
-        let orphans = self.list("select r.* from runs r join tasks t on t.id=r.task where r.status='running' and r.runner is not null and not (t.status='running' and t.runner is r.runner)", [], rows::run)?.into_iter().filter(|r| !alive(r.runner.unwrap_or(0), r.runner_start));
+        // (not the attempt of a task that is still running under that very runner: its task could not be put back.
+        // That very runner: the same process id and, where both recorded it, the same start)
+        let same = "t.runner is r.runner and (t.runner_born is null or r.runner_start is null or t.runner_born = r.runner||':'||r.runner_start)";
+        let orphans = self.list(&format!("select r.* from runs r join tasks t on t.id=r.task where r.status='running' and r.runner is not null and not (t.status='running' and {same})"), [], rows::run)?.into_iter().filter(|r| !alive(r.runner.unwrap_or(0), r.runner_start));
         // An attempt that names no runner is from a kfk up to v0.0.2. Nobody will ever end it when its task is not
         // being run any more, or is being run by a runner of this version, whose attempts all name it.
         let unnamed = self.list("select r.* from runs r join tasks t on t.id=r.task where r.status='running' and r.runner is null and (t.status!='running' or t.runner_born is not null)", [], rows::run)?;

@@ -159,17 +159,20 @@ title: such a leftover is not listed.
 
 **An attempt that was cut short: stopped.** When an attempt is ended from outside (it ran past its time limit,
 its ticket was paused with `--stop`, its runner died), its agent cannot clear up after itself. kfk stops the agent
-(or the check), its process group, and everything it has started: that is looked for while the agent can still be
-asked after, and again while it is there, since a process that is asked to stop may start something yet. They
-are asked, given a few seconds, and then made to. This needs the process on record to be the very process that
-was recorded: kfk keeps when each runner, agent and check started next to its process id, since an id alone is
-given out again by the system. A process id that is another process's by now is left alone. What had put itself
-in the background before, as nobody's child, is not found this way and is left.
+(or the check), its process group, and everything it has started, which is looked for while the agent can still
+be asked after. They are asked, given a few seconds, and then made to. A process that is asked to stop may start
+something yet (a shell runs its handler, which clears up): that is not asked to stop, has the rest of those
+seconds to do its work, and is made to stop with the others when they are over. This needs the process on
+record to be the very process that was recorded: kfk keeps when each runner, agent and check started next to its
+process id, since an id alone is given out again by the system. A process id that is another process's by now is
+left alone. What had put itself in the background before, as nobody's child, is not found this way and is left.
 
 **A dead runner's attempt is ended only after it was stopped.** Recovery takes two steps: the task goes back to
 the queue, and its attempt stays on record as `running` while what it had at work is stopped; only then is the
-attempt ended as `lost`. In between nothing else begins on the task, whoever takes it. A recovery that dies
-between the steps leaves the attempt as it was, and the next one takes it up again.
+attempt ended as `lost`. In between nothing else begins on the task, whichever runner of this version takes it
+(one from before v0.0.8 does not know the rule: let those finish, or restart what started them, after an
+upgrade). A recovery that dies between the steps leaves the attempt as it was, and the next one takes it up
+again: the keeper's round, a `kfk status`, or a runner that waits for a free place.
 
 One attempt at a time runs on a task. An attempt does not begin while another attempt of the same task is still
 running, which happens when a task is put back by hand (reopened, failed, blocked) while its agent works: the new

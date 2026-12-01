@@ -260,7 +260,7 @@ fn nothing_begins_on_a_task_while_its_lost_attempt_is_being_stopped() {
     let (t, old, mut agent, tool, far) = orphaned(&s, "its runner died, and the stopping takes a while");
     let _started = Started::of(&[agent.id() as i64, tool, far]);
     let home = s.kh.clone();
-    let recovery = std::thread::spawn(move || recover_within(&Store::open(&home).unwrap(), 3).unwrap());
+    let recovery = std::thread::spawn(move || recover_within(&Store::open(&home).unwrap(), 8).unwrap());
     let end = Instant::now() + Duration::from_secs(60);
     while s.task(t).unwrap().status != "todo" && Instant::now() < end {
         std::thread::sleep(Duration::from_millis(20));
@@ -277,40 +277,65 @@ fn nothing_begins_on_a_task_while_its_lost_attempt_is_being_stopped() {
 #[test]
 fn a_recovery_that_fails_part_way_still_stops_what_it_named() {
     let s = Store::temp();
-    let (a, ra, mut agent, tool, far) = orphaned(&s, "is put back, and its agent is stopped");
-    let _started = Started::of(&[agent.id() as i64, tool, far]);
+    // (the one that cannot be put back is the first the recovery comes to)
     let b = task(&s, "cannot be put back", "x", "true", "");
     assert!(s.claim(b.id, dead()).unwrap());
+    let (a, ra, mut agent, tool, far) = orphaned(&s, "is put back, and its agent is stopped");
+    let _started = Started::of(&[agent.id() as i64, tool, far]);
     s.c.execute_batch(&format!("create trigger stays before update of status on tasks when new.id={} and new.status='todo' begin select raise(abort, 'not today'); end;", b.id)).unwrap();
     assert!(recover_within(&s, 1).is_err());
     assert!(!agent.wait().unwrap().success() && gone_within(tool, 5), "the agent of the task that was put back is stopped all the same");
     assert_eq!((s.task(a).unwrap().status, s.run(ra).unwrap().status, s.task(b.id).unwrap().status), ("todo".to_string(), "lost".to_string(), "running".to_string()));
 }
 
-/// A process that is asked to stop may start something yet (a shell runs its handler; an agent tells its tools).
-/// What it starts while it is being stopped is found too, asked, and made to stop with the rest.
+/// A process that is asked to stop may start something yet: a shell runs its handler. What it starts then is found
+/// too. It is not asked to stop, so that a handler can clear up: one that needs a second gets it. What is still
+/// there when the grace is over is made to stop with the rest.
 #[test]
-fn what_is_started_while_it_is_being_stopped_is_stopped_too() {
+fn what_is_started_while_it_is_being_stopped_gets_the_grace_and_then_ends_too() {
     let s = Store::temp();
     for by_recovery in [false, true] {
-        let late = format!("{}/late-{by_recovery}.pid", s.kh);
-        // on the request to stop it starts a tool in a session of its own, which ignores such requests, and stays
-        let script = format!("trap \"{}\" TERM\necho up\nwhile :; do sleep 0.2; done", own_session(&late, "stubborn").replace('"', "\\\"").replace('\n', "; ").replace("&; ", "& "));
+        let (late, cleared) = (format!("{}/late-{by_recovery}.pid", s.kh), format!("{}/cleared-{by_recovery}", s.kh));
+        // On the request to stop it clears up, which takes a second, and starts a tool in a session of its own that
+        // stays. Then it goes on as if nothing had been asked.
+        let clear = format!("python3 -c 'import time; time.sleep(1); open(\\\"{cleared}\\\", \\\"w\\\").write(\\\"cleared\\\")'");
+        let tool = format!("python3 -c 'import os, time; os.setsid(); open(\\\"{late}\\\", \\\"w\\\").write(str(os.getpid())); time.sleep(300)' & ");
+        let script = format!("trap \"{tool}{clear}\" TERM\necho up\nwhile :; do sleep 0.2; done");
         let mut child = Command::new("bash").args(["-c", &script]).process_group(0).stdout(Stdio::piped()).spawn().unwrap();
         let mut line = String::new();
         std::io::BufRead::read_line(&mut std::io::BufReader::new(child.stdout.take().unwrap()), &mut line).unwrap();
         let pid = child.id() as i64;
         let mut started = Started::of(&[pid]);
         if by_recovery {
-            assert!(stop_groups(&[Left { run: 0, pid, start: kfk_util::started(pid), runner: None, runner_start: None }], 3).is_empty());
+            assert!(stop_groups(&[Left { run: 0, pid, start: kfk_util::started(pid), runner: None, runner_start: None }], 6).is_empty());
             child.wait().unwrap();
         } else {
-            kill_group(&mut child, 3);
+            kill_group(&mut child, 6);
         }
+        assert_eq!(fs::read_to_string(&cleared).unwrap_or_default(), "cleared", "its clearing up was left to finish (by a recovery: {by_recovery})");
         let tool = pid_in(&late);
         started.and(tool);
         assert!(gone_within(tool, 5), "started after the request, and stopped with the rest (by a recovery: {by_recovery})");
     }
+}
+
+/// A runner that waits for a free place finds out when the place is held by the attempt of a dead runner that
+/// nobody has ended: nothing else would, where no keeper runs and the attempt's own task is not run again.
+#[test]
+fn a_runner_that_waits_for_a_place_ends_what_a_dead_runner_left() {
+    let _g = ENV.lock().unwrap();
+    let s = Store::temp();
+    s.set_cfg("max_agents", "1").unwrap();
+    let (a, runner) = (task(&s, "its runner died, and it was dropped", "x", "true", ""), dead());
+    assert!(s.claim(a.id, runner).unwrap());
+    let Gate::Started { run: old, .. } = s.begin_run(a.id, runner, 1, "sonnet", "medium", &[]).unwrap() else { panic!() };
+    s.set_status(a.id, "cancelled", None).unwrap();
+    std::env::set_var("KFK_CLAUDE", fake(&s.kh, "echo '{\"type\":\"result\",\"is_error\":false,\"result\":\"done\",\"usage\":{}}'"));
+    let b = task(&s, "waits for the place", "x", "true", "");
+    assert!(s.claim(b.id, me()).unwrap());
+    run_task(&s, &vault(&s), b.id).unwrap();
+    assert_eq!((s.task(b.id).unwrap().status, s.run(old).unwrap().status), ("done".to_string(), "lost".to_string()));
+    std::env::remove_var("KFK_CLAUDE");
 }
 
 /// What an attempt left running cannot be noted (the store refuses the note): the verdict stands, and the task goes
@@ -326,7 +351,10 @@ fn a_note_that_cannot_be_written_does_not_change_the_verdict() {
     assert!(s.claim(t.id, me()).unwrap());
     run_task(&s, &vault(&s), t.id).unwrap();
     let runs = s.runs_of(t.id).unwrap();
-    let _started = Started::of(&[pid_in(&format!("{}/left.pid", runs[0].wd))]);
-    assert_eq!((s.task(t.id).unwrap().status.as_str(), runs.len(), runs[0].note.as_str()), ("failed", 2, "check exit 1: kfk task show T-1"));
+    // (each of the two attempts left one: they are found by the attempts' marks)
+    let marks: Vec<String> = runs.iter().filter_map(|r| r.mark.clone()).collect();
+    let left: Vec<i64> = kfk_util::carrying(MARK).unwrap_or_default().iter().filter(|c| marks.contains(&c.value)).map(|c| c.pid).collect();
+    let _started = Started::of(&left);
+    assert_eq!((s.task(t.id).unwrap().status.as_str(), runs.len(), runs[0].note.as_str(), left.len()), ("failed", 2, "check exit 1: kfk task show T-1", 2));
     std::env::remove_var("KFK_CLAUDE");
 }
