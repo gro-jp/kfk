@@ -75,7 +75,7 @@ fn pausing_with_stop_gives_up_the_attempts_that_are_running() {
     let p = s.pause(m.id, How::Stop).unwrap();
     // the process of every attempt that was ended, with the runner that began it
     assert!(p.done && p.at_work.len() == 3);
-    assert_eq!(p.stop, [(4242, Some(111)), (5151, Some(333))]);
+    assert_eq!(p.stop.iter().map(|l| (l.pid, l.runner)).collect::<Vec<_>>(), [(4242, Some(111)), (5151, Some(333))]);
     let now = |i: usize| { let x = s.task(t[i].id).unwrap(); (x.status, x.attempts, x.runner) };
     // the stopped attempt is not counted and its task is back in the queue; a task that was only claimed is left
     // to its runner; one that was dropped stays dropped
@@ -95,7 +95,9 @@ fn pausing_with_stop_gives_up_the_attempts_that_are_running() {
     assert!(s.claim(t[2].id, me()).unwrap());
     let Gate::Started { run: early, .. } = s.begin_run(t[2].id, me(), 1, "sonnet", "medium", &[]).unwrap() else { panic!() };
     let p = s.pause(t[2].id, How::Stop).unwrap();
-    assert!(p.stop.is_empty() && s.run(early).unwrap().status == "paused" && s.task(t[2].id).unwrap().status == "todo");
+    // (the attempt is named, with no process on record for it yet: there is nothing of it to signal)
+    assert!(p.stop.len() == 1 && p.stop[0].run == early && p.stop[0].pid == 0 && p.stop[0].start.is_none());
+    assert!(s.run(early).unwrap().status == "paused" && s.task(t[2].id).unwrap().status == "todo");
     // An attempt that outlived its claim: the task was put back by hand while its agent ran, and another runner has
     // it now. The stop ends that attempt and names its own runner; the new runner's claim is not touched.
     s.resume(m.id).unwrap();
@@ -105,7 +107,7 @@ fn pausing_with_stop_gives_up_the_attempts_that_are_running() {
     assert!(s.claim(t[2].id, 555).unwrap());
     let p = s.pause(t[2].id, How::Stop).unwrap();
     let x = s.task(t[2].id).unwrap();
-    assert_eq!((p.stop, s.run(old).unwrap().status, x.status.as_str(), x.runner), (vec![(6161, Some(444))], "paused".to_string(), "running", Some(555)));
+    assert_eq!((p.stop.iter().map(|l| (l.pid, l.runner)).collect::<Vec<_>>(), s.run(old).unwrap().status, x.status.as_str(), x.runner), (vec![(6161, Some(444))], "paused".to_string(), "running", Some(555)));
 }
 
 #[test]

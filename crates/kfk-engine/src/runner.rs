@@ -27,8 +27,21 @@ pub fn run_task(s: &Store, vault: &dyn Vault, tid: i64) -> Result<()> {
                     dry = None;
                     break (run, slot);
                 }
-                Gate::Full => std::thread::sleep(Duration::from_millis(1000)),
+                Gate::Full => {
+                    // (A place may be held by the attempt of a dead runner that nobody has ended yet. If the
+                    // recovery fails, this runner goes on waiting: it does not give up its task over that.)
+                    let _ = recover(s);
+                    std::thread::sleep(Duration::from_millis(1000));
+                }
                 Gate::Held => std::thread::sleep(Duration::from_millis(1500)), // paused: wait here to be resumed
+                Gate::Busy => {
+                    // Another attempt is still at work in this worktree (the task was put back by hand while its
+                    // agent worked). If its runner is dead, that is found out here; if not, it is waited for, and
+                    // the task says what it waits for.
+                    let _ = recover(s);
+                    s.waiting(tid, me, "waiting: an earlier attempt of this task is still running (kfk task pause --stop ends it)")?;
+                    std::thread::sleep(Duration::from_millis(1500));
+                }
                 Gate::Lost => return Ok(()), // taken away, before the first attempt or while this runner waited
                 Gate::NoAccount => {
                     let reset = s.pool()?.iter().filter(|a| !a.off).filter_map(|a| kfk_usage::util(&a.wins, &model, now()).1).fold(None, |m: Option<f64>, r| Some(m.map_or(r, |m| m.min(r))));
@@ -50,9 +63,12 @@ pub fn run_task(s: &Store, vault: &dyn Vault, tid: i64) -> Result<()> {
                 bad.push(slot);
                 s.unattempt(tid, me)?;
             }
-            Ok(Outcome::Pass) => {
+            Ok(Outcome::Pass(note)) => {
                 let br = if std::path::Path::new(&format!("{}/wt/{}", s.kh, t.slug())).is_dir() { format!("branch kfk/{}, ", t.slug()) } else { String::new() };
-                return last("done", &format!("{br}check passed on attempt {attempt_no} ({model}/{effort}, slot {})", if slot == LOGIN { "login".into() } else { slot.to_string() }));
+                // the attempt passed and the task is done: one write, so that a runner that dies here leaves either both or neither
+                s.pass(rid, tid, me, &note, &format!("{br}check passed on attempt {attempt_no} ({model}/{effort}, slot {})", if slot == LOGIN { "login".into() } else { slot.to_string() }))?;
+                note_left(s, rid);
+                return Ok(());
             }
             Ok(Outcome::Fail) => {}
             Ok(Outcome::Stopped) => return Ok(()),

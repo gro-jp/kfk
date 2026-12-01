@@ -68,6 +68,15 @@ A5=$(agent_of T-5); R5=$(q "select runner from tasks where label='T-5'")
 kill -9 $R5
 ok "a dead runner's task goes back and its real agent is gone when kfk wait returns" '! $K wait T-5 > $P/wait.out 2>&1; for i in $(seq 30); do kill -0 $A5 2>/dev/null || break; sleep 0.2; done; grep -q "^T-5 TODO" $P/wait.out && ! kill -0 $A5 2>/dev/null && ! pgrep -g $A5 >/dev/null 2>&1 && [ "$(q "select status||attempts from tasks where label=\"T-5\"")" = todo0 ]'
 $K task cancel T-5 >/dev/null
+
+# a real agent brings something up and leaves it running, in a session of its own: it is there for the check, and
+# when the attempt is over kfk says so on the attempt and leaves it alone (it cannot tell what was forgotten from
+# what others use)
+add "leaves a server running" --parent M-1 --class mech --spec "Run exactly this one shell command with the Bash tool, then stop; do not run anything else and do not stop the process it starts: nohup python3 -c 'import os,time; os.setsid(); open(\"left.pid\",\"w\").write(str(os.getpid())); time.sleep(900)' >/dev/null 2>&1 & sleep 3; cat left.pid" --dod "left.pid names a process that is running" --check 'kill -0 "$(cat left.pid)"' >/dev/null
+$K run T-6 > $P/run6.out 2>&1
+LEFT=$(cat $KFK_HOME/wt/T6/left.pid 2>/dev/null)
+ok "what a real agent left running was there for its check, is said on the attempt, and is not stopped" 'wait_status T-6 done 20 && [ -n "$LEFT" ] && kill -0 "$LEFT" 2>/dev/null && q "select note from runs where task=(select id from tasks where label=\"T-6\") order by id desc limit 1" | grep -q "^check passed; left running: .*($LEFT)"'
+[ -n "$LEFT" ] && kill "$LEFT" 2>/dev/null
 echo "--- attempts"
 q "select 'run '||r.id||' '||t.label||' '||r.status||' '||r.model||'/'||r.effort||' '||cast(r.ended-r.started as int)||'s in='||r.in_tok||' cw='||r.cw_tok||' cr='||r.cr_tok||' out='||r.out_tok||' turns='||r.turns||' cost='||printf('%.4f', r.cost) from runs r join tasks t on t.id=r.task order by r.id"
 echo "--- exec summary"; cat $P/exec.out

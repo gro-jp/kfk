@@ -98,6 +98,10 @@ pub struct Task {
     pub paused: bool,
     pub attempts: i64,
     pub runner: Option<i64>,
+    /// when that runner's process started; none where that could not be told, or the claim is from before v0.0.8
+    pub runner_start: Option<i64>,
+    /// how often a runner of this task has died without a verdict since someone last decided on the task
+    pub deaths: i64,
     pub result: String,
     pub created: f64,
     pub updated: f64,
@@ -114,6 +118,11 @@ pub struct Run {
     pub pid: Option<i64>,
     /// the runner that began this attempt; none on attempts made by kfk up to v0.0.2
     pub runner: Option<i64>,
+    /// when the process `pid` and the runner's process started (see `Task::runner_start`)
+    pub pid_start: Option<i64>,
+    pub runner_start: Option<i64>,
+    /// what the attempt's agent and check carry in their environment (`KFK_ATTEMPT`), and with them all they start
+    pub mark: Option<String>,
     pub status: String,
     pub started: f64,
     pub ended: Option<f64>,
@@ -127,6 +136,20 @@ pub struct Run {
     pub cost: f64,
     pub turns: i64,
     pub note: String,
+}
+
+/// An attempt that was cut short, and the process it had at work: to be stopped.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Left {
+    /// the attempt
+    pub run: i64,
+    /// the process on record: its agent or its check, the leader of a process group (0: none got on record)
+    pub pid: i64,
+    /// when that process started, if that is on record: with it, the process can be told from another that got its id
+    pub start: Option<i64>,
+    /// the runner that recorded it, where that runner is not known to be dead; and when that runner started
+    pub runner: Option<i64>,
+    pub runner_start: Option<i64>,
 }
 
 /// (time, task, actor, kind, text) of an event
@@ -176,6 +199,9 @@ pub enum Gate {
     NoAccount,
     /// the task, or a ticket above it, is paused: no new attempt begins; its runner waits to be resumed
     Held,
+    /// another attempt of this task is still running (the task was put back by hand while its agent worked):
+    /// one attempt at a time in a worktree, so this runner waits for that one to end
+    Busy,
     /// the task is no longer this runner's (requeued, paused and stopped, dropped, given to another): it leaves
     Lost,
 }

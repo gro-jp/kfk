@@ -1,6 +1,6 @@
 //! pausing and resuming a ticket: what `kfk task pause` and `kfk task resume` do
 use crate::prelude::*;
-use kfk_store::{How, Run};
+use kfk_store::{How, Left, Run};
 
 /// what a pause did, in words
 pub struct Did {
@@ -26,51 +26,126 @@ pub fn at_work(s: &Store, id: i64) -> Result<Vec<String>> {
 /// how long a recovery waits for the agents and checks it asked to stop
 pub const ORPHAN_GRACE: u64 = 5;
 
-/// Recover what dead runners left behind (see `Store::reconcile`): their tasks go back to todo, their unfinished
-/// attempts are marked lost, and the agents and checks those attempts left running are asked to stop. Everything
-/// that looks for dead runners (the keeper, `kfk status`, `kfk wait`, `kfk run`, `kfk exec`) goes through here, so
+/// The variable an attempt's agent and check are given in their environment, with the attempt's mark as its value
+/// (`Run::mark`). A process hands its environment on to what it starts, so what the attempt started carries it,
+/// also in sessions of their own and as nobody's child. It is how kfk can say what an attempt left running.
+pub const MARK: &str = "KFK_ATTEMPT";
+
+/// Recover what dead runners left behind (see `Store::reconcile`): their tasks go back to todo, the agents and
+/// checks their attempts left running are stopped, and then those attempts are ended as lost. Everything that
+/// looks for dead runners (the keeper, `kfk status`, `kfk wait`, `kfk run`, `kfk exec`) goes through here, so
 /// nothing can requeue a task and leave its agent at work. Returns how many tasks went back to todo.
 pub fn recover(s: &Store) -> Result<i64> {
     recover_within(s, ORPHAN_GRACE)
 }
 
-/// The same, waiting up to `grace` seconds for what was asked to stop, so that whoever starts the task again does
-/// not find its old agent still writing in the worktree. What was asked is never forced: its runner is dead, so
-/// nobody vouches any more that the process id is still the agent's (see `stop_groups`). One that ignores the
-/// request runs on until it ends by itself.
+/// The same, waiting up to `grace` seconds for what was asked to stop before making it (see `stop_groups`). A
+/// runner is known dead by its process id and when it started, where that is on record.
+///
+/// An attempt is ended only after what it had at work was stopped: while it is on record as running, no other
+/// attempt of its task begins. One whose process is surely still there after all that (the very process that was
+/// recorded) stays as it is, and the next recovery takes it up again. One that was only asked, and is still
+/// there, is ended with that said in its note: it is known by a process group's id alone, and nothing more can be
+/// done about it from here.
 pub fn recover_within(s: &Store, grace: u64) -> Result<i64> {
-    let asked = std::cell::RefCell::new(vec![]);
-    let ask = |group: i64| {
-        unsafe { libc::killpg(group as i32, libc::SIGTERM) };
-        asked.borrow_mut().push((group, None));
-    };
-    let n = s.reconcile(&alive, &ask)?;
-    stop_groups(&asked.into_inner(), grace);
-    Ok(n)
+    let left = std::cell::RefCell::new(vec![]);
+    // (what was named is stopped also when the recovery itself failed part-way)
+    let recovered = s.reconcile(&kfk_util::alive_as, &|l| left.borrow_mut().push(l));
+    let left = left.into_inner();
+    let still = stop_groups(&left, grace);
+    for l in left.iter().filter(|l| !(l.start.is_some() && kfk_util::started(l.pid) == l.start)) {
+        let more = if still.contains(&l.pid) { format!("; process group {} was asked to stop and is still there", l.pid) } else { String::new() };
+        s.run_end(l.run, "lost", None, &format!("its runner died{more}"))?;
+    }
+    recovered
+}
+
+/// What to note on an attempt of what it left running, from what carries a mark on this machine (see
+/// `kfk_util::carrying` for what is not shown): each process that carries this attempt's mark, as `name (process
+/// id)`; nothing when there is none. This is for saying so. Nothing of it is stopped: kfk cannot tell what was
+/// forgotten from what others use, such as a server that a tool starts once and that every agent on the machine
+/// then talks to.
+pub fn left_note(carrying: Option<Vec<kfk_util::Carrier>>, mark: &str) -> Option<String> {
+    let name = |command: &str| command.split(' ').next().unwrap_or_default().rsplit('/').next().unwrap_or_default().to_string();
+    let Some(all) = carrying else { return Some("what it left running could not be looked for".to_string()) };
+    let left: Vec<String> = all.iter().filter(|c| c.value == mark).map(|c| format!("{} ({})", name(&c.command), c.pid)).collect();
+    (!left.is_empty()).then(|| format!("left running: {}", left.join(", ")))
 }
 
 /// Something of the process group is still there: a member that runs, or the leader itself, which stays on the
 /// books after it has exited until its runner has collected it. So a stop waits, within its grace, until the
 /// process id no longer answers, which is what a script's `kill -0` and kfk's own `alive` look at.
 fn group_alive(pid: i64) -> bool {
-    let group = unsafe { libc::killpg(pid as i32, 0) == 0 };
-    group || alive(pid)
+    let answers = unsafe { libc::killpg(pid as i32, 0) == 0 };
+    answers || alive(pid)
 }
 
-/// Stop process groups: ask all of them at once, give them `grace` seconds between them, then make the ones that
-/// are left. Only a group whose runner is still alive is made to: the runner recorded that process id moments
-/// ago, so it is the agent's. One whose runner is gone is only asked, as an orphan is anywhere else in kfk.
-pub fn stop_groups(pids: &[(i64, Option<i64>)], grace: u64) {
-    for (p, _) in pids {
-        unsafe { libc::killpg(*p as i32, libc::SIGTERM) };
+/// Stop what attempts that were cut short left running (their ticket was paused with stop, or their runner died),
+/// and say what still runs after that (process ids; empty when all is gone).
+///
+/// Asked to stop, all at once: the process group on record, which was the attempt's a moment ago; and, where the
+/// process on record is still that very process (same id, same start), everything it has started (an agent's
+/// tools run in sessions of their own), which is looked for while it can be asked after.
+///
+/// A process that is asked to stop may start something yet: a shell runs its handler, which clears up after it.
+/// What is started then is not asked to stop. It has what is left of the grace to do its work, and is made to stop
+/// with the rest when the grace is over.
+///
+/// Made to stop after `grace` seconds: what is surely the attempt's. That is the process on record with what it
+/// had started, where it was that very process; and its group, where it was, or where the runner that recorded it
+/// moments ago is alive. A group whose leader had ended and whose runner is gone is only asked: it is known by the
+/// group's id alone, which is given out again like any process id. It is among what is said to be still there.
+///
+/// A process id on record that is another process's by now, by its start or by its owner, names nothing of the
+/// attempt's: neither that process nor its group is asked, and it is looked at again before anything is made to.
+pub fn stop_groups(left: &[Left], grace: u64) -> Vec<i64> {
+    use kfk_util::Proc;
+    let me = std::process::id() as i64;
+    let other = |l: &Left| match kfk_util::process(l.pid) {
+        Proc::Live(at, _) => l.start.is_some() && Some(at) != l.start,
+        now => now == Proc::Others,
+    };
+    let groups: Vec<&Left> = left.iter().filter(|l| l.pid > 1 && l.pid <= i32::MAX as i64 && l.pid != me && !other(l)).collect();
+    let it = |l: &&&Left| l.start.is_some() && kfk_util::started(l.pid) == l.start;
+    let sure: Vec<i64> = groups.iter().filter(it).map(|l| l.pid).collect();
+    // what is surely the attempts', each with when it started
+    let own = std::cell::RefCell::new(std::collections::BTreeSet::new());
+    let look = || {
+        for l in groups.iter().filter(it) {
+            own.borrow_mut().insert((l.pid, l.start.unwrap_or_default()));
+            own.borrow_mut().extend(kfk_util::below(l.pid).into_iter().filter(|c| c.0 != me));
+        }
+    };
+    // of it, what still runs: process ids
+    let there = || {
+        look();
+        own.borrow().iter().filter(|c| kfk_util::started(c.0) == Some(c.1)).map(|c| c.0).collect::<Vec<i64>>()
+    };
+    let within = |secs: u64, gone: &dyn Fn() -> bool| {
+        let end = Instant::now() + Duration::from_secs(secs);
+        while !gone() && Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    };
+    // each is asked once: the groups on record as one each, and what is in other groups by itself
+    let in_them = |p: &i64| matches!(kfk_util::process(*p), Proc::Live(_, group) if groups.iter().any(|l| l.pid == group));
+    let apart: Vec<i64> = there().into_iter().filter(|p| !in_them(p)).collect();
+    groups.iter().for_each(|l| unsafe { libc::killpg(l.pid as i32, libc::SIGTERM); });
+    apart.iter().for_each(|p| unsafe { libc::kill(*p as i32, libc::SIGTERM); });
+    within(grace, &|| there().is_empty() && !groups.iter().any(|l| group_alive(l.pid)));
+    there().iter().for_each(|p| unsafe { libc::kill(*p as i32, libc::SIGKILL); });
+    let vouched = |l: &Left| sure.contains(&l.pid) || l.runner.map(|r| kfk_util::alive_as(r, l.runner_start)).unwrap_or(false);
+    let mut still = vec![];
+    for l in groups.iter().filter(|l| !other(l) && unsafe { libc::killpg(l.pid as i32, 0) == 0 }) {
+        if vouched(l) {
+            unsafe { libc::killpg(l.pid as i32, libc::SIGKILL) };
+        } else {
+            still.push(l.pid);
+        }
     }
-    let end = Instant::now() + Duration::from_secs(grace);
-    while pids.iter().any(|(p, _)| group_alive(*p)) && Instant::now() < end {
-        std::thread::sleep(Duration::from_millis(100));
-    }
-    for (p, _) in pids.iter().filter(|(p, runner)| group_alive(*p) && runner.map(alive).unwrap_or(false)) {
-        unsafe { libc::killpg(*p as i32, libc::SIGKILL) };
-    }
+    within(grace, &|| there().is_empty()); // a busy machine takes a moment to take a process apart
+    still.extend(there());
+    still
 }
 
 /// Pause a ticket and everything beneath it. `How::Stop` ends what agents are doing there now (their attempts are
@@ -78,16 +153,20 @@ pub fn stop_groups(pids: &[(i64, Option<i64>)], grace: u64) {
 /// work and otherwise changes nothing, so that the owner can be shown who is at work and choose.
 pub fn pause(s: &Store, id: i64, how: How) -> Result<Did> {
     let p = s.pause(id, how)?;
-    stop_groups(&p.stop, 5);
+    let still = stop_groups(&p.stop, 5).iter().map(|pid| pid.to_string()).collect::<Vec<_>>().join(", ");
     // an attempt that had begun was ended, whether or not its process was on record yet; a task that was only
     // claimed is left to its runner, which waits
     let (label, n, ended) = (s.task(id)?.label, p.at_work.len(), p.at_work.iter().filter(|x| x.1.is_some()).count());
-    let says = match (p.done, how) {
+    let mut says = match (p.done, how) {
         (false, _) => format!("{label} has {n} agent(s) at work"),
         _ if n == 0 => format!("{label} paused"),
         (_, How::Stop) => format!("{label} paused; {ended} agent(s) stopped, their attempts are not counted{}", if ended < n { format!("; {} about to start will wait", n - ended) } else { String::new() }),
         _ => format!("{label} paused; {n} agent(s) finish the attempt they are on, then nothing new starts"),
     };
+    if !still.is_empty() {
+        // only asked: known by a process group's id alone, with no runner alive to vouch for it
+        says.push_str(&format!("; still there after being asked to stop: process {still}"));
+    }
     Ok(Did { paused: p.done, at_work: p.at_work.iter().map(|(t, r)| line(t, r)).collect(), says })
 }
 

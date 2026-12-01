@@ -117,7 +117,9 @@ sqlite3 -readonly ~/.kfk/kfk.db \
 
 1. The task is taken (`todo` → `running`), exactly once even if two try, **in the name of its runner**. Whoever
    starts the task (`kfk run`, or the exec loop) starts the runner process first, held at a gate, then writes that
-   process's id into the claim itself, then opens the gate. So a running task has a runner from its first moment,
+   process's id, and when that process started, into the claim itself, then opens the gate. (An id alone is given
+   out again by the system; with the start it names one process for good. The same is recorded for each agent and
+   check.) So a running task has a runner from its first moment,
    and a runner that finds the task is not its own (someone else was quicker) leaves. From then on every write the
    runner makes (beginning an attempt, its waiting note, its verdict) is accepted only while the task is still
    running under its name; a verdict that comes late is dropped and put on record as a `late-verdict` event.
@@ -127,14 +129,54 @@ sqlite3 -readonly ~/.kfk/kfk.db \
    spec, done-when and check, and, after a failed attempt, the tail of that attempt's check output.
 4. `claude -p --model <m> --effort <e> --output-format stream-json --verbose <agent_flags>` runs in the worktree
    with a clean environment, the prompt on standard input, output to `stream.jsonl`, in its own process group.
-5. If it runs past the time limit, the group is stopped.
+5. If it runs past the time limit, it is stopped, with its process group and everything it has started (an
+   agent's tools run in sessions of their own). They are asked, given ten seconds, and then made to.
 6. The stream is parsed: tokens, cost, turns, usage windows, and whether it ended on a limit or an auth error. The
    windows are stored on the account.
 7. On a limit or auth error: the run is marked `limit`, the account is set aside, the attempt is not counted, and
    step 2 repeats with that account excluded.
-8. Otherwise the check runs in the worktree, output to `check.log`.
-9. Exit 0: the run is `pass` and the task `done`. Anything else: the run is `fail`, and the loop continues one rung
-   up until `max_attempts`.
+8. Otherwise the check runs in the worktree, output to `check.log`. It can use what the agent left running.
+9. Exit 0: the run is `pass` and the task `done`, in one write, so that a runner that dies at this point leaves
+   either both or neither. Anything else: the run is `fail`, and the loop continues one rung up until
+   `max_attempts`.
+10. If the attempt left something running, the attempt's note says so (`left running: postgres (4711)`). Nothing
+    of it is stopped. See [what an attempt leaves running](#what-an-attempt-leaves-running).
+
+### What an attempt leaves running
+
+An agent can start things that outlive it: a database for its tests, a watcher, a search that never ended. kfk
+handles them in two ways, depending on how the attempt ended.
+
+**An attempt that ended by itself: said, not stopped.** Every attempt has a random mark (`runs.mark`). Its agent
+and its check get it in their environment as `KFK_ATTEMPT`, and a process hands its environment on to whatever it
+starts, in whatever session and whoever its parent is by now. After the verdict kfk looks for processes that carry
+the mark (with the system's `ps`) and writes them on the attempt. It does not stop them: it cannot tell what was
+forgotten from what others use. A tool may start a server once that every agent on the machine then talks to (an
+`adb` server, a Gradle daemon); ending it with the attempt that happened to start it would break the others.
+What is said is not everything. macOS shows nobody the environment of the programs that come with it (`/bin/sh`,
+`/bin/bash`, `/bin/zsh` and every script they run, `sleep`, `tail`, `perl`), nor of a process that rewrote its
+title: such a leftover is not listed.
+
+**An attempt that was cut short: stopped.** When an attempt is ended from outside (it ran past its time limit,
+its ticket was paused with `--stop`, its runner died), its agent cannot clear up after itself. kfk stops the agent
+(or the check), its process group, and everything it has started, which is looked for while the agent can still
+be asked after. They are asked, given a few seconds, and then made to. A process that is asked to stop may start
+something yet (a shell runs its handler, which clears up): that is not asked to stop, has the rest of those
+seconds to do its work, and is made to stop with the others when they are over. This needs the process on
+record to be the very process that was recorded: kfk keeps when each runner, agent and check started next to its
+process id, since an id alone is given out again by the system. A process id that is another process's by now is
+left alone. What had put itself in the background before, as nobody's child, is not found this way and is left.
+
+**A dead runner's attempt is ended only after it was stopped.** Recovery takes two steps: the task goes back to
+the queue, and its attempt stays on record as `running` while what it had at work is stopped; only then is the
+attempt ended as `lost`. In between nothing else begins on the task, whichever runner of this version takes it
+(one from before v0.0.8 does not know the rule: let those finish, or restart what started them, after an
+upgrade). A recovery that dies between the steps leaves the attempt as it was, and the next one takes it up
+again: the keeper's round, a `kfk status`, or a runner that waits for a free place.
+
+One attempt at a time runs on a task. An attempt does not begin while another attempt of the same task is still
+running, which happens when a task is put back by hand (reopened, failed, blocked) while its agent works: the new
+runner waits, and the task says so. `kfk task pause <id> --stop` ends the attempt that is in the way.
 
 ## Messages between sessions
 

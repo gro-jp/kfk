@@ -77,7 +77,9 @@ ok "a task is running under its runner from the moment it is taken, and the runn
 for i in $(seq 120); do [ -n "$(sqlite3 "$KFK_HOME/kfk.db" "select pid from runs where status=\"running\" and pid is not null")" ] && break; sleep 0.5; done
 AGENT=$(sqlite3 "$KFK_HOME/kfk.db" "select pid from runs where status=\"running\"")
 kill -9 $RUNNER
-ok "a dead runner's task goes back to the queue and its agent is stopped" '! $K wait T-6 > "$T/wait.out" 2>&1; for i in $(seq 25); do kill -0 $AGENT 2>/dev/null || break; sleep 0.2; done; grep -q "^T-6 TODO" "$T/wait.out" && ! kill -0 $AGENT 2>/dev/null && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select status||attempts||coalesce(runner,\"-\") from tasks where label=\"T-6\"")" = todo0- ] && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select status from runs order by id desc limit 1")" = lost ] && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select data from events where kind=\"requeued\" order by id desc limit 1")" = "runner died" ]'
+# Whoever notices first recovers it: this `kfk wait`, or the keeper. The task goes back at once; its attempt is ended
+# when its agent has been stopped, which the keeper may still be doing when `kfk wait` has returned.
+ok "a dead runner's task goes back to the queue and its agent is stopped" '! $K wait T-6 > "$T/wait.out" 2>&1; for i in $(seq 100); do [ "$(sqlite3 -cmd ".timeout 5000" "$KFK_HOME/kfk.db" "select status from runs order by id desc limit 1" 2>/dev/null)" = lost ] && break; sleep 0.2; done; grep -q "^T-6 TODO" "$T/wait.out" && ! kill -0 $AGENT 2>/dev/null && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select status||attempts||coalesce(runner,\"-\") from tasks where label=\"T-6\"")" = todo0- ] && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select status from runs order by id desc limit 1")" = lost ] && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select data from events where kind=\"requeued\" order by id desc limit 1")" = "runner died" ]'
 # and `kfk run` in the foreground says so when its runner dies: on a task that has no lost attempt from before,
 # and whoever gets to recover it first, this command or the keeper
 $K task cancel T-6 >/dev/null
@@ -127,9 +129,14 @@ S=$(sqlite3 "$KFK_HOME/kfk.db" "select slot from seats where seat='o1'"); SID=$(
 sqlite3 "$KFK_HOME/kfk.db" "update accounts set windows='{\"seven_day\":{\"util\":99.0,\"reset\":1999999999,\"status\":null}}' where slot=$S; insert into accounts(slot,label) values(2,'c@x')"
 echo '{"0":"tok-a","1":"tok-b","2":"tok-c"}' > "$KFK_TOKEN_FILE"
 $K task add "keep o1 busy" --owner o1 >/dev/null # on its own with an owner: a milestone, M-3
-# The keeper gets to it within a round or two; on a busy machine that can take a while, so it is waited for. A
-# read that finds the database busy says nothing, which is not an answer: only another slot is.
-for i in $(seq 120); do NOW=$(sqlite3 -cmd ".timeout 5000" "$KFK_HOME/kfk.db" "select slot from seats where seat=\"o1\"" 2>/dev/null); [ -n "$NOW" ] && [ "$NOW" != "$S" ] && break; sleep 0.5; done
+# The keeper gets to it within a round or two; on a busy machine that can take a while, so it is waited for: until
+# o1 is on another slot and the keeper has said so (it moves the node first, which takes a moment, and writes the
+# event after). A read that finds the database busy says nothing, which is not an answer.
+for i in $(seq 360); do
+  NOW=$(sqlite3 -cmd ".timeout 5000" "$KFK_HOME/kfk.db" "select slot from seats where seat=\"o1\"" 2>/dev/null)
+  SAID=$(sqlite3 -cmd ".timeout 5000" "$KFK_HOME/kfk.db" "select count(*) from events where kind=\"rotate\"" 2>/dev/null)
+  [ -n "$NOW" ] && [ "$NOW" != "$S" ] && [ "${SAID:-0}" -gt 0 ] && break; sleep 0.5
+done
 ok "diwan rotated o1 to another account" '[ "$(sqlite3 "$KFK_HOME/kfk.db" "select slot from seats where seat=\"o1\"")" != "$S" ] && $K diwan | grep -q rotate'
 ok "rotation kept the session id" 'for i in $(seq 60); do tmux -L $KFK_TMUX_SOCKET capture-pane -p -J -t "=kfk:=o1" | tr -d "\n" | grep -q -- "--resume $SID" && break; sleep 0.5; done; tmux -L $KFK_TMUX_SOCKET capture-pane -p -J -t "=kfk:=o1" | tr -d "\n" | grep -q -- "--resume $SID"'
 

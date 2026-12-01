@@ -53,7 +53,7 @@ pub(crate) fn spend(r: &Row) -> rusqlite::Result<Spend> {
 }
 
 /// the columns of a ticket, in the order `task_by` reads them
-pub(crate) const TASK: [&str; 28] = ["id", "kind", "num", "label", "old", "parent", "owner", "title", "spec", "dod", "chk", "tests", "eval", "repo", "base", "class", "model", "effort", "timeout_s", "max_attempts", "deps", "status", "paused", "attempts", "runner", "result", "created", "updated"];
+pub(crate) const TASK: [&str; 30] = ["id", "kind", "num", "label", "old", "parent", "owner", "title", "spec", "dod", "chk", "tests", "eval", "repo", "base", "class", "model", "effort", "timeout_s", "max_attempts", "deps", "status", "paused", "attempts", "runner", "result", "created", "updated", "runner_born", "deaths"];
 
 fn task_by<I: rusqlite::RowIndex>(r: &Row, at: impl Fn(usize) -> I) -> rusqlite::Result<Task> {
     Ok(Task {
@@ -85,7 +85,16 @@ fn task_by<I: rusqlite::RowIndex>(r: &Row, at: impl Fn(usize) -> I) -> rusqlite:
         result: r.get(at(25))?,
         created: r.get::<_, Option<f64>>(at(26))?.unwrap_or(0.0),
         updated: r.get::<_, Option<f64>>(at(27))?.unwrap_or(0.0),
+        runner_start: born(r.get(at(28))?, r.get(at(24))?),
+        deaths: r.get::<_, Option<i64>>(at(29))?.unwrap_or(0),
     })
+}
+
+/// When the runner's process started, from what was recorded with the claim ("<process id>:<start>"): only if it was
+/// recorded for the runner the task has now.
+fn born(recorded: Option<String>, runner: Option<i64>) -> Option<i64> {
+    let (pid, at) = recorded.as_deref()?.split_once(':')?;
+    (runner.is_some() && pid.parse().ok() == runner).then(|| at.parse().ok()).flatten()
 }
 
 /// a ticket from any row that has its columns, in whatever order (`select *`): each is found by its name
@@ -93,7 +102,7 @@ pub(crate) fn task(r: &Row) -> rusqlite::Result<Task> {
     task_by(r, |i| TASK[i])
 }
 
-/// A ticket from a row that selects exactly `TASK`, in that order. Finding 28 columns by name costs more than
+/// A ticket from a row that selects exactly `TASK`, in that order. Finding 30 columns by name costs more than
 /// reading them, which shows when every ticket is read at once.
 pub(crate) fn task_in_order(r: &Row) -> rusqlite::Result<Task> {
     task_by(r, |i| i)
@@ -109,6 +118,9 @@ pub(crate) fn run(r: &Row) -> rusqlite::Result<Run> {
         effort: r.get("effort")?,
         pid: r.get("pid")?,
         runner: r.get("runner")?,
+        pid_start: r.get("pid_start")?,
+        runner_start: r.get("runner_start")?,
+        mark: r.get("mark")?,
         status: r.get("status")?,
         started: r.get::<_, Option<f64>>("started")?.unwrap_or(0.0),
         ended: r.get("ended")?,

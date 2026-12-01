@@ -9,7 +9,12 @@ fn gate_caps_agents_and_needs_headroom() {
     assert!(s.claim(a, me()).unwrap());
     let Gate::Started { run, slot } = s.begin_run(a, me(), 1, "opus", "high", &[]).unwrap() else { panic!() };
     assert_eq!(slot, LOGIN);
-    assert_eq!(s.begin_run(a, me(), 2, "opus", "high", &[]).unwrap(), Gate::Full);
+    // one attempt at a time on a task; and with one agent allowed, no other task gets one either
+    assert_eq!(s.begin_run(a, me(), 2, "opus", "high", &[]).unwrap(), Gate::Busy);
+    let other = s.add_task(&t("y", None)).unwrap();
+    assert!(s.claim(other, 77).unwrap());
+    assert_eq!(s.begin_run(other, 77, 1, "opus", "high", &[]).unwrap(), Gate::Full);
+    s.set_status(other, "cancelled", None).unwrap();
     s.run_place(run, "/d", "/w").unwrap();
     s.run_pid(run, 55).unwrap();
     s.run_usage(run, &kfk_stream::Parsed { input: 10, cw: 100, cr: 1000, out: 50, cost: 0.5, turns: 4, ..Default::default() }).unwrap();

@@ -67,14 +67,32 @@ cd ~/.kfk/wt/T7 && bash -c "$(kfk task show 7 --json | jq -r .chk)"; echo "exit 
 ```
 
 **A task stays `running` but nothing is happening**
-Its runner died (a reboot, a kill). diwan requeues it within one round, and asks the agent the runner left to
-stop; without diwan, `kfk status` and `kfk wait` do the same. An exec loop that is still running starts the task
+Its runner died (a reboot, a kill). diwan requeues it within one round and stops the agent the runner left;
+without diwan, `kfk status` and `kfk wait` do the same. An exec loop that is still running starts the task
 again by itself.
 
 **`kfk run` says "the runner of T-7 died without a verdict"**
 The process that runs the task ended before it had said how the task went (it was killed, or it crashed). The
 task is back in the queue and the attempt is not counted. The reason, if there is one, is in the log the message
 names. Run it again.
+
+**An attempt's note says "left running: ..."**
+The agent started something and did not end it, and it was still there after the verdict: `postgres (4711)` is the
+program and its process id. kfk says so and leaves it alone, since it may be something other agents use. Look at
+it (`ps -p 4711 -o pid,etime,command`) and end it if it was forgotten. Not everything is listed: macOS does not
+show the environment of its own programs, so a shell script left behind is not found (`ps -axo pid,ppid,etime,command
+| awk '$2 == 1'` lists what is nobody's child).
+
+**An attempt is `lost` with "process group 4711 was asked to stop and is still there"**
+Its runner died, and what it left could only be asked to stop: its leader had ended, so it is known by its process
+group alone, and kfk does not end a process on that. Look at it (`ps -g 4711 -o pid,etime,command`) and end it
+(`kill -9 -- -4711`) if it is the agent's. `kfk task pause --stop` says the same in its answer when it meets one.
+
+**A task says "waiting: an earlier attempt of this task is still running"**
+The task was put back by hand (reopened, failed, blocked) while its agent was at work, and then run again; or
+its runner died and what it left is being stopped at this moment. One attempt at a time runs on a task, so the
+new runner waits for the earlier attempt to end. To end it now: `kfk task pause <id> --stop`, then
+`kfk task resume <id>`.
 
 **A task is `blocked` with "its runner died 3 times without a verdict"**
 The process that runs the task could not stay alive (not the agent: the runner). `kfk exec` gave up starting it

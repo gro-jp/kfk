@@ -19,13 +19,25 @@ kfk diwan once      # run one round now, in the foreground, and print what it di
 
 ## What a round does
 
-1. **Recover what dead runners left.** A task marked `running` whose runner process is gone goes back to `todo`;
-   the attempt it was on is marked `lost` and not counted; the agent or check that attempt left running is asked
-   to stop. An attempt whose runner is gone is ended the same way wherever its task stands by now (dropped, closed
-   by hand), so it stops counting against `max_agents`. `kfk status`, `kfk wait`, `kfk run` and `kfk exec` do the
-   same whenever they come across a dead runner, so nothing waits for diwan's next round, and whoever notices
-   also asks the agent to stop, and waits up to five seconds for it to go. It is not forced: with its runner
-   dead, nobody vouches any more that the process id on record is still the agent's.
+1. **Recover what dead runners left.** A task marked `running` whose runner process is gone goes back to `todo`
+   and the attempt it was on is not counted; the agent or check that attempt left running is stopped; then the
+   attempt is marked `lost`. In that order: until its agent is gone the attempt stays `running`, and nothing else
+   begins on the task. An attempt whose runner is gone is ended the same way wherever its task stands by now
+   (dropped, closed by hand), so it stops counting against `max_agents`. `kfk status`, `kfk wait`, `kfk run` and
+   `kfk exec` do the same whenever they come across a dead runner, and so does a runner that waits for a free
+   place, so nothing waits for diwan's next round (and each of them can take up to ten seconds over it, when an
+   agent has to be made to stop).
+
+   A runner is known by its process id **and when it started**: an id alone is given out again by the system,
+   and the pair is not. So a runner whose id has gone to another process counts as dead (and so does one whose
+   id is another user's process by now). The agent or check it left is stopped with its process group and with
+   everything it has started: asked, given five seconds, and then made to, where it is the very process that
+   was recorded (see [what an attempt leaves running](architecture.md#what-an-attempt-leaves-running)).
+
+   Each runner that dies is a death counted against its task, whoever notices it. Three of them with no verdict
+   in between, however far apart (a reboot counts, and so does a kill from outside), and `kfk exec` stops starting
+   the task and sets it `blocked`; `kfk task reopen` starts the count again. A keeper from before v0.0.8 neither
+   counts nor knows the start times: after an upgrade, restart it (`kfk diwan stop; kfk diwan start`).
 
 2. For each node that should be up:
 

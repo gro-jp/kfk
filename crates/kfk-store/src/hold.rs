@@ -1,5 +1,5 @@
 //! holding work: a paused ticket holds itself and everything beneath it until it is resumed
-use crate::{model::{Run, Task}, Store};
+use crate::{model::{Left, Run, Task}, Store};
 use anyhow::Result;
 use kfk_util::now;
 use rusqlite::params;
@@ -21,9 +21,9 @@ pub struct Paused {
     pub done: bool,
     /// the tasks an agent was on, each with its running attempt if one had begun
     pub at_work: Vec<(Task, Option<Run>)>,
-    /// For each attempt that was ended: the process to stop (its agent, or its check) and the runner that
-    /// recorded it. The caller stops them; a process whose runner is gone is one nobody vouches for any more.
-    pub stop: Vec<(i64, Option<i64>)>,
+    /// For each attempt that was ended: the attempt, the process to stop (its agent, or its check), when it
+    /// started and the runner that recorded it. The caller stops them.
+    pub stop: Vec<Left>,
 }
 
 impl Store {
@@ -63,12 +63,12 @@ impl Store {
             let mut stop = vec![];
             for (t, r) in at_work.iter().filter(|_| how == How::Stop).filter_map(|(t, r)| r.as_ref().map(|r| (t, r))) {
                 // the runner that began the attempt (on attempts made by kfk up to v0.0.2: the task's runner)
-                let runner = r.runner.or(t.runner);
-                stop.extend(r.pid.map(|p| (p, runner)));
+                let (runner, runner_start) = r.runner.map(|p| (Some(p), r.runner_start)).unwrap_or((t.runner, t.runner_start));
+                stop.push(Left { run: r.id, pid: r.pid.unwrap_or(0), start: r.pid_start, runner, runner_start });
                 self.run_end(r.id, "paused", None, "stopped: its ticket was paused")?;
                 // only a task that is still that runner's: one dropped or blocked meanwhile stays as it was set, and
                 // one that another runner has taken since is that runner's, with no attempt of its own to stop
-                let back = self.c.execute("update tasks set status='todo', runner=null, attempts=max(0,attempts-1), updated=?1 where id=?2 and status='running' and runner is ?3", params![now(), t.id, runner])?;
+                let back = self.c.execute("update tasks set status='todo', runner=null, runner_born=null, attempts=max(0,attempts-1), updated=?1 where id=?2 and status='running' and runner is ?3", params![now(), t.id, runner])?;
                 if back == 1 {
                     self.event(Some(t.id), "requeued", "paused");
                 }

@@ -5,7 +5,8 @@ fn detached(kh: &str, args: &[String], log: &str, stdin: Stdio) -> Result<Child>
     fs::create_dir_all(format!("{kh}/log"))?;
     let f = fs::OpenOptions::new().create(true).append(true).open(format!("{kh}/log/{log}.log"))?;
     let mut c = Command::new(std::env::current_exe()?);
-    c.args(args).stdin(stdin).stdout(f.try_clone()?).stderr(f);
+    // (what kfk itself starts in the background is not an attempt's, whoever asked for it)
+    c.args(args).env_remove("KFK_ATTEMPT").stdin(stdin).stdout(f.try_clone()?).stderr(f);
     unsafe {
         c.pre_exec(|| {
             libc::setsid();

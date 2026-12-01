@@ -3,7 +3,7 @@ use crate::ctx::Ctx;
 use anyhow::{bail, Result};
 use kfk_engine::{gone, launch, recover};
 use kfk_store::Task;
-use kfk_util::{alive, ktok, table};
+use kfk_util::{alive_as, ktok, table};
 
 fn outcome(c: &Ctx, id: i64) -> Result<i32> {
     let t = c.s.task(id)?;
@@ -63,7 +63,7 @@ pub fn wait(c: &Ctx, id: &str) -> Result<i32> {
         if t.status != "running" {
             return outcome(c, id);
         }
-        if !t.runner.map(alive).unwrap_or(false) {
+        if !t.runner.map(|p| alive_as(p, t.runner_start)).unwrap_or(false) {
             recover(&c.s)?;
         }
         std::thread::sleep(std::time::Duration::from_secs(1));
