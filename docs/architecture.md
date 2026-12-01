@@ -129,9 +129,13 @@ sqlite3 -readonly ~/.kfk/kfk.db \
    running under its name; a verdict that comes late is dropped and put on record as a `late-verdict` event.
 2. It asks the store for a slot: if fewer than `max_agents` runs are live and an account has headroom, a `runs`
    row is inserted and the slot returned, in one transaction. The row says which account, model and effort.
-3. A worktree is created or reused, by the runner. This comes before the attempt has a process: a stop reaches
-   the attempt's process and all it has started, and a `git worktree add` that is stopped half-way leaves half a
-   worktree, which the next attempt would take for a whole one.
+3. The runner decides where the attempt works, from the task as it is now, and puts that on record with the
+   attempt: the task's worktree, which it creates if it is not there, or a plain directory. This comes before the
+   attempt has a process, and the attempt's process makes no worktree itself: a stop reaches that process and all
+   it has started, and a `git worktree add` that is stopped half-way leaves half a worktree. A stop does not reach
+   the runner, so git is left to finish. (What is not guarded yet: an attempt that begins while git is still at
+   work on the worktree, after a pause with `--stop` and a resume, or after the runner was killed, takes the
+   directory as it finds it.)
 4. The runner starts the attempt as **a process of its own**, `kfk _attempt <run>`, and waits for it. That process
    puts itself on record as the attempt's (its process id, and when it started); only the first to do so for a
    run is the attempt, so a second one would leave at once. It leads a process group, and the agent and the check

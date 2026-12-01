@@ -88,7 +88,7 @@ fn orphaned(s: &Store, title: &str) -> (i64, i64, Child, i64, i64) {
 /// attempt says what it left, and stops nothing: kfk cannot tell what was forgotten from what others use.
 #[test]
 fn what_an_attempt_left_running_is_said_and_not_stopped() {
-    let _g = ENV.lock().unwrap();
+    let _g = env_lock();
     let s = Store::temp();
     std::env::set_var("KFK_CLAUDE", fake(&s.kh, &format!("{}\necho '{{\"type\":\"result\",\"is_error\":false,\"result\":\"done\",\"usage\":{{}}}}'", detached("left.pid"))));
     // the first task's check passes only while what the agent started is there; the second one's check fails
@@ -148,7 +148,7 @@ fn a_dead_runners_agent_is_stopped_with_everything_below_it() {
 /// old agent and what is below it are stopped before the new agent starts.
 #[test]
 fn a_task_run_again_while_an_attempt_is_at_work_waits_for_that_attempt_to_be_over() {
-    let _g = ENV.lock().unwrap();
+    let _g = env_lock();
     let s = Store::temp();
     let (t, old, mut agent, tool, far) = orphaned(&s, "reopened while its agent works");
     let _started = Started::of(&[agent.id() as i64, tool, far]);
@@ -169,7 +169,7 @@ fn a_task_run_again_while_an_attempt_is_at_work_waits_for_that_attempt_to_be_ove
 /// While a runner waits for another attempt of its task to be over, the task says what it waits for.
 #[test]
 fn a_runner_that_waits_for_another_attempt_says_so() {
-    let _g = ENV.lock().unwrap();
+    let _g = env_lock();
     let s = Store::temp();
     let t = task(&s, "another attempt is at work", "x", "true", "");
     // an attempt at work under a runner that lives (this process), and the task put back by hand meanwhile
@@ -252,12 +252,13 @@ fn a_process_id_that_went_to_another_process_is_left_alone() {
 /// same attempt leaves, having started nothing.
 #[test]
 fn one_process_is_the_attempt() {
-    let _g = ENV.lock().unwrap();
+    let _g = env_lock();
     let s = Store::temp();
     std::env::set_var("KFK_CLAUDE", fake(&s.kh, "echo $$ >> agents.txt; sleep 300"));
     let t = task(&s, "started twice", "x", "true", "");
     assert!(s.claim(t.id, me()).unwrap());
     let Gate::Started { run, .. } = s.begin_run(t.id, me(), 1, "sonnet", "medium", &[]).unwrap() else { panic!() };
+    place(&s, run).unwrap();
     let mut first = start_attempt(&s, run).unwrap();
     let agents = || fs::read_to_string(format!("{}/agents.txt", s.run(run).unwrap().wd)).unwrap_or_default().lines().filter_map(|l| l.trim().parse::<i64>().ok()).collect::<Vec<_>>();
     let end = Instant::now() + Duration::from_secs(120);
@@ -286,11 +287,12 @@ fn one_process_is_the_attempt() {
 /// the task aside.
 #[test]
 fn an_attempt_that_ends_without_a_verdict_is_cleared_up_by_its_runner() {
-    let _g = ENV.lock().unwrap();
+    let _g = env_lock();
     let s = Store::temp();
     let ok = "echo '{\"type\":\"result\",\"is_error\":false,\"result\":\"done\",\"usage\":{}}'";
-    for (what, agent, check) in [("agent", "echo $$ > agent.pid; sleep 300", "true"), ("check", ok, "echo $$ > check.pid; sleep 300")] {
-        std::env::set_var("KFK_CLAUDE", fake(&s.kh, agent));
+    let spent = r#"echo '{"type":"assistant","message":{"id":"m1","usage":{"input_tokens":1000,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":500}}}'"#;
+    for (what, agent, check) in [("agent", format!("{spent}; echo $$ > agent.pid; sleep 300"), "true"), ("check", ok.to_string(), "echo $$ > check.pid; sleep 300")] {
+        std::env::set_var("KFK_CLAUDE", fake(&s.kh, &agent));
         let t = task(&s, &format!("its attempt is killed while its {what} is at work"), "x", check, "");
         assert!(s.claim(t.id, me()).unwrap());
         let home = s.kh.clone();
@@ -308,6 +310,8 @@ fn an_attempt_that_ends_without_a_verdict_is_cleared_up_by_its_runner() {
         let why = format!("its process ended without a verdict; what it said is in {}/runs/{}/kfk.log", s.kh, r.id);
         assert_eq!((x.status.as_str(), x.result.as_str(), r.status.as_str(), r.note.as_str()), ("blocked", format!("kfk could not run it: {why}").as_str(), "error", why.as_str()));
         assert!(gone_within(at_work, 2), "the {what} it left is gone");
+        // (by the runner, where the attempt's process was killed before its agent had gone)
+        assert_eq!((r.in_tok, r.out_tok, std::path::Path::new(&format!("{}/result.md", r.dir)).exists()), if what == "agent" { (1000, 500, true) } else { (0, 0, true) }, "what the agent had spent is on record");
     }
     std::env::remove_var("KFK_CLAUDE");
 }
@@ -322,6 +326,7 @@ fn at_work_under(s: &Store, runner: i64, title: &str, check: &str, pid_file: &st
     let t = task(s, title, "x", check, "");
     assert!(s.claim(t.id, runner).unwrap());
     let Gate::Started { run, .. } = s.begin_run(t.id, runner, 1, "sonnet", "medium", &[]).unwrap() else { panic!() };
+    place(s, run).unwrap();
     let attempt = start_attempt(s, run).unwrap();
     let said = || fs::read_to_string(format!("{}/{pid_file}", s.run(run).unwrap().wd)).ok().and_then(|p| p.trim().parse::<i64>().ok());
     let end = Instant::now() + Duration::from_secs(120);
@@ -336,7 +341,7 @@ fn at_work_under(s: &Store, runner: i64, title: &str, check: &str, pid_file: &st
 /// agent that needs a moment to go gets it.
 #[test]
 fn an_attempt_asked_to_stop_waits_for_its_agent_or_check_and_gives_no_verdict() {
-    let _g = ENV.lock().unwrap();
+    let _g = env_lock();
     let s = Store::temp();
     // each takes two seconds to go when it is asked, and says that it went by itself
     let slow = |name: &str| format!("trap 'sleep 2; echo by-itself > {name}.gone; exit 0' TERM; echo $$ > {name}.pid; while :; do sleep 0.1; done");
@@ -362,8 +367,8 @@ fn an_attempt_asked_to_stop_waits_for_its_agent_or_check_and_gives_no_verdict() 
 /// An attempt's process that is asked to stop by itself (someone's `kill`), so that its agent was not asked, and
 /// whose agent stays: after ten seconds it asks the agent, which gets its time to go, and leaves without a verdict.
 #[test]
-fn an_attempt_asked_to_stop_makes_an_agent_that_stays_stop_after_ten_seconds() {
-    let _g = ENV.lock().unwrap();
+fn an_attempt_asked_to_stop_alone_asks_an_agent_that_stays_after_ten_seconds() {
+    let _g = env_lock();
     let s = Store::temp();
     std::env::set_var("KFK_CLAUDE", fake(&s.kh, "trap 'sleep 1; echo by-itself > agent.gone; exit 0' TERM; echo $$ > agent.pid; while :; do sleep 0.1; done"));
     s.set_cfg("timeout_s", "90").unwrap(); // (it is not the agent's time limit that ends it)
@@ -381,7 +386,7 @@ fn an_attempt_asked_to_stop_makes_an_agent_that_stays_stop_after_ten_seconds() {
 /// An attempt that was ended from outside in the moment after its process had put itself on record starts nothing.
 #[test]
 fn an_attempt_that_was_ended_as_it_began_starts_nothing() {
-    let _g = ENV.lock().unwrap();
+    let _g = env_lock();
     let s = Store::temp();
     std::env::set_var("KFK_CLAUDE", fake(&s.kh, "echo started > started.txt"));
     let t = task(&s, "paused as it began", "x", "true", "");
@@ -389,6 +394,7 @@ fn an_attempt_that_was_ended_as_it_began_starts_nothing() {
     let Gate::Started { run, .. } = s.begin_run(t.id, me(), 1, "sonnet", "medium", &[]).unwrap() else { panic!() };
     assert!(s.admit(run, me()).unwrap());
     s.run_end(run, "paused", None, "stopped: its ticket was paused").unwrap();
+    place(&s, run).unwrap();
     attempt(&s, &vault(&s), run).unwrap();
     let r = s.run(run).unwrap();
     assert!(r.status == "paused" && !std::path::Path::new(&format!("{}/started.txt", r.wd)).exists());
@@ -400,7 +406,7 @@ fn an_attempt_that_was_ended_as_it_began_starts_nothing() {
 /// came into it after the check started, and is found by that.
 #[test]
 fn a_check_past_its_time_limit_is_stopped_with_what_it_left_in_the_background() {
-    let _g = ENV.lock().unwrap();
+    let _g = env_lock();
     let s = Store::temp();
     std::env::set_var("KFK_CLAUDE", fake(&s.kh, "echo '{\"type\":\"result\",\"is_error\":false,\"result\":\"done\",\"usage\":{}}'"));
     s.set_cfg("check_timeout_s", "4").unwrap(); // (long enough for its first line on a busy machine)
@@ -418,7 +424,7 @@ fn a_check_past_its_time_limit_is_stopped_with_what_it_left_in_the_background() 
 /// the reason, and the task is set aside with it.
 #[test]
 fn an_attempt_that_cannot_be_started_sets_its_task_aside() {
-    let _g = ENV.lock().unwrap();
+    let _g = env_lock();
     let s = Store::temp();
     std::env::set_var("KFK_CLAUDE", fake(&s.kh, "echo started > started.txt"));
     std::env::set_var("KFK_ATTEMPT_CMD", "/nonexistent/kfk\x1f_attempt");
@@ -439,7 +445,7 @@ fn an_attempt_that_cannot_be_started_sets_its_task_aside() {
 /// and then made to stop, with the group they are in; and the attempt is ended as lost.
 #[test]
 fn what_a_killed_attempt_had_at_work_is_known_by_what_it_put_on_record() {
-    let _g = ENV.lock().unwrap();
+    let _g = env_lock();
     let s = Store::temp();
     let ok = "echo '{\"type\":\"result\",\"is_error\":false,\"result\":\"done\",\"usage\":{}}'";
     for what in ["agent", "check"] {
@@ -471,7 +477,7 @@ fn what_a_killed_attempt_had_at_work_is_known_by_what_it_put_on_record() {
 /// start, and stops what it has just started.
 #[test]
 fn what_starts_in_the_moment_an_attempt_is_ended_is_stopped_at_once() {
-    let _g = ENV.lock().unwrap();
+    let _g = env_lock();
     let ok = "echo '{\"type\":\"result\",\"is_error\":false,\"result\":\"done\",\"usage\":{}}'";
     for (what, agent, check, first) in [("agent", "sleep 300", "echo checked > checked.txt", "old.work is null"), ("check", ok, "sleep 300", "old.work is not null")] {
         let s = Store::temp();
@@ -484,6 +490,7 @@ fn what_starts_in_the_moment_an_attempt_is_ended_is_stopped_at_once() {
         let t = task(&s, &format!("ended as its {what} starts"), "x", check, "");
         assert!(s.claim(t.id, me()).unwrap());
         let Gate::Started { run, .. } = s.begin_run(t.id, me(), 1, "sonnet", "medium", &[]).unwrap() else { panic!() };
+        place(&s, run).unwrap();
         let (began, mut attempt) = (Instant::now(), start_attempt(&s, run).unwrap());
         let _started = Started::of(&[attempt.id() as i64]);
         assert!(attempt.wait().unwrap().success());
@@ -500,7 +507,7 @@ fn what_starts_in_the_moment_an_attempt_is_ended_is_stopped_at_once() {
 /// no word of its own on that attempt: it leaves, and sets nothing aside.
 #[test]
 fn a_runner_whose_attempt_was_ended_as_lost_has_no_word_on_it() {
-    let _g = ENV.lock().unwrap();
+    let _g = env_lock();
     let s = Store::temp();
     std::env::set_var("KFK_CLAUDE", fake(&s.kh, "echo $$ > agent.pid; sleep 300"));
     let t = task(&s, "its runner is taken for dead", "x", "true", "");
@@ -527,7 +534,7 @@ fn a_runner_whose_attempt_was_ended_as_lost_has_no_word_on_it() {
 /// task aside, and says where that log is.
 #[test]
 fn an_attempt_that_cannot_put_itself_on_record_says_so_in_its_log() {
-    let _g = ENV.lock().unwrap();
+    let _g = env_lock();
     let s = Store::temp();
     std::env::set_var("KFK_CLAUDE", fake(&s.kh, "echo started > started.txt"));
     s.c.execute_batch("create trigger refused before update of pid on runs begin select raise(abort, 'the store refuses'); end;").unwrap();
@@ -570,16 +577,32 @@ fn a_stop_from_below_what_it_stops_does_not_stop_itself() {
     let said = format!("{}/stopper.txt", s.kh);
     let me = std::env::current_exe().unwrap();
     // (a shell that leads a group, as an attempt's process does, and waits for the stopper it started)
-    let mut above = Command::new("bash").args(["-c", &format!("'{}' --exact common::stopper_below --nocapture kfk-stop-from-below '{said}'; sleep 300", me.display())]).process_group(0).spawn().unwrap();
+    let mut above = Command::new("bash").args(["-c", &format!("'{}' --exact common::stopper_below --nocapture kfk-stop-from-below || exit 9; sleep 300", me.display())]).env("KFK_STOP_FROM_BELOW", &said).stdout(Stdio::null()).process_group(0).spawn().unwrap();
     let _started = Started::of(&[above.id() as i64]);
     let end = Instant::now() + Duration::from_secs(120);
     while !std::path::Path::new(&said).exists() && Instant::now() < end && above.try_wait().unwrap().is_none() {
         std::thread::sleep(Duration::from_millis(50));
     }
     assert!(!above.wait().unwrap().success(), "what it stopped is gone");
-    let end = Instant::now() + Duration::from_secs(30);
+    let end = Instant::now() + Duration::from_secs(120);
     while !std::path::Path::new(&said).exists() && Instant::now() < end {
         std::thread::sleep(Duration::from_millis(50));
     }
-    assert_eq!(fs::read_to_string(&said).unwrap_or_default(), "survived []", "and the stopper was there to say so");
+    assert_eq!(fs::read_to_string(&said).unwrap_or_default(), "survived []", "and the stopper was there to say so (it was: {})", fs::read_to_string(format!("{said}.began")).unwrap_or_default());
+}
+
+/// The attempt's process works where it was placed by whoever started it, and makes no place of its own: one that
+/// was started without a place says so, and starts nothing.
+#[test]
+fn an_attempt_that_was_given_no_place_to_work_in_makes_none() {
+    let _g = env_lock();
+    let s = Store::temp();
+    std::env::set_var("KFK_CLAUDE", fake(&s.kh, "echo started > started.txt"));
+    let t = task(&s, "started without a place", "x", "true", &repo(&s));
+    assert!(s.claim(t.id, me()).unwrap());
+    let Gate::Started { run, .. } = s.begin_run(t.id, me(), 1, "sonnet", "medium", &[]).unwrap() else { panic!() };
+    assert!(!start_attempt(&s, run).unwrap().wait().unwrap().success());
+    let r = s.run(run).unwrap();
+    assert_eq!((r.status.as_str(), r.note.as_str(), std::path::Path::new(&format!("{}/wt", s.kh)).exists()), ("error", "it was started without a place to work in", false));
+    std::env::remove_var("KFK_CLAUDE");
 }

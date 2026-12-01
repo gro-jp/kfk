@@ -132,7 +132,8 @@ pub fn stop_groups(left: &[Left], grace: u64) -> Vec<i64> {
         }
     };
     // Of it, what still runs: process ids. Never this process itself, which may be below what it is stopping (an
-    // agent's own `kfk task pause --stop`).
+    // agent's own `kfk task pause --stop`, in a session of its own as an agent's tools are. One that is in the
+    // group on record, as a check's own would be, is asked to stop with that group like the rest of it).
     let there = || {
         look();
         own.borrow().iter().filter(|c| c.0 != me && kfk_util::started(c.0) == Some(c.1)).map(|c| c.0).collect::<Vec<i64>>()

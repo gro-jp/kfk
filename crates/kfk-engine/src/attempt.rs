@@ -63,12 +63,14 @@ pub fn guard(s: &Store, vault: &dyn Vault, rid: i64) -> i32 {
 pub fn attempt(s: &Store, vault: &dyn Vault, rid: i64) -> Result<()> {
     let run = s.run(rid)?;
     let (t, slot, mark) = (s.task(run.task)?, run.slot, run.mark.clone().unwrap_or_default());
-    let rdir = format!("{}/runs/{}", s.kh, rid);
+    // Where it works was decided by whoever started it, and is on record (`place`). This process makes no
+    // worktree: it is what a stop reaches.
+    let (rdir, wd) = (format!("{}/runs/{}", s.kh, rid), run.wd.clone());
+    if wd.is_empty() {
+        return Err(anyhow!("it was started without a place to work in"));
+    }
     fs::create_dir_all(&rdir)?;
-    // (the runner has made the worktree, before this process was there to be stopped: see `run_task`)
-    let wd = workdir(s, &t)?;
     fs::write(format!("{rdir}/prompt.md"), prompt(s, &t, rid, &wd))?;
-    s.run_place(rid, &rdir, &wd)?;
     let timeout = t.timeout_s.unwrap_or_else(|| s.cfgi("timeout_s")).max(1) as u64;
     let tok = vault.get(slot);
     let env = clean_env(tok.as_deref(), &[("KFK_TASK", t.env_id().to_string()), ("KFK_SLOT", slot.to_string()), (MARK, mark.clone()), ("CLAUDE_CODE_AUTO_COMPACT_WINDOW", s.cfg("agent_compact"))]);
@@ -135,6 +137,20 @@ pub fn attempt(s: &Store, vault: &dyn Vault, rid: i64) -> Result<()> {
     Ok(())
 }
 
+/// Where an attempt is to work: the task's worktree, made now if it is not there, or its plain directory; and the
+/// attempt's own directory under `runs/`. Decided once, from the task as it is at this moment, by whoever starts
+/// the attempt, before the attempt has a process, and put on record with the attempt. The attempt's process takes
+/// what is on record.
+///
+/// So a worktree is never made by a process that a stop reaches: a `git worktree add` that is stopped half-way
+/// leaves half a worktree, which a later attempt would take for a whole one.
+pub fn place(s: &Store, rid: i64) -> Result<String> {
+    let t = s.task(s.run(rid)?.task)?;
+    let wd = workdir(s, &t)?;
+    s.run_place(rid, &format!("{}/runs/{rid}", s.kh), &wd)?;
+    Ok(wd)
+}
+
 /// An attempt is over before its verdict: it was ended from outside (its ticket was paused with stop, its runner was
 /// taken for dead), or the process that is the attempt was asked to stop.
 pub fn over(s: &Store, rid: i64) -> bool {
@@ -142,9 +158,7 @@ pub fn over(s: &Store, rid: i64) -> bool {
 }
 
 /// What an attempt's agent spent and said, read from what it printed: put on record with the attempt, and its last
-/// words into `result.md`. The attempt's own process does this when the agent has gone. Its runner does it once
-/// more for an attempt that was stopped from outside: whoever stopped it may have had to make the attempt's own
-/// process stop, with the agent, before it got this far.
+/// words into `result.md`. The attempt's own process does this when the agent has gone.
 pub fn account(s: &Store, run: &kfk_store::Run) -> Result<Parsed> {
     let rdir = format!("{}/runs/{}", s.kh, run.id);
     let o = stream::parse(&fs::read_to_string(format!("{rdir}/stream.jsonl")).unwrap_or_default());
@@ -152,6 +166,16 @@ pub fn account(s: &Store, run: &kfk_store::Run) -> Result<Parsed> {
     s.record_windows(run.slot, &o.wins, &run.model)?;
     s.run_usage(run.id, &o)?;
     Ok(o)
+}
+
+/// The same, by an attempt's runner once the attempt's process is gone, for an attempt that got no verdict: it was
+/// stopped from outside, and whoever stopped it may have had to make its own process stop with the agent; or that
+/// process was killed. (Once more, if that process got to it first.) Nothing is done where no agent said anything.
+pub fn account_late(s: &Store, run: &kfk_store::Run) -> Result<()> {
+    if fs::metadata(format!("{}/runs/{}/stream.jsonl", s.kh, run.id)).map(|m| m.len() > 0).unwrap_or(false) {
+        account(s, run)?;
+    }
+    Ok(())
 }
 
 /// After an attempt's verdict is on record: what the attempt left running is said on the attempt, if anything of

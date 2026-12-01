@@ -3,7 +3,7 @@ use common::*;
 
 #[test]
 fn edges_of_an_attempt() {
-    let _g = ENV.lock().unwrap();
+    let _g = env_lock();
     let s = Store::temp();
     let v = vault(&s);
     // the stream itself names the full window: no extra block is recorded
@@ -49,7 +49,7 @@ fn edges_of_an_attempt() {
 
 #[test]
 fn a_full_house_makes_the_runner_wait() {
-    let _g = ENV.lock().unwrap();
+    let _g = env_lock();
     let s = Store::temp();
     std::env::set_var("KFK_CLAUDE", fake(&s.kh, "echo good > out.txt; echo '{\"type\":\"result\",\"result\":\"ok\",\"usage\":{}}'"));
     s.set_cfg("max_agents", "1").unwrap();
@@ -73,7 +73,7 @@ fn a_full_house_makes_the_runner_wait() {
 
 #[test]
 fn a_runner_can_wait_for_a_window_to_reset() {
-    let _g = ENV.lock().unwrap();
+    let _g = env_lock();
     let s = Store::temp();
     let v = vault(&s);
     std::env::set_var("KFK_CLAUDE", fake(&s.kh, "echo good > out.txt; echo '{\"type\":\"result\",\"result\":\"ok\",\"usage\":{}}'"));

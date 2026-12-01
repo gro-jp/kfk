@@ -9,6 +9,11 @@ pub use std::os::unix::fs::PermissionsExt;
 pub use std::sync::Mutex;
 pub static ENV: Mutex<()> = Mutex::new(()); // KFK_CLAUDE is process-wide
 
+/// One test at a time uses what is process-wide. A test that failed while it held this does not fail the others.
+pub fn env_lock() -> std::sync::MutexGuard<'static, ()> {
+    ENV.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
 /// An attempt is a process of its own, which the task's runner starts: in the product, `kfk _attempt <run>`. Here it
 /// is this test binary run again, as `attempt_process` below; this says so to `run_task` and `start_attempt`.
 pub fn attempts_are_this_binary() {
@@ -31,14 +36,16 @@ fn attempt_process() {
 /// the file it is given that it is still there afterwards. In an ordinary run of the tests it does nothing.
 #[test]
 fn stopper_below() {
-    let args: Vec<String> = std::env::args().collect();
-    let Some(at) = args.iter().position(|a| a == "kfk-stop-from-below") else { return };
-    let above = unsafe {
-        libc::setsid();
-        libc::getppid() as i64
-    };
+    // (two keys, as `attempt_process` has: the argument, and where to say that it is still there)
+    let (true, Ok(said)) = (std::env::args().any(|a| a == "kfk-stop-from-below"), std::env::var("KFK_STOP_FROM_BELOW")) else { return };
+    // (what it found is written down first: should this process not be there afterwards, the test can say why)
+    let (above, apart) = unsafe { (libc::getppid() as i64, libc::setsid() > 0) };
+    fs::write(format!("{said}.began"), format!("stopper {} below {above}, in a session of its own: {apart}", std::process::id())).unwrap();
+    if !apart || above <= 1 {
+        std::process::exit(1);
+    }
     let still = stop_groups(&[kfk_store::Left { run: 0, pid: above, start: kfk_util::started(above), runner: None, runner_start: None, work: None }], 5);
-    fs::write(&args[at + 1], format!("survived {still:?}")).unwrap();
+    fs::write(said, format!("survived {still:?}")).unwrap();
     std::process::exit(0);
 }
 

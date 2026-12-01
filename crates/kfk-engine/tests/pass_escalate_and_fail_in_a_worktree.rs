@@ -3,7 +3,7 @@ use common::*;
 
 #[test]
 fn pass_escalate_and_fail_in_a_worktree() {
-    let _g = ENV.lock().unwrap();
+    let _g = env_lock();
     let s = Store::temp();
     std::env::set_var("KFK_CLAUDE", fake(&s.kh, GOOD));
     let r = repo(&s);

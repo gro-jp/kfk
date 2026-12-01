@@ -3,7 +3,7 @@ use common::*;
 
 #[test]
 fn a_limited_account_is_left_for_another() {
-    let _g = ENV.lock().unwrap();
+    let _g = env_lock();
     let s = Store::temp();
     std::env::set_var("KFK_CLAUDE", fake(&s.kh, LIMITED));
     let v = vault(&s);

@@ -13,8 +13,8 @@
   left at work is stopped, the run is marked `error`, and the task is set `blocked` with the reason.
 - `tests/manual/upgrade.sh <old kfk> <new kfk>` rehearses an upgrade without a stop, with a stand-in for the
   agent: work in flight under the old kfk, the binary replaced, both versions at work side by side.
-- The worktree of a task is made by its runner before the attempt's process is there, so that a stop cannot land
-  in the middle of making it.
+- Where an attempt works is decided by its runner before the attempt's process is there, and the worktree made
+  then: a stop does not end git in the middle of making it.
 - **Upgrading:** runners that are at work keep running their attempts the old way, inside themselves; runners
   started after the new kfk is installed start `kfk _attempt`. Nothing needs to be stopped. Two things hold only
   once the processes of the older kfk have finished or been restarted: an attempt whose own process was killed

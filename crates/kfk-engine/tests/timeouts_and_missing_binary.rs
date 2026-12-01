@@ -3,7 +3,7 @@ use common::*;
 
 #[test]
 fn timeouts_and_missing_binary() {
-    let _g = ENV.lock().unwrap();
+    let _g = env_lock();
     let s = Store::temp();
     std::env::set_var("KFK_CLAUDE", fake(&s.kh, "echo good > out.txt; sleep 30"));
     let t = task(&s, "slow agent", "x", "grep -q good out.txt", "");
