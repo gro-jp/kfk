@@ -36,7 +36,9 @@ fn a_repository_is_not_taken_for_a_plain_directory() {
     fs::create_dir_all(&odd).unwrap();
     fs::write(format!("{}/odd/.git", s.kh), "gitdir: /nonexistent/kfk-test\n").unwrap();
     let why = workdir(&s, &Task { repo: odd.clone(), ..task(&s, "git does not accept it", "x", "true", "") }).unwrap_err().to_string();
-    assert!(why.starts_with(&format!("{odd} is in a git repository by ")) && why.contains("/odd/.git, and git does not accept it: ") && why.contains("/nonexistent/kfk-test"), "with git's words: {why}");
+    // (what git says of it is its own, and differs from one git to the next: here only that it is passed on)
+    let (ours, gits) = why.split_once("/odd/.git, and git does not accept it: ").expect("names the `.git` it went by");
+    assert!(ours.starts_with(&format!("{odd} is in a git repository by ")) && !gits.trim().is_empty(), "with git's words: {why}");
     // a repository without a work tree: the agent would work among its objects and refs
     let bare = format!("{}/bare.git", s.kh);
     assert!(git(&s.kh, &["init", "-q", "--bare", &bare]).0);
