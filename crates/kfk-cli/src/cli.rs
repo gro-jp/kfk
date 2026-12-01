@@ -76,6 +76,9 @@ pub enum Cmd {
     WebLoop,
     #[command(name = "_runner", hide = true)]
     Runner { #[arg(value_parser = tid)] id: i64 },
+    /// one attempt of a task: the number is the attempt's, as the store knows it (`runs.id`)
+    #[command(name = "_attempt", hide = true)]
+    Attempt { run: i64 },
     #[command(name = "_exec", hide = true)]
     ExecLoop { #[arg(value_parser = tid)] id: i64, jobs: usize },
     /// start `kfk <argv>` with its output in `<log>`, say its process id, and leave it to itself

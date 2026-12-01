@@ -61,7 +61,7 @@ fn a_claim_is_exclusive_names_the_runner_and_needs_a_check() {
 fn at_work(s: &Store, id: i64, runner: i64, agent: i64) -> i64 {
     assert!(s.claim(id, runner).unwrap());
     let Gate::Started { run, .. } = s.begin_run(id, runner, 1, "opus", "high", &[]).unwrap() else { panic!() };
-    s.run_pid(run, agent).unwrap();
+    s.admit(run, agent).unwrap();
     run
 }
 
@@ -149,7 +149,8 @@ fn a_runner_and_its_agent_are_known_by_their_process_id_and_their_start() {
     assert_eq!((s.task(a).unwrap().runner_start, s.task(b).unwrap().runner_start), (born, None));
     assert_eq!(s.all_tasks().unwrap().iter().find(|x| x.id == a).unwrap().runner_start, born, "read with every ticket at once, too");
     let Gate::Started { run, .. } = s.begin_run(a, me, 1, "opus", "high", &[]).unwrap() else { panic!() };
-    s.run_pid(run, me).unwrap();
+    s.admit(run, me).unwrap();
+    s.run_work(run, me).unwrap();
     let r = s.run(run).unwrap();
     assert_eq!((r.runner, r.runner_start, r.pid, r.pid_start), (Some(me), born, Some(me), born));
     // recovery asks after the runner by both, and is told what to stop by both
@@ -161,7 +162,7 @@ fn a_runner_and_its_agent_are_known_by_their_process_id_and_their_start() {
     // what it left is named by the attempt's mark, which every attempt has, and by the process on record
     let mark = r.mark.clone().expect("a mark");
     assert_eq!(mark.len(), 24);
-    assert_eq!(left.take(), [Left { run, pid: me, start: born, runner: None, runner_start: None }]);
+    assert_eq!(left.take(), [Left { run, pid: me, start: born, runner: None, runner_start: None, work: born.map(|at| (me, at)) }]);
     s.run_end(run, "lost", None, "its runner died").unwrap();
     // a task that has no runner any more has no runner's start either: after a recovery, a verdict, a hand's change
     assert_eq!(s.task(a).unwrap().runner_start, None);
@@ -209,7 +210,7 @@ fn a_passed_attempt_and_its_done_task_are_written_together() {
     assert_eq!((s.task(c).unwrap().status, s.run(rc).unwrap().status), ("todo".to_string(), "paused".to_string()));
     // an attempt that has ended takes no new process: what a runner says after its task was taken away is not
     // what gets stopped later
-    s.run_pid(rc, 4040).unwrap();
+    s.admit(rc, 4040).unwrap();
     assert_eq!(s.run(rc).unwrap().pid, Some(1003));
 }
 
@@ -272,7 +273,7 @@ fn runner_deaths_are_counted_against_the_task_until_someone_decides_on_it() {
     let Gate::Started { run, .. } = s.begin_run(a, 300, 1, "opus", "high", &[]).unwrap() else { panic!() };
     let left = RefCell::new(vec![]);
     assert_eq!(s.reconcile(&dead, &|l: Left| left.borrow_mut().push(l)).unwrap(), 1);
-    assert_eq!(left.take(), [Left { run, pid: 0, start: None, runner: None, runner_start: None }]);
+    assert_eq!(left.take(), [Left { run, pid: 0, start: None, runner: None, runner_start: None, work: None }]);
     s.run_end(run, "lost", None, "its runner died").unwrap();
     // a runner that lives through an attempt and gives a verdict on it has not died: the count starts again
     s.c.execute("update tasks set deaths=2 where id=?1", [a]).unwrap();

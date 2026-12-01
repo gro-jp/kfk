@@ -13,7 +13,7 @@ fn tree(s: &Store, tasks: usize) -> (Task, Task, Vec<Task>) {
 fn at_work(s: &Store, t: &Task, runner: i64, agent: i64) -> i64 {
     assert!(s.claim(t.id, runner).unwrap());
     let Gate::Started { run, .. } = s.begin_run(t.id, runner, 1, "sonnet", "medium", &[]).unwrap() else { panic!() };
-    s.run_pid(run, agent).unwrap();
+    s.admit(run, agent).unwrap();
     run
 }
 
@@ -71,11 +71,13 @@ fn pausing_with_stop_gives_up_the_attempts_that_are_running() {
     s.set_status(t[3].id, "done", None).unwrap();
     let dropped = at_work(&s, &t[4], 333, 5151); // its agent runs on, though the task was dropped by hand meanwhile
     s.set_status(t[4].id, "cancelled", None).unwrap();
+    s.run_work(run, me()).unwrap(); // what the first attempt has at work
     assert_eq!(s.at_work(m.id).unwrap().iter().map(|(t, r)| (t.label.as_str(), t.status.as_str(), r.is_some())).collect::<Vec<_>>(), [("T-1", "running", true), ("T-2", "running", false), ("T-5", "cancelled", true)]);
     let p = s.pause(m.id, How::Stop).unwrap();
     // the process of every attempt that was ended, with the runner that began it
     assert!(p.done && p.at_work.len() == 3);
     assert_eq!(p.stop.iter().map(|l| (l.pid, l.runner)).collect::<Vec<_>>(), [(4242, Some(111)), (5151, Some(333))]);
+    assert_eq!(p.stop.iter().map(|l| l.work).collect::<Vec<_>>(), [Some((me(), kfk_util::started(me()).unwrap())), None], "and what each had at work");
     let now = |i: usize| { let x = s.task(t[i].id).unwrap(); (x.status, x.attempts, x.runner) };
     // the stopped attempt is not counted and its task is back in the queue; a task that was only claimed is left
     // to its runner; one that was dropped stays dropped

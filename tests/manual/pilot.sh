@@ -11,7 +11,9 @@ DB=$KFK_HOME/kfk.db
 fails=0
 ok() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fails=$((fails+1)); fi; }
 q() { sqlite3 "$DB" "$1"; }
-agent_of() { q "select pid from runs where status='running' and pid is not null and task=(select id from tasks where label='$1')"; }
+# the process on record is the attempt's own (`kfk _attempt`), which leads a process group; the agent is what it started
+attempt_of() { q "select pid from runs where status='running' and pid is not null and task=(select id from tasks where label='$1')"; }
+agent_of() { local a; a=$(attempt_of $1); [ -n "$a" ] && pgrep -P "$a" | head -1; }
 wait_agent() { for i in $(seq 240); do [ -n "$(agent_of $1)" ] && return 0; sleep 0.5; done; return 1; }
 wait_status() { for i in $(seq ${3:-360}); do [ "$(q "select status from tasks where label='$1'")" = "$2" ] && return 0; sleep 0.5; done; return 1; }
 # also when it is interrupted: the web view, the exec loop and its runners, and the agents they started
@@ -38,12 +40,13 @@ ok "four tasks under a milestone under a goal" '[ "$($K task ls --parent M-1 | g
 $K exec M-1 > $P/exec.out 2>&1 &
 EXEC=$!
 ok "real agents start on the slow tasks" 'wait_agent T-3 && wait_agent T-4'
-A3=$(agent_of T-3); A4=$(agent_of T-4)
+P3=$(attempt_of T-3); P4=$(attempt_of T-4); A3=$(agent_of T-3); A4=$(agent_of T-4)
+ok "each attempt is a process of its own under its runner, with the real agent in its group" 'ps -o command= -p $P3 | grep -q " _attempt [0-9]*\$" && [ "$(ps -o ppid= -p $P3 | tr -d " ")" = "$(q "select runner from tasks where label=\"T-3\"")" ] && [ "$(ps -o pgid= -p $P3 | tr -d " ")" = "$P3" ] && [ "$(ps -o pgid= -p $A3 | tr -d " ")" = "$P3" ] && [ "$(ps -o pgid= -p $A4 | tr -d " ")" = "$P4" ]'
 ok "a task is running under a live runner" '[ -n "$(q "select runner from tasks where label=\"T-3\"")" ] && kill -0 "$(q "select runner from tasks where label=\"T-3\"")"'
-ok "pause with a real agent at work asks how and changes nothing" '! $K task pause T-3 2>$P/pause.err && grep -q "1 agent(s) at work" $P/pause.err && [ "$(q "select status||paused from tasks where label=\"T-3\"")" = running0 ] && kill -0 $A3'
-ok "pause --finish lets the real agent go on" '$K task pause T-3 --finish | grep -q "finish the attempt" && kill -0 $A3'
-ok "pause --stop ends the real agent and does not count the attempt" '$K task pause T-4 --stop > $P/stop.out; for i in $(seq 50); do kill -0 $A4 2>/dev/null || break; sleep 0.2; done; grep -q "1 agent(s) stopped" $P/stop.out && ! kill -0 $A4 2>/dev/null && [ "$(q "select status||attempts||paused from tasks where label=\"T-4\"")" = todo01 ] && [ "$(q "select status from runs where task=(select id from tasks where label=\"T-4\") order by id desc limit 1")" = paused ]'
-ok "nothing of the stopped agent is left running" '[ -n "$A4" ] && ! pgrep -g $A4 >/dev/null 2>&1'
+ok "pause with a real agent at work asks how and changes nothing" '! $K task pause T-3 2>$P/pause.err && grep -q "1 agent(s) at work" $P/pause.err && [ "$(q "select status||paused from tasks where label=\"T-3\"")" = running0 ] && kill -0 $A3 && kill -0 $P3'
+ok "pause --finish lets the real agent go on" '$K task pause T-3 --finish | grep -q "finish the attempt" && kill -0 $A3 && kill -0 $P3'
+ok "pause --stop ends the real agent and does not count the attempt" '$K task pause T-4 --stop > $P/stop.out; for i in $(seq 50); do kill -0 $A4 2>/dev/null || kill -0 $P4 2>/dev/null || break; sleep 0.2; done; grep -q "1 agent(s) stopped" $P/stop.out && ! kill -0 $A4 2>/dev/null && ! kill -0 $P4 2>/dev/null && [ "$(q "select status||attempts||paused from tasks where label=\"T-4\"")" = todo01 ] && [ "$(q "select status from runs where task=(select id from tasks where label=\"T-4\") order by id desc limit 1")" = paused ]'
+ok "nothing of the stopped attempt is left running" '[ -n "$P4" ] && ! pgrep -g $P4 >/dev/null 2>&1'
 ok "the quick tasks pass their checks" 'wait_status T-1 done && wait_status T-2 done'
 # (how long a real agent takes over "sleep 40, then write a file" is its own business: one put the sleep in the
 # background and then waited until no process called sleep was left on the whole machine, which took twelve minutes)
@@ -64,9 +67,9 @@ ok "the report adds it up" '$K report | grep -q "tasks passed: 4"'
 add "slow, its runner is killed" --parent M-1 --class mech --spec "First run the shell command: sleep 60. When it has finished, create a file named late.txt whose only content is the word: ok" --dod "late.txt holds ok" --check 'grep -qx ok late.txt' >/dev/null
 $K run T-5 --detach >/dev/null
 ok "a real agent starts on the fifth task" 'wait_agent T-5'
-A5=$(agent_of T-5); R5=$(q "select runner from tasks where label='T-5'")
+P5=$(attempt_of T-5); A5=$(agent_of T-5); R5=$(q "select runner from tasks where label='T-5'")
 kill -9 $R5
-ok "a dead runner's task goes back and its real agent is gone when kfk wait returns" '! $K wait T-5 > $P/wait.out 2>&1; for i in $(seq 30); do kill -0 $A5 2>/dev/null || break; sleep 0.2; done; grep -q "^T-5 TODO" $P/wait.out && ! kill -0 $A5 2>/dev/null && ! pgrep -g $A5 >/dev/null 2>&1 && [ "$(q "select status||attempts from tasks where label=\"T-5\"")" = todo0 ]'
+ok "a dead runner's task goes back and its real agent is gone when kfk wait returns" '! $K wait T-5 > $P/wait.out 2>&1; for i in $(seq 30); do kill -0 $A5 2>/dev/null || kill -0 $P5 2>/dev/null || break; sleep 0.2; done; grep -q "^T-5 TODO" $P/wait.out && [ -n "$A5" ] && ! kill -0 $A5 2>/dev/null && ! kill -0 $P5 2>/dev/null && ! pgrep -g $P5 >/dev/null 2>&1 && [ "$(q "select status||attempts from tasks where label=\"T-5\"")" = todo0 ]'
 $K task cancel T-5 >/dev/null
 
 # a real agent brings something up and leaves it running, in a session of its own: it is there for the check, and

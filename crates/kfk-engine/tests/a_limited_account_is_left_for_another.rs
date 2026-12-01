@@ -15,7 +15,7 @@ fn a_limited_account_is_left_for_another() {
     s.record_windows(1, &w, "sonnet").unwrap(); // slot 0 looks emptier, so it is tried first
     let t = task(&s, "x", "x", "grep -q good out.txt", "");
     s.claim(t.id, me()).unwrap();
-    run_task(&s, &v, t.id).unwrap();
+    run_task(&s, t.id).unwrap();
     let runs = s.runs_of(t.id).unwrap();
     assert_eq!(runs.iter().map(|r| (r.slot, r.status.as_str())).collect::<Vec<_>>(), [(0, "limit"), (1, "pass")]);
     let done = s.task(t.id).unwrap();
@@ -25,7 +25,7 @@ fn a_limited_account_is_left_for_another() {
     s.record_windows(1, &[("seven_day".to_string(), Win { util: Some(99.0), reset: Some(now() + 500.0), status: None })].into_iter().collect(), "sonnet").unwrap();
     let b = task(&s, "y", "x", "true", "");
     s.claim(b.id, me()).unwrap();
-    run_task(&s, &v, b.id).unwrap();
+    run_task(&s, b.id).unwrap();
     let b = s.task(b.id).unwrap();
     assert_eq!(b.status, "blocked");
     assert!(b.result.starts_with("no account has headroom for sonnet; earliest reset "), "{}", b.result);

@@ -92,9 +92,11 @@ fn group_alive(pid: i64) -> bool {
 /// with the rest when the grace is over.
 ///
 /// Made to stop after `grace` seconds: what is surely the attempt's. That is the process on record with what it
-/// had started, where it was that very process; and its group, where it was, or where the runner that recorded it
-/// moments ago is alive. A group whose leader had ended and whose runner is gone is only asked: it is known by the
-/// group's id alone, which is given out again like any process id. It is among what is said to be still there.
+/// had started, where it was that very process; what the attempt had at work (its agent, its check) with what
+/// that had started, where that was that very process; and the group on record, where one of those two was in it,
+/// or where the runner that recorded it moments ago is alive. A group whose leader had ended, with nothing of the
+/// attempt's left to tell it by and its runner gone, is only asked: it is known by the group's id alone, which is
+/// given out again like any process id. It is among what is said to be still there.
 ///
 /// A process id on record that is another process's by now, by its start or by its owner, names nothing of the
 /// attempt's: neither that process nor its group is asked, and it is looked at again before anything is made to.
@@ -108,12 +110,21 @@ pub fn stop_groups(left: &[Left], grace: u64) -> Vec<i64> {
     let groups: Vec<&Left> = left.iter().filter(|l| l.pid > 1 && l.pid <= i32::MAX as i64 && l.pid != me && !other(l)).collect();
     let it = |l: &&&Left| l.start.is_some() && kfk_util::started(l.pid) == l.start;
     let sure: Vec<i64> = groups.iter().filter(it).map(|l| l.pid).collect();
+    // What the attempts had at work (an agent, a check), where that very process is still there: it is the
+    // attempt's for sure, and so is the group it is in, also when the process on record is gone.
+    let work: Vec<(i64, i64)> = left.iter().filter_map(|l| l.work).filter(|w| w.0 != me).collect();
+    let still_it = |w: &&(i64, i64)| kfk_util::started(w.0) == Some(w.1);
+    let anchored: Vec<i64> = work.iter().filter(still_it).filter_map(|w| if let Proc::Live(_, group) = kfk_util::process(w.0) { Some(group) } else { None }).collect();
     // what is surely the attempts', each with when it started
     let own = std::cell::RefCell::new(std::collections::BTreeSet::new());
     let look = || {
         for l in groups.iter().filter(it) {
             own.borrow_mut().insert((l.pid, l.start.unwrap_or_default()));
             own.borrow_mut().extend(kfk_util::below(l.pid).into_iter().filter(|c| c.0 != me));
+        }
+        for w in work.iter().filter(still_it) {
+            own.borrow_mut().insert(*w);
+            own.borrow_mut().extend(kfk_util::below(w.0).into_iter().filter(|c| c.0 != me));
         }
     };
     // of it, what still runs: process ids
@@ -134,7 +145,7 @@ pub fn stop_groups(left: &[Left], grace: u64) -> Vec<i64> {
     apart.iter().for_each(|p| unsafe { libc::kill(*p as i32, libc::SIGTERM); });
     within(grace, &|| there().is_empty() && !groups.iter().any(|l| group_alive(l.pid)));
     there().iter().for_each(|p| unsafe { libc::kill(*p as i32, libc::SIGKILL); });
-    let vouched = |l: &Left| sure.contains(&l.pid) || l.runner.map(|r| kfk_util::alive_as(r, l.runner_start)).unwrap_or(false);
+    let vouched = |l: &Left| sure.contains(&l.pid) || anchored.contains(&l.pid) || l.runner.map(|r| kfk_util::alive_as(r, l.runner_start)).unwrap_or(false);
     let mut still = vec![];
     for l in groups.iter().filter(|l| !other(l) && unsafe { libc::killpg(l.pid as i32, 0) == 0 }) {
         if vouched(l) {

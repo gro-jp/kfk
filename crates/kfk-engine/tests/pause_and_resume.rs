@@ -26,7 +26,7 @@ fn runner(s: &Store, id: i64) -> std::thread::JoinHandle<()> {
     assert!(s.claim(id, me()).unwrap());
     std::thread::spawn(move || {
         let s = Store::open(&kh).unwrap();
-        run_task(&s, &vault(&s), id).unwrap();
+        run_task(&s, id).unwrap();
     })
 }
 
@@ -99,6 +99,7 @@ fn with_an_agent_at_work_a_pause_asks_first_and_stop_ends_it_at_once() {
     assert_eq!((now.status.as_str(), now.attempts, now.paused, r.status.as_str()), ("todo", 0, true, "paused"));
     assert!(!wrote(&s, t.id, "late.txt") && !wrote(&s, t.id, "checked.txt")); // it did not run on, and a stopped attempt has no check
     assert!(!s.account(LOGIN).unwrap().unwrap().wins.contains_key("blocked")); // and its account is not benched
+    assert!(s.events(Some(t.id), &["late-verdict"], 9).unwrap().is_empty(), "its runner has no word of its own on an attempt that was ended from outside");
     // resumed, a fresh agent finishes it
     assert_eq!(resume(&s, t.id).unwrap(), "T-1 resumed");
     std::env::set_var("KFK_CLAUDE", fake(&s.kh, OK));
@@ -122,6 +123,7 @@ fn pause_with_stop_ends_a_check_that_is_running() {
     assert!(began.elapsed() < Duration::from_secs(60));
     let (now, r) = (s.task(t.id).unwrap(), s.runs_of(t.id).unwrap().remove(0));
     assert_eq!((now.status.as_str(), now.attempts, r.status.as_str(), r.check_rc), ("todo", 0, "paused", None));
+    assert!(s.events(Some(t.id), &["late-verdict"], 9).unwrap().is_empty());
     std::env::remove_var("KFK_CLAUDE");
 }
 
@@ -167,27 +169,23 @@ fn an_attempt_on_a_task_that_was_dropped_meanwhile_still_ends_with_its_verdict()
 }
 
 #[test]
-fn an_attempt_that_was_ended_before_its_agent_was_on_record_stops_the_agent_itself() {
+fn an_attempt_that_was_ended_before_its_process_started_is_not_begun() {
     let _g = ENV.lock().unwrap();
     let s = Store::temp();
-    std::env::set_var("KFK_CLAUDE", fake(&s.kh, "sleep 90; echo late > late.txt"));
+    std::env::set_var("KFK_CLAUDE", fake(&s.kh, "echo started > started.txt; sleep 90"));
     let t = add(&s, "paused while it was being set up", "", None, "x", "echo checked > checked.txt");
     assert!(s.claim(t.id, me()).unwrap());
-    let Gate::Started { run, slot } = s.begin_run(t.id, me(), 1, "sonnet", "medium", &[]).unwrap() else { panic!() };
-    // the pause lands now: the attempt has begun, its agent has no process yet, so there is nothing to signal; it
-    // is the runner that stops the agent, a moment later, and the pause says what will have happened
+    let Gate::Started { run, .. } = s.begin_run(t.id, me(), 1, "sonnet", "medium", &[]).unwrap() else { panic!() };
+    // the pause lands now: the attempt has begun and has no process yet, so there is nothing to signal, and the
+    // pause says what will have happened
     let other = add(&s, "claimed, no attempt yet", "", None, "x", "true");
     assert!(s.claim(other.id, me()).unwrap());
     assert_eq!(pause(&s, other.id, How::Stop).unwrap().says, "T-2 paused; 0 agent(s) stopped, their attempts are not counted; 1 about to start will wait");
     assert_eq!(pause(&s, t.id, How::Stop).unwrap().says, "T-1 paused; 1 agent(s) stopped, their attempts are not counted");
-    let began = Instant::now();
-    assert_eq!(attempt(&s, &vault(&s), &s.task(t.id).unwrap(), run, slot, "sonnet", "medium").unwrap(), Outcome::Stopped);
-    assert!(began.elapsed() < Duration::from_secs(60));
-    assert!(!wrote(&s, t.id, "late.txt") && !wrote(&s, t.id, "checked.txt") && s.run(run).unwrap().status == "paused");
-    // the same for a check: told to stop as soon as it is on record, it is stopped and gives no verdict
-    let began = Instant::now();
-    let rc = check_with(&s, &Task { chk: "sleep 90; echo late > late-check.txt".into(), ..t.clone() }, &s.kh, &format!("{}/c.log", s.kh), None, &|pid| pid < 0).unwrap();
-    assert!(rc == -1 && began.elapsed() < Duration::from_secs(60) && !std::path::Path::new(&format!("{}/late-check.txt", s.kh)).exists());
+    // the attempt's process starts a moment later: it finds the attempt ended, and leaves without starting anything
+    assert!(start_attempt(&s, run).unwrap().wait().unwrap().success());
+    let r = s.run(run).unwrap();
+    assert!(r.status == "paused" && r.pid.is_none() && r.wd.is_empty() && !wrote(&s, t.id, "started.txt"), "{r:?}");
     std::env::remove_var("KFK_CLAUDE");
 }
 
@@ -198,12 +196,12 @@ fn a_runner_leaves_a_task_that_is_no_longer_its_own() {
     std::env::set_var("KFK_CLAUDE", fake(&s.kh, &format!("echo good > out.txt; {OK}")));
     // a runner started for a task that was not claimed for it leaves at once
     let never = add(&s, "not claimed for this runner", "", None, "x", "true");
-    run_task(&s, &vault(&s), never.id).unwrap();
+    run_task(&s, never.id).unwrap();
     assert_eq!((s.task(never.id).unwrap().status.as_str(), s.runs_of(never.id).unwrap().len()), ("todo", 0));
     // one started by a kfk from before v0.0.3, which claims for nobody, takes the task and runs it under its name
     let old = add(&s, "claimed by an older kfk", "", None, "x", "grep -q good out.txt");
     s.c.execute("update tasks set status='running' where id=?1", [old.id]).unwrap();
-    run_task(&s, &vault(&s), old.id).unwrap();
+    run_task(&s, old.id).unwrap();
     assert_eq!((s.task(old.id).unwrap().status.as_str(), s.runs_of(old.id).unwrap()[0].runner), ("done", Some(me())));
     // no account has room: every runner waits, and says so
     let used = |util: f64| -> Wins { [("seven_day".to_string(), Win { util: Some(util), reset: Some(now() + 600.0), status: None })].into_iter().collect() };
@@ -240,7 +238,7 @@ fn processes_are_asked_together_and_only_made_to_stop_when_their_runner_vouches_
     let began = Instant::now();
     // a's runner is unknown, b's is alive, c's is gone
     // (none of them has a mark or a start on record, as an attempt begun by a kfk before v0.0.8)
-    let left = |p: &Child, runner| Left { run: 0, pid: p.id() as i64, start: None, runner, runner_start: None };
+    let left = |p: &Child, runner| Left { run: 0, pid: p.id() as i64, start: None, runner, runner_start: None, work: None };
     let still = stop_groups(&[left(&a, None), left(&b, Some(me)), left(&c, Some(0))], 2);
     assert!(still.contains(&(c.id() as i64)) && !still.contains(&(a.id() as i64)) && !still.contains(&(b.id() as i64)), "what still runs is said: {still:?}");
     assert!(began.elapsed() < Duration::from_secs(30));
@@ -266,7 +264,7 @@ fn what_a_dead_runner_left_at_work_is_stopped_by_whoever_notices() {
         let (t, runner) = (add(&s, title, "", None, "x", "true"), dead.id() as i64);
         assert!(s.claim(t.id, runner).unwrap());
         let Gate::Started { run, .. } = s.begin_run(t.id, runner, 1, "sonnet", "medium", &[]).unwrap() else { panic!() };
-        s.run_pid(run, group).unwrap();
+        s.admit(run, group).unwrap();
         (t.id, run)
     };
     let polite = orphan("sleep 90");
@@ -307,7 +305,7 @@ fn a_stop_returns_only_when_the_stopped_process_has_been_collected() {
         agent.wait().unwrap()
     });
     // (with its start on record, as attempts have it now: it is asked and waited for all the same)
-    assert!(stop_groups(&[Left { run: 0, pid, start: kfk_util::started(pid), runner: Some(std::process::id() as i64), runner_start: None }], 60).is_empty());
+    assert!(stop_groups(&[Left { run: 0, pid, start: kfk_util::started(pid), runner: Some(std::process::id() as i64), runner_start: None, work: None }], 60).is_empty());
     assert!(!kfk_util::alive(pid), "the stop returned while the process was still there");
     assert!(began.elapsed() >= Duration::from_secs(1) && began.elapsed() < Duration::from_secs(50));
     assert!(!runner.join().unwrap().success());

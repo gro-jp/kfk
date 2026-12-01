@@ -32,10 +32,12 @@ started() { local c; for c in $(pgrep -P $1); do started $c; echo $c; done; }
 PANE=$(tmux -L kfk-x list-panes -t w -F '#{pane_pid}' | head -1)
 C=$(for p in $(started $PANE); do ps -o pid=,command= -p $p; done | grep " exec M-1" | awk '{print $1}' | head -1)
 echo "the exec loop's parent is process $(ps -o ppid= -p $L | tr -d ' ')"
-echo "started through a $HOW: kfk exec $C <- exec loop $L <- runner $R <- agent $A"
-ps -o pid=,ppid=,pgid=,sess=,command= -p $C,$L,$R,$A | cut -c1-110
+# the process on record is the attempt's own (`kfk _attempt`); the agent is the one it started
+for i in $(seq 100); do G=$(pgrep -P $A | head -1); [ -n "$G" ] && break; sleep 0.1; done
+echo "started through a $HOW: kfk exec $C <- exec loop $L <- runner $R <- attempt $A <- agent ${G:-?}"
+ps -o pid=,ppid=,pgid=,sess=,command= -p $C,$L,$R,$A${G:+,$G} | cut -c1-110
 tmux -L kfk-x kill-session -t w; sleep 4
-for p in "kfk exec:$C" "exec loop:$L" "runner:$R" "agent:$A"; do printf "  %-10s %s\n" "${p%%:*}" "$(kill -0 ${p##*:} 2>/dev/null && echo survived || echo GONE)"; done
+for p in "kfk exec:$C" "exec loop:$L" "runner:$R" "attempt:$A" "agent:${G:-0}"; do printf "  %-10s %s\n" "${p%%:*}" "$(kill -0 ${p##*:} 2>/dev/null && echo survived || echo GONE)"; done
 # end what this started: never process 1, which is what the loop's parent reads as once the loop itself is gone
 for p in $C $L $R; do [ "${p:-1}" -gt 1 ] && kill "$p" 2>/dev/null; done
 [ "${A:-1}" -gt 1 ] && kill -- "-$A" 2>/dev/null; tmux -L kfk-x kill-server 2>/dev/null; rm -rf "$X"

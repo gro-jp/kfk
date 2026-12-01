@@ -16,14 +16,17 @@ kfk up
 
 kfk exec <ticket>    (run by an orchestrator, or by you; it watches the loop, it does not own it)
 kfk _exec            nobody's child; starts runners as dependencies allow
- ├─ kfk _runner T8  ──▶ claude -p ... ──▶ bash -c '<check>'      (repeat per attempt)
+ ├─ kfk _runner T8                     one per task: attempts, one after the other
+ │   └─ kfk _attempt 311               one per attempt; it leads a process group, and these are in it:
+ │       ├─ claude -p ...                the agent
+ │       └─ bash -c '<check>'            then the check
  └─ kfk _runner T9  ──▶ ...
 
 PostgreSQL           started by `kfk logs init|sync`; a private cluster in the data home
 ```
 
 Every long-running piece is the same `kfk` binary started with a hidden subcommand (`_node`, `_diwan`, `_web`,
-`_exec`, `_runner`, `_statusline`); one short-lived one, `_launch`, starts an exec loop or a runner. The exec loop,
+`_exec`, `_runner`, `_attempt`, `_statusline`); one short-lived one, `_launch`, starts an exec loop or a runner. The exec loop,
 and a runner started by `kfk run`, are started in a session of their own and as nobody's child, so they outlive the
 terminal, the orchestrator and `kfk down`. Being nobody's child matters: Claude Code, when it ends, ends every
 process its commands started, however far down, and finds them by who started whom. So `kfk exec` and `kfk run`
@@ -71,7 +74,8 @@ in a test without any of them.
 │   ├── prompt.md                 exactly what the agent was given
 │   ├── stream.jsonl              everything it printed (stream-json)
 │   ├── result.md                 its last words
-│   └── check.log                 the check's output
+│   ├── check.log                 the check's output
+│   └── kfk.log                   what the attempt's own process had to say (normally empty)
 ├── wt/T<n>/                    the git worktree of task T-<n> (branch kfk/T<n>); a sub task's is T<n>.<m>
 ├── work/T<n>/                  the working directory of a task that has no repository
 ├── nodes/<seat>.settings.json  the Claude Code settings a node is started with
@@ -101,7 +105,7 @@ Outside the data home, kfk writes two things: the pointer `~/.config/kfk/home`, 
 | `accounts` | `slot`, `label`, `minted`, `off`, `windows` (JSON), `asof` | Slot `-1` is the saved login. No tokens. |
 | `seats` | `seat`, `role`, `slot`, `sid`, `pid`, `since`, `ctx`, `model`, `effort`, `state`, `restarts`, `idle_since`, `note` | One per node name ever used. |
 | `tasks` | `id`, `parent`, `owner`, `title`, `spec`, `dod`, `chk`, `repo`, `base`, `class`, `model`, `effort`, `timeout_s`, `max_attempts`, `deps`, `status`, `attempts`, `runner`, `result`, `created`, `updated`, `kind`, `num`, `label`, `old`, `tests`, `eval`, `paused` | One row per ticket of any kind. `id` is the store's own key and is never shown; `label` (`G-1`, `M-2`, `T-3`, `T-3.1`) is what people and nodes use, and `old` is the label a v0.0.1 stream had. `deps` holds keys. |
-| `runs` | `id`, `task`, `attempt`, `slot`, `model`, `effort`, `pid`, `status`, `started`, `ended`, `dir`, `wd`, `check_rc`, token counts, `cost`, `turns`, `note` | One per attempt. Status: `running`, `pass`, `fail`, `limit`, `error`, `lost`, `paused` (stopped when its ticket was paused). |
+| `runs` | `id`, `task`, `attempt`, `slot`, `model`, `effort`, `pid`, `pid_start`, `work`, `runner`, `runner_start`, `mark`, `status`, `started`, `ended`, `dir`, `wd`, `check_rc`, token counts, `cost`, `turns`, `note` | One per attempt. `pid` is the attempt's own process (`kfk _attempt`) and `work` what it has at work, its agent and then its check; each with when it started. Status: `running`, `pass`, `fail`, `limit`, `error`, `lost`, `paused` (stopped when its ticket was paused). |
 | `sessions` | `sid`, `seat`, `role`, `slot`, `model`, `effort`, `started`, `ended`, `path`, `bytes_done`, `last` | Every Claude session a node has had. |
 | `spend` | `sid`, `hour`, token counts, `turns` | Node tokens by hour. |
 | `events` | `id`, `ts`, `task`, `actor`, `kind`, `data` | The append-only log: adds, notes, results, starts, stops, swaps, rotations. |
@@ -124,23 +128,43 @@ sqlite3 -readonly ~/.kfk/kfk.db \
    runner makes (beginning an attempt, its waiting note, its verdict) is accepted only while the task is still
    running under its name; a verdict that comes late is dropped and put on record as a `late-verdict` event.
 2. It asks the store for a slot: if fewer than `max_agents` runs are live and an account has headroom, a `runs`
-   row is inserted and the slot returned, in one transaction.
-3. A worktree is created or reused; the prompt is written to `runs/<id>/prompt.md`: the agent role, the task's
+   row is inserted and the slot returned, in one transaction. The row says which account, model and effort.
+3. The runner starts the attempt as **a process of its own**, `kfk _attempt <run>`, and waits for it. That process
+   puts itself on record as the attempt's (its process id, and when it started); only the first to do so for a
+   run is the attempt, so a second one would leave at once. It leads a process group, and the agent and the check
+   run in that group: whoever has to stop the attempt reaches all of it by the one process on record. Everything
+   below is done by that process.
+4. A worktree is created or reused; the prompt is written to `runs/<id>/prompt.md`: the agent role, the task's
    spec, done-when and check, and, after a failed attempt, the tail of that attempt's check output.
-4. `claude -p --model <m> --effort <e> --output-format stream-json --verbose <agent_flags>` runs in the worktree
-   with a clean environment, the prompt on standard input, output to `stream.jsonl`, in its own process group.
-5. If it runs past the time limit, it is stopped, with its process group and everything it has started (an
-   agent's tools run in sessions of their own). They are asked, given ten seconds, and then made to.
-6. The stream is parsed: tokens, cost, turns, usage windows, and whether it ended on a limit or an auth error. The
+5. `claude -p --model <m> --effort <e> --output-format stream-json --verbose <agent_flags>` runs in the worktree
+   with a clean environment, the prompt on standard input, output to `stream.jsonl`.
+6. If it runs past the time limit, it is stopped, with everything it has started (an agent's tools run in
+   sessions of their own) and with what has come into the attempt's process group since it started (what a
+   script that has ended left in the background has no starter to be found through). They are asked, given ten
+   seconds, and then made to. A check that runs past its own limit (step 9) is stopped the same way.
+7. The stream is parsed: tokens, cost, turns, usage windows, and whether it ended on a limit or an auth error. The
    windows are stored on the account.
-7. On a limit or auth error: the run is marked `limit`, the account is set aside, the attempt is not counted, and
-   step 2 repeats with that account excluded.
-8. Otherwise the check runs in the worktree, output to `check.log`. It can use what the agent left running.
-9. Exit 0: the run is `pass` and the task `done`, in one write, so that a runner that dies at this point leaves
-   either both or neither. Anything else: the run is `fail`, and the loop continues one rung up until
-   `max_attempts`.
-10. If the attempt left something running, the attempt's note says so (`left running: postgres (4711)`). Nothing
+8. On a limit or auth error: the run is marked `limit`; the runner sets the account aside, does not count the
+   attempt, and step 2 repeats with that account excluded.
+9. Otherwise the check runs in the worktree, output to `check.log`. It can use what the agent left running.
+10. Exit 0: the run is `pass` and the task `done`, in one write, so that a process that dies at this point leaves
+    either both or neither. Anything else: the run is `fail`, and the runner goes on one rung up until
+    `max_attempts`.
+11. If the attempt left something running, the attempt's note says so (`left running: postgres (4711)`). Nothing
     of it is stopped. See [what an attempt leaves running](#what-an-attempt-leaves-running).
+
+The attempt's process gives the verdict itself, and the runner reads from the store what became of it. One that
+ends without a verdict (it was killed, or could not start the agent) is cleared up by its runner: what it left at
+work is stopped, the run is marked `error` with the reason, and the task is set `blocked`.
+
+Asked to stop (a pause with `--stop`, a recovery), the attempt's process does not end at once. The request goes to
+its whole group, so the agent or the check has it too; the attempt's process stays until that one has gone, so that
+what the agent started can still be found by who started whom, gives no verdict, and leaves.
+
+Between a runner and its attempts there is only that command line, the data home in `KFK_HOME` (so that the
+attempt opens the store its runner has open), and the attempt's row in the store. A runner starts the kfk that
+is installed when an attempt begins, which after an upgrade is newer than the runner itself; so none of the three
+is changed in a way that an older runner would not fit.
 
 ### What an attempt leaves running
 
@@ -159,13 +183,22 @@ title: such a leftover is not listed.
 
 **An attempt that was cut short: stopped.** When an attempt is ended from outside (it ran past its time limit,
 its ticket was paused with `--stop`, its runner died), its agent cannot clear up after itself. kfk stops the agent
-(or the check), its process group, and everything it has started, which is looked for while the agent can still
-be asked after. They are asked, given a few seconds, and then made to. A process that is asked to stop may start
+(or the check) by the attempt's own process, which is the one on record: that process, its process group (the
+agent and the check are in it), and everything it has started, which is looked for while it can still be asked
+after. They are asked, given a few seconds, and then made to. A process that is asked to stop may start
 something yet (a shell runs its handler, which clears up): that is not asked to stop, has the rest of those
 seconds to do its work, and is made to stop with the others when they are over. This needs the process on
-record to be the very process that was recorded: kfk keeps when each runner, agent and check started next to its
-process id, since an id alone is given out again by the system. A process id that is another process's by now is
-left alone. What had put itself in the background before, as nobody's child, is not found this way and is left.
+record to be the very process that was recorded: kfk keeps when each runner, attempt, agent and check started
+next to its process id, since an id alone is given out again by the system. A process id that is another
+process's by now is left alone. What had put itself in the background before, as nobody's child, is not found
+this way and is left.
+
+The attempt's own process may itself have been killed outright. So what it has at work, its agent and then its
+check, is on record beside it (`runs.work`, a process id with its start). Where that very process is still there,
+it is the attempt's for sure, with what it has started and with the group it is in: they are asked and then made
+to stop as above. Only when neither the attempt's process nor what it had at work is left to tell the group by,
+and the runner is dead too, is the group asked and not made to; `kfk task pause --stop` and the attempt's note
+then say which process is still there.
 
 **A dead runner's attempt is ended only after it was stopped.** Recovery takes two steps: the task goes back to
 the queue, and its attempt stays on record as `running` while what it had at work is stopped; only then is the

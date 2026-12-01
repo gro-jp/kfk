@@ -9,8 +9,25 @@ pub use std::os::unix::fs::PermissionsExt;
 pub use std::sync::Mutex;
 pub static ENV: Mutex<()> = Mutex::new(()); // KFK_CLAUDE is process-wide
 
+/// An attempt is a process of its own, which the task's runner starts: in the product, `kfk _attempt <run>`. Here it
+/// is this test binary run again, as `attempt_process` below; this says so to `run_task` and `start_attempt`.
+pub fn attempts_are_this_binary() {
+    let me = std::env::current_exe().unwrap();
+    std::env::set_var("KFK_ATTEMPT_CMD", [me.to_str().unwrap(), "--exact", "common::attempt_process", "--nocapture", "kfk-attempt-of"].join("\x1f"));
+}
+
+/// The process that is one attempt (see `attempts_are_this_binary`). In an ordinary run of the tests it does nothing.
+#[test]
+fn attempt_process() {
+    let args: Vec<String> = std::env::args().collect();
+    let (Some(at), Ok(home)) = (args.iter().position(|a| a == "kfk-attempt-of"), std::env::var("KFK_HOME")) else { return };
+    let s = Store::open(&home).unwrap();
+    std::process::exit(guard(&s, &vault(&s), args[at + 1].parse().unwrap()));
+}
+
 /// a fake `claude`: writes out.txt as the prompt asks, commits, prints a stream
 pub fn fake(dir: &str, body: &str) -> String {
+    attempts_are_this_binary();
     let p = format!("{dir}/fake-claude-{}", uuid::Uuid::new_v4());
     fs::write(&p, format!("#!/bin/bash\np=$(cat)\n{body}\n")).unwrap();
     fs::set_permissions(&p, fs::Permissions::from_mode(0o755)).unwrap();

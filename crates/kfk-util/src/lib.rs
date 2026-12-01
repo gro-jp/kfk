@@ -136,6 +136,21 @@ pub fn below(_: i64) -> Vec<(i64, i64)> {
     vec![]
 }
 
+/// The live processes of a process group, each with when it started: also those whose starter has ended, which
+/// `below` does not find. Empty on systems other than macOS.
+#[cfg(target_os = "macos")]
+pub fn grouped(group: i64) -> Vec<(i64, i64)> {
+    let mut pids = vec![0i32; 4096];
+    let n = if group > 1 && group <= i32::MAX as i64 { unsafe { libc::proc_listpgrppids(group as i32, pids.as_mut_ptr() as *mut libc::c_void, (pids.len() * std::mem::size_of::<i32>()) as i32) } } else { 0 };
+    pids.truncate(n.max(0) as usize);
+    pids.into_iter().filter(|p| *p > 1).filter_map(|p| started(p as i64).map(|at| (p as i64, at))).collect()
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn grouped(_: i64) -> Vec<(i64, i64)> {
+    vec![]
+}
+
 /// A live process of this user that has a certain variable in its environment.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Carrier {

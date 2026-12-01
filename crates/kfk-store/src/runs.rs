@@ -44,11 +44,18 @@ impl Store {
         self.c.execute("update runs set dir=?1, wd=?2 where id=?3", params![dir, wd, id])?;
         Ok(())
     }
-    /// The process an attempt is in now (its agent, then its check), with when that process started. Only an
-    /// attempt that is still running takes it: one that was ended meanwhile (paused, lost) keeps what it had, so
-    /// that nothing is stopped later on the word of a runner that was no longer its owner.
-    pub fn run_pid(&self, id: i64, pid: i64) -> Result<()> {
-        self.c.execute("update runs set pid=?1, pid_start=?3 where id=?2 and status='running'", params![pid, id, kfk_util::started(pid)])?;
+    /// The process that is an attempt puts itself on record, with when it started: `kfk _attempt`, which stays from
+    /// before the agent starts until the verdict is given. Only an attempt that is still running and has no process
+    /// yet takes one: so one process is the attempt, another that tries leaves, and an attempt that was ended
+    /// meanwhile (paused, lost) is not begun. True when this process is now the attempt.
+    pub fn admit(&self, id: i64, pid: i64) -> Result<bool> {
+        Ok(self.c.execute("update runs set pid=?1, pid_start=?3 where id=?2 and status='running' and pid is null", params![pid, id, kfk_util::started(pid)])? == 1)
+    }
+    /// What a running attempt has at work now (its agent, then its check): that process's id and when it started,
+    /// in one value. Nothing is put on record for a process whose start cannot be told, or for an attempt that has
+    /// been ended.
+    pub fn run_work(&self, id: i64, pid: i64) -> Result<()> {
+        self.c.execute("update runs set work=?1 where id=?2 and status='running'", params![kfk_util::started(pid).map(|at| format!("{pid}:{at}")), id])?;
         Ok(())
     }
     /// The check passed: the attempt ends as passed and its task is done, in one write. Between the two a runner

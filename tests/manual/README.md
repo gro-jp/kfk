@@ -1,18 +1,21 @@
-# Checks that need a real Claude Code session
+# Checks that are run by hand
 
-These are not run by `cargo test`, the coverage gate or CI: they start real `claude` sessions, which needs a
-signed-in Claude Code and spends tokens. Run them by hand before a release that touches what they prove. Each
-uses a data home, a repository and a tmux server of its own under `/tmp`, and never a live fleet.
+These are not run by `cargo test`, the coverage gate or CI. Two of them start real `claude` sessions, which needs
+a signed-in Claude Code and spends tokens; the third needs the kfk of the release before. Run them by hand before
+a release that touches what they prove. Each uses a data home, a repository and a tmux server of its own under
+`/tmp`, and never a live fleet.
 
 | Script | What it proves | Run it when you change | Cost |
 | --- | --- | --- | --- |
 | `survive.sh <kfk> claude` | A real Claude Code session runs `kfk exec` and is closed: the exec loop, its runner and the agent go on. | How `kfk exec` and `kfk run` start their processes (`kfk_engine::launch`, `detach.rs`), the exec loop | One short session |
-| `pilot.sh <kfk>` | The whole path with real agents: four small tasks under a milestone, pause with `--finish` and `--stop`, resume from the web page, a killed runner, the report, and a server that a real agent leaves running (there for its check, said on the attempt, not stopped). 23 checks. | The runner, an attempt, pause and resume, recovery, how an agent's output is read | Seven short agent runs; a few minutes, more when an agent dawdles |
+| `pilot.sh <kfk>` | The whole path with real agents: four small tasks under a milestone, pause with `--finish` and `--stop`, resume from the web page, a killed runner, the report, and a server that a real agent leaves running (there for its check, said on the attempt, not stopped). Each attempt is a process of its own with the real agent in its group. 24 checks. | The runner, an attempt, pause and resume, recovery, how an agent's output is read | Seven short agent runs; a few minutes, more when an agent dawdles |
+| `upgrade.sh <old kfk> <new kfk>` | An upgrade without a stop: an agent that the old kfk started goes on while the binary is replaced by rename and the keeper restarted, and ends under the runner that began it; what the old exec loop starts next is run by the new kfk; and an attempt of the new kfk whose runner is killed is ended by the old exec loop. 10 checks. | Anything that passes between kfk's own processes (`_exec`, `_runner`, `_attempt`), the store's columns, recovery | Nothing: a stand-in for the agent |
 
 ```sh
 cargo build --release
 tests/manual/survive.sh "$PWD/target/release/kfk" claude
 tests/manual/pilot.sh "$PWD/target/release/kfk"
+tests/manual/upgrade.sh ~/.local/bin/kfk "$PWD/target/release/kfk"
 ```
 
 `survive.sh <kfk> shell` does the same with a plain shell in place of Claude Code; it passed before the loop was
