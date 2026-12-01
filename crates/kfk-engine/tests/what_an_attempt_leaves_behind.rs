@@ -603,6 +603,14 @@ fn an_attempt_that_was_given_no_place_to_work_in_makes_none() {
     let Gate::Started { run, .. } = s.begin_run(t.id, me(), 1, "sonnet", "medium", &[]).unwrap() else { panic!() };
     assert!(!start_attempt(&s, run).unwrap().wait().unwrap().success());
     let r = s.run(run).unwrap();
-    assert_eq!((r.status.as_str(), r.note.as_str(), std::path::Path::new(&format!("{}/wt", s.kh)).exists()), ("error", "it was started without a place to work in", false));
+    assert_eq!((r.status.as_str(), r.note.as_str(), std::path::Path::new(&format!("{}/wt", s.kh)).exists()), ("error", "the place it was given to work in is not there: none was given", false));
+    // nor does it make one again that was there when it was placed and is gone since: it says which
+    let t = task(&s, "its place is gone", "x", "true", "");
+    assert!(s.claim(t.id, me()).unwrap());
+    let Gate::Started { run, .. } = s.begin_run(t.id, me(), 1, "sonnet", "medium", &[]).unwrap() else { panic!() };
+    let wd = place(&s, run).unwrap();
+    fs::remove_dir_all(&wd).unwrap();
+    assert!(!start_attempt(&s, run).unwrap().wait().unwrap().success());
+    assert_eq!((s.run(run).unwrap().note, std::path::Path::new(&wd).exists()), (format!("the place it was given to work in is not there: {wd}"), false));
     std::env::remove_var("KFK_CLAUDE");
 }

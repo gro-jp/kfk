@@ -357,6 +357,7 @@ fn a_stop_while_the_worktree_is_being_made_leaves_it_whole() {
     assert_eq!((fs::read_to_string(format!("{wt}/file.txt")).unwrap().as_str(), git(&wt, &["status", "--porcelain"])), ("whole\n", (true, String::new())), "the worktree is whole");
     let at = s.run(at.id).unwrap();
     assert!(at.status == "paused" && at.pid.is_none() && !std::path::Path::new(&format!("{wt}/started.txt")).exists(), "and no agent started in it");
+    assert!(!std::path::Path::new(&format!("{}/result.md", at.dir)).exists(), "nor is anything put on record as said by an agent that never ran");
     std::env::remove_var("KFK_CLAUDE");
 }
 
@@ -420,5 +421,23 @@ fn the_place_of_an_attempt_is_decided_from_the_task_as_it_is_when_the_attempt_be
     run.join().unwrap();
     let (at, wt) = (s.runs_of(t.id).unwrap().remove(0), format!("{}/wt/{}", s.kh, t.slug()));
     assert_eq!((at.status.as_str(), at.wd.as_str(), std::path::Path::new(&format!("{wt}/started.txt")).exists()), ("pass", wt.as_str(), true));
+    std::env::remove_var("KFK_CLAUDE");
+}
+
+/// A place that cannot be made (the base the task names does not exist): the attempt is ended with git's reason
+/// before it has a process, nothing of it is begun, and the task is set aside with that reason.
+#[test]
+fn a_place_that_cannot_be_made_sets_the_task_aside_with_the_reason() {
+    let _g = env_lock();
+    let s = Store::temp();
+    std::env::set_var("KFK_CLAUDE", fake(&s.kh, "echo started > started.txt"));
+    let t = task(&s, "no such base", "x", "true", &repo(&s));
+    s.set_field(t.id, "base", "no-such-branch").unwrap();
+    assert!(s.claim(t.id, me()).unwrap());
+    run_task(&s, t.id).unwrap();
+    let (x, r) = (s.task(t.id).unwrap(), s.runs_of(t.id).unwrap().remove(0));
+    assert_eq!((x.status.as_str(), r.status.as_str(), r.pid, r.wd.as_str()), ("blocked", "error", None, ""));
+    assert!(x.result.starts_with("kfk could not run it: git worktree add failed: ") && r.note.starts_with("git worktree add failed: "), "{} | {}", x.result, r.note);
+    assert!(!std::path::Path::new(&format!("{}/runs/{}", s.kh, r.id)).exists() && s.events(Some(t.id), &["blocked"], 9).unwrap().len() == 1, "nothing of the attempt was begun");
     std::env::remove_var("KFK_CLAUDE");
 }

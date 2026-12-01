@@ -173,7 +173,7 @@ attempt's process looks again right after each start, and stops it.
 
 Between a runner and its attempts there is only that command line, the data home in `KFK_ATTEMPT_HOME` (so that
 the attempt opens the store its runner has open; the agent and the check are not given it), and the attempt's row
-in the store. A runner starts the kfk that is installed when an attempt begins, which after an upgrade is newer
+in the store, which has to say where the attempt works (`runs.wd`) before the attempt is started. A runner starts the kfk that is installed when an attempt begins, which after an upgrade is newer
 than the runner itself; so none of the three is changed in a way that an older runner would not fit. The other
 way round does not work: a runner of this version that finds an older kfk installed (one from before v0.0.9, put
 back while it was at work) cannot start its next attempt, and sets its task `blocked`.

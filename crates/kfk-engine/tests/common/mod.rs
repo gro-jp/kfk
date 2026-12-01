@@ -45,7 +45,9 @@ fn stopper_below() {
         std::process::exit(1);
     }
     let still = stop_groups(&[kfk_store::Left { run: 0, pid: above, start: kfk_util::started(above), runner: None, runner_start: None, work: None }], 5);
-    fs::write(said, format!("survived {still:?}")).unwrap();
+    // (put in place whole: the test reads it as soon as it is there)
+    fs::write(format!("{said}.part"), format!("survived {still:?}")).unwrap();
+    fs::rename(format!("{said}.part"), said).unwrap();
     std::process::exit(0);
 }
 

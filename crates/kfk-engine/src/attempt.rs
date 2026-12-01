@@ -66,8 +66,8 @@ pub fn attempt(s: &Store, vault: &dyn Vault, rid: i64) -> Result<()> {
     // Where it works was decided by whoever started it, and is on record (`place`). This process makes no
     // worktree: it is what a stop reaches.
     let (rdir, wd) = (format!("{}/runs/{}", s.kh, rid), run.wd.clone());
-    if wd.is_empty() {
-        return Err(anyhow!("it was started without a place to work in"));
+    if !std::path::Path::new(&wd).is_dir() {
+        return Err(anyhow!("the place it was given to work in is not there: {}", if wd.is_empty() { "none was given" } else { wd.as_str() }));
     }
     fs::create_dir_all(&rdir)?;
     fs::write(format!("{rdir}/prompt.md"), prompt(s, &t, rid, &wd))?;
