@@ -43,7 +43,8 @@ pub fn show(c: &Ctx, t: &Task, json: bool) -> Result<i32> {
     for r in &runs {
         println!("{}", run_line(r));
     }
-    if let Some(last) = runs.last().filter(|_| t.status != "done") {
+    // (an attempt that was never given a place to work in has no files to show)
+    if let Some(last) = runs.last().filter(|r| t.status != "done" && !r.dir.is_empty()) {
         for (file, label) in [("check.log", "check output"), ("result.md", "agent's last words")] {
             let text = std::fs::read_to_string(format!("{}/{file}", last.dir)).unwrap_or_default();
             if !text.trim().is_empty() {

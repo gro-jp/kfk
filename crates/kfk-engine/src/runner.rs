@@ -14,12 +14,31 @@ pub fn run_task(s: &Store, tid: i64) -> Result<()> {
     let last = |status: &str, result: &str| s.finish(tid, me, status, result).map(|_| ());
     let mut bad: Vec<i64> = vec![];
     let mut dry: Option<f64> = None; // since when no account has had headroom
+    let mut unmade: Option<f64> = None; // since when the task's worktree has been there and not finished
     loop {
         let t = s.task(tid)?;
         let attempt_no = t.attempts + 1;
         if attempt_no > t.max_attempts.unwrap_or_else(|| s.cfgi("max_attempts")) {
             return last("failed", &format!("check still failing after {} attempts", t.attempts));
         }
+        // A worktree that git has not finished making is not worked in. The git of an earlier attempt's runner may
+        // still be at it (the task was stopped and resumed meanwhile, or that runner died): it is waited for,
+        // before a place among the agents is asked for. One that stays unfinished was left half-made, and the
+        // task is set aside with what to do. While the task is paused that time does not run: nothing is decided
+        // on a task that someone is holding. And a task that was taken away meanwhile is left.
+        if let Some(why) = worktree_unfinished(s, &t) {
+            if !s.mine(tid, me)? {
+                return Ok(());
+            }
+            let since = if s.held_by(tid)?.is_some() { unmade.insert(now()) } else { unmade.get_or_insert_with(now) };
+            if now() - *since >= s.cfgi("worktree_wait_s") as f64 {
+                return last("blocked", &format!("kfk could not run it: {why}"));
+            }
+            s.waiting(tid, me, &format!("waiting: {why}"))?;
+            std::thread::sleep(Duration::from_millis(1500));
+            continue;
+        }
+        unmade = None;
         let (model, effort) = route::route(&s.cfg(&format!("ladder_{}", t.class)), attempt_no, &t.model, &t.effort);
         let (rid, slot) = loop {
             match s.begin_run(tid, me, attempt_no, &model, &effort, &bad)? {

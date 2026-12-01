@@ -133,9 +133,16 @@ sqlite3 -readonly ~/.kfk/kfk.db \
    attempt: the task's worktree, which it creates if it is not there, or a plain directory. This comes before the
    attempt has a process, and the attempt's process makes no worktree itself: a stop reaches that process and all
    it has started, and a `git worktree add` that is stopped half-way leaves half a worktree. A stop does not reach
-   the runner, so git is left to finish. (What is not guarded yet: an attempt that begins while git is still at
-   work on the worktree, after a pause with `--stop` and a resume, or after the runner was killed, takes the
-   directory as it finds it.)
+   the runner, so git is left to finish.
+
+   A worktree that git has not finished is not worked in. Git keeps a lock on a worktree while it makes it (a
+   file `locked` beside the worktree's administrative files), and leaves the lock when it is killed in the
+   middle. A runner that finds its task's worktree in that state waits, before it asks for a slot, and says what
+   it waits for: the git of an earlier attempt's runner may still be at it (the task was stopped and resumed
+   meanwhile, or that runner died). After `worktree_wait_s` the task is set `blocked` with what to do. Nor is a
+   repository taken for a plain directory, in which the agent would work on the repository's own files: where
+   the repository a task names is not there, git does not accept it, or git cannot be run, the attempt is ended
+   with that reason and the task set `blocked`.
 4. The runner starts the attempt as **a process of its own**, `kfk _attempt <run>`, and waits for it. That process
    puts itself on record as the attempt's (its process id, and when it started); only the first to do so for a
    run is the attempt, so a second one would leave at once. It leads a process group, and the agent and the check

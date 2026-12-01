@@ -119,6 +119,24 @@ running the command again: a second loop on the same ticket does no harm, it joi
 **`kfk exec` says a child is "waiting on a dependency that did not finish"**
 The task it depends on failed or is blocked. Fix that one first.
 
+**A task says "waiting: git has not finished making the worktree ...", or is `blocked` with that**
+The task's worktree is there, and git still holds the lock it keeps on a worktree while it makes it (the message
+names the file). Either a git is still at work on it, for a task that was stopped and resumed or whose runner
+died while the worktree was being made: then the task goes on by itself when git has finished. Or that git was
+killed and left the worktree half-made: then nothing will finish it. The task waits for `worktree_wait_s` (ten
+minutes) and is set `blocked`. If no git is at work on the worktree any more (`ps` shows no `git worktree add`
+for it), remove it with the command in the message, `git -C <repo> worktree remove --force --force <worktree>`,
+and `kfk task reopen <id>`: the next attempt makes it again from the task's branch, which is kept. The same
+message with "is not a worktree that git has made" means a directory stands in the worktree's place: move it away.
+A worktree that you locked yourself (`git worktree lock`) is waited for in the same way: `git worktree unlock`.
+
+**A task is `blocked`: "the task's repository is not there", "git could not be run", or "is in a git repository that git does not accept"**
+kfk could not decide where the task's agent should work, and did not let it work in the wrong place. The
+repository the task names is not at that path now (a volume that is not mounted); or `git` is not on the `PATH`
+of the process that ran the task; or git refuses the repository, with the reason in the message (its owner is
+another user and it is not in `safe.directory`, or it is damaged). Before this was checked, such a task ran in an
+empty directory or on the repository's own files. When the cause is gone: `kfk task reopen <id>`.
+
 **`git worktree add failed`**
 A stale worktree or branch from an earlier task with the same id (for example after you deleted the data home but
 not the branches). `git -C <repo> worktree prune`, and delete the leftover `kfk/T<n>` branch if you do not need it.

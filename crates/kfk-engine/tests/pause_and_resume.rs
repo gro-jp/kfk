@@ -11,15 +11,6 @@ fn add(s: &Store, title: &str, kind: &str, parent: Option<i64>, spec: &str, chk:
     s.task(id).unwrap()
 }
 
-/// wait (up to two minutes: the machine may be busy) until `f` holds
-fn until(what: &str, f: impl Fn() -> bool) {
-    let end = Instant::now() + Duration::from_secs(120);
-    while !f() {
-        assert!(Instant::now() < end, "never happened: {what}");
-        std::thread::sleep(Duration::from_millis(50));
-    }
-}
-
 /// run a task in a thread as its runner would
 fn runner(s: &Store, id: i64) -> std::thread::JoinHandle<()> {
     let kh = s.kh.clone();
@@ -319,14 +310,6 @@ fn held_by_a_hook(repo: &str, making: &str, go: &str) {
     let hook = format!("{repo}/.git/hooks/post-checkout");
     fs::write(&hook, format!("#!/bin/sh\ntouch {making}\ni=0\nwhile [ ! -e {go} ] && [ $i -lt 1200 ]; do sleep 0.1; i=$((i+1)); done\n")).unwrap();
     fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
-}
-
-/// lets git go on when the test is over, whatever became of it
-struct LetGo(String);
-impl Drop for LetGo {
-    fn drop(&mut self) {
-        let _ = fs::write(&self.0, "");
-    }
 }
 
 /// The worktree is made by the runner, before the attempt's process is there to be stopped: a `git worktree add`

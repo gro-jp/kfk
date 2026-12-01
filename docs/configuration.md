@@ -66,6 +66,12 @@ Sessions compact their context when it reaches this many tokens. Small windows k
 | `node_max_util` | `95` | A node whose account reaches this is moved to another account. |
 | `capacity_wait_s` | `0` | When no account has headroom: how long a task waits for a window to reset before it becomes `blocked`. `0` blocks at once. For runs that last days, use hours (`14400`). |
 
+### Worktrees
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `worktree_wait_s` | `600` | When a task's worktree is there and git has not finished making it: how long the task waits for it before it becomes `blocked`. Long enough for the checkout of your largest repository on a busy machine. |
+
 ### diwan
 
 | Key | Default | Meaning |
