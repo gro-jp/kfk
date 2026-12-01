@@ -1,5 +1,7 @@
-//! where an agent works: a git worktree per task
+//! where an agent works: a git worktree per task, or a plain directory
 use crate::prelude::*;
+use std::os::unix::fs::MetadataExt;
+use std::path::{Path, PathBuf};
 
 pub fn git(repo: &str, args: &[&str]) -> (bool, String) {
     git_with("git", repo, args)
@@ -21,117 +23,91 @@ fn git_ran(bin: &str, repo: &str, args: &[&str]) -> std::io::Result<(bool, Strin
 /// The top of the git repository a directory is in; none when it is in none, which makes it a plain directory.
 ///
 /// A repository must not be taken for a plain directory: the agent would then work on the repository's own files,
-/// with no branch of its own. So these are errors, with git's words: git cannot be run; git knows a repository
-/// here that has no work tree (a bare one, the inside of a `.git`); git does not accept a directory that is in a
-/// repository by the look of it (a `.git` in it or above it, or the layout of a bare repository).
-fn toplevel(dir: &str) -> Result<Option<String>> {
+/// with no branch of its own. Nor one repository for another around it. So these are errors, with git's words:
+/// git cannot be run; git knows a repository here that has no work tree (a bare one, the inside of a `.git`); git
+/// does not accept, or passes over, what is a repository by the look of it (a `.git` in the directory or above
+/// it, or the layout of a bare repository). Above it: as far up as git itself looks.
+pub fn toplevel(dir: &str) -> Result<Option<String>> {
     let ask = |what: &str| git_ran("git", dir, &["rev-parse", what]).map_err(|e| anyhow!("git could not be run ({e}), so {dir} cannot be told from a plain directory"));
     let (ok, top, said) = ask("--show-toplevel")?;
+    let here = fs::canonicalize(dir).unwrap_or(PathBuf::from(dir));
+    // (whether something is there by that name: a link to a git directory on a volume that is away is)
+    let there = |p: PathBuf| fs::symlink_metadata(&p).is_ok().then_some(p);
     if ok {
-        return Ok(Some(top));
+        let outer = fs::canonicalize(&top).unwrap_or_default();
+        let nearer = here.ancestors().take_while(|a| here.starts_with(&outer) && *a != outer).find_map(|a| there(a.join(".git")));
+        return nearer.map_or(Ok(Some(top)), |g| Err(anyhow!("{dir} is in a git repository by {}, which git passes over for the one around it: is it whole?", g.display())));
     }
     // (the start of what git said is kept: its first line is the reason)
     let said: String = said.chars().take(600).collect();
     if ask("--git-dir")?.0 {
         return Err(anyhow!("{dir} is in a git repository that has no work tree (a bare one, or the inside of a `.git`): {said}"));
     }
-    // by the look of it: a `.git` in the directory or above it, or the directory or one above it is itself laid out
-    // as a repository without a work tree is
-    let looks = |d: &std::path::Path| d.join(".git").exists().then(|| d.join(".git")).or_else(|| (d.join("HEAD").is_file() && d.join("objects").is_dir() && d.join("refs").is_dir()).then(|| d.to_path_buf()));
-    match fs::canonicalize(dir).ok().and_then(|d| d.ancestors().find_map(looks)) {
+    let ceilings: Vec<PathBuf> = std::env::var("GIT_CEILING_DIRECTORIES").unwrap_or_default().split(':').filter_map(|c| fs::canonicalize(c).ok()).collect();
+    let device = |p: &Path| fs::metadata(p).map(|m| m.dev()).ok();
+    let id = |p: &Path| fs::read_to_string(p).map(|h| h.starts_with("ref: ") || (h.trim().len() >= 40 && h.trim().chars().all(|c| c.is_ascii_hexdigit()))).unwrap_or(false);
+    let bare = |d: &Path| (id(&d.join("HEAD")) && d.join("objects").is_dir() && d.join("refs").is_dir()).then(|| d.to_path_buf());
+    let found = here.ancestors().take_while(|a| *a == here || (!ceilings.iter().any(|c| c == a) && device(a) == device(&here))).find_map(|a| there(a.join(".git")).or_else(|| bare(a)));
+    match found {
         Some(found) => Err(anyhow!("{dir} is in a git repository by {}, and git does not accept it: {said}", found.display())),
         None => Ok(None),
     }
 }
 
-/// Why a directory is not a worktree to work in, if it is not; and whether that is because git's lock is on it.
-///
-/// `git worktree add` keeps a lock on the worktree it is making (a file `locked` among the worktree's
-/// administrative files, which the `.git` in the worktree names) from before the directory is there until the
-/// last file is in place; the index of the worktree is the last thing it writes, just before it takes the lock
-/// off. A git that is killed outright in between leaves the lock, and the worktree half-made. A git that is asked
-/// to stop in between takes apart what it made, the lock first and then the other administrative files, and may
-/// be cut short over that, or leave what another of its processes was still writing: a directory whose `.git`
-/// names administrative files of which some are gone, or which never got an index. None of these is worked in:
-/// a worktree is whole when no lock is on it and all of `HEAD`, `commondir`, `gitdir` and `index` are there. Nor
-/// is a directory without a `.git` that names any. A worktree that someone has locked by hand has the same
-/// lock, and is not worked in either.
-///
-/// (Git takes its lock off before it runs the repository's `post-checkout` hook, if there is one: the files are
-/// all there then, and the hook is not waited for.)
-fn state(wt: &str) -> Option<(String, bool)> {
-    let names = fs::read_to_string(format!("{wt}/.git")).unwrap_or_default();
-    let Some(admin) = names.trim().strip_prefix("gitdir: ").map(|a| std::path::Path::new(wt).join(a)) else {
-        return Some((format!("{wt} is not a worktree that git has made: there is no `.git` in it that names one"), false));
-    };
-    if admin.join("locked").exists() {
-        return Some((format!("git has not finished making the worktree {wt}, or was stopped while it did: {} is there", admin.join("locked").display()), true));
-    }
-    let gone: Vec<&str> = ["HEAD", "commondir", "gitdir", "index"].into_iter().filter(|f| !admin.join(f).exists()).collect();
-    (!gone.is_empty()).then(|| (format!("{wt} is not a whole worktree: of its administrative files in {} these are not there: {}", admin.display(), gone.join(", ")), false))
+/// The git directory that all worktrees of a repository share, by the repository's top.
+pub fn common_dir(top: &str) -> Option<PathBuf> {
+    let (ok, common, _) = git_ran("git", top, &["rev-parse", "--git-common-dir"]).ok()?;
+    fs::canonicalize(Path::new(top).join(common)).ok().filter(|_| ok)
 }
 
-/// why a directory is not a worktree to work in, if it is not (see `state`)
-pub fn unfinished(wt: &str) -> Option<String> {
-    state(wt).map(|(why, _)| why)
+/// where a task's worktree is or will be, if it gets one
+pub fn worktree_of(s: &Store, t: &Task) -> String {
+    format!("{}/wt/{}", s.kh, t.slug())
 }
 
-/// the task's repository, if it is a git repository, and where the task's worktree of it is or will be
-fn worktree(s: &Store, t: &Task) -> Result<Option<(String, String)>> {
+/// The top of the task's repository; none where the task names none, or a plain directory.
+///
+/// A directory that is plain now is not worked in when the task has a worktree already, which was made from a
+/// repository: the repository has gone from there (it was moved, its volume is away), and the agent would work
+/// beside what earlier attempts did.
+pub fn repository(s: &Store, t: &Task) -> Result<Option<String>> {
     if t.repo.is_empty() {
         return Ok(None);
     }
-    if !std::path::Path::new(&t.repo).is_dir() {
+    if !Path::new(&t.repo).is_dir() {
         return Err(anyhow!("the task's repository is not there: {}", t.repo));
     }
-    Ok(toplevel(&t.repo)?.map(|top| (top, format!("{}/wt/{}", s.kh, t.slug()))))
-}
-
-/// Why the task's worktree, if there is one already, is not one to work in (see `state`); and what to do about it
-/// when nothing is at work on it any more. The two are apart because the second is for someone who has looked:
-/// it is not left standing on a task whose worktree git is busy with.
-pub fn worktree_unfinished(s: &Store, t: &Task) -> Option<(String, String)> {
-    let (top, wt) = worktree(s, t).ok().flatten().filter(|(_, wt)| std::path::Path::new(wt).is_dir())?;
-    state(&wt).map(|(why, locked)| (why, what_to_do(locked, &top, &wt)))
-}
-
-/// (The first removes the worktree with what is in it. The second is for what git took apart or never finished,
-/// which `git worktree remove` refuses; a worktree whose repository was moved is in that state too, and is
-/// mended by `git worktree repair`.)
-fn what_to_do(locked: bool, top: &str, wt: &str) -> String {
-    match locked {
-        true => format!("If no git is at work on it any more, and nothing in it is to be kept: git -C '{top}' worktree remove --force --force '{wt}'"),
-        false => format!("If nothing is at work in it: move '{wt}' away (it may hold work that was not committed) and run git -C '{top}' worktree prune; or, if the repository was moved, git -C '{top}' worktree repair '{wt}'"),
+    let (top, wt) = (toplevel(&t.repo)?, worktree_of(s, t));
+    if top.is_none() && admin_of(&wt).is_some() {
+        return Err(anyhow!("{} is not a git repository now, and the task has a worktree that was made from one: {wt}. If the task is to work in the plain directory: kfk task clear-worktree {} --anyway", t.repo, t.label));
     }
+    Ok(top)
 }
 
 /// a worktree of the task's repo on a branch named after its label (`kfk/T12`, `kfk/T12.1`), kept across attempts;
 /// or a plain directory: the task's own, where it names no repository, or the directory it names, where that is
 /// not a git repository
 pub fn workdir(s: &Store, t: &Task) -> Result<String> {
-    match worktree(s, t)? {
-        Some((top, wt)) => {
-            let br = format!("kfk/{}", t.slug());
-            if let Some((why, locked)) = std::path::Path::new(&wt).is_dir().then(|| state(&wt)).flatten() {
-                return Err(anyhow!("{why}. {}", what_to_do(locked, &top, &wt)));
-            }
-            if !std::path::Path::new(&wt).is_dir() {
-                fs::create_dir_all(format!("{}/wt", s.kh))?;
-                let base = if t.base.is_empty() { "HEAD" } else { &t.base };
-                if !git(&top, &["worktree", "add", "-b", &br, &wt, base]).0 {
-                    let (ok, err) = git(&top, &["worktree", "add", &wt, &br]);
-                    if !ok {
-                        return Err(anyhow!("git worktree add failed: {}", tail_lines(&err, 3, 300)));
-                    }
-                }
-            }
-            Ok(wt)
-        }
-        None if !t.repo.is_empty() => Ok(t.repo.clone()),
-        None => {
-            let d = format!("{}/work/{}", s.kh, t.slug());
-            fs::create_dir_all(&d)?;
-            Ok(d)
+    let Some(top) = repository(s, t)? else {
+        let d = if t.repo.is_empty() { format!("{}/work/{}", s.kh, t.slug()) } else { t.repo.clone() };
+        fs::create_dir_all(&d)?;
+        return Ok(d);
+    };
+    let (wt, br) = (worktree_of(s, t), format!("kfk/{}", t.slug()));
+    let found = || Path::new(&wt).is_dir().then(|| state(&wt, common_dir(&top).as_deref()));
+    if let Some(u) = found().and_then(|st| st.unfinished(t, &top, &wt)) {
+        return Err(anyhow!("{}. {}", u.why, u.what_to_do));
+    }
+    if !Path::new(&wt).is_dir() {
+        fs::create_dir_all(format!("{}/wt", s.kh))?;
+        // one form or the other: what git says is then about what was asked of it
+        let there = git(&top, &["rev-parse", "--verify", "--quiet", &format!("refs/heads/{br}")]).0;
+        let base = if t.base.is_empty() { "HEAD" } else { &t.base };
+        let (ok, said) = if there { git(&top, &["worktree", "add", &wt, &br]) } else { git(&top, &["worktree", "add", "-b", &br, &wt, base]) };
+        // (a hook of the repository's that fails once everything is in place makes git's status a failure)
+        if !ok && found() != Some(State::Whole) {
+            return Err(anyhow!("git worktree add failed: {}", tail_lines(&said, 3, 300)));
         }
     }
+    Ok(wt)
 }

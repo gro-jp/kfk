@@ -151,6 +151,29 @@ pub fn grouped(_: i64) -> Vec<(i64, i64)> {
     vec![]
 }
 
+/// The live processes of this user whose working directory is this directory or one below it. Empty on systems
+/// other than macOS, and for a directory that is not there.
+#[cfg(target_os = "macos")]
+pub fn inside(dir: &str) -> Vec<i64> {
+    let Ok(dir) = std::fs::canonicalize(dir) else { return vec![] };
+    let mut pids = vec![0i32; 65536];
+    let n = unsafe { libc::proc_listallpids(pids.as_mut_ptr() as *mut libc::c_void, (pids.len() * std::mem::size_of::<i32>()) as i32) };
+    pids.truncate(n.max(0) as usize);
+    let size = std::mem::size_of::<libc::proc_vnodepathinfo>();
+    let cwd = |pid: i32| {
+        let mut b: libc::proc_vnodepathinfo = unsafe { std::mem::zeroed() };
+        let told = unsafe { libc::proc_pidinfo(pid, libc::PROC_PIDVNODEPATHINFO, 0, &mut b as *mut libc::proc_vnodepathinfo as *mut libc::c_void, size as i32) } == size as i32;
+        let path = unsafe { std::ffi::CStr::from_ptr(b.pvi_cdir.vip_path.as_ptr() as *const libc::c_char) };
+        told.then(|| std::path::PathBuf::from(<std::ffi::OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(path.to_bytes())))
+    };
+    pids.into_iter().filter(|p| *p > 1 && cwd(*p).is_some_and(|c| c.starts_with(&dir))).map(|p| p as i64).collect()
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn inside(_: &str) -> Vec<i64> {
+    vec![]
+}
+
 /// A live process of this user that has a certain variable in its environment.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Carrier {

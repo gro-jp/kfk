@@ -11,5 +11,4 @@ echo '{"type":"result","is_error":false,"result":"OK","usage":{}}'"#));
     assert_eq!(ping(Some("good")).0, 0);
     assert_eq!(ping(Some("bad")).0, 1);
     assert_eq!(ping(None).0, 0);
-    std::env::remove_var("KFK_CLAUDE");
 }

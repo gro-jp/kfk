@@ -115,8 +115,8 @@ impl Store {
         Ok(())
     }
     pub fn set_status(&self, id: i64, status: &str, result: Option<&str>) -> Result<()> {
-        let t = self.task(id)?;
-        self.c.execute("update tasks set status=?1, result=?2, runner=null, runner_born=null, deaths=0, updated=?3 where id=?4", params![status, result.unwrap_or(&t.result), now(), id])?;
+        self.task(id)?;
+        self.c.execute(&format!("update tasks set status=?1, result=coalesce(?2, {}), runner=null, runner_born=null, deaths=0, updated=?3 where id=?4", crate::STILL_SAID), params![status, result, now(), id])?;
         if status == "todo" {
             self.c.execute("update tasks set attempts=0 where id=?1", [id])?;
         }

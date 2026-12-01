@@ -34,5 +34,4 @@ fn pass_escalate_and_fail_in_a_worktree() {
     assert_eq!((t.status.as_str(), t.attempts, t.result.as_str()), ("failed", 2, "check still failing after 2 attempts"));
     run_task(&s, never.id).unwrap(); // not running any more: a no-op
     assert_eq!(s.runs_of(never.id).unwrap().len(), 2);
-    std::env::remove_var("KFK_CLAUDE");
 }

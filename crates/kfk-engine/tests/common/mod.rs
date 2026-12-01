@@ -9,9 +9,35 @@ pub use std::os::unix::fs::PermissionsExt;
 pub use std::sync::Mutex;
 pub static ENV: Mutex<()> = Mutex::new(()); // KFK_CLAUDE is process-wide
 
-/// One test at a time uses what is process-wide. A test that failed while it held this does not fail the others.
-pub fn env_lock() -> std::sync::MutexGuard<'static, ()> {
-    ENV.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+/// One test at a time uses what is process-wide: the environment. While this is held there is no real Claude to be
+/// started (a test that wants an agent names a fake one), and an attempt is this binary; when it is dropped, also by
+/// a test that failed, what a test may have set is taken back. A test that failed does not fail the others.
+pub struct EnvLock(#[allow(dead_code)] std::sync::MutexGuard<'static, ()>, pub String);
+pub fn env_lock() -> EnvLock {
+    let held = EnvLock(ENV.lock().unwrap_or_else(|poisoned| poisoned.into_inner()), std::env::var("PATH").unwrap_or_default());
+    std::env::set_var("KFK_CLAUDE", "/nonexistent/the-tests-have-no-claude");
+    attempts_are_this_binary();
+    held
+}
+impl Drop for EnvLock {
+    fn drop(&mut self) {
+        for name in ["KFK_CLAUDE", "KFK_ATTEMPT_CMD", "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_TRACE", "GIT_CEILING_DIRECTORIES", "GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0"] {
+            std::env::remove_var(name);
+        }
+        std::env::set_var("PATH", &self.1);
+    }
+}
+
+/// sets variables of the environment, for as long as it is held (under `env_lock`)
+pub struct With(Vec<&'static str>);
+pub fn with(vars: &[(&'static str, &str)]) -> With {
+    vars.iter().for_each(|(name, value)| std::env::set_var(name, value));
+    With(vars.iter().map(|(name, _)| *name).collect())
+}
+impl Drop for With {
+    fn drop(&mut self) {
+        self.0.iter().for_each(|name| std::env::remove_var(name));
+    }
 }
 
 /// An attempt is a process of its own, which the task's runner starts: in the product, `kfk _attempt <run>`. Here it
@@ -67,6 +93,43 @@ impl Drop for LetGo {
     fn drop(&mut self) {
         let _ = fs::write(&self.0, "");
     }
+}
+
+/// what a fake agent does that does its work
+pub const DONE: &str = "echo good > out.txt\necho '{\"type\":\"result\",\"is_error\":false,\"result\":\"done\",\"usage\":{}}'";
+
+pub fn top(repo: &str) -> String {
+    git(repo, &["rev-parse", "--show-toplevel"]).1
+}
+
+/// the administrative files of a worktree, as its `.git` names them
+pub fn admin(wt: &str) -> String {
+    fs::read_to_string(format!("{wt}/.git")).unwrap().trim().strip_prefix("gitdir: ").unwrap().to_string()
+}
+
+pub fn wt(s: &Store, t: &Task) -> String {
+    format!("{}/wt/{}", s.kh, t.slug())
+}
+
+/// A repository with a file in it whose checkout git cannot finish until the file `go` is there: git says by the
+/// file `making` that it is in the middle of making a worktree. (A filter that git runs on the file as it puts it
+/// in place; it gives up waiting after two minutes, so that nothing of a test that failed stays for ever.)
+pub fn slow_to_check_out(s: &Store) -> (String, String, String) {
+    let (r, making, go) = (repo(s), format!("{}/making", s.kh), format!("{}/go", s.kh));
+    let hold = format!("sh -c 'touch {making}; i=0; while [ ! -e {go} ] && [ $i -lt 1200 ]; do sleep 0.1; i=$((i+1)); done; cat'");
+    assert!(git(&r, &["config", "filter.hold.smudge", &hold]).0);
+    fs::write(format!("{r}/.gitattributes"), "*.txt filter=hold\n").unwrap();
+    fs::write(format!("{r}/file.txt"), "whole\n").unwrap();
+    assert!(git(&r, &["add", "-A"]).0 && git(&r, &["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m", "a file"]).0);
+    (r, making, go)
+}
+
+/// a git that makes the task's worktree, as a process of the test's that leads a group
+pub fn adding(s: &Store, t: &Task, r: &str) -> std::process::Child {
+    fs::create_dir_all(format!("{}/wt", s.kh)).unwrap();
+    let mut git = std::process::Command::new("git");
+    git.args(["-C", r, "worktree", "add", "-q", "-b", &format!("kfk/{}", t.slug()), &wt(s, t)]).stderr(std::process::Stdio::null());
+    std::os::unix::process::CommandExt::process_group(&mut git, 0).spawn().unwrap()
 }
 
 /// a fake `claude`: writes out.txt as the prompt asks, commits, prints a stream

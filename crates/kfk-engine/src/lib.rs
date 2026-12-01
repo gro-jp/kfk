@@ -11,6 +11,7 @@ mod prompt;
 mod runner;
 mod tally;
 mod workdir;
+mod worktree;
 
 pub use attempt::*;
 pub use check::*;
@@ -24,6 +25,7 @@ pub use prompt::*;
 pub use runner::*;
 pub use tally::*;
 pub use workdir::*;
+pub use worktree::*;
 
 #[allow(unused_imports)]
 mod prelude {

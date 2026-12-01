@@ -14,7 +14,7 @@ pub fn run_task(s: &Store, tid: i64) -> Result<()> {
     let last = |status: &str, result: &str| s.finish(tid, me, status, result).map(|_| ());
     let mut bad: Vec<i64> = vec![];
     let mut dry: Option<f64> = None; // since when no account has had headroom
-    let mut unmade: Option<f64> = None; // since when the task's worktree has been there and not finished
+    let mut unmade: Option<Instant> = None; // since when the task's worktree has been there and not finished
     loop {
         let t = s.task(tid)?;
         let attempt_no = t.attempts + 1;
@@ -24,67 +24,76 @@ pub fn run_task(s: &Store, tid: i64) -> Result<()> {
         // A worktree that git has not finished making is not worked in. The git of an earlier attempt's runner may
         // still be at it (the task was stopped and resumed meanwhile, or that runner died): it is waited for,
         // before a place among the agents is asked for, and the task says what it waits for. One that stays
-        // unfinished was left half-made: the task is set aside, and only then told what to do about it (a command
-        // that removes a worktree is not left standing on a task whose worktree git is busy with). While the task
-        // is paused nothing is decided on it and its time does not run. A task that was taken away is left.
-        if let Some((why, what_to_do)) = worktree_unfinished(s, &t) {
+        // unfinished was left half-made: the task is set aside, and told what to do about it. Nothing is decided
+        // while the task is paused or an earlier attempt of it is at work (whatever state its worktree is in), and
+        // the time does not run. Nor does it while the machine sleeps. A task that was taken away is left.
+        if let Some(u) = worktree_unfinished(s, &t, unmade.is_some()) {
             if !s.mine(tid, me)? {
                 return Ok(());
             }
-            let held = s.held_by(tid)?.is_some();
-            let since = *if held { unmade.insert(now()) } else { unmade.get_or_insert_with(now) };
-            if !held && now() - since >= s.cfgi("worktree_wait_s") as f64 {
-                return last("blocked", &format!("kfk could not run it: {why}. {what_to_do}"));
+            let busy = s.runs_of(tid)?.iter().any(|r| r.status == "running");
+            let held = busy || s.held_by(tid)?.is_some();
+            let since = *if held { unmade.insert(Instant::now()) } else { unmade.get_or_insert_with(Instant::now) };
+            let given = u.at_most.unwrap_or(f64::MAX).min(s.cfgi("worktree_wait_s") as f64);
+            // (looked at once more, now that nobody was seen at work on it: they may have left it whole since)
+            if !held && since.elapsed().as_secs_f64() >= given && worktree_unfinished(s, &t, true).is_some() {
+                return last("blocked", &format!("kfk could not run it: {}. {}", u.why, u.what_to_do));
             }
-            s.waiting(tid, me, &format!("waiting: {why}"))?;
+            if busy {
+                let _ = recover(s);
+            }
+            s.waiting(tid, me, &if busy { BUSY.to_string() } else { format!("waiting: {}", u.why) })?;
             std::thread::sleep(Duration::from_millis(1500));
             continue;
         }
-        // (the wait is over: what the task was waiting for is not left on it beside an agent at work)
+        // (the wait is over: what the task was waiting for is not left on it)
         if unmade.take().is_some() {
             s.waiting(tid, me, "")?;
         }
+        // (asked again after every wait below, with the task and its worktree looked at anew: a wait can be long)
         let (model, effort) = route::route(&s.cfg(&format!("ladder_{}", t.class)), attempt_no, &t.model, &t.effort);
-        let (rid, slot) = loop {
-            match s.begin_run(tid, me, attempt_no, &model, &effort, &bad)? {
-                Gate::Started { run, slot } => {
-                    dry = None;
-                    break (run, slot);
+        let (rid, slot) = match s.begin_run(tid, me, attempt_no, &model, &effort, &bad)? {
+            Gate::Started { run, slot } => (run, slot),
+            Gate::Full => {
+                // (A place may be held by the attempt of a dead runner that nobody has ended yet. If the
+                // recovery fails, this runner goes on waiting: it does not give up its task over that.)
+                let _ = recover(s);
+                std::thread::sleep(Duration::from_millis(1000));
+                continue;
+            }
+            Gate::Held => {
+                std::thread::sleep(Duration::from_millis(1500)); // paused: wait here to be resumed
+                continue;
+            }
+            Gate::Busy => {
+                // Another attempt is still at work in this worktree (the task was put back by hand while its
+                // agent worked). If its runner is dead, that is found out here; if not, it is waited for, and
+                // the task says what it waits for.
+                let _ = recover(s);
+                s.waiting(tid, me, BUSY)?;
+                std::thread::sleep(Duration::from_millis(1500));
+                continue;
+            }
+            Gate::Lost => return Ok(()), // taken away, before the first attempt or while this runner waited
+            Gate::NoAccount => {
+                let reset = s.pool()?.iter().filter(|a| !a.off).filter_map(|a| kfk_usage::util(&a.wins, &model, now()).1).fold(None, |m: Option<f64>, r| Some(m.map_or(r, |m| m.min(r))));
+                let why = format!("no account has headroom for {model}; earliest reset {}", until(reset));
+                if now() - *dry.get_or_insert_with(now) >= s.cfgi("capacity_wait_s") as f64 {
+                    return last("blocked", &why);
                 }
-                Gate::Full => {
-                    // (A place may be held by the attempt of a dead runner that nobody has ended yet. If the
-                    // recovery fails, this runner goes on waiting: it does not give up its task over that.)
-                    let _ = recover(s);
-                    std::thread::sleep(Duration::from_millis(1000));
-                }
-                Gate::Held => std::thread::sleep(Duration::from_millis(1500)), // paused: wait here to be resumed
-                Gate::Busy => {
-                    // Another attempt is still at work in this worktree (the task was put back by hand while its
-                    // agent worked). If its runner is dead, that is found out here; if not, it is waited for, and
-                    // the task says what it waits for.
-                    let _ = recover(s);
-                    s.waiting(tid, me, "waiting: an earlier attempt of this task is still running (kfk task pause --stop ends it)")?;
-                    std::thread::sleep(Duration::from_millis(1500));
-                }
-                Gate::Lost => return Ok(()), // taken away, before the first attempt or while this runner waited
-                Gate::NoAccount => {
-                    let reset = s.pool()?.iter().filter(|a| !a.off).filter_map(|a| kfk_usage::util(&a.wins, &model, now()).1).fold(None, |m: Option<f64>, r| Some(m.map_or(r, |m| m.min(r))));
-                    let why = format!("no account has headroom for {model}; earliest reset {}", until(reset));
-                    if now() - *dry.get_or_insert_with(now) >= s.cfgi("capacity_wait_s") as f64 {
-                        return last("blocked", &why);
-                    }
-                    s.waiting(tid, me, &format!("waiting: {why}"))?;
-                    std::thread::sleep(Duration::from_millis(2000));
-                }
+                s.waiting(tid, me, &format!("waiting: {why}"))?;
+                std::thread::sleep(Duration::from_millis(2000));
+                continue;
             }
         };
-        s.runs_again(tid, me)?;
+        dry = None;
+        let _ = s.runs_again(tid, me); // (a text that is tidied: the attempt goes on without it)
         // Where the attempt works is decided here, and its worktree made, before the attempt's process is there
         // (`place`): a stop reaches that process and all it has started; it does not reach this runner.
         //
         // The attempt is a process of its own (`kfk _attempt`). It gives its verdict itself, and what became of it
         // is read from the store when it has ended.
-        let started = place(s, rid).and_then(|_| start_attempt(s, rid)).and_then(|mut p| Ok(p.wait()?));
+        let started = place(s, rid).and_then(|_| start_attempt(s, rid)).map(|mut p| p.wait());
         let run = s.run(rid)?;
         match (started, run.status.as_str()) {
             (Ok(_), "pass") => return Ok(()),
@@ -93,15 +102,25 @@ pub fn run_task(s: &Store, tid: i64) -> Result<()> {
                 bad.push(slot);
                 s.unattempt(tid, me)?;
             }
+            // It never had a process: there was no place for it to work, or kfk could not be started. It is not
+            // counted. A worktree that turned up unfinished since it was looked at is waited for, above; for
+            // anything else the task is set aside.
+            (Err(e), "running") => {
+                s.run_end(rid, "error", None, &e.to_string())?;
+                s.unattempt(tid, me)?;
+                if worktree_unfinished(s, &t, false).is_none() {
+                    return last("blocked", &format!("kfk could not run it: {e}"));
+                }
+            }
             // Ended from outside while it ran: its ticket was paused and its agent stopped, or this runner was
             // taken for dead. This runner has no word of its own on it. What the agent had spent is put on record
             // (once more, if the attempt's own process got to it before it was made to stop).
-            (Ok(_), "paused" | "lost") => return account_late(s, &run),
-            // It could not be started, could not do its work, or ended without a verdict (it was killed). What it
-            // may have left at work is stopped: this runner started it a moment ago and vouches for it.
-            (started, _) => {
+            (_, "paused" | "lost") => return account_late(s, &run),
+            // It could not do its work, or ended without a verdict (it was killed). What it may have left at work
+            // is stopped: this runner started it a moment ago and vouches for it.
+            _ => {
                 stop_groups(&[kfk_store::Left { run: rid, pid: run.pid.unwrap_or(0), start: run.pid_start, runner: Some(me), runner_start: kfk_util::started(me), work: run.work }], ORPHAN_GRACE);
-                let why = started.err().map(|e| e.to_string()).or((run.status == "error").then(|| run.note.clone())).unwrap_or(format!("its process ended without a verdict; what it said is in {}/runs/{rid}/kfk.log", s.kh));
+                let why = if run.status == "error" { run.note.clone() } else { format!("its process ended without a verdict; what it said is in {}/runs/{rid}/kfk.log", s.kh) };
                 s.run_end(rid, "error", None, &why)?;
                 last("blocked", &format!("kfk could not run it: {why}"))?;
                 return account_late(s, &run);
@@ -109,3 +128,6 @@ pub fn run_task(s: &Store, tid: i64) -> Result<()> {
         }
     }
 }
+
+/// what a task waits for whose earlier attempt is still at work
+const BUSY: &str = "waiting: an earlier attempt of this task is still running (kfk task pause --stop ends it)";

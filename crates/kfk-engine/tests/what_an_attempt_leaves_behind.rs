@@ -121,7 +121,6 @@ fn what_an_attempt_left_running_is_said_and_not_stopped() {
     note_left(&s, r.id);
     note_left(&s, 999_999);
     assert_eq!(s.run(r.id).unwrap().note, "check passed");
-    std::env::remove_var("KFK_CLAUDE");
 }
 
 /// The runner died. Its agent ignores the request to stop, and so does a tool below it, in a session of its own.
@@ -163,7 +162,6 @@ fn a_task_run_again_while_an_attempt_is_at_work_waits_for_that_attempt_to_be_ove
     assert!(!agent.wait().unwrap().success());
     let runs = s.runs_of(t).unwrap();
     assert_eq!((s.task(t).unwrap().status.as_str(), runs.len(), s.run(old).unwrap().status.as_str(), runs[1].status.as_str()), ("done", 2, "lost", "pass"));
-    std::env::remove_var("KFK_CLAUDE");
 }
 
 /// While a runner waits for another attempt of its task to be over, the task says what it waits for.
@@ -190,7 +188,6 @@ fn a_runner_that_waits_for_another_attempt_says_so() {
     s.run_end(old, "fail", Some(1), "check exit 1").unwrap();
     second.join().unwrap();
     assert_eq!((s.task(t.id).unwrap().status.as_str(), s.runs_of(t.id).unwrap().len()), ("done", 2));
-    std::env::remove_var("KFK_CLAUDE");
 }
 
 /// A child is stopped with what it started in sessions of their own, the way an agent's tools run. All of them
@@ -279,7 +276,6 @@ fn one_process_is_the_attempt() {
     assert!(stop_groups(&[Left { run, pid, start: r.pid_start, runner: None, runner_start: None, work: None }], 20).is_empty());
     assert!(began.elapsed() < Duration::from_secs(15), "it went when asked, without being made to: {:?}", began.elapsed());
     assert!(its_runner.join().unwrap().success() && gone_within(agents()[0], 2) && s.run(run).unwrap().status == "running");
-    std::env::remove_var("KFK_CLAUDE");
 }
 
 /// An attempt's process that ends without a verdict (it was killed outright): its runner stops what it left at
@@ -313,7 +309,6 @@ fn an_attempt_that_ends_without_a_verdict_is_cleared_up_by_its_runner() {
         // (by the runner, where the attempt's process was killed before its agent had gone)
         assert_eq!((r.in_tok, r.out_tok, std::path::Path::new(&format!("{}/result.md", r.dir)).exists()), if what == "agent" { (1000, 500, true) } else { (0, 0, true) }, "what the agent had spent is on record");
     }
-    std::env::remove_var("KFK_CLAUDE");
 }
 
 /// an attempt at work, as its own process, with the file its agent or its check wrote its process id to
@@ -361,7 +356,6 @@ fn an_attempt_asked_to_stop_waits_for_its_agent_or_check_and_gives_no_verdict() 
         let gone = fs::read_to_string(format!("{}/{what}.gone", r.wd)).unwrap_or_default();
         assert_eq!((gone.trim(), s.run(run).unwrap().status.as_str(), std::path::Path::new(&format!("{}/checked.txt", r.wd)).exists()), ("by-itself", "running", false), "its {what} went by itself; no check after, and no verdict");
     }
-    std::env::remove_var("KFK_CLAUDE");
 }
 
 /// An attempt's process that is asked to stop by itself (someone's `kill`), so that its agent was not asked, and
@@ -380,7 +374,6 @@ fn an_attempt_asked_to_stop_alone_asks_an_agent_that_stays_after_ten_seconds() {
     assert!(began.elapsed() >= Duration::from_secs(10) && began.elapsed() < Duration::from_secs(60), "{:?}", began.elapsed());
     let r = s.run(run).unwrap();
     assert!(gone_within(agent, 2) && r.status == "running" && fs::read_to_string(format!("{}/agent.gone", r.wd)).unwrap_or_default().trim() == "by-itself", "asked, and it went by itself");
-    std::env::remove_var("KFK_CLAUDE");
 }
 
 /// An attempt that was ended from outside in the moment after its process had put itself on record starts nothing.
@@ -398,7 +391,6 @@ fn an_attempt_that_was_ended_as_it_began_starts_nothing() {
     attempt(&s, &vault(&s), run).unwrap();
     let r = s.run(run).unwrap();
     assert!(r.status == "paused" && !std::path::Path::new(&format!("{}/started.txt", r.wd)).exists());
-    std::env::remove_var("KFK_CLAUDE");
 }
 
 /// A check that runs past its time limit is stopped with what it started: also what a script of its that has ended
@@ -417,7 +409,6 @@ fn a_check_past_its_time_limit_is_stopped_with_what_it_left_in_the_background() 
     let r = s.run(run).unwrap();
     assert_eq!((r.status.as_str(), r.check_rc), ("fail", Some(124)), "{}", r.note);
     assert!(gone_within(left, 2), "what the check left in the background is gone with it");
-    std::env::remove_var("KFK_CLAUDE");
 }
 
 /// An attempt whose process cannot be started (kfk's own program is not where it was): the attempt is ended with
@@ -436,7 +427,6 @@ fn an_attempt_that_cannot_be_started_sets_its_task_aside() {
     let (x, r) = (s.task(t.id).unwrap(), s.runs_of(t.id).unwrap().remove(0));
     assert_eq!((x.status.as_str(), r.status.as_str(), r.pid), ("blocked", "error", None));
     assert!(x.result.starts_with("kfk could not run it: cannot start /nonexistent/kfk for the attempt: ") && r.note.starts_with("cannot start /nonexistent/kfk for the attempt: "), "{} | {}", x.result, r.note);
-    std::env::remove_var("KFK_CLAUDE");
 }
 
 /// The attempt's own process is killed outright, and its runner is dead too: what it had at work (its agent, then
@@ -469,7 +459,6 @@ fn what_a_killed_attempt_had_at_work_is_known_by_what_it_put_on_record() {
         let r = s.run(run).unwrap();
         assert_eq!((r.status.as_str(), r.note.as_str(), s.task(r.task).unwrap().status.as_str()), ("lost", "its runner died", "todo"));
     }
-    std::env::remove_var("KFK_CLAUDE");
 }
 
 /// An attempt is ended from outside in the moment between its last look and the start of its agent, or of its check:
@@ -500,7 +489,6 @@ fn what_starts_in_the_moment_an_attempt_is_ended_is_stopped_at_once() {
         assert!(kfk_util::started(at_work) != Some(born), "the {what} is gone");
         assert_eq!((r.status.as_str(), r.check_rc, std::path::Path::new(&format!("{}/checked.txt", r.wd)).exists()), ("paused", None, false), "no check after, and no verdict");
     }
-    std::env::remove_var("KFK_CLAUDE");
 }
 
 /// A runner whose attempt was ended as lost while it ran (the runner was taken for dead, and its agent stopped) has
@@ -527,7 +515,6 @@ fn a_runner_whose_attempt_was_ended_as_lost_has_no_word_on_it() {
     let x = s.task(t.id).unwrap();
     assert_eq!((x.status.as_str(), x.runner, s.run(r.id).unwrap().status.as_str()), ("running", Some(me()), "lost"));
     assert!(s.events(Some(t.id), &["late-verdict", "blocked"], 9).unwrap().is_empty());
-    std::env::remove_var("KFK_CLAUDE");
 }
 
 /// An attempt's process that cannot put itself on record says so in its log and starts nothing. Its runner sets the
@@ -547,7 +534,6 @@ fn an_attempt_that_cannot_put_itself_on_record_says_so_in_its_log() {
     let said = fs::read_to_string(&log).unwrap();
     assert!(said.contains(&format!("kfk: attempt {} could not put itself on record: ", r.id)) && said.contains("the store refuses"), "{said}");
     assert!(!std::path::Path::new(&format!("{}/work/{}/started.txt", s.kh, x.slug())).exists(), "and no agent started");
-    std::env::remove_var("KFK_CLAUDE");
 }
 
 /// A recovery does not end an attempt of which something is surely still there when it has done what it can: here
@@ -612,5 +598,4 @@ fn an_attempt_that_was_given_no_place_to_work_in_makes_none() {
     fs::remove_dir_all(&wd).unwrap();
     assert!(!start_attempt(&s, run).unwrap().wait().unwrap().success());
     assert_eq!((s.run(run).unwrap().note, std::path::Path::new(&wd).exists()), (format!("the place it was given to work in is not there: {wd}"), false));
-    std::env::remove_var("KFK_CLAUDE");
 }

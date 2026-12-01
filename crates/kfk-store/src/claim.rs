@@ -83,14 +83,14 @@ impl Store {
     }
     /// what a running task is waiting for, shown as its result until the runner's last word
     pub fn waiting(&self, tid: i64, runner: i64, why: &str) -> Result<()> {
-        self.c.execute("update tasks set result=?1 where id=?2 and status='running' and runner=?3 and result!=?1", params![why, tid, runner])?;
+        self.c.execute("update tasks set result=?1, said=?1 where id=?2 and status='running' and runner=?3 and result!=?1", params![why, tid, runner])?;
         Ok(())
     }
-    /// An attempt of the task begins. What the task said had kept it from running is over, and is taken off it:
-    /// what it was waiting for, also where another runner had been the one that waited; and why kfk could not run
-    /// it before it was reopened, which may say what to do about a state that is no more.
+    /// An attempt of the task begins. What kfk had said kept the task from running is over, and is taken off it: what
+    /// it was waiting for, also where another runner had been the one that waited; and why kfk could not run it
+    /// before it was reopened, which may say what to do about a state that is no more. What anyone else wrote stays.
     pub fn runs_again(&self, tid: i64, runner: i64) -> Result<()> {
-        self.c.execute("update tasks set result='' where id=?1 and status='running' and runner=?2 and (result like 'waiting: %' or result like 'kfk could not run it: %')", params![tid, runner])?;
+        self.c.execute("update tasks set result='', said=null where id=?1 and status='running' and runner=?2 and result=said", params![tid, runner])?;
         Ok(())
     }
     pub fn unattempt(&self, tid: i64, runner: i64) -> Result<()> {
@@ -100,14 +100,14 @@ impl Store {
     /// The runner's last word on a task: written only while the task is still that runner's. A verdict that comes
     /// late (the task was requeued, given to another runner, paused, dropped) changes nothing and is put on record.
     pub fn finish(&self, tid: i64, runner: i64, status: &str, result: &str) -> Result<bool> {
-        let n = self.c.execute("update tasks set status=?1, result=?2, runner=null, runner_born=null, deaths=0, updated=?3 where id=?4 and status='running' and runner=?5", params![status, result, now(), tid, runner])?;
+        let n = self.c.execute("update tasks set status=?1, result=?2, said=case when ?1='blocked' then ?2 end, runner=null, runner_born=null, deaths=0, updated=?3 where id=?4 and status='running' and runner=?5", params![status, result, now(), tid, runner])?;
         self.event(Some(tid), if n == 1 { status } else { "late-verdict" }, &if n == 1 { result.to_string() } else { format!("{status} from runner {runner}, whose task this no longer is: {result}") });
         Ok(n == 1)
     }
     /// Set a task that waits to start to blocked, with the reason: only while it still waits. One that someone
     /// has taken, finished or dropped meanwhile is left alone. True when it was blocked.
     pub fn block_queued(&self, id: i64, why: &str) -> Result<bool> {
-        let n = self.c.execute("update tasks set status='blocked', result=?1, updated=?2 where id=?3 and status='todo'", params![why, now(), id])?;
+        let n = self.c.execute("update tasks set status='blocked', result=?1, said=?1, updated=?2 where id=?3 and status='todo'", params![why, now(), id])?;
         if n == 1 {
             self.event(Some(id), "blocked", why);
         }
@@ -148,7 +148,7 @@ impl Store {
                 let lost = self.runs_of(seen.id)?.iter().any(|r| r.status == "running" && own(r)) as i64;
                 // a death is counted against the task itself, whoever notices it: three with no verdict in between
                 // and exec stops starting it (a task claimed by a kfk before v0.0.3 that no runner took is not a death)
-                self.c.execute("update tasks set status='todo', runner=null, runner_born=null, attempts=max(0,attempts-?1), deaths=coalesce(deaths,0)+?4, updated=?2 where id=?3", params![lost, now(), seen.id, seen.runner.is_some() as i64])?;
+                self.c.execute(&format!("update tasks set status='todo', result={}, runner=null, runner_born=null, attempts=max(0,attempts-?1), deaths=coalesce(deaths,0)+?4, updated=?2 where id=?3", crate::STILL_SAID), params![lost, now(), seen.id, seen.runner.is_some() as i64])?;
                 self.event(Some(seen.id), "requeued", if seen.runner.is_some() { "runner died" } else { "no runner took it" });
                 Ok(1)
             };

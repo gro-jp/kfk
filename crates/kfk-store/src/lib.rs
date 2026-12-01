@@ -26,6 +26,10 @@ pub struct Store {
     pub kh: String,
 }
 
+/// The result of a task that nobody runs any more, where nothing else is said of it: what it was, except for kfk's
+/// own note of what it was waiting for.
+pub(crate) const STILL_SAID: &str = "case when result=said and result like 'waiting: %' then '' else result end";
+
 impl Store {
     pub fn open(kh: &str) -> Result<Store> {
         std::fs::create_dir_all(kh)?;

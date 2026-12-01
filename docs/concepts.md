@@ -129,8 +129,9 @@ from the task's `base` (default: the repository's `HEAD`). Agents commit there. 
 working directory. The orchestrator integrates the task branches the way the stream's spec says: merge, rebase,
 pull request.
 
-kfk does not work in a worktree that git has not finished making (one whose `git worktree add` is still at work,
-or was killed in the middle): the task waits for it, and after `worktree_wait_s` is set `blocked` with what to do.
+kfk does not work in a worktree that is not whole (its `git worktree add` is still at work, or was killed in the
+middle) or not this task's (of another repository, a copy): the task waits for it, and is then set `blocked` with
+what to do.
 
 A task whose `repo` is a plain directory runs in that directory (plain: no `.git` in it or above it; a repository
 that git cannot open, or a bare one, is not taken for one). A task with no repo runs in

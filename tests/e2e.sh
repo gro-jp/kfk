@@ -152,6 +152,18 @@ ok "diwan restarted cos" '$K status | grep -qE "^cos +up" && $K diwan | grep -q 
 $K task cancel M-3 >/dev/null; $K config orch_idle_s 2 >/dev/null; sleep 6
 ok "idle orchestrator stopped" '$K status | grep -qE "^o1 +stopped"'
 
+# a task whose worktree is not whole is set aside and says what to do; doing exactly that gives the next attempt a
+# whole one, and what stood in its place is kept
+$K task add "its worktree is taken apart" --kind milestone --owner o1 --spec s --dod d --check true >/dev/null
+MS=$(sqlite3 "$KFK_HOME/kfk.db" "select label from tasks order by id desc limit 1")
+BROKEN=$($K task add "made again" --parent $MS --class mech --spec "write good" --dod d --check "grep -q good out.txt" | cut -d' ' -f1)
+SLUG=$(echo $BROKEN | tr -d -); mkdir -p "$KFK_HOME/wt/$SLUG"; echo kept > "$KFK_HOME/wt/$SLUG/mine.txt"
+$K run $BROKEN > "$T/broken.out" 2>&1
+ok "a task whose worktree is not whole is set aside, and says what to do" '[ "$(sqlite3 "$KFK_HOME/kfk.db" "select status||attempts from tasks where label=\"$BROKEN\"")" = blocked0 ] && $K task show $BROKEN | grep -q "kfk task clear-worktree $BROKEN moves it away"'
+ok "what it says to do clears the worktree away, and deletes nothing" '$K task clear-worktree $BROKEN | grep -q "^$BROKEN: its worktree was moved to $KFK_HOME/cleared/$SLUG-1 " && [ "$(cat "$KFK_HOME/cleared/$SLUG-1/mine.txt")" = kept ] && [ ! -e "$KFK_HOME/wt/$SLUG" ]'
+ok "and the task is run in a whole one" '$K task reopen $BROKEN >/dev/null && $K run $BROKEN >/dev/null 2>&1 && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select status from tasks where label=\"$BROKEN\"")" = done ] && git -C "$KFK_HOME/wt/$SLUG" status >/dev/null && ! $K task clear-worktree $BROKEN 2>/dev/null'
+$K task done $MS >/dev/null
+
 if [ "$PGBIN" ]; then
 # the log archive. The keeper archives too, every round, and would get to a new line before the command that is
 # checked here: it is stopped for these checks

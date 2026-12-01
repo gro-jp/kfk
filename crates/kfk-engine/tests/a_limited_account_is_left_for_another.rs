@@ -29,5 +29,4 @@ fn a_limited_account_is_left_for_another() {
     let b = s.task(b.id).unwrap();
     assert_eq!(b.status, "blocked");
     assert!(b.result.starts_with("no account has headroom for sonnet; earliest reset "), "{}", b.result);
-    std::env::remove_var("KFK_CLAUDE");
 }

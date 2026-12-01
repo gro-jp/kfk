@@ -54,6 +54,9 @@ pub const ADDED: &[&str] = &[
     "alter table runs add column work text",
     // how often a runner of this task has died without a verdict since the task was last decided on
     "alter table tasks add column deaths integer default 0",
+    // What kfk itself last wrote into `result` while it could not run the task: what it waits for, or why it could
+    // not. As long as `result` is still that, it is kfk's to take off again; what anyone else wrote is not.
+    "alter table tasks add column said text",
 ];
 
 /// config keys renamed after the first release; a value set under the old name moves to the new one
