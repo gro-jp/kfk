@@ -174,12 +174,8 @@ pub enum TaskCmd {
     Cancel { id: String, #[arg(long)] result: Option<String> },
     /// back to todo
     Reopen { id: String },
-    /// move the task's worktree away, when it is not one to work in; the next attempt makes it again
-    ClearWorktree {
-        id: String,
-        /// also one that is whole
-        #[arg(long)] anyway: bool,
-    },
+    /// give the task another worktree, when the one it has cannot be worked in; that one stays as it is
+    NewWorktree { id: String },
     /// hold a ticket and everything beneath it; with agents at work there, say --stop or --finish
     Pause {
         id: String,

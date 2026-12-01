@@ -15,6 +15,7 @@ pub fn check_with(s: &Store, t: &Task, wd: &str, log: &str, attempt: Option<(i64
     let f = File::create(log)?;
     let mut c = Command::new("bash");
     c.args(["-c", &t.chk]).current_dir(wd).env_remove("CLAUDE_CODE_OAUTH_TOKEN").env_remove("KFK_ATTEMPT_HOME").env_remove("KFK_ATTEMPT_CMD").env_remove(MARK).envs(attempt.map(|a| (MARK, a.1)));
+    GIT_ELSEWHERE.iter().for_each(|k| { c.env_remove(k); });
     c.env("KFK_TASK", t.env_id()).env("KFK_DIR", wd).stdin(Stdio::null()).stdout(f.try_clone()?).stderr(f);
     if attempt.is_none() {
         c.process_group(0);

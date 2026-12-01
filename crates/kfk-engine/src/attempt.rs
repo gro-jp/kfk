@@ -128,7 +128,7 @@ pub fn attempt(s: &Store, vault: &dyn Vault, rid: i64) -> Result<()> {
     let runner = run.runner.unwrap_or_default();
     if rc == 0 {
         // the attempt has passed and its task is done: one write, so that a process that dies here leaves both or neither
-        let br = if wd == worktree_of(s, &t) { format!("branch kfk/{}, ", t.slug()) } else { String::new() };
+        let br = if wd == worktree_of(s, &t) { format!("branch {}, ", branch_of(&t, t.tree)) } else { String::new() };
         s.pass(rid, t.id, runner, &format!("{note}check passed"), &format!("{br}check passed on attempt {} ({}/{}, slot {})", run.attempt, run.model, run.effort, if slot == LOGIN { "login".into() } else { slot.to_string() }))?;
     } else {
         s.failed(rid, t.id, runner, rc, &format!("{note}check exit {rc}: kfk task show {}", t.label))?;

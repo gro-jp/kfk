@@ -49,7 +49,7 @@ would want it. A closed pipe (`kfk task ls | head -3`) ends kfk quietly.
 | `kfk task block <id> [--result "<why>"]` | Waiting on something outside kfk. A result that starts `needs owner:` puts it under "Needs you". |
 | `kfk task cancel <id> [--result "<why>"]` | Drops it and everything still open beneath it. |
 | `kfk task reopen <id>` | Back to `todo`, attempts reset. |
-| `kfk task clear-worktree <id> [--anyway]` | Moves the task's worktree to `<data home>/cleared/` when it is not one to work in (half-made, not a worktree, another one's), so that the next attempt makes it again from the task's branch. Deletes nothing; touches no other worktree of the repository. Refuses while the task is being worked on or any process has its working directory there, and on a worktree that is whole unless `--anyway`. |
+| `kfk task new-worktree <id>` | Gives the task another worktree, with a branch of its own (`wt/T7-2`, `kfk/T7-2`), when the one it has cannot be worked in (half-made, not a worktree, another one's, or git will not make it again). The next attempt makes it, from where the branch is that an attempt of the task worked on last. Moves and removes nothing. Refused while an attempt of the task is running. |
 | `kfk task pause <id> [--stop \| --finish]` | Holds the ticket and everything beneath it: nothing there starts until it is resumed. If agents are at work there, it lists them and asks for `--stop` (end them now; their attempts are not counted) or `--finish` (let them finish their attempts). |
 | `kfk task resume <id>` | Releases it. A `kfk exec` that was waiting carries on. Says so if a ticket above is still paused. |
 

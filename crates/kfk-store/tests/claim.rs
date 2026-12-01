@@ -433,6 +433,13 @@ fn what_kept_a_task_from_running_is_taken_off_it_when_it_runs() {
     assert!(s.claim(id, me).unwrap());
     s.runs_again(id, me).unwrap();
     assert_eq!(said(id), "");
+    // what an older kfk said, which did not mark its words, and says this one too
+    let id = s.add_task(&t("said by an older kfk", None)).unwrap();
+    assert!(s.claim(id, me).unwrap());
+    s.c.execute("update tasks set result='waiting: for a place' where id=?1", [id]).unwrap();
+    s.waiting(id, me, "waiting: for a place").unwrap();
+    s.runs_again(id, me).unwrap();
+    assert_eq!(said(id), "");
     // a person's or an orchestrator's words, over what kfk had said
     for words in ["waiting: for the owner to choose A or B", "kfk could not run it: ask me"] {
         let id = new(words);
@@ -469,4 +476,23 @@ fn what_a_runner_waited_for_does_not_stay_on_a_task_that_nobody_runs() {
     let x = s.task(id).unwrap();
     assert_eq!((x.status.as_str(), x.result.as_str()), ("todo", ""));
     assert!(s.set_status(99_999, "todo", None).is_err(), "a ticket that is not there");
+}
+
+/// The task's next attempt works in another worktree: not while an attempt of it is running, and once for each time
+/// that it was asked for. An attempt that never had a process ends as an error and is not counted.
+#[test]
+fn a_task_is_given_another_worktree_between_two_attempts() {
+    let s = temp();
+    let me = std::process::id() as i64;
+    let a = s.add_task(&t("x", None)).unwrap();
+    assert_eq!(s.task(a).unwrap().tree, 0);
+    assert!(s.next_tree(a, 0, 1).unwrap() && !s.next_tree(a, 0, 1).unwrap() && s.next_tree(a, 1, 4).unwrap());
+    assert!(s.claim(a, me).unwrap());
+    let Gate::Started { run, .. } = s.begin_run(a, me, 1, "sonnet", "medium", &[]).unwrap() else { panic!() };
+    assert!(!s.next_tree(a, 4, 5).unwrap() && s.task(a).unwrap().attempts == 1);
+    s.never_ran(run, a, me, "no place for it").unwrap();
+    let (x, r) = (s.task(a).unwrap(), s.run(run).unwrap());
+    assert_eq!((x.tree, x.attempts, r.status.as_str(), r.note.as_str()), (4, 0, "error", "no place for it"));
+    assert!(s.next_tree(a, 4, 5).unwrap() && s.task(a).unwrap().tree == 5);
+    assert!(!s.next_tree(99, 0, 1).unwrap());
 }

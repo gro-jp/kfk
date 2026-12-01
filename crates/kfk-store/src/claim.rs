@@ -83,7 +83,7 @@ impl Store {
     }
     /// what a running task is waiting for, shown as its result until the runner's last word
     pub fn waiting(&self, tid: i64, runner: i64, why: &str) -> Result<()> {
-        self.c.execute("update tasks set result=?1, said=?1 where id=?2 and status='running' and runner=?3 and result!=?1", params![why, tid, runner])?;
+        self.c.execute("update tasks set result=?1, said=?1 where id=?2 and status='running' and runner=?3 and (result!=?1 or said is not ?1)", params![why, tid, runner])?;
         Ok(())
     }
     /// An attempt of the task begins. What kfk had said kept the task from running is over, and is taken off it: what
@@ -92,6 +92,20 @@ impl Store {
     pub fn runs_again(&self, tid: i64, runner: i64) -> Result<()> {
         self.c.execute("update tasks set result='', said=null where id=?1 and status='running' and runner=?2 and result=said", params![tid, runner])?;
         Ok(())
+    }
+    /// An attempt that never had a process (there was no place for it to work, or kfk could not be started): it ends as
+    /// an error, and is not counted.
+    pub fn never_ran(&self, run: i64, tid: i64, runner: i64, why: &str) -> Result<()> {
+        self.tx(|| {
+            self.run_end(run, "error", None, why)?;
+            self.unattempt(tid, runner)
+        })
+    }
+    /// The task's next attempt works in another worktree than `tree`. Not while an attempt of it is running, and not
+    /// when it is on another one already.
+    pub fn next_tree(&self, id: i64, tree: i64, next: i64) -> Result<bool> {
+        let free = "coalesce(tree,0)=?4 and not exists (select 1 from runs where task=?3 and status='running')";
+        Ok(self.c.execute(&format!("update tasks set tree=?1, updated=?2 where id=?3 and {free}"), params![next, now(), id, tree])? == 1)
     }
     pub fn unattempt(&self, tid: i64, runner: i64) -> Result<()> {
         self.c.execute("update tasks set attempts=max(0,attempts-1) where id=?1 and status='running' and runner=?2", params![tid, runner])?;

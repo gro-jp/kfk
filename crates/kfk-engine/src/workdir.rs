@@ -16,7 +16,9 @@ pub fn git_with(bin: &str, repo: &str, args: &[&str]) -> (bool, String) {
 /// had to say beside it. The repository is the one that is named: whatever the caller's environment says of
 /// another (a kfk that was started from inside a git hook has `GIT_DIR` set) is not handed on.
 fn git_ran(bin: &str, repo: &str, args: &[&str]) -> std::io::Result<(bool, String, String)> {
-    let o = Command::new(bin).arg("-C").arg(repo).args(args).env_remove("GIT_DIR").env_remove("GIT_WORK_TREE").env_remove("GIT_INDEX_FILE").output()?;
+    let mut c = Command::new(bin);
+    GIT_ELSEWHERE.iter().for_each(|k| { c.env_remove(k); });
+    let o = c.arg("-C").arg(repo).args(args).output()?;
     Ok((o.status.success(), String::from_utf8_lossy(&o.stdout).trim().to_string(), String::from_utf8_lossy(&o.stderr).trim().to_string()))
 }
 
@@ -54,15 +56,45 @@ pub fn toplevel(dir: &str) -> Result<Option<String>> {
     }
 }
 
-/// The git directory that all worktrees of a repository share, by the repository's top.
-pub fn common_dir(top: &str) -> Option<PathBuf> {
-    let (ok, common, _) = git_ran("git", top, &["rev-parse", "--git-common-dir"]).ok()?;
-    fs::canonicalize(Path::new(top).join(common)).ok().filter(|_| ok)
+/// the git directory that all worktrees of a repository share, by the repository's top
+pub fn common_dir(top: &str) -> Result<PathBuf> {
+    let (ok, common, said) = git_ran("git", top, &["rev-parse", "--git-common-dir"]).unwrap_or((false, String::new(), "it could not be run".into()));
+    ok.then_some(Path::new(top).join(common)).ok_or_else(|| anyhow!("git could not say where the repository of {top} is: {said}"))
+}
+
+/// The name of a task's worktree and of its branch, by which worktree of its own the task is on: `T12`, then `T12-2`.
+pub fn tree_name(t: &Task, tree: i64) -> String {
+    if tree == 0 { t.slug() } else { format!("{}-{}", t.slug(), tree + 1) }
 }
 
 /// where a task's worktree is or will be, if it gets one
 pub fn worktree_of(s: &Store, t: &Task) -> String {
-    format!("{}/wt/{}", s.kh, t.slug())
+    format!("{}/wt/{}", s.kh, tree_name(t, t.tree))
+}
+
+/// the places of all the worktrees a task has had, the one it is on first
+fn trees<'a>(s: &'a Store, t: &'a Task) -> impl Iterator<Item = String> + 'a {
+    (0..=t.tree).rev().map(|n| format!("{}/wt/{}", s.kh, tree_name(t, n)))
+}
+
+/// the branch of a task's worktree
+pub fn branch_of(t: &Task, tree: i64) -> String {
+    format!("kfk/{}", tree_name(t, tree))
+}
+
+/// whether a repository has a branch of that name
+pub fn has_branch(repo: &str, branch: &str) -> bool {
+    git(repo, &["rev-parse", "--verify", "--quiet", &format!("refs/heads/{branch}")]).0
+}
+
+/// Where the branch of a task's worktree begins: the first, at the task's base; another one, where the branch is that
+/// an attempt of the task worked on last. (By what is on record of the attempts, not by a name that happens to be
+/// there: another data home's tasks have the same names.)
+pub fn begins_at(s: &Store, t: &Task, repo: &str, tree: i64) -> Result<String> {
+    let runs = s.runs_of(t.id)?;
+    let of = |wd: &str| (0..tree).find(|n| wd.ends_with(&format!("/wt/{}", tree_name(t, *n))));
+    let before = runs.iter().rev().find_map(|r| of(&r.wd)).map(|n| branch_of(t, n)).filter(|b| has_branch(repo, b));
+    Ok(before.unwrap_or(if t.base.is_empty() { "HEAD".to_string() } else { t.base.clone() }))
 }
 
 /// The top of the task's repository; none where the task names none, or a plain directory.
@@ -77,37 +109,52 @@ pub fn repository(s: &Store, t: &Task) -> Result<Option<String>> {
     if !Path::new(&t.repo).is_dir() {
         return Err(anyhow!("the task's repository is not there: {}", t.repo));
     }
-    let (top, wt) = (toplevel(&t.repo)?, worktree_of(s, t));
-    if top.is_none() && admin_of(&wt).is_some() {
-        return Err(anyhow!("{} is not a git repository now, and the task has a worktree that was made from one: {wt}. If the task is to work in the plain directory: kfk task clear-worktree {} --anyway", t.repo, t.label));
+    let top = toplevel(&t.repo)?;
+    if let Some(wt) = trees(s, t).find(|wt| top.is_none() && admin_of(wt).is_some()) {
+        return Err(anyhow!("{} is not a git repository now, and the task has a worktree that was made from one: {wt}. Is the volume of the repository there?", t.repo));
     }
     Ok(top)
 }
 
-/// a worktree of the task's repo on a branch named after its label (`kfk/T12`, `kfk/T12.1`), kept across attempts;
-/// or a plain directory: the task's own, where it names no repository, or the directory it names, where that is
-/// not a git repository
+/// A worktree of the task's repo on a branch of its own name (`kfk/T12`, `kfk/T12.1`, `kfk/T12-2`), kept across
+/// attempts; or a plain directory: the task's own, where it names no repository, or the directory it names, where
+/// that is not a git repository.
 pub fn workdir(s: &Store, t: &Task) -> Result<String> {
     let Some(top) = repository(s, t)? else {
         let d = if t.repo.is_empty() { format!("{}/work/{}", s.kh, t.slug()) } else { t.repo.clone() };
         fs::create_dir_all(&d)?;
         return Ok(d);
     };
-    let (wt, br) = (worktree_of(s, t), format!("kfk/{}", t.slug()));
-    let found = || Path::new(&wt).is_dir().then(|| state(&wt, common_dir(&top).as_deref()));
-    if let Some(u) = found().and_then(|st| st.unfinished(t, &top, &wt)) {
-        return Err(anyhow!("{}. {}", u.why, u.what_to_do));
-    }
-    if !Path::new(&wt).is_dir() {
-        fs::create_dir_all(format!("{}/wt", s.kh))?;
-        // one form or the other: what git says is then about what was asked of it
-        let there = git(&top, &["rev-parse", "--verify", "--quiet", &format!("refs/heads/{br}")]).0;
-        let base = if t.base.is_empty() { "HEAD" } else { &t.base };
-        let (ok, said) = if there { git(&top, &["worktree", "add", &wt, &br]) } else { git(&top, &["worktree", "add", "-b", &br, &wt, base]) };
-        // (a hook of the repository's that fails once everything is in place makes git's status a failure)
-        if !ok && found() != Some(State::Whole) {
-            return Err(anyhow!("git worktree add failed: {}", tail_lines(&said, 3, 300)));
+    let wt = worktree_of(s, t);
+    // (more than once: several that are made at once in one repository can fail over one another's first moment in
+    // git. One that failed and is there all the same is whole, or it is not: over a hook of the repository's it fails
+    // once everything is in place, and another runner's git may be making it.)
+    let mut again = [200, 400, 800, 1600].into_iter();
+    while !Path::new(&wt).is_dir() {
+        let (ok, said) = add(s, t, &top, &wt)?;
+        if ok || Path::new(&wt).is_dir() {
+            break;
         }
+        let Some(ms) = again.next() else { return Err(anyhow!("git worktree add failed: {}. {}", why(&said), another(t))) };
+        std::thread::sleep(Duration::from_millis(ms));
     }
-    Ok(wt)
+    whole(t, &wt, &common_dir(&top)?).map(|_| wt)
+}
+
+/// make the task's worktree: (git did, what it said)
+fn add(s: &Store, t: &Task, top: &str, wt: &str) -> Result<(bool, String)> {
+    let br = branch_of(t, t.tree);
+    fs::create_dir_all(format!("{}/wt", s.kh))?;
+    if has_branch(top, &br) {
+        return Ok(git(top, &["worktree", "add", wt, &br]));
+    }
+    // (with no upstream: a branch that follows its base would be pushed there, and several that are made at once would
+    // contend for the repository's configuration)
+    Ok(git(top, &["worktree", "add", "--no-track", "-b", &br, wt, &begins_at(s, t, top, t.tree)?]))
+}
+
+/// what git said was wrong, without what it advises: that is about its own records, and can cost other worktrees
+fn why(said: &str) -> String {
+    let wrong: Vec<&str> = said.lines().filter(|l| l.starts_with("fatal:") || l.starts_with("error:")).collect();
+    tail_lines(&if wrong.is_empty() { said.to_string() } else { wrong.join("\n") }, 3, 300)
 }

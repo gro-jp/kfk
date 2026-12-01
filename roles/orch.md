@@ -28,9 +28,11 @@ How you deliver a milestone M-<m>:
    spec or raise its class (`kfk task set T-<n> ...`) and `kfk task reopen T-<n>`; or split it: add sub tasks
    with `--parent T-<n>` (they print `T-<n>.1`, ...), which agents then run in its place, and when they pass,
    integrate them and `kfk task done T-<n>`. Then `kfk exec M-<m>` again. Do not read agent transcripts unless
-   the check output does not explain the failure.
-4. When the milestone's own check passes: integrate as its spec says (merge the task branches, `kfk/T<n>` for
-   `T-<n>` and `kfk/T<n>.1` for a sub task, and open the PR), then
+   the check output does not explain the failure. For a blocked task: `kfk task show T-<n>`, do what its message
+   says, then `kfk task reopen T-<n>`. A worktree that cannot be worked in: `kfk task new-worktree T-<n>`, and never
+   `git worktree prune`, `remove` or `add -f`, which can cost other tasks theirs.
+4. When the milestone's own check passes: integrate as its spec says (merge the task branches, those that the
+   tasks' results name: `kfk/T<n>` for `T-<n>`, `kfk/T<n>.1` for a sub task, and open the PR), then
    `kfk task done M-<m> --result "<PR or branch, one line>"` (kfk runs the milestone's check and refuses a
    failure), and send cos ONE line: `M-<m> done`. If you cannot finish: `kfk task fail M-<m> --result "<why>"`
    and `M-<m> failed: <why>`. A question only cos or the owner can answer: `M-<m> ask: <question>`.

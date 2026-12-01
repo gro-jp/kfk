@@ -10,21 +10,27 @@ pub use std::sync::Mutex;
 pub static ENV: Mutex<()> = Mutex::new(()); // KFK_CLAUDE is process-wide
 
 /// One test at a time uses what is process-wide: the environment. While this is held there is no real Claude to be
-/// started (a test that wants an agent names a fake one), and an attempt is this binary; when it is dropped, also by
-/// a test that failed, what a test may have set is taken back. A test that failed does not fail the others.
-pub struct EnvLock(#[allow(dead_code)] std::sync::MutexGuard<'static, ()>, pub String);
+/// started (a test that wants an agent names a fake one), an attempt is this binary, and git has neither a
+/// configuration of the machine's nor a repository it was pointed at; when it is dropped, also by a test that failed,
+/// the environment is what it was. A test that failed does not fail the others.
+pub struct EnvLock(#[allow(dead_code)] std::sync::MutexGuard<'static, ()>, pub String, Vec<(&'static str, Option<String>)>);
 pub fn env_lock() -> EnvLock {
-    let held = EnvLock(ENV.lock().unwrap_or_else(|poisoned| poisoned.into_inner()), std::env::var("PATH").unwrap_or_default());
+    let held = ENV.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let ours = ["GIT_TRACE", "GIT_CEILING_DIRECTORIES", "GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM", "KFK_CLAUDE", "KFK_ATTEMPT_CMD", "PATH"];
+    let was = GIT_ELSEWHERE.into_iter().chain(ours).map(|name| (name, std::env::var(name).ok())).collect();
+    let held = EnvLock(held, std::env::var("PATH").unwrap_or_default(), was);
+    held.2.iter().filter(|(name, _)| name.starts_with("GIT_")).for_each(|(name, _)| std::env::remove_var(name));
+    std::env::set_var("GIT_CONFIG_GLOBAL", "/dev/null");
+    std::env::set_var("GIT_CONFIG_NOSYSTEM", "1");
     std::env::set_var("KFK_CLAUDE", "/nonexistent/the-tests-have-no-claude");
     attempts_are_this_binary();
     held
 }
 impl Drop for EnvLock {
     fn drop(&mut self) {
-        for name in ["KFK_CLAUDE", "KFK_ATTEMPT_CMD", "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_TRACE", "GIT_CEILING_DIRECTORIES", "GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0"] {
-            std::env::remove_var(name);
+        for (name, was) in &self.2 {
+            was.as_ref().map(|v| std::env::set_var(name, v)).unwrap_or_else(|| std::env::remove_var(name));
         }
-        std::env::set_var("PATH", &self.1);
     }
 }
 
@@ -109,6 +115,19 @@ pub fn admin(wt: &str) -> String {
 
 pub fn wt(s: &Store, t: &Task) -> String {
     format!("{}/wt/{}", s.kh, t.slug())
+}
+
+/// a worktree that git has not finished: without its index, the last thing that git writes; and finished again
+pub fn unfinish(at: &str) {
+    fs::rename(format!("{}/index", admin(at)), format!("{}/index-away", admin(at))).unwrap();
+}
+pub fn finish(at: &str) {
+    fs::rename(format!("{}/index-away", admin(at)), format!("{}/index", admin(at))).unwrap();
+}
+
+/// commits what is in a directory
+pub fn commit(dir: &str) {
+    assert!(git(dir, &["add", "-A"]).0 && git(dir, &["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "by a test"]).0);
 }
 
 /// A repository with a file in it whose checkout git cannot finish until the file `go` is there: git says by the

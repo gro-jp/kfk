@@ -57,7 +57,6 @@ fn a_task_run_again_while_its_worktree_is_being_made_waits_for_it_to_be_whole() 
     resume(&s, t.id).unwrap();
     let second = runner(&s, &t);
     until("the second runner says what it waits for", || says(&s, &t).starts_with(NOT_FINISHED));
-    assert!(says(&s, &t).ends_with("/locked is there"), "{}", says(&s, &t));
     assert_eq!(statuses(&s, &t), ["paused"], "the stopped attempt, and no new one: no place among the agents is held meanwhile");
     fs::write(&go, "").unwrap();
     done(&s, &t, first);
@@ -72,8 +71,7 @@ fn a_task_run_again_while_its_worktree_is_being_made_waits_for_it_to_be_whole() 
 }
 
 /// A worktree that stays unfinished was left half-made by a git that is gone. After `worktree_wait_s` the task is
-/// set aside, with what to do; no attempt was begun. What nothing but a git that is busy with it for a moment would
-/// mend is not waited for that long: here a directory that git did not make.
+/// set aside, with what to do; no attempt was begun. With no time given, at the first look.
 #[test]
 fn a_worktree_that_stays_unfinished_sets_its_task_aside() {
     let _g = env_lock();
@@ -88,15 +86,15 @@ fn a_worktree_that_stays_unfinished_sets_its_task_aside() {
     s.set_cfg("worktree_wait_s", "3").unwrap();
     let began = Instant::now();
     let x = { let it = runner(&s, &t); done(&s, &t, it) };
-    let u = worktree_unfinished(&s, &t, false).unwrap();
-    assert_eq!((x.status.as_str(), x.result, x.attempts, statuses(&s, &t).len()), ("blocked", format!("kfk could not run it: {}. {}", u.why, u.what_to_do), 0, 0));
+    let NotWhole(why) = worktree_unfinished(&s, &t, false).unwrap();
+    assert_eq!((x.status.as_str(), x.result, x.attempts, statuses(&s, &t).len()), ("blocked", format!("kfk could not run it: {why}. {}", another(&t)), 0, 0));
     assert!(began.elapsed() >= Duration::from_secs(3) && began.elapsed() < Duration::from_secs(60), "after the time it is given, and not long after: {:?}", began.elapsed());
-    s.set_cfg("worktree_wait_s", "600").unwrap();
+    s.set_cfg("worktree_wait_s", "0").unwrap();
     let n = task(&s, "not a worktree", "x", "true", &r);
     fs::create_dir_all(wt(&s, &n)).unwrap();
-    let began = Instant::now();
     let x = { let it = runner(&s, &n); done(&s, &n, it) };
-    assert!(x.status == "blocked" && x.result.contains("is not a worktree that git has made") && began.elapsed() >= Duration::from_secs(10) && began.elapsed() < Duration::from_secs(90), "{:?} | {}", began.elapsed(), x.result);
+    assert!(x.status == "blocked" && x.result.contains("is not a worktree that git has made"), "{}", x.result);
+    assert_eq!(s.events(Some(n.id), &["waiting"], 9).unwrap().len() + statuses(&s, &n).len(), 0);
 }
 
 /// While a task is paused, the time its unfinished worktree is given does not run: nothing is decided on a task that
@@ -111,13 +109,13 @@ fn the_time_given_to_an_unfinished_worktree_does_not_run_while_the_task_is_pause
     let r = repo(&s);
     let t = task(&s, "paused over its worktree", "x", "true", &r);
     let at = workdir(&s, &t).unwrap();
-    assert!(git(&r, &["worktree", "lock", &at]).0);
+    unfinish(&at);
     assert!(s.claim(t.id, me()).unwrap() && pause(&s, t.id, How::Finish).unwrap().paused);
     let it = claimed(&s, &t);
-    until("the runner says what it waits for", || says(&s, &t).starts_with("waiting: the worktree "));
+    until("the runner says what it waits for", || says(&s, &t).starts_with(&format!("waiting: {} is not a whole worktree", wt(&s, &t))));
     std::thread::sleep(Duration::from_secs(4));
     assert_eq!(s.task(t.id).unwrap().status, "running", "past the time it is given, and not set aside");
-    assert!(git(&r, &["worktree", "unlock", &at]).0);
+    finish(&at);
     resume(&s, t.id).unwrap();
     assert_eq!(done(&s, &t, it).status, "done");
 }
@@ -132,7 +130,8 @@ fn the_time_given_to_an_unfinished_worktree_starts_again() {
     let r = repo(&s);
     let t = task(&s, "paused for longer than the time", "x", "true", &r);
     let at = workdir(&s, &t).unwrap();
-    assert!(git(&r, &["worktree", "lock", &at]).0 && s.claim(t.id, me()).unwrap() && pause(&s, t.id, How::Finish).unwrap().paused);
+    unfinish(&at);
+    assert!(s.claim(t.id, me()).unwrap() && pause(&s, t.id, How::Finish).unwrap().paused);
     let it = claimed(&s, &t);
     until("the runner says what it waits for", || says(&s, &t).starts_with("waiting: "));
     std::thread::sleep(Duration::from_secs(10));
@@ -142,19 +141,19 @@ fn the_time_given_to_an_unfinished_worktree_starts_again() {
     assert_eq!(s.task(t.id).unwrap().status, "running", "longer paused than the time it is given, and resumed: its time has only begun");
     assert!(done(&s, &t, it).status == "blocked" && resumed.elapsed() >= Duration::from_secs(6) && resumed.elapsed() < Duration::from_secs(90), "{:?}", resumed.elapsed());
 
-    // locked for five of the eight seconds, and locked again by the first attempt, whose check fails
+    // unfinished for five of the eight seconds, and again by the first attempt, whose check fails
     let t = task(&s, "unfinished twice", "x", "[ -e again ] || { touch again; false; }", &r);
     let at = workdir(&s, &t).unwrap();
-    std::env::set_var("KFK_CLAUDE", fake(&s.kh, &format!("[ -e again ] || git worktree lock .\n{DONE}")));
-    assert!(git(&r, &["worktree", "lock", &at]).0);
+    std::env::set_var("KFK_CLAUDE", fake(&s.kh, &format!("i=$(git rev-parse --git-dir)/index; [ -e again ] || mv $i $i-away\n{DONE}")));
+    unfinish(&at);
     let it = runner(&s, &t);
     until("the runner waits", || says(&s, &t).starts_with("waiting: "));
     std::thread::sleep(Duration::from_secs(5));
-    assert!(git(&r, &["worktree", "unlock", &at]).0);
-    until("the first attempt has failed, and the runner waits again", || statuses(&s, &t) == ["fail"] && says(&s, &t).starts_with("waiting: the worktree "));
+    finish(&at);
+    until("the first attempt has failed, and the runner waits again", || statuses(&s, &t) == ["fail"] && says(&s, &t).starts_with(&format!("waiting: {} is not a whole worktree", wt(&s, &t))));
     std::thread::sleep(Duration::from_secs(5));
     assert_eq!(s.task(t.id).unwrap().status, "running", "it is given its whole time again");
-    assert!(git(&r, &["worktree", "unlock", &at]).0);
+    finish(&at);
     assert_eq!((done(&s, &t, it).status.as_str(), statuses(&s, &t)), ("done", vec!["fail".to_string(), "pass".to_string()]));
 }
 
@@ -169,10 +168,10 @@ fn what_a_task_waited_for_is_off_it_when_the_wait_is_over() {
     let t = task(&s, "no place among the agents", "x", "true", &r);
     let at = workdir(&s, &t).unwrap();
     s.set_cfg("max_agents", "0").unwrap();
-    assert!(git(&r, &["worktree", "lock", &at]).0);
+    unfinish(&at);
     let it = runner(&s, &t);
-    until("the runner says what it waits for", || says(&s, &t).starts_with("waiting: the worktree "));
-    assert!(git(&r, &["worktree", "unlock", &at]).0);
+    until("the runner says what it waits for", || says(&s, &t).starts_with(&format!("waiting: {} is not a whole worktree", wt(&s, &t))));
+    finish(&at);
     until("the note is off", || says(&s, &t).is_empty());
     assert_eq!((statuses(&s, &t).len(), s.task(t.id).unwrap().status.as_str()), (0, "running"));
     s.set_cfg("max_agents", "1").unwrap();
@@ -180,7 +179,7 @@ fn what_a_task_waited_for_is_off_it_when_the_wait_is_over() {
 }
 
 /// Nothing is decided over a worktree in which an earlier attempt of the task is still at work, whatever state it is
-/// in (an agent may lock its own worktree): the runner waits for that attempt, and says so.
+/// in: the runner waits for that attempt, and says so.
 #[test]
 fn a_task_is_not_set_aside_over_a_worktree_an_agent_is_at_work_in() {
     let _g = env_lock();
@@ -192,13 +191,13 @@ fn a_task_is_not_set_aside_over_a_worktree_an_agent_is_at_work_in() {
     assert!(s.claim(t.id, me()).unwrap());
     let Gate::Started { run, .. } = s.begin_run(t.id, me(), 1, "sonnet", "medium", &[]).unwrap() else { panic!() };
     let at = place(&s, run).unwrap();
-    assert!(git(&r, &["worktree", "lock", &at]).0);
+    unfinish(&at);
     s.set_status(t.id, "todo", None).unwrap(); // by hand
     let it = runner(&s, &t);
     until("it says what it waits for", || says(&s, &t).starts_with("waiting: an earlier attempt of this task is still running"));
     std::thread::sleep(Duration::from_secs(3));
     assert_eq!((s.task(t.id).unwrap().status.as_str(), says(&s, &t).contains("an earlier attempt")), ("running", true));
-    assert!(git(&r, &["worktree", "unlock", &at]).0);
+    finish(&at);
     s.run_end(run, "fail", Some(1), "x").unwrap();
     assert_eq!(done(&s, &t, it).status, "done");
 }
@@ -211,16 +210,16 @@ fn a_worktree_found_unfinished_when_an_attempt_is_placed_is_waited_for() {
     let s = Store::temp();
     std::env::set_var("KFK_CLAUDE", fake(&s.kh, DONE));
     let r = repo(&s);
-    // (a hook that locks the worktree just made, and fails: so it is there, and locked, only after it was looked for)
+    // (a hook that takes the worktree just made apart, and fails: it is there, and not whole, only after the look)
     let hook = format!("{r}/.git/hooks/post-checkout");
-    fs::write(&hook, "#!/bin/sh\ngit worktree lock . ; exit 1\n").unwrap();
+    fs::write(&hook, "#!/bin/sh\ni=$(git rev-parse --git-dir)/index; mv $i $i-away; exit 1\n").unwrap();
     fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
     let t = task(&s, "locked as it is made", "x", "true", &r);
     let it = runner(&s, &t);
-    until("the runner waits for it", || says(&s, &t).starts_with("waiting: the worktree "));
+    until("the runner waits for it", || says(&s, &t).starts_with(&format!("waiting: {} is not a whole worktree", wt(&s, &t))));
     assert_eq!((statuses(&s, &t), s.task(t.id).unwrap().attempts), (vec!["error".to_string()], 0));
     fs::remove_file(&hook).unwrap();
-    assert!(git(&r, &["worktree", "unlock", &wt(&s, &t)]).0);
+    finish(&wt(&s, &t));
     let x = done(&s, &t, it);
     assert_eq!((x.status.as_str(), x.attempts, statuses(&s, &t)), ("done", 1, vec!["error".to_string(), "pass".to_string()]));
 }
@@ -235,22 +234,22 @@ fn a_runner_that_waits_goes_on_waiting_when_git_cannot_be_asked() {
     let r = repo(&s);
     let t = task(&s, "git is away for a moment", "x", "true", &r);
     let at = workdir(&s, &t).unwrap();
-    assert!(git(&r, &["worktree", "lock", &at]).0);
+    unfinish(&at);
     let it = runner(&s, &t);
-    until("the runner waits", || says(&s, &t).starts_with("waiting: the worktree "));
+    until("the runner waits", || says(&s, &t).starts_with(&format!("waiting: {} is not a whole worktree", wt(&s, &t))));
     std::env::set_var("PATH", "/nonexistent");
     std::thread::sleep(Duration::from_secs(4));
     let (status, runs) = (s.task(t.id).unwrap().status, statuses(&s, &t));
     std::env::set_var("PATH", &_g.1);
     assert_eq!((status.as_str(), runs.len()), ("running", 0));
-    assert!(git(&r, &["worktree", "unlock", &at]).0);
+    finish(&at);
     assert_eq!(done(&s, &t, it).status, "done");
     // with no wait under way there is nothing to go on: what git cannot be asked is said when the place is decided
-    assert!(git(&r, &["worktree", "lock", &at]).0);
+    unfinish(&at);
     std::env::set_var("PATH", "/nonexistent");
     let (look, waiting) = (worktree_unfinished(&s, &t, false), worktree_unfinished(&s, &t, true));
     std::env::set_var("PATH", &_g.1);
-    assert!(look.is_none() && waiting.is_some_and(|u| u.why.contains(" is whole, and locked")));
+    assert!(look.is_none() && waiting.is_some_and(|u| u.0.contains(" is not a whole worktree")));
 }
 
 /// A runner that waits for a worktree leaves when its task is taken away meanwhile, and has no word on it. Nor does
@@ -289,13 +288,14 @@ fn what_kept_a_task_from_running_is_not_left_on_it_when_it_runs() {
     let t = task(&s, "set aside over its worktree, then reopened", "x", "true", &repo(&s));
     fs::create_dir_all(wt(&s, &t)).unwrap();
     { let it = runner(&s, &t); done(&s, &t, it) };
-    assert!(says(&s, &t).contains(&format!("kfk task clear-worktree {} moves it away", t.label)), "set aside, with what to do: {}", says(&s, &t));
+    assert!(says(&s, &t).ends_with(&another(&t)), "set aside, with what to do: {}", says(&s, &t));
     // someone does it, and reopens the task
-    clear_worktree(&s, &s.task(t.id).unwrap(), false).unwrap();
+    new_worktree(&s, &t).unwrap();
     s.set_status(t.id, "todo", None).unwrap();
-    assert!(says(&s, &t).contains("clear-worktree"));
+    assert!(says(&s, &t).contains("new-worktree"));
+    let t = s.task(t.id).unwrap();
     let it = runner(&s, &t);
-    until("the agent is at work", || Path::new(&format!("{}/at-work.txt", wt(&s, &t))).exists());
+    until("the agent is at work", || Path::new(&format!("{}/at-work.txt", worktree_of(&s, &t))).exists());
     assert_eq!(says(&s, &t), "");
     fs::write(&on, "").unwrap();
     assert_eq!(done(&s, &t, it).status, "done");
@@ -327,4 +327,95 @@ fn an_attempt_that_never_had_a_process_is_not_counted() {
         let x = { let it = runner(&s, &t); done(&s, &t, it) };
         assert_eq!((x.status.as_str(), x.result.as_str(), x.attempts, statuses(&s, &t).len()), ("blocked", format!("kfk could not run it: the task's repository is not there: {r}").as_str(), 0, n));
     }
+}
+
+/// A task is looked at again after every wait, with its worktree: here what it is to work in is no longer whole when
+/// a place among the agents comes free.
+#[test]
+fn the_worktree_is_looked_at_again_after_a_wait_for_a_place() {
+    let _g = env_lock();
+    let s = Store::temp();
+    std::env::set_var("KFK_CLAUDE", fake(&s.kh, DONE));
+    let r = repo(&s);
+    let t = task(&s, "waits for a place", "x", "true", &r);
+    let at = workdir(&s, &t).unwrap();
+    s.set_cfg("max_agents", "0").unwrap();
+    let it = runner(&s, &t);
+    std::thread::sleep(Duration::from_secs(2));
+    unfinish(&at);
+    until("the runner waits for the worktree", || says(&s, &t).starts_with("waiting: "));
+    s.set_cfg("max_agents", "1").unwrap();
+    std::thread::sleep(Duration::from_secs(3));
+    assert_eq!(statuses(&s, &t).len(), 0, "no attempt was begun in it");
+    finish(&at);
+    assert_eq!(done(&s, &t, it).status, "done");
+}
+
+/// The attempt of a runner that died is not waited for over a worktree that is not whole: that it is dead is found out
+/// by the runner that waits.
+#[test]
+fn a_dead_runners_attempt_is_found_out_while_its_worktree_is_waited_for() {
+    let _g = env_lock();
+    let s = Store::temp();
+    std::env::set_var("KFK_CLAUDE", fake(&s.kh, DONE));
+    let r = repo(&s);
+    let t = task(&s, "its first runner died", "x", "true", &r);
+    let at = workdir(&s, &t).unwrap();
+    assert!(s.claim(t.id, me()).unwrap());
+    let Gate::Started { run, .. } = s.begin_run(t.id, me(), 1, "sonnet", "medium", &[]).unwrap() else { panic!() };
+    s.set_status(t.id, "todo", None).unwrap();
+    s.c.execute("update runs set runner=99999999 where id=?1", [run]).unwrap();
+    unfinish(&at);
+    let it = runner(&s, &t);
+    until("the dead runner's attempt is ended", || statuses(&s, &t) == ["lost"]);
+    finish(&at);
+    assert_eq!(done(&s, &t, it).status, "done");
+}
+
+/// A task that has no attempts left is not set failed while it is paused (they may have been lowered while it was
+/// held), nor by a runner whose task it no longer is.
+#[test]
+fn a_task_is_not_failed_while_it_is_paused_nor_by_another_runner() {
+    let _g = env_lock();
+    let s = Store::temp();
+    let t = task(&s, "its attempts are lowered", "x", "true", "");
+    s.c.execute("update tasks set attempts=2 where id=?1", [t.id]).unwrap();
+    assert!(s.claim(t.id, me()).unwrap() && pause(&s, t.id, How::Finish).unwrap().paused);
+    s.c.execute("update tasks set attempts=2, max_attempts=1 where id=?1", [t.id]).unwrap();
+    let it = claimed(&s, &t);
+    std::thread::sleep(Duration::from_secs(3));
+    assert_eq!(s.task(t.id).unwrap().status, "running");
+    resume(&s, t.id).unwrap();
+    let x = done(&s, &t, it);
+    assert_eq!((x.status.as_str(), x.result.as_str()), ("failed", "check still failing after 2 attempts"));
+    // given to another runner meanwhile
+    let t = task(&s, "taken away", "x", "true", "");
+    assert!(s.claim(t.id, me()).unwrap() && pause(&s, t.id, How::Finish).unwrap().paused);
+    let it = claimed(&s, &t);
+    std::thread::sleep(Duration::from_secs(1));
+    s.c.execute("update tasks set attempts=1, max_attempts=1, runner=99999999, paused=null where id=?1", [t.id]).unwrap();
+    let x = done(&s, &t, it);
+    assert_eq!((x.status.as_str(), s.events(Some(t.id), &["late-verdict"], 9).unwrap().len()), ("running", 0));
+}
+
+/// A stop while the attempt's place is being decided is the last word on it, also when no place could be found.
+#[test]
+fn a_stop_while_an_attempt_is_placed_is_the_last_word() {
+    let _g = env_lock();
+    let s = Store::temp();
+    let r = repo(&s);
+    // (a git that takes its time over the worktree, and fails)
+    let (bin, at_it, go) = (format!("{}/bin", s.kh), format!("{}/at-it", s.kh), format!("{}/go", s.kh));
+    let _let_go = LetGo(go.clone());
+    fs::create_dir_all(&bin).unwrap();
+    fs::write(format!("{bin}/git"), format!("#!/bin/sh\nPATH='{}'\ncase \"$*\" in *worktree\\ add*) touch '{at_it}'; i=0; while [ ! -e '{go}' ] && [ $i -lt 1200 ]; do sleep 0.1; i=$((i+1)); done; echo 'fatal: no' >&2; exit 1;; esac\nexec git \"$@\"\n", _g.1)).unwrap();
+    fs::set_permissions(format!("{bin}/git"), fs::Permissions::from_mode(0o755)).unwrap();
+    std::env::set_var("PATH", format!("{bin}:{}", _g.1));
+    let t = task(&s, "stopped while it is placed", "x", "true", &r);
+    let it = runner(&s, &t);
+    until("git is at it", || Path::new(&at_it).exists());
+    pause(&s, t.id, How::Stop).unwrap();
+    fs::write(&go, "").unwrap();
+    let x = done(&s, &t, it);
+    assert_eq!((x.status.as_str(), x.result.as_str(), statuses(&s, &t), s.events(Some(t.id), &["late-verdict", "blocked"], 9).unwrap().len()), ("todo", "", vec!["paused".to_string()], 0));
 }

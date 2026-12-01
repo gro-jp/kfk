@@ -130,8 +130,9 @@ working directory. The orchestrator integrates the task branches the way the str
 pull request.
 
 kfk does not work in a worktree that is not whole (its `git worktree add` is still at work, or was killed in the
-middle) or not this task's (of another repository, a copy): the task waits for it, and is then set `blocked` with
-what to do.
+middle) or not this task's (of another repository, a copy): the task waits for it where that can help, and is then
+set `blocked` with what to do: `kfk task new-worktree` gives it another one, `T<n>-2` on a branch `kfk/T<n>-2` that
+begins where the task's work is, and leaves the first as it is.
 
 A task whose `repo` is a plain directory runs in that directory (plain: no `.git` in it or above it; a repository
 that git cannot open, or a bare one, is not taken for one). A task with no repo runs in

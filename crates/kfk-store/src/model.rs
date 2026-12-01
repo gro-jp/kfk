@@ -102,6 +102,8 @@ pub struct Task {
     pub runner_start: Option<i64>,
     /// how often a runner of this task has died without a verdict since someone last decided on the task
     pub deaths: i64,
+    /// which worktree of its own the task is on, counted from none (see `Task::tree_name`)
+    pub tree: i64,
     pub result: String,
     pub created: f64,
     pub updated: f64,

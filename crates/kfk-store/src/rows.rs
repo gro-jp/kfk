@@ -53,7 +53,7 @@ pub(crate) fn spend(r: &Row) -> rusqlite::Result<Spend> {
 }
 
 /// the columns of a ticket, in the order `task_by` reads them
-pub(crate) const TASK: [&str; 30] = ["id", "kind", "num", "label", "old", "parent", "owner", "title", "spec", "dod", "chk", "tests", "eval", "repo", "base", "class", "model", "effort", "timeout_s", "max_attempts", "deps", "status", "paused", "attempts", "runner", "result", "created", "updated", "runner_born", "deaths"];
+pub(crate) const TASK: [&str; 31] = ["id", "kind", "num", "label", "old", "parent", "owner", "title", "spec", "dod", "chk", "tests", "eval", "repo", "base", "class", "model", "effort", "timeout_s", "max_attempts", "deps", "status", "paused", "attempts", "runner", "result", "created", "updated", "runner_born", "deaths", "tree"];
 
 fn task_by<I: rusqlite::RowIndex>(r: &Row, at: impl Fn(usize) -> I) -> rusqlite::Result<Task> {
     Ok(Task {
@@ -87,6 +87,7 @@ fn task_by<I: rusqlite::RowIndex>(r: &Row, at: impl Fn(usize) -> I) -> rusqlite:
         updated: r.get::<_, Option<f64>>(at(27))?.unwrap_or(0.0),
         runner_start: born(r.get(at(28))?, r.get(at(24))?),
         deaths: r.get::<_, Option<i64>>(at(29))?.unwrap_or(0),
+        tree: r.get::<_, Option<i64>>(at(30))?.unwrap_or(0),
     })
 }
 

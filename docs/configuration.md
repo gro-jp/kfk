@@ -70,7 +70,7 @@ Sessions compact their context when it reaches this many tokens. Small windows k
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `worktree_wait_s` | `600` | When a task's worktree is there and git has not finished making it: how long the task waits for it before it becomes `blocked`. `0` blocks at once. Long enough for the checkout of your largest repository on a busy machine. The time does not run while the task is paused, while an earlier attempt of it is at work, or while the machine sleeps. Anything else that is wrong with a worktree is given ten seconds, or this if it is less. |
+| `worktree_wait_s` | `600` | When a task's worktree is there and is not whole (git may still be making it): how long the task waits for it before it becomes `blocked`. `0` blocks at once. Long enough for the checkout of your largest repository on a busy machine. The time does not run while the task is paused, while an earlier attempt of it is at work, or while the machine sleeps. |
 
 ### diwan
 
@@ -127,7 +127,7 @@ Where the data home comes from, in order: `$KFK_HOME`; the path in `~/.config/kf
 | `CLAUDE_CODE_AUTO_COMPACT_WINDOW` | Nodes and agents | The compaction size above. |
 | `KFK_SEAT`, `KFK_ROLE`, `KFK_ACCOUNT` | Nodes | The seat name (`cos`, `o1`), `cos` or `orch`, the account label. |
 | `KFK_SLOT` | Nodes and agents | The slot number (`-1` for the saved login). |
-| `KFK_TASK` | Agents and checks | The task's number: `12` for `T-12`, `12.1` for a sub task, so `kfk/T$KFK_TASK` is its branch. For a goal or a milestone, its label. |
+| `KFK_TASK` | Agents and checks | The task's number: `12` for `T-12`, `12.1` for a sub task, so `kfk/T$KFK_TASK` is its branch (`kfk/T$KFK_TASK-2` once it has been given another worktree). For a goal or a milestone, its label. |
 | `KFK_DIR` | Checks | The directory the check runs in. |
 | `KFK_ATTEMPT` | Agents and checks | The attempt's mark, a random value that everything the attempt starts inherits. By it kfk finds, and says, what an attempt left running. |
 | `KFK_HOME` | Nodes | The data home, so `kfk` commands run by a node reach the same store. |

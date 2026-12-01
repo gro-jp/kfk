@@ -18,31 +18,35 @@ pub fn run_task(s: &Store, tid: i64) -> Result<()> {
     loop {
         let t = s.task(tid)?;
         let attempt_no = t.attempts + 1;
-        if attempt_no > t.max_attempts.unwrap_or_else(|| s.cfgi("max_attempts")) {
-            return last("failed", &format!("check still failing after {} attempts", t.attempts));
+        if attempt_no > t.max_attempts.unwrap_or_else(|| s.cfgi("max_attempts")) && s.mine(tid, me)? {
+            if s.held_by(tid)?.is_none() {
+                return last("failed", &format!("check still failing after {} attempts", t.attempts));
+            }
+            std::thread::sleep(Duration::from_millis(1500)); // paused: nothing is decided on it
+            continue;
         }
-        // A worktree that git has not finished making is not worked in. The git of an earlier attempt's runner may
-        // still be at it (the task was stopped and resumed meanwhile, or that runner died): it is waited for,
-        // before a place among the agents is asked for, and the task says what it waits for. One that stays
-        // unfinished was left half-made: the task is set aside, and told what to do about it. Nothing is decided
-        // while the task is paused or an earlier attempt of it is at work (whatever state its worktree is in), and
-        // the time does not run. Nor does it while the machine sleeps. A task that was taken away is left.
-        if let Some(u) = worktree_unfinished(s, &t, unmade.is_some()) {
+        // A worktree that is not whole is not worked in. The git of an earlier attempt's runner may still be making
+        // it (the task was stopped and resumed meanwhile, or that runner died): it is waited for, before a place
+        // among the agents is asked for, and the task says what it waits for. One that stays so is given up on: the
+        // task is set aside, and told what to do. Nothing is decided while the task is paused or an earlier attempt
+        // of it is at work (whatever state its worktree is in), and the time does not run; nor does it while the
+        // machine sleeps. A task that was taken away is left. One that is given another worktree goes on in that.
+        if let Some(NotWhole(why)) = worktree_unfinished(s, &t, unmade.is_some()) {
             if !s.mine(tid, me)? {
                 return Ok(());
             }
             let busy = s.runs_of(tid)?.iter().any(|r| r.status == "running");
             let held = busy || s.held_by(tid)?.is_some();
             let since = *if held { unmade.insert(Instant::now()) } else { unmade.get_or_insert_with(Instant::now) };
-            let given = u.at_most.unwrap_or(f64::MAX).min(s.cfgi("worktree_wait_s") as f64);
+            let over = !held && since.elapsed().as_secs_f64() >= s.cfgi("worktree_wait_s") as f64;
             // (looked at once more, now that nobody was seen at work on it: they may have left it whole since)
-            if !held && since.elapsed().as_secs_f64() >= given && worktree_unfinished(s, &t, true).is_some() {
-                return last("blocked", &format!("kfk could not run it: {}. {}", u.why, u.what_to_do));
+            if let Some(NotWhole(why)) = over.then(|| worktree_unfinished(s, &t, true)).flatten() {
+                return last("blocked", &format!("kfk could not run it: {why}. {}", another(&t)));
             }
             if busy {
                 let _ = recover(s);
             }
-            s.waiting(tid, me, &if busy { BUSY.to_string() } else { format!("waiting: {}", u.why) })?;
+            s.waiting(tid, me, &if busy { BUSY.to_string() } else { format!("waiting: {why}") })?;
             std::thread::sleep(Duration::from_millis(1500));
             continue;
         }
@@ -103,14 +107,14 @@ pub fn run_task(s: &Store, tid: i64) -> Result<()> {
                 s.unattempt(tid, me)?;
             }
             // It never had a process: there was no place for it to work, or kfk could not be started. It is not
-            // counted. A worktree that turned up unfinished since it was looked at is waited for, above; for
-            // anything else the task is set aside.
+            // counted. A worktree that turned out not to be whole is waited for, above; for anything else the task
+            // is set aside.
             (Err(e), "running") => {
-                s.run_end(rid, "error", None, &e.to_string())?;
-                s.unattempt(tid, me)?;
-                if worktree_unfinished(s, &t, false).is_none() {
+                s.never_ran(rid, tid, me, &e.to_string())?;
+                if !e.is::<NotWhole>() {
                     return last("blocked", &format!("kfk could not run it: {e}"));
                 }
+                std::thread::sleep(Duration::from_millis(1500));
             }
             // Ended from outside while it ran: its ticket was paused and its agent stopped, or this runner was
             // taken for dead. This runner has no word of its own on it. What the agent had spent is put on record

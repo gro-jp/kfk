@@ -69,8 +69,8 @@ Rules of thumb:
 - **It does not depend on the agent's goodwill.** If the agent could pass it by deleting a test, add
   `git diff --stat main -- tests/ | grep -q .` or pin the test file's existence.
 
-The check sees three extra environment variables: `KFK_TASK` (the task's number, so that `kfk/T$KFK_TASK` is its
-branch), `KFK_DIR` (the directory it runs in) and, when it runs as part of an attempt, `KFK_ATTEMPT` (the
+The check sees three extra environment variables: `KFK_TASK` (the task's number; `kfk/T$KFK_TASK` is its branch, unless
+it was given another worktree: the check runs in the worktree, so `HEAD` is always the right one), `KFK_DIR` (the directory it runs in) and, when it runs as part of an attempt, `KFK_ATTEMPT` (the
 attempt's mark, by which kfk finds what the attempt left running; the check that `kfk task done` runs has none).
 
 Checks are not for "looks right". If you cannot write a command for a goal, the goal is not ready: narrow it.
@@ -103,7 +103,8 @@ dependency failed stays `todo` and is reported as waiting. A dependency set on a
 back every task beneath it.
 
 Each task has its own branch. A task that depends on another does **not** automatically start from the other's
-branch: set `--base kfk/T4` on T-5 if it needs T-4's commits.
+branch: set `--base kfk/T4` on T-5 if it needs T-4's commits. (The branch that a task's result names is the one its
+work is on: `kfk/T4-2` after `kfk task new-worktree T-4`.)
 
 ## Splitting a task
 
