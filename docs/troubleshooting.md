@@ -127,16 +127,18 @@ killed and left the worktree half-made, or something else is in its place: then 
 `worktree_wait_s` (ten minutes) the task is set `blocked`.
 
 `kfk task new-worktree <id>` gives the task another worktree, with a branch of its own (`<data home>/wt/T7-2`,
-`kfk/T7-2`), and `kfk task reopen <id>` lets the next attempt make it and work there. The branch begins where the
-branch is that an attempt of the task worked on last, or at the task's `base`; the command says which. A runner that
+`kfk/T7-2`), and `kfk task reopen <id>` lets the next attempt make both and work there. The branch begins where the
+branch is that an attempt of the task worked on last, or, where none has, at the task's `base` as it is then; the
+command says which, and what else the old worktree is on. A runner that
 still waits goes on in the new one by itself (one that was started by v0.0.10 or before does not: `kfk task reopen
 <id>` takes the task from it). Nothing is moved or removed: work that was not committed in the old one is not in the
-new one, and is still there to be copied or compared (`diff -r`). Open tasks whose `base` was the old branch get the new
-one, and the command names them; anything else that names the old branch (a check, a spec) still means the old one. When
-you integrate, take the branch that the task's result names.
+new one, and is still there to be copied or compared (`diff -r`). Open tasks of the same repository whose `base` was the
+old branch get the new one, if they have no branch of their own yet, and the command names both kinds; anything else that
+names the old branch (a check, a spec) still means the old one. When you integrate, take the branch that the task's
+result names.
 
-The command refuses where it would not help: the worktree is whole, or nothing is in its way (the next attempt makes
-it), or an attempt of the task is running.
+The command refuses a worktree that is whole, and a task whose attempt is running. A worktree that is whole and whose
+index is damaged (`git status` in it: "bad signature") is mended by hand: remove that index and run `git reset`.
 
 **A task is `blocked`: "... has the administrative files of another worktree" or "... is a worktree of another repository than the task names now"**
 The directory is a copy of another worktree, or another task's that was moved there, so that work in it would go to that
@@ -173,8 +175,9 @@ What git said follows (not what it advises: that is about its own records, and c
 `<data home>/log/T<n>.worktree.log`. kfk has tried for some seconds, as several that are made at once in one repository
 can fail over one another. Where the message names a command, that helps: `kfk task new-worktree <id>` for a worktree of
 that name that git still has on record though its directory is gone, or a branch that is checked out somewhere else; `kfk
-task set <id> base=...` for a base that is not there. Where it names none, the cause is elsewhere: a filter (git-lfs) or
-a hook of the repository's that fails, a full disk, the file described above. A branch from an earlier task with the same
+task set <id> base=...` for a base that is not there. Where it names none, the cause is mostly elsewhere: a filter
+(git-lfs) or a hook of the repository's that fails, a full disk, the file described above. (`kfk task new-worktree` is
+there for what only another branch name mends: a branch in the middle of a rebase elsewhere, or a broken one.) A branch from an earlier task with the same
 id (after you deleted the data home but not the branches) is worked on as it is; delete the leftover `kfk/T<n>` if you do
 not want that. A `post-checkout` hook that fails is no failure here once everything is in place.
 

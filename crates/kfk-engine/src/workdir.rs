@@ -19,6 +19,11 @@ pub fn git_ran(bin: &str, repo: &str, args: &[&str]) -> std::io::Result<(Option<
     Ok((o.status.code(), String::from_utf8_lossy(&o.stdout).trim().to_string(), String::from_utf8_lossy(&o.stderr).trim().to_string()))
 }
 
+/// what git answers, where it succeeds and has an answer (and not what it has to say beside it)
+pub fn git_says(repo: &str, args: &[&str]) -> Option<String> {
+    git_ran("git", repo, args).ok().filter(|(code, out, _)| *code == Some(0) && !out.is_empty()).map(|(_, out, _)| out)
+}
+
 /// Git, about the repository that is named: whatever the caller's environment says of another (a kfk that was started
 /// from inside a git hook has `GIT_DIR` set) is not handed on. In git's own words, not a translation of them: some are
 /// looked at here.
@@ -100,9 +105,8 @@ pub fn work_is_on(s: &Store, t: &Task, wd: &str) -> String {
     if !(0..=t.tree).any(|n| tree_at(s, t, n) == wd) {
         return String::new();
     }
-    let said = |args: &[&str]| Some(git(wd, args)).filter(|(ok, said)| *ok && !said.is_empty()).map(|(_, said)| said);
-    let branch = said(&["branch", "--show-current"]).map(|b| format!("branch {b}, "));
-    branch.or(said(&["rev-parse", "--short", "HEAD"]).map(|c| format!("commit {c}, "))).unwrap_or_default()
+    let branch = git_says(wd, &["branch", "--show-current"]).map(|b| format!("branch {b}, "));
+    branch.or(git_says(wd, &["rev-parse", "--short", "HEAD"]).map(|c| format!("commit {c}, "))).unwrap_or_default()
 }
 
 /// The top of the task's repository; none where the task names none, or a plain directory.
@@ -118,7 +122,8 @@ pub fn repository(s: &Store, t: &Task) -> Result<Option<String>> {
         return Err(anyhow!("the task's repository is not there: {}", t.repo));
     }
     let top = toplevel(&t.repo)?;
-    let orphan = |wt: &String| top.is_none() && admin_of(wt).is_some_and(|a| !a.exists());
+    // (its administrative files are in <repository>/worktrees/<name>)
+    let orphan = |wt: &String| top.is_none() && admin_of(wt).is_some_and(|a| !a.ancestors().nth(2).is_some_and(|r| r.exists()));
     if let Some(wt) = (0..=t.tree).rev().map(|n| tree_at(s, t, n)).find(orphan) {
         return Err(anyhow!("{} is not a git repository now, and the task has a worktree whose repository has gone: {wt}. Is its volume there?", t.repo));
     }
@@ -151,7 +156,7 @@ pub fn workdir_while(s: &Store, t: &Task, wanted: &dyn Fn() -> bool) -> Result<S
         if Path::new(&wt).is_dir() || !wanted() || began.elapsed() > TRIES {
             break;
         }
-        said = add(s, t, &top, &wt)?;
+        said = match add(s, t, &top, &wt) { Ok(said) => said, Err(e) => e.to_string() };
         if Path::new(&wt).is_dir() {
             break;
         }
@@ -171,13 +176,15 @@ fn add(s: &Store, t: &Task, top: &str, wt: &str) -> Result<String> {
     let (br, log) = (branch_of(t, t.tree), format!("{}/log/{}.worktree.log", s.kh, tree_name(t, t.tree)));
     fs::create_dir_all(format!("{}/wt", s.kh))?;
     fs::create_dir_all(format!("{}/log", s.kh))?;
-    let how: &[&str] = if t.tree > 0 || has_branch(top, &br)? { &[wt, &br] } else { &["--no-track", "-b", &br, wt, base(t)] };
+    let begin = if has_branch(top, &br)? { None } else { Some(begins_at(s, t, top)?.0) };
+    // (a name that is no branch here is not handed to git: it would take a remote's of that name)
+    let how: &[&str] = match &begin { None => &[wt, &br], Some(begin) => &["--no-track", "-b", &br, wt, begin] };
     let out = File::create(&log)?;
     command("git", top, &[&["worktree", "add"], how].concat()).stdin(Stdio::null()).stdout(out.try_clone()?).stderr(out).status()?;
-    Ok(fs::read_to_string(&log)?)
+    Ok(String::from_utf8_lossy(&fs::read(&log)?).into_owned())
 }
 
-/// where a task's first branch begins
+/// where a task's branch begins
 pub fn base(t: &Task) -> &str {
     if t.base.is_empty() { "HEAD" } else { &t.base }
 }
@@ -185,19 +192,22 @@ pub fn base(t: &Task) -> &str {
 /// what git said was wrong, without what it advises: that is about its own records and settings, and can cost other
 /// worktrees
 pub fn why(said: &str) -> String {
-    let wrong: Vec<&str> = said.lines().filter(|l| l.starts_with("fatal:") || l.starts_with("error:")).collect();
+    let wrong: Vec<&str> = said.split(['\n', '\r']).filter(|l| l.starts_with("fatal:") || l.starts_with("error:")).collect();
     tail_lines(&if wrong.is_empty() { said.trim().to_string() } else { wrong.join("\n") }, 3, 300)
 }
 
 /// What can be done where git did not make the task's worktree, told by what is there: give it another, where its place
 /// or its branch is taken; or another base. Nothing where neither would help.
 fn advice(t: &Task, wt: &str, top: &str) -> String {
-    let there = |rev: &str| git(top, &["rev-parse", "--verify", "--quiet", rev]).0;
+    let there = |rev: &str| git_says(top, &["rev-parse", "--verify", "--quiet", rev]).is_some();
     if taken(t, wt, top).unwrap_or(false) {
         return format!(". {}", another(t));
     }
-    if !there(&format!("{}^{{commit}}", base(t))) && !there(&format!("refs/heads/{}", branch_of(t, t.tree))) {
-        return format!(". Its base, {}, is not there: kfk task set {1} base=<a branch or a commit>; then kfk task reopen {1}", base(t), t.label);
+    if there(&format!("{}^{{commit}}", base(t))) || there(&format!("refs/heads/{}", branch_of(t, t.tree))) {
+        return String::new();
     }
-    String::new()
+    match git_says(top, &["for-each-ref", "--count=1"]) {
+        Some(_) => format!(". Its base, {}, is not there: kfk task set {1} base=<a branch or a commit>; then kfk task reopen {1}", base(t), t.label),
+        None => format!(". There is no commit in {top} yet"),
+    }
 }

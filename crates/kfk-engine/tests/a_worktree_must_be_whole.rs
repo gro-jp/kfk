@@ -117,7 +117,7 @@ fn a_task_with_a_worktree_does_not_go_on_in_a_plain_directory() {
     fs::create_dir_all(&r).unwrap();
     assert_eq!(workdir(&s, &t).unwrap_err().to_string(), format!("{r} is not a git repository now, and the task has a worktree whose repository has gone: {at}. Is its volume there?"));
     // also one that was given another worktree, which is not made yet
-    assert!(s.next_tree(&t, 1, &[], "kfk/x").unwrap().is_some());
+    assert!(s.next_tree(&t, 1, &[], "kfk/x").unwrap());
     assert!(workdir(&s, &s.task(t.id).unwrap()).unwrap_err().to_string().contains(&format!("whose repository has gone: {at}. ")));
     // where that repository is still there, the task was corrected to the plain directory
     fs::remove_dir(&r).unwrap();
@@ -126,6 +126,11 @@ fn a_task_with_a_worktree_does_not_go_on_in_a_plain_directory() {
     fs::create_dir_all(&corrected).unwrap();
     s.set_field(t.id, "repo", &corrected).unwrap();
     assert_eq!(workdir(&s, &s.task(t.id).unwrap()).unwrap(), corrected);
+    // (also where only git's records of the worktree are gone)
+    let (records, kept) = (admin(&at), format!("{}/records", s.kh));
+    fs::rename(&records, &kept).unwrap();
+    assert_eq!(workdir(&s, &s.task(t.id).unwrap()).unwrap(), corrected);
+    fs::rename(&kept, &records).unwrap();
     fs::rename(&r, format!("{r}-moved")).unwrap();
     fs::create_dir_all(&r).unwrap();
     // a task without a repository has nothing to do with what is in the place a worktree of it would have
@@ -320,11 +325,13 @@ fn what_an_attempts_work_is_on_is_told_by_its_worktree() {
     let on = || work_is_on(&s, &s.task(t.id).unwrap(), &at);
     assert_eq!(on(), format!("branch kfk/{}, ", t.slug()));
     assert!(git(&at, &["branch", "-m", "a-better-name"]).0);
-    assert_eq!(on(), "branch a-better-name, ");
+    let _w = with(&[("GIT_TRACE", "1")]);
+    assert_eq!(on(), "branch a-better-name, ", "and not what git says beside it");
+    drop(_w);
     assert!(git(&at, &["checkout", "-q", "--detach"]).0);
     assert_eq!(on(), format!("commit {}, ", git(&at, &["rev-parse", "--short", "HEAD"]).1));
     // an attempt of a runner from before worked in the first one, though the task is on another
-    assert!(s.next_tree(&t, 1, &[], "kfk/x").unwrap().is_some() && !on().is_empty());
+    assert!(s.next_tree(&t, 1, &[], "kfk/x").unwrap() && !on().is_empty());
     assert_eq!((work_is_on(&s, &t, &r), work_is_on(&s, &t, "/nonexistent/kfk-test")), (String::new(), String::new()));
     fs::remove_dir_all(admin(&at)).unwrap();
     assert_eq!(on(), "");
@@ -402,10 +409,25 @@ fn a_worktree_that_cannot_be_made_says_why() {
     assert!(cannot.ends_with("git does not accept it: fatal: detected dubious ownership"), "{cannot}");
     // what is none of git's own words is passed on whole
     let t = task(&s, "a git that is not git", "x", "true", &r);
-    git_is(&s, &_g.1, "*worktree\\ add*) echo 'not today' >&2; exit 1;;");
+    git_is(&s, &_g.1, "*worktree\\ add*) echo \"not today ($LANGUAGE)\" >&2; exit 1;;");
     let cannot = workdir(&s, &t);
     std::env::set_var("PATH", &_g.1);
-    assert_eq!(cannot.unwrap_err().to_string(), "git worktree add failed: not today", "for which nothing is advised that would not help");
+    assert_eq!(cannot.unwrap_err().to_string(), "git worktree add failed: not today (en)", "for which nothing is advised that would not help");
+    // a repository without a commit has no base to give
+    let empty = format!("{}/empty", s.kh);
+    assert!(git(&s.kh, &["init", "-q", &empty]).0);
+    let none = workdir(&s, &task(&s, "no commit", "x", "true", &empty)).unwrap_err().to_string();
+    assert!(none.ends_with(&format!(". There is no commit in {} yet", top(&empty))), "{none}");
+    // its progress is not part of a reason, nor is what is not UTF-8 in its way
+    assert_eq!(kfk_engine::why("Updating files:  60%\rUpdating files: 100%\rerror: no space\nhint: free some"), "error: no space");
+    git_is(&s, &_g.1, "*worktree\\ add*) printf 'fatal: f\\374r alle' >&2; exit 1;;");
+    let cannot = workdir(&s, &t);
+    std::env::set_var("PATH", &_g.1);
+    assert_eq!(cannot.unwrap_err().to_string(), "git worktree add failed: fatal: f\u{fffd}r alle");
+    let hook = format!("{r}/.git/hooks/post-checkout");
+    fs::write(&hook, "#!/bin/sh\nprintf 'f\\374r alle' >&2\n").unwrap();
+    fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(workdir(&s, &t).unwrap(), wt(&s, &t), "made, and whole");
     let hook = format!("{r}/.git/hooks/post-checkout");
     fs::write(&hook, "#!/bin/sh\necho no such tool here >&2\nexit 2\n").unwrap();
     fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();

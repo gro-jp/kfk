@@ -2,12 +2,12 @@
 use crate::prelude::*;
 use std::path::Path;
 
-/// Whether another worktree helps where the task's cannot be made: something is in its place, or git has that place or
+/// Whether another worktree helps where the task's was not made: something is in its place, or git has that place or
 /// its branch on record for a worktree already. Where git cannot list the worktrees, no other can be made either.
 pub fn taken(t: &Task, wt: &str, top: &str) -> Result<bool> {
     let (code, list, said) = git_ran("git", top, &["worktree", "list", "--porcelain"])?;
     if code != Some(0) {
-        return Err(anyhow!("git cannot list the worktrees of {top}: {}", why(&said)));
+        return Err(anyhow!("git cannot list the worktrees of {top}: {} (docs/troubleshooting.md, `git worktree` commands fail)", why(&said)));
     }
     let (dir, name) = (Path::new(wt).parent().unwrap_or(Path::new("/")), Path::new(wt).file_name().unwrap_or_default());
     let on_record = [wt.to_string(), fs::canonicalize(dir).unwrap_or_default().join(name).display().to_string()].map(|at| format!("worktree {at}"));
@@ -15,33 +15,45 @@ pub fn taken(t: &Task, wt: &str, top: &str) -> Result<bool> {
     Ok(fs::symlink_metadata(wt).is_ok() || list.lines().any(|l| l == branch || on_record.iter().any(|r| r == l)))
 }
 
-/// Where the branch of another worktree begins, for git and in words: where the branch is that an attempt of the task
-/// worked on last; where that branch is gone, at what its worktree is on; or at the task's base.
+/// Where the branch of the worktree a task is on begins, for git and in words: where the branch is that an attempt of the
+/// task worked on last; where that branch is gone, at what its worktree is on; or at the task's base.
 ///
 /// By what is on record of the attempts that had a process, not by a name that happens to be there: another data home's
 /// tasks have the same names. So not a branch of a worktree that is seen to be of another repository than the task
 /// names now.
-fn begins_at(s: &Store, t: &Task, top: &str, common: &Path) -> Result<(String, String)> {
-    for r in s.runs_of(t.id)?.iter().rev().filter(|r| r.pid.is_some()) {
-        let Some(n) = (0..=t.tree).find(|n| r.wd.ends_with(&format!("/wt/{}", tree_name(t, *n)))) else { continue };
+pub fn begins_at(s: &Store, t: &Task, top: &str) -> Result<(String, String)> {
+    let common = common_dir(top)?;
+    let tree = |wd: &str| (0..=t.tree).find(|n| wd.ends_with(&format!("/wt/{}", tree_name(t, *n))));
+    let worked = s.runs_of(t.id)?.iter().rev().filter(|r| r.pid.is_some()).filter_map(|r| tree(&r.wd)).find(|n| !another_repositorys(&tree_at(s, t, *n), &common));
+    if let Some(n) = worked {
         let (wt, br) = (tree_at(s, t, n), branch_of(t, n));
-        if another_repositorys(&wt, common) {
-            continue;
-        }
         if has_branch(top, &br)? {
             return Ok((format!("refs/heads/{br}"), br));
         }
-        let (ok, head) = git(&wt, &["rev-parse", "HEAD"]);
-        if ok && its_own(&wt) {
+        if let Some(head) = git_says(&wt, &["rev-parse", "HEAD"]).filter(|_| its_own(&wt)) {
             return Ok((head.clone(), format!("{head}, where {wt} is")));
         }
     }
     Ok((base(t).to_string(), format!("its base, {}", base(t))))
 }
 
-/// Give the task another worktree, with a branch of its own, which is made here: its next attempt works there. What
-/// there was stays as it is, with whatever is in it. Not while an attempt of the task is running; and only where the
-/// worktree the task has cannot be worked in or made.
+/// The open tasks that are to begin where the task's branch was, in the same repository: those that can begin at another,
+/// and those that cannot, because they have a branch of their own already or their repository could not be asked.
+fn based_on(s: &Store, t: &Task, top: &str) -> Result<(Vec<Task>, Vec<Task>)> {
+    let was: Vec<String> = (0..=t.tree).map(|n| branch_of(t, n)).collect();
+    let (mut movable, mut not) = (vec![], vec![]);
+    for b in s.based_on(&was)? {
+        match repository(s, &b).ok().flatten().map(|its| (same(&common_dir(&its).unwrap_or_default()) == same(&common_dir(top).unwrap_or_default()), its)) {
+            Some((false, _)) => {}
+            Some((true, its)) if !has_branch(&its, &branch_of(&b, b.tree)).unwrap_or(true) => movable.push(b),
+            _ => not.push(b),
+        }
+    }
+    Ok((movable, not))
+}
+
+/// Give the task another worktree, with a branch of its own: its next attempt makes them. What there was stays as it is,
+/// with whatever is in it. Not while an attempt of the task is running, and not where the worktree it has is whole.
 pub fn new_worktree(s: &Store, t: &Task) -> Result<String> {
     let _ = recover(s); // (an attempt whose runner died is not running)
     let (t, l) = (s.task(t.id)?, &t.label);
@@ -52,27 +64,31 @@ pub fn new_worktree(s: &Store, t: &Task) -> Result<String> {
         return Err(anyhow!("an attempt of {l} is running (kfk task pause {l} --stop ends it, and kfk task resume {l} lets the task go on)"));
     }
     let top = repository(s, &t)?.ok_or(anyhow!("{l} works in no git repository, and so in no worktree"))?;
-    let (common, at) = (common_dir(&top)?, worktree_of(s, &t));
-    if !taken(&t, &at, &top)? {
-        return Err(anyhow!("nothing is in the way of the worktree of {l}, {at}: its next attempt makes it"));
-    }
-    if Path::new(&at).is_dir() && whole(&t, &at, &common).is_ok() {
+    let at = worktree_of(s, &t);
+    taken(&t, &at, &top)?; // (no worktree can be made where git cannot list them)
+    if Path::new(&at).is_dir() && whole(&t, &at, &common_dir(&top)?).is_ok() {
         return Err(anyhow!("the worktree of {l}, {at}, is whole: its next attempt works there"));
     }
-    let (begin, words) = begins_at(s, &t, &top, &common)?;
+    let words = begins_at(s, &t, &top)?.1;
     let mut next = t.tree + 1;
     while fs::symlink_metadata(tree_at(s, &t, next)).is_ok() || has_branch(&top, &branch_of(&t, next))? {
         next += 1;
     }
-    // (made here, not by the attempt: the name is taken, and where it begins is settled)
-    let branch = branch_of(&t, next);
-    let (ok, said) = git(&top, &["branch", "--no-track", &branch, &begin]);
-    if !ok {
-        return Err(anyhow!("git could not make the branch {branch} at {words}: {}", why(&said)));
+    let (branch, (movable, not)) = (branch_of(&t, next), based_on(s, &t, &top)?);
+    if !s.next_tree(&t, next, &movable, &branch)? {
+        return Err(anyhow!("{l} was given another worktree, or an attempt of it began, just now"));
     }
-    let was: Vec<String> = (0..=t.tree).map(|n| branch_of(&t, n)).collect();
-    let based = s.next_tree(&t, next, &was, &branch)?.ok_or(anyhow!("{l} was given another worktree, or an attempt of it began, just now"))?;
     s.event(Some(t.id), "new-worktree", &format!("{} ({branch})", tree_at(s, &t, next)));
-    let based = if based.is_empty() { String::new() } else { format!(" Based on it now, as on the branch before it: {}.", based.join(", ")) };
-    Ok(format!("{l}: its next attempt works in {}, on a branch of its own, {branch}, which begins at {words}. What is in {at} stays as it is; what was not committed there is not in the new one.{based}", tree_at(s, &t, next)))
+    let mut said = format!("{l}: its next attempt works in {}, on a branch of its own, {branch}, which begins at {words}. What is in {at} stays as it is; what was not committed there is not in the new one.", tree_at(s, &t, next));
+    let on = work_is_on(s, &t, &at);
+    if its_own(&at) && !on.is_empty() && on != format!("branch {}, ", branch_of(&t, t.tree)) && !words.ends_with(&format!("where {at} is")) {
+        said += &format!(" It is on {}: that is not in the new one either.", on.trim_end_matches(", "));
+    }
+    let labels = |of: &[Task]| of.iter().map(|b| b.label.clone()).collect::<Vec<_>>().join(", ");
+    for (of, what) in [(&movable, "Based on it now, as on the branch before it"), (&not, "Based on the branch before it, and begun already")] {
+        if !of.is_empty() {
+            said += &format!(" {what}: {}.", labels(of));
+        }
+    }
+    Ok(said)
 }

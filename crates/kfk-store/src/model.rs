@@ -186,7 +186,7 @@ impl Task {
     pub fn slug(&self) -> String {
         self.label.replace('-', "")
     }
-    /// what `KFK_TASK` holds: for a task or sub task its number alone, so that `T$KFK_TASK` is its branch name
+    /// what `KFK_TASK` holds: for a task or sub task its number alone, so that `kfk/T$KFK_TASK` is its first branch
     pub fn env_id(&self) -> &str {
         self.label.strip_prefix("T-").unwrap_or(&self.label)
     }

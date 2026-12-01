@@ -10,6 +10,9 @@ fn born(runner: i64) -> Option<String> {
     kfk_util::started(runner).map(|at| format!("{runner}:{at}"))
 }
 
+/// How kfk's own words began that it did not mark as such, up to v0.0.10.
+const OLD: &str = "result like 'kfk could not run it: %' or result like 'waiting: no account has headroom %' or result like 'waiting: an earlier attempt of this task %' or result like 'waiting: git has not finished %'";
+
 impl Store {
     fn take(&self, id: i64, runner: i64, from: &str) -> Result<bool> {
         self.tx(|| {
@@ -90,7 +93,7 @@ impl Store {
     /// it was waiting for, also where another runner had been the one that waited; and why kfk could not run it
     /// before it was reopened, which may say what to do about a state that is no more. What anyone else wrote stays.
     pub fn runs_again(&self, tid: i64, runner: i64) -> Result<()> {
-        self.c.execute("update tasks set result='', said=null where id=?1 and status='running' and runner=?2 and result=said", params![tid, runner])?;
+        self.c.execute(&format!("update tasks set result='', said=null where id=?1 and status='running' and runner=?2 and (result=said or (said is null and ({OLD})))"), params![tid, runner])?;
         Ok(())
     }
     /// An attempt that never had a process (there was no place for it to work, or kfk could not be started): it ends as
@@ -101,23 +104,23 @@ impl Store {
             self.unattempt(tid, runner)
         })
     }
-    /// The task's next attempt works in another worktree than `tree`, on `branch`. Not while an attempt of it is running,
-    /// and not when it is on another one already: then none. Open tasks of the same repository that are to begin where
-    /// one of its branches was begin at the new one; returns which.
-    pub fn next_tree(&self, t: &Task, next: i64, was: &[String], branch: &str) -> Result<Option<Vec<String>>> {
+    /// The task's next attempt works in another worktree, on `branch`: not while an attempt of it is running, and not when
+    /// it is on another one already. Those that are to begin where its branch was begin at the new one.
+    pub fn next_tree(&self, t: &Task, next: i64, based: &[Task], branch: &str) -> Result<bool> {
         self.tx(|| {
             let free = "coalesce(tree,0)=?4 and not exists (select 1 from runs where task=?3 and status='running')";
-            if self.c.execute(&format!("update tasks set tree=?1, updated=?2 where id=?3 and {free}"), params![next, now(), t.id, t.tree])? == 0 {
-                return Ok(None);
-            }
-            let open = "select * from tasks where repo=?1 and status not in ('done','cancelled','running') order by id";
-            let based: Vec<Task> = self.list(open, [&t.repo], rows::task)?.into_iter().filter(|b| was.contains(&b.base)).collect();
-            for b in &based {
+            let n = self.c.execute(&format!("update tasks set tree=?1, updated=?2 where id=?3 and {free}"), params![next, now(), t.id, t.tree])?;
+            for b in based.iter().filter(|_| n == 1) {
                 self.c.execute("update tasks set base=?1, updated=?2 where id=?3", params![branch, now(), b.id])?;
                 self.event(Some(b.id), "note", &format!("its base is {branch} now, which was {}", b.base));
             }
-            Ok(Some(based.into_iter().map(|b| b.label).collect()))
+            Ok(n == 1)
         })
+    }
+    /// the tickets that are not over and whose base is one of these branches
+    pub fn based_on(&self, branches: &[String]) -> Result<Vec<Task>> {
+        let open = self.list("select * from tasks where base!='' and status not in ('done','cancelled') order by id", [], rows::task)?;
+        Ok(open.into_iter().filter(|t| branches.iter().any(|b| *b == t.base.strip_prefix("refs/heads/").unwrap_or(&t.base))).collect())
     }
     pub fn unattempt(&self, tid: i64, runner: i64) -> Result<()> {
         self.c.execute("update tasks set attempts=max(0,attempts-1) where id=?1 and status='running' and runner=?2", params![tid, runner])?;

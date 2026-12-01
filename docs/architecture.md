@@ -80,7 +80,7 @@ in a test without any of them.
 │                               `kfk task new-worktree` gave it is T<n>-2 (branch kfk/T<n>-2), T<n>-3, ...
 ├── work/T<n>/                  the working directory of a task that has no repository
 ├── nodes/<seat>.settings.json  the Claude Code settings a node is started with
-├── log/                        diwan.log, web.log, pg.log, exec-M<n>.log, T<n>.log, T<n>.worktree.log (git's words)
+├── log/                        diwan.log, web.log, pg.log, exec-M<n>.log, T<n>.log, T<n>.worktree.log (git's last)
 ├── done-M<n>.log               the check output from `kfk task done`
 ├── pg/                         the PostgreSQL cluster of the log archive
 ├── .s.PGSQL.<port>             its socket
@@ -161,15 +161,16 @@ sqlite3 -readonly ~/.kfk/kfk.db \
    decided is waited for in the same way. An attempt that never had a process (no place for it, or kfk could not be
    started) is on record as `error` and is not counted.
 
-   What cannot be worked in is left as it is, and the task is given another: `kfk task new-worktree` makes a branch
-   of its own for it and counts up which worktree of its own the task is on (`tasks.tree`); the next attempt makes
-   that one (`T<n>-2`). The branch begins where the branch is that an attempt of the task worked on last, by what is
-   on record of the attempts (another data home's tasks have the same names; a worktree that is seen to be of another
-   repository does not count); where that branch is gone, at what its worktree is on; or at the task's base. Open tasks
-   of the repository whose base was one of the task's branches get the new one. It is refused where it would not help,
-   and a message advises it only where it would (something is in the worktree's place, or git has the place or the
-   branch on record for a worktree). No command of kfk's moves or removes a worktree, or changes what git has on record
-   of one. A passed task's result names what the worktree it worked in is on when its check has passed.
+   What cannot be worked in is left as it is, and the task is given another: `kfk task new-worktree` counts up which
+   worktree of its own the task is on (`tasks.tree`); the next attempt makes that one (`T<n>-2`) with a branch of its
+   own (`kfk/T<n>-2`). The branch begins where the branch is that an attempt of the task worked on last, by what is on
+   record of the attempts (another data home's tasks have the same names; a worktree that is seen to be of another
+   repository does not count); where that branch is gone, at what its worktree is on; where there is neither, at the
+   task's base. Open tasks of the same repository whose base was one of the task's branches get the new one, unless they
+   have a branch of their own already. It is refused for a worktree that is whole; a message advises it only where
+   something is in the worktree's place, or git has the place or the branch on record for a worktree. No command of kfk's
+   moves or removes a worktree, or changes what git has on record of one. A passed task's result names what the worktree
+   it worked in is on when its check has passed.
 
    `git worktree add` is tried again for some seconds when it fails, for as long as the attempt is wanted: several at
    once in one repository can fail over one another's first moment. The branch gets no upstream (setting one writes

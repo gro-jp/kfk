@@ -47,11 +47,11 @@ pub fn not_whole(wt: &str) -> Option<NotWhole> {
 fn named(wt: &str, file: &str) -> Option<PathBuf> {
     let admin = admin_of(wt)?;
     let names = fs::read_to_string(admin.join(file)).ok()?;
-    (!names.trim().is_empty()).then_some(admin.join(names.trim()))
+    Some(admin.join(names.trim()))
 }
 
 /// what is at a path, by what it is and not by the path
-fn same(p: &Path) -> Option<(u64, u64)> {
+pub fn same(p: &Path) -> Option<(u64, u64)> {
     fs::metadata(p).ok().map(|m| (m.dev(), m.ino()))
 }
 

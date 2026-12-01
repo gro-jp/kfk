@@ -78,7 +78,6 @@ impl Store {
         self.c.execute("update runs set status=?1, check_rc=?2, ended=?3, note=?4 where id=?5 and status='running'", params![status, rc, now(), note, id])?;
         Ok(())
     }
-    /// the directory of the newest earlier run of this task whose check failed
     /// the last attempt before this one that failed its check: its directory, and where it worked
     pub fn last_failed(&self, tid: i64, before: i64) -> Result<Option<(String, String)>> {
         Ok(self.c.query_row("select dir, wd from runs where task=?1 and id<?2 and check_rc is not null and check_rc!=0 order by id desc limit 1", params![tid, before], |r| Ok((r.get(0)?, r.get(1)?))).optional()?)

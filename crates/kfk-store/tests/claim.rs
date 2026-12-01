@@ -440,6 +440,13 @@ fn what_kept_a_task_from_running_is_taken_off_it_when_it_runs() {
     s.waiting(id, me, "waiting: for a place").unwrap();
     s.runs_again(id, me).unwrap();
     assert_eq!(said(id), "");
+    // and what v0.0.10 had left on it, which did not mark its words; not what reads otherwise
+    for (words, left) in [("kfk could not run it: move it away and run git worktree prune", ""), ("waiting: no account has headroom for opus", ""), ("waiting: an earlier attempt of this task is still running", ""), ("waiting: git has not finished making the worktree", ""), ("waiting: for the owner", "waiting: for the owner"), ("branch kfk/T1, check passed", "branch kfk/T1, check passed")] {
+        let id = new(words);
+        s.c.execute("update tasks set result=?1, said=null where id=?2", (words, id)).unwrap();
+        s.runs_again(id, me).unwrap();
+        assert_eq!(said(id), left);
+    }
     // a person's or an orchestrator's words, over what kfk had said
     for words in ["waiting: for the owner to choose A or B", "kfk could not run it: ask me"] {
         let id = new(words);
@@ -486,12 +493,12 @@ fn a_task_is_given_another_worktree_between_two_attempts() {
     let s = temp();
     let me = std::process::id() as i64;
     let a = s.add_task(&t("x", None)).unwrap();
-    let next = |from: i64, to: i64| s.next_tree(&Task { tree: from, ..s.task(a).unwrap() }, to, &["b".into()], "n").unwrap();
+    let next = |from: i64, to: i64| s.next_tree(&Task { tree: from, ..s.task(a).unwrap() }, to, &[], "n").unwrap();
     assert_eq!(s.task(a).unwrap().tree, 0);
-    assert_eq!((next(0, 1), next(0, 1), next(1, 4)), (Some(vec![]), None, Some(vec![])));
+    assert_eq!((next(0, 1), next(0, 1), next(1, 4)), (true, false, true));
     assert!(s.claim(a, me).unwrap());
     let Gate::Started { run, .. } = s.begin_run(a, me, 1, "sonnet", "medium", &[]).unwrap() else { panic!() };
-    assert!(next(4, 5).is_none() && s.task(a).unwrap().attempts == 1);
+    assert!(!next(4, 5) && s.task(a).unwrap().attempts == 1);
     s.never_ran(run, a, me, "no place for it").unwrap();
     let (x, r) = (s.task(a).unwrap(), s.run(run).unwrap());
     assert_eq!((x.tree, x.attempts, r.status.as_str(), r.note.as_str()), (4, 0, "error", "no place for it"));
@@ -500,5 +507,12 @@ fn a_task_is_given_another_worktree_between_two_attempts() {
     // another task's attempt that is running does not matter
     let b = s.add_task(&t("another", None)).unwrap();
     assert!(s.claim(b, me).unwrap() && matches!(s.begin_run(b, me, 1, "sonnet", "medium", &[]).unwrap(), Gate::Started { .. }));
-    assert_eq!((next(4, 5), s.task(a).unwrap().tree), (Some(vec![]), 5));
+    assert_eq!((next(4, 5), s.task(a).unwrap().tree), (true, 5));
+    // what is based on it is moved with it, and not without it
+    let c = s.add_task(&Task { base: "kfk/T1".into(), ..t("based on it", None) }).unwrap();
+    let based = s.based_on(&["kfk/T1".into()]).unwrap();
+    assert_eq!((based.iter().map(|t| t.id).collect::<Vec<_>>(), s.based_on(&["kfk/T".into()]).unwrap().len()), (vec![c], 0));
+    let x = s.task(a).unwrap();
+    assert!(!s.next_tree(&Task { tree: 9, ..x.clone() }, 10, &based, "kfk/T1-2").unwrap() && s.task(c).unwrap().base == "kfk/T1");
+    assert!(s.next_tree(&x, 6, &based, "kfk/T1-2").unwrap() && s.task(c).unwrap().base == "kfk/T1-2");
 }
