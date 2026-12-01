@@ -77,7 +77,9 @@ ok "a task is running under its runner from the moment it is taken, and the runn
 for i in $(seq 120); do [ -n "$(sqlite3 "$KFK_HOME/kfk.db" "select pid from runs where status=\"running\" and pid is not null")" ] && break; sleep 0.5; done
 AGENT=$(sqlite3 "$KFK_HOME/kfk.db" "select pid from runs where status=\"running\"")
 kill -9 $RUNNER
-ok "a dead runner's task goes back to the queue and its agent is stopped" '! $K wait T-6 > "$T/wait.out" 2>&1; for i in $(seq 25); do kill -0 $AGENT 2>/dev/null || break; sleep 0.2; done; grep -q "^T-6 TODO" "$T/wait.out" && ! kill -0 $AGENT 2>/dev/null && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select status||attempts||coalesce(runner,\"-\") from tasks where label=\"T-6\"")" = todo0- ] && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select status from runs order by id desc limit 1")" = lost ] && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select data from events where kind=\"requeued\" order by id desc limit 1")" = "runner died" ]'
+# Whoever notices first recovers it: this `kfk wait`, or the keeper. The task goes back at once; its attempt is ended
+# when its agent has been stopped, which the keeper may still be doing when `kfk wait` has returned.
+ok "a dead runner's task goes back to the queue and its agent is stopped" '! $K wait T-6 > "$T/wait.out" 2>&1; for i in $(seq 100); do [ "$(sqlite3 -cmd ".timeout 5000" "$KFK_HOME/kfk.db" "select status from runs order by id desc limit 1" 2>/dev/null)" = lost ] && break; sleep 0.2; done; grep -q "^T-6 TODO" "$T/wait.out" && ! kill -0 $AGENT 2>/dev/null && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select status||attempts||coalesce(runner,\"-\") from tasks where label=\"T-6\"")" = todo0- ] && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select status from runs order by id desc limit 1")" = lost ] && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select data from events where kind=\"requeued\" order by id desc limit 1")" = "runner died" ]'
 # and `kfk run` in the foreground says so when its runner dies: on a task that has no lost attempt from before,
 # and whoever gets to recover it first, this command or the keeper
 $K task cancel T-6 >/dev/null

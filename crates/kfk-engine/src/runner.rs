@@ -28,8 +28,9 @@ pub fn run_task(s: &Store, vault: &dyn Vault, tid: i64) -> Result<()> {
                     break (run, slot);
                 }
                 Gate::Full => {
-                    // (a place may be held by the attempt of a dead runner that nobody has ended yet)
-                    recover(s)?;
+                    // (A place may be held by the attempt of a dead runner that nobody has ended yet. If the
+                    // recovery fails, this runner goes on waiting: it does not give up its task over that.)
+                    let _ = recover(s);
                     std::thread::sleep(Duration::from_millis(1000));
                 }
                 Gate::Held => std::thread::sleep(Duration::from_millis(1500)), // paused: wait here to be resumed
@@ -37,7 +38,7 @@ pub fn run_task(s: &Store, vault: &dyn Vault, tid: i64) -> Result<()> {
                     // Another attempt is still at work in this worktree (the task was put back by hand while its
                     // agent worked). If its runner is dead, that is found out here; if not, it is waited for, and
                     // the task says what it waits for.
-                    recover(s)?;
+                    let _ = recover(s);
                     s.waiting(tid, me, "waiting: an earlier attempt of this task is still running (kfk task pause --stop ends it)")?;
                     std::thread::sleep(Duration::from_millis(1500));
                 }
