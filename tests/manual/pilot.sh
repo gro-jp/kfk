@@ -61,7 +61,7 @@ ok "each task's work is on a branch of its own" 'for t in T1 T2 T3 T4; do git -C
 ok "the stopped task shows its attempts, the stopped one first and not counted" '[ "$(q "select status from runs where task=(select id from tasks where label=\"T-4\") order by id limit 1")" = paused ] && [ "$(q "select status from runs where task=(select id from tasks where label=\"T-4\") order by id desc limit 1")" = pass ] && [ "$(q "select attempts from tasks where label=\"T-4\"")" = "$(q "select count(*) from runs where status in (\"pass\",\"fail\") and task=(select id from tasks where label=\"T-4\")")" ]'
 ok "what real Claude reported was read: tokens, turns and cost on every finished attempt" '[ "$(q "select count(*) from runs where status=\"pass\" and (in_tok+cw_tok+cr_tok)>0 and out_tok>0 and turns>0")" = 4 ]'
 ok "the agent was given the test cases" 'grep -q "^## Test cases" $KFK_HOME/runs/*/prompt.md'
-ok "the web pages show the real work" 'curl -sf $W/task/T-1 | grep -q "check passed on attempt 1" && curl -sf "$W/goals?open=*" 2>/dev/null | grep -q "hello" ; curl -sf $W/run/1 | grep -qi "hello"'
+ok "the web pages show the real work" 'curl -sf $W/task/T-1 | grep -q "check passed on attempt 1" && curl -sf "$W/goals?open=*" 2>/dev/null | grep -q "hello" ; curl -sf $W/run/$(q "select id from runs where task=(select id from tasks where label=\"T-1\")") | grep -qi "hello"'
 ok "the report adds it up" '$K report | grep -q "tasks passed: 4"'
 
 # a runner that dies with a real agent at work: the next look puts the task back and asks the agent to stop

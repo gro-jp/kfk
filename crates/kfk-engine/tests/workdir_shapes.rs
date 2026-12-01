@@ -3,6 +3,7 @@ use common::*;
 
 #[test]
 fn workdir_shapes() {
+    let _g = env_lock();
     let s = Store::temp();
     let plain = task(&s, "no repo", "x", "true", "");
     assert_eq!(workdir(&s, &plain).unwrap(), format!("{}/work/T{}", s.kh, plain.id));

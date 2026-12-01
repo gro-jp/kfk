@@ -51,6 +51,24 @@ fn stopper_below() {
     std::process::exit(0);
 }
 
+/// wait (up to two minutes: the machine may be busy) until `f` holds
+pub fn until(what: &str, f: impl Fn() -> bool) {
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(120);
+    while !f() {
+        assert!(std::time::Instant::now() < end, "never happened: {what}");
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+}
+
+/// Writes the file that something a test started is waiting for, when the test is over, whatever became of it: so
+/// that nothing of a test that failed waits for ever.
+pub struct LetGo(pub String);
+impl Drop for LetGo {
+    fn drop(&mut self) {
+        let _ = fs::write(&self.0, "");
+    }
+}
+
 /// a fake `claude`: writes out.txt as the prompt asks, commits, prints a stream
 pub fn fake(dir: &str, body: &str) -> String {
     attempts_are_this_binary();

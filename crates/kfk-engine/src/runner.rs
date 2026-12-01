@@ -14,11 +14,35 @@ pub fn run_task(s: &Store, tid: i64) -> Result<()> {
     let last = |status: &str, result: &str| s.finish(tid, me, status, result).map(|_| ());
     let mut bad: Vec<i64> = vec![];
     let mut dry: Option<f64> = None; // since when no account has had headroom
+    let mut unmade: Option<f64> = None; // since when the task's worktree has been there and not finished
     loop {
         let t = s.task(tid)?;
         let attempt_no = t.attempts + 1;
         if attempt_no > t.max_attempts.unwrap_or_else(|| s.cfgi("max_attempts")) {
             return last("failed", &format!("check still failing after {} attempts", t.attempts));
+        }
+        // A worktree that git has not finished making is not worked in. The git of an earlier attempt's runner may
+        // still be at it (the task was stopped and resumed meanwhile, or that runner died): it is waited for,
+        // before a place among the agents is asked for, and the task says what it waits for. One that stays
+        // unfinished was left half-made: the task is set aside, and only then told what to do about it (a command
+        // that removes a worktree is not left standing on a task whose worktree git is busy with). While the task
+        // is paused nothing is decided on it and its time does not run. A task that was taken away is left.
+        if let Some((why, what_to_do)) = worktree_unfinished(s, &t) {
+            if !s.mine(tid, me)? {
+                return Ok(());
+            }
+            let held = s.held_by(tid)?.is_some();
+            let since = *if held { unmade.insert(now()) } else { unmade.get_or_insert_with(now) };
+            if !held && now() - since >= s.cfgi("worktree_wait_s") as f64 {
+                return last("blocked", &format!("kfk could not run it: {why}. {what_to_do}"));
+            }
+            s.waiting(tid, me, &format!("waiting: {why}"))?;
+            std::thread::sleep(Duration::from_millis(1500));
+            continue;
+        }
+        // (the wait is over: what the task was waiting for is not left on it beside an agent at work)
+        if unmade.take().is_some() {
+            s.waiting(tid, me, "")?;
         }
         let (model, effort) = route::route(&s.cfg(&format!("ladder_{}", t.class)), attempt_no, &t.model, &t.effort);
         let (rid, slot) = loop {
@@ -54,6 +78,7 @@ pub fn run_task(s: &Store, tid: i64) -> Result<()> {
                 }
             }
         };
+        s.runs_again(tid, me)?;
         // Where the attempt works is decided here, and its worktree made, before the attempt's process is there
         // (`place`): a stop reaches that process and all it has started; it does not reach this runner.
         //

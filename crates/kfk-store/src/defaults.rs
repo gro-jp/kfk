@@ -18,6 +18,7 @@ pub const DEFAULTS: &[(&str, &str)] = &[
     ("check_timeout_s", "900"),
     ("agent_max_util", "97"),
     ("capacity_wait_s", "0"),
+    ("worktree_wait_s", "600"),
     ("node_max_util", "95"),
     ("diwan_every", "30"),
     ("orch_idle_s", "1800"),
