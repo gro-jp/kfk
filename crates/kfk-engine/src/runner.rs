@@ -2,7 +2,7 @@
 use crate::prelude::*;
 
 /// the runner of one task: attempts with escalation until its check passes or the attempts run out
-pub fn run_task(s: &Store, vault: &dyn Vault, tid: i64) -> Result<()> {
+pub fn run_task(s: &Store, tid: i64) -> Result<()> {
     let me = std::process::id() as i64;
     // The task was claimed in this runner's name before it was let through its gate (a runner started by an older
     // kfk finds its task claimed for nobody yet, and takes it). It is this runner's while it is running under this
@@ -54,24 +54,33 @@ pub fn run_task(s: &Store, vault: &dyn Vault, tid: i64) -> Result<()> {
                 }
             }
         };
-        match attempt(s, vault, &t, rid, slot, &model, &effort) {
-            Err(e) => {
-                s.run_end(rid, "error", None, &e.to_string())?;
-                return last("blocked", &format!("kfk could not run it: {e}"));
-            }
-            Ok(Outcome::Limit) => {
+        // Where the attempt works is decided here, and its worktree made, before the attempt's process is there
+        // (`place`): a stop reaches that process and all it has started; it does not reach this runner.
+        //
+        // The attempt is a process of its own (`kfk _attempt`). It gives its verdict itself, and what became of it
+        // is read from the store when it has ended.
+        let started = place(s, rid).and_then(|_| start_attempt(s, rid)).and_then(|mut p| Ok(p.wait()?));
+        let run = s.run(rid)?;
+        match (started, run.status.as_str()) {
+            (Ok(_), "pass") => return Ok(()),
+            (Ok(_), "fail") => {}
+            (Ok(_), "limit") => {
                 bad.push(slot);
                 s.unattempt(tid, me)?;
             }
-            Ok(Outcome::Pass(note)) => {
-                let br = if std::path::Path::new(&format!("{}/wt/{}", s.kh, t.slug())).is_dir() { format!("branch kfk/{}, ", t.slug()) } else { String::new() };
-                // the attempt passed and the task is done: one write, so that a runner that dies here leaves either both or neither
-                s.pass(rid, tid, me, &note, &format!("{br}check passed on attempt {attempt_no} ({model}/{effort}, slot {})", if slot == LOGIN { "login".into() } else { slot.to_string() }))?;
-                note_left(s, rid);
-                return Ok(());
+            // Ended from outside while it ran: its ticket was paused and its agent stopped, or this runner was
+            // taken for dead. This runner has no word of its own on it. What the agent had spent is put on record
+            // (once more, if the attempt's own process got to it before it was made to stop).
+            (Ok(_), "paused" | "lost") => return account_late(s, &run),
+            // It could not be started, could not do its work, or ended without a verdict (it was killed). What it
+            // may have left at work is stopped: this runner started it a moment ago and vouches for it.
+            (started, _) => {
+                stop_groups(&[kfk_store::Left { run: rid, pid: run.pid.unwrap_or(0), start: run.pid_start, runner: Some(me), runner_start: kfk_util::started(me), work: run.work }], ORPHAN_GRACE);
+                let why = started.err().map(|e| e.to_string()).or((run.status == "error").then(|| run.note.clone())).unwrap_or(format!("its process ended without a verdict; what it said is in {}/runs/{rid}/kfk.log", s.kh));
+                s.run_end(rid, "error", None, &why)?;
+                last("blocked", &format!("kfk could not run it: {why}"))?;
+                return account_late(s, &run);
             }
-            Ok(Outcome::Fail) => {}
-            Ok(Outcome::Stopped) => return Ok(()),
         }
     }
 }

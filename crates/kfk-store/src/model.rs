@@ -123,6 +123,8 @@ pub struct Run {
     pub runner_start: Option<i64>,
     /// what the attempt's agent and check carry in their environment (`KFK_ATTEMPT`), and with them all they start
     pub mark: Option<String>,
+    /// what the attempt has at work now, its agent and then its check: that process's id and when it started
+    pub work: Option<(i64, i64)>,
     pub status: String,
     pub started: f64,
     pub ended: Option<f64>,
@@ -143,13 +145,19 @@ pub struct Run {
 pub struct Left {
     /// the attempt
     pub run: i64,
-    /// the process on record: its agent or its check, the leader of a process group (0: none got on record)
+    /// the process on record, the leader of a process group: the attempt's own process (`kfk _attempt`), with its
+    /// agent and its check in that group; on an attempt made before that, its agent or its check (0: none got on
+    /// record)
     pub pid: i64,
     /// when that process started, if that is on record: with it, the process can be told from another that got its id
     pub start: Option<i64>,
     /// the runner that recorded it, where that runner is not known to be dead; and when that runner started
     pub runner: Option<i64>,
     pub runner_start: Option<i64>,
+    /// What the attempt had at work when it was cut short, its agent or its check: that process's id and when it
+    /// started. Where that very process is still there it is the attempt's for sure, and so is the group it is
+    /// in: also when the process on record is gone and no runner is alive to vouch for the group.
+    pub work: Option<(i64, i64)>,
 }
 
 /// (time, task, actor, kind, text) of an event

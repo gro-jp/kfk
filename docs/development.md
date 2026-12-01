@@ -36,7 +36,9 @@ real account.
 
 1. **Unit and integration tests per crate** (`crates/*/tests/`). Pure crates are tested as functions. The store
    is tested against a temporary SQLite file. The engine is tested with a fake `claude`: a shell script the test
-   writes, selected with `KFK_CLAUDE`. The web crate renders every page against a temporary store and a fake
+   writes, selected with `KFK_CLAUDE`. An attempt is a process of its own (`kfk _attempt` in the product); in
+   these tests it is the test binary run again as its one test `common::attempt_process`, which `KFK_ATTEMPT_CMD`
+   names, so the real thing is signalled and stopped and its lines count for the coverage gate. The web crate renders every page against a temporary store and a fake
    `Probe`, through the router, without opening a socket.
 
 2. **The end-to-end test** (`tests/e2e.sh`, run by `crates/kfk-cli/tests/e2e.rs`). It drives the built binary the

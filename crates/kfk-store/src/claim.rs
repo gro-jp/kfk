@@ -159,7 +159,7 @@ impl Store {
         let unnamed = self.list("select r.* from runs r join tasks t on t.id=r.task where r.status='running' and r.runner is null and (t.status!='running' or t.runner_born is not null)", [], rows::run)?;
         // (it may have ended while it was being asked after: then there is nothing of it to stop)
         for seen in orphans.chain(unnamed).filter(|r| self.run(r.id).map(|now| now.status == "running").unwrap_or(false)) {
-            stop(Left { run: seen.id, pid: seen.pid.unwrap_or(0), start: seen.pid_start, runner: None, runner_start: None });
+            stop(Left { run: seen.id, pid: seen.pid.unwrap_or(0), start: seen.pid_start, runner: None, runner_start: None, work: seen.work });
         }
         failed.map(|_| n)
     }

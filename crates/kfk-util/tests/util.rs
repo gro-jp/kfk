@@ -87,6 +87,17 @@ fn a_process_is_known_by_its_id_and_its_start() {
         assert!(started(1).is_none() && !alive_as(1, Some(at)) && !alive_as(1, None) && alive(1));
     }
     assert_eq!((process(i64::MAX), below(i64::MAX).len()), (Proc::Gone, 0), "an id that no process can have");
+    assert!(grouped(i64::MAX).is_empty() && grouped(0).is_empty() && grouped(1).is_empty(), "nor a group");
+    // A process group's members are found by the group, also one whose starter has ended (nothing is below
+    // anything of ours then): a shell that leads a group puts a process in the background and ends.
+    let mut shell = std::os::unix::process::CommandExt::process_group(std::process::Command::new("bash").args(["-c", "sleep 30 > /dev/null & echo $!"]), 0).stdout(std::process::Stdio::piped()).spawn().unwrap();
+    let (group, mut said) = (shell.id() as i64, String::new());
+    std::io::Read::read_to_string(&mut shell.stdout.take().unwrap(), &mut said).unwrap();
+    shell.wait().unwrap();
+    let left: i64 = said.trim().parse().unwrap();
+    assert_eq!(grouped(group), [(left, started(left).unwrap())], "the one it left, with its start");
+    assert!(!below(std::process::id() as i64).iter().any(|c| c.0 == left), "which is nobody's below us");
+    unsafe { libc::kill(left as i32, libc::SIGKILL) };
     // one that has ended and is not collected yet: gone by its identity, though its id still answers
     let mut child = std::process::Command::new("true").spawn().unwrap();
     let pid = child.id() as i64;

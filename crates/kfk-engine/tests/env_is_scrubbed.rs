@@ -3,7 +3,7 @@ use common::*;
 
 #[test]
 fn env_is_scrubbed() {
-    let _g = ENV.lock().unwrap();
+    let _g = env_lock();
     std::env::set_var("CLAUDE_CODE_OAUTH_TOKEN", "leak");
     std::env::set_var("KFK_SEAT", "cos");
     let e = clean_env(Some("tok"), &[("X", "1".into())]);

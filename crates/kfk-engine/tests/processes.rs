@@ -15,6 +15,17 @@ fn a_group_that_ignores_term_is_killed() {
     kill_group(&mut q, 5); // stops at TERM
     assert!(q.try_wait().unwrap().is_some());
     assert_eq!(wait_timeout(&mut Command::new("true").spawn().unwrap(), 5), Some(0));
+    // one that has ended already and was not collected: there is nothing to stop, and it is collected at once
+    let mut r = Command::new("true").spawn().unwrap();
+    for _ in 0..200 {
+        if kfk_util::process(r.id() as i64) == kfk_util::Proc::Gone {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(25));
+    }
+    let t = std::time::Instant::now();
+    kill_group(&mut r, 5);
+    assert!(r.try_wait().unwrap().is_some() && t.elapsed().as_secs() < 2);
 }
 
 #[test]

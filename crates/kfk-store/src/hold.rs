@@ -64,7 +64,7 @@ impl Store {
             for (t, r) in at_work.iter().filter(|_| how == How::Stop).filter_map(|(t, r)| r.as_ref().map(|r| (t, r))) {
                 // the runner that began the attempt (on attempts made by kfk up to v0.0.2: the task's runner)
                 let (runner, runner_start) = r.runner.map(|p| (Some(p), r.runner_start)).unwrap_or((t.runner, t.runner_start));
-                stop.push(Left { run: r.id, pid: r.pid.unwrap_or(0), start: r.pid_start, runner, runner_start });
+                stop.push(Left { run: r.id, pid: r.pid.unwrap_or(0), start: r.pid_start, runner, runner_start, work: r.work });
                 self.run_end(r.id, "paused", None, "stopped: its ticket was paused")?;
                 // only a task that is still that runner's: one dropped or blocked meanwhile stays as it was set, and
                 // one that another runner has taken since is that runner's, with no attempt of its own to stop

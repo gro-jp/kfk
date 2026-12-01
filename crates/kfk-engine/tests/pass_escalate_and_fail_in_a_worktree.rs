@@ -3,13 +3,13 @@ use common::*;
 
 #[test]
 fn pass_escalate_and_fail_in_a_worktree() {
-    let _g = ENV.lock().unwrap();
+    let _g = env_lock();
     let s = Store::temp();
     std::env::set_var("KFK_CLAUDE", fake(&s.kh, GOOD));
-    let (r, v) = (repo(&s), vault(&s));
+    let r = repo(&s);
     let easy = task(&s, "easy", "write good", "grep -q good out.txt", &r);
     s.claim(easy.id, me()).unwrap();
-    run_task(&s, &v, easy.id).unwrap();
+    run_task(&s, easy.id).unwrap();
     let t = s.task(easy.id).unwrap();
     assert_eq!((t.status.as_str(), t.attempts), ("done", 1));
     assert!(t.result.contains("branch kfk/T1") && t.result.contains("sonnet/medium") && t.result.contains("slot login"), "{}", t.result);
@@ -20,7 +20,7 @@ fn pass_escalate_and_fail_in_a_worktree() {
 
     let flaky = task(&s, "flaky", "FLAKY", "grep -q good out.txt", &r);
     s.claim(flaky.id, me()).unwrap();
-    run_task(&s, &v, flaky.id).unwrap();
+    run_task(&s, flaky.id).unwrap();
     let runs = s.runs_of(flaky.id).unwrap();
     assert_eq!(runs.iter().map(|r| (r.model.as_str(), r.status.as_str())).collect::<Vec<_>>(), [("sonnet", "fail"), ("opus", "pass")]);
     assert!(fs::read_to_string(format!("{}/prompt.md", runs[1].dir)).unwrap().contains("previous attempt"));
@@ -29,10 +29,10 @@ fn pass_escalate_and_fail_in_a_worktree() {
     let never = task(&s, "never", "x", "echo nope; false", &r);
     s.set_field(never.id, "max_attempts", "2").unwrap();
     s.claim(never.id, me()).unwrap();
-    run_task(&s, &v, never.id).unwrap();
+    run_task(&s, never.id).unwrap();
     let t = s.task(never.id).unwrap();
     assert_eq!((t.status.as_str(), t.attempts, t.result.as_str()), ("failed", 2, "check still failing after 2 attempts"));
-    run_task(&s, &v, never.id).unwrap(); // not running any more: a no-op
+    run_task(&s, never.id).unwrap(); // not running any more: a no-op
     assert_eq!(s.runs_of(never.id).unwrap().len(), 2);
     std::env::remove_var("KFK_CLAUDE");
 }

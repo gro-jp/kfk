@@ -3,7 +3,7 @@ use common::*;
 
 #[test]
 fn edges_of_an_attempt() {
-    let _g = ENV.lock().unwrap();
+    let _g = env_lock();
     let s = Store::temp();
     let v = vault(&s);
     // the stream itself names the full window: no extra block is recorded
@@ -12,7 +12,7 @@ fn edges_of_an_attempt() {
     s.put_account(0, "a@b", "").unwrap();
     let t = task(&s, "x", "x", "true", "");
     s.claim(t.id, me()).unwrap();
-    run_task(&s, &v, t.id).unwrap();
+    run_task(&s, t.id).unwrap();
     let w = s.account(0).unwrap().unwrap().wins;
     assert_eq!(w["seven_day"].status.as_deref(), Some("rejected"));
     assert!(!w.keys().any(|k| k.starts_with("blocked")));
@@ -49,9 +49,8 @@ fn edges_of_an_attempt() {
 
 #[test]
 fn a_full_house_makes_the_runner_wait() {
-    let _g = ENV.lock().unwrap();
+    let _g = env_lock();
     let s = Store::temp();
-    let v = vault(&s);
     std::env::set_var("KFK_CLAUDE", fake(&s.kh, "echo good > out.txt; echo '{\"type\":\"result\",\"result\":\"ok\",\"usage\":{}}'"));
     s.set_cfg("max_agents", "1").unwrap();
     let hog = task(&s, "hog", "x", "true", "");
@@ -65,7 +64,7 @@ fn a_full_house_makes_the_runner_wait() {
     let t = task(&s, "waits its turn", "x", "grep -q good out.txt", "");
     s.claim(t.id, me()).unwrap();
     let t0 = std::time::Instant::now();
-    run_task(&s, &v, t.id).unwrap();
+    run_task(&s, t.id).unwrap();
     free.join().unwrap();
     assert!(t0.elapsed().as_millis() >= 1400);
     assert_eq!(s.task(t.id).unwrap().status, "done");
@@ -74,7 +73,7 @@ fn a_full_house_makes_the_runner_wait() {
 
 #[test]
 fn a_runner_can_wait_for_a_window_to_reset() {
-    let _g = ENV.lock().unwrap();
+    let _g = env_lock();
     let s = Store::temp();
     let v = vault(&s);
     std::env::set_var("KFK_CLAUDE", fake(&s.kh, "echo good > out.txt; echo '{\"type\":\"result\",\"result\":\"ok\",\"usage\":{}}'"));
@@ -91,7 +90,7 @@ fn a_runner_can_wait_for_a_window_to_reset() {
         std::thread::sleep(std::time::Duration::from_millis(1000));
         Store::open(&kh).unwrap().task(id).unwrap()
     });
-    run_task(&s, &v, t.id).unwrap();
+    run_task(&s, t.id).unwrap();
     let mid = peek.join().unwrap();
     assert!(mid.status == "running" && mid.result.starts_with("waiting: no account has headroom for sonnet"), "{} {}", mid.status, mid.result);
     let done = s.task(t.id).unwrap();
@@ -101,7 +100,7 @@ fn a_runner_can_wait_for_a_window_to_reset() {
     s.set_cfg("capacity_wait_s", "1").unwrap();
     let b = task(&s, "gives up", "x", "true", "");
     s.claim(b.id, me()).unwrap();
-    run_task(&s, &v, b.id).unwrap();
+    run_task(&s, b.id).unwrap();
     let b = s.task(b.id).unwrap();
     assert!(b.status == "blocked" && b.result.starts_with("no account has headroom"), "{}", b.result);
     std::env::remove_var("KFK_CLAUDE");

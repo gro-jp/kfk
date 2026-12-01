@@ -121,6 +121,7 @@ pub(crate) fn run(r: &Row) -> rusqlite::Result<Run> {
         pid_start: r.get("pid_start")?,
         runner_start: r.get("runner_start")?,
         mark: r.get("mark")?,
+        work: r.get::<_, Option<String>>("work")?.and_then(|w| w.split_once(':').and_then(|(pid, at)| Some((pid.parse().ok()?, at.parse().ok()?)))),
         status: r.get("status")?,
         started: r.get::<_, Option<f64>>("started")?.unwrap_or(0.0),
         ended: r.get("ended")?,

@@ -9,8 +9,51 @@ pub use std::os::unix::fs::PermissionsExt;
 pub use std::sync::Mutex;
 pub static ENV: Mutex<()> = Mutex::new(()); // KFK_CLAUDE is process-wide
 
+/// One test at a time uses what is process-wide. A test that failed while it held this does not fail the others.
+pub fn env_lock() -> std::sync::MutexGuard<'static, ()> {
+    ENV.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// An attempt is a process of its own, which the task's runner starts: in the product, `kfk _attempt <run>`. Here it
+/// is this test binary run again, as `attempt_process` below; this says so to `run_task` and `start_attempt`.
+pub fn attempts_are_this_binary() {
+    let me = std::env::current_exe().unwrap();
+    std::env::set_var("KFK_ATTEMPT_CMD", [me.to_str().unwrap(), "--exact", "common::attempt_process", "--nocapture", "kfk-attempt-of"].join("\x1f"));
+}
+
+/// The process that is one attempt (see `attempts_are_this_binary`). In an ordinary run of the tests it does nothing.
+#[test]
+fn attempt_process() {
+    let args: Vec<String> = std::env::args().collect();
+    let (Some(at), Ok(home)) = (args.iter().position(|a| a == "kfk-attempt-of"), std::env::var("KFK_ATTEMPT_HOME")) else { return };
+    let s = Store::open(&home).unwrap();
+    std::process::exit(guard(&s, &vault(&s), args[at + 1].parse().unwrap()));
+}
+
+/// What one test needs as a process of its own: a stop of an attempt by a process that is itself below what it
+/// stops, as an agent's tool is that runs `kfk task pause --stop` on the agent's own ticket. It takes its parent
+/// for the attempt's process on record, in a session of its own (as an agent's tools are), stops it, and says in
+/// the file it is given that it is still there afterwards. In an ordinary run of the tests it does nothing.
+#[test]
+fn stopper_below() {
+    // (two keys, as `attempt_process` has: the argument, and where to say that it is still there)
+    let (true, Ok(said)) = (std::env::args().any(|a| a == "kfk-stop-from-below"), std::env::var("KFK_STOP_FROM_BELOW")) else { return };
+    // (what it found is written down first: should this process not be there afterwards, the test can say why)
+    let (above, apart) = unsafe { (libc::getppid() as i64, libc::setsid() > 0) };
+    fs::write(format!("{said}.began"), format!("stopper {} below {above}, in a session of its own: {apart}", std::process::id())).unwrap();
+    if !apart || above <= 1 {
+        std::process::exit(1);
+    }
+    let still = stop_groups(&[kfk_store::Left { run: 0, pid: above, start: kfk_util::started(above), runner: None, runner_start: None, work: None }], 5);
+    // (put in place whole: the test reads it as soon as it is there)
+    fs::write(format!("{said}.part"), format!("survived {still:?}")).unwrap();
+    fs::rename(format!("{said}.part"), said).unwrap();
+    std::process::exit(0);
+}
+
 /// a fake `claude`: writes out.txt as the prompt asks, commits, prints a stream
 pub fn fake(dir: &str, body: &str) -> String {
+    attempts_are_this_binary();
     let p = format!("{dir}/fake-claude-{}", uuid::Uuid::new_v4());
     fs::write(&p, format!("#!/bin/bash\np=$(cat)\n{body}\n")).unwrap();
     fs::set_permissions(&p, fs::Permissions::from_mode(0o755)).unwrap();
