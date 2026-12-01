@@ -398,3 +398,20 @@ fn an_attempt_that_names_no_runner_is_uncounted_once() {
     assert!(s.claim(a, std::process::id() as i64).unwrap() && s.task(a).unwrap().runner_start.is_some());
     assert_eq!((s.reconcile(&dead, &|_| {}).unwrap(), s.task(a).unwrap().attempts, s.task(a).unwrap().deaths), (1, 2, 2));
 }
+
+/// When an attempt of a task begins, what the task said had kept it from running is taken off it: what it was
+/// waiting for, and why kfk could not run it. Any other word on it stays, and only its own runner takes it off.
+#[test]
+fn what_kept_a_task_from_running_is_taken_off_it_when_it_runs() {
+    let s = temp();
+    let me = std::process::id() as i64;
+    for (said, left) in [("waiting: git has not finished making the worktree", ""), ("kfk could not run it: the worktree is not whole", ""), ("check still failing after 3 attempts", "check still failing after 3 attempts")] {
+        let id = s.add_task(&t(said, None)).unwrap();
+        assert!(s.claim(id, me).unwrap());
+        s.c.execute("update tasks set result=?1 where id=?2", rusqlite::params![said, id]).unwrap();
+        s.runs_again(id, me + 1).unwrap();
+        assert_eq!(s.task(id).unwrap().result, said, "not by another runner");
+        s.runs_again(id, me).unwrap();
+        assert_eq!(s.task(id).unwrap().result, left);
+    }
+}

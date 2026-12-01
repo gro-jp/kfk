@@ -125,18 +125,21 @@ names the file). Either a git is still at work on it, for a task that was stoppe
 died while the worktree was being made: then the task goes on by itself when git has finished, and you do
 nothing. Or that git was killed and left the worktree half-made: then nothing will finish it. The task waits for
 `worktree_wait_s` (ten minutes) and is set `blocked`, and only then says what to do: if no git is at work on the
-worktree any more (`ps` shows no `git worktree add` for it), remove it with the command in the message,
-`git -C <repo> worktree remove --force --force <worktree>`, and `kfk task reopen <id>`. The next attempt makes
-it again from the task's branch, which is kept. Do not run that command while a git is still at work there, or
-on a task that only says "waiting". A worktree that you locked yourself (`git worktree lock`) is waited for in
-the same way: `git worktree unlock`.
+worktree any more (`ps` shows no `git worktree add` for it) and nothing in it is to be kept, remove it with the
+command in the message, `git -C <repo> worktree remove --force --force <worktree>`, and `kfk task reopen <id>`.
+The next attempt makes it again from the task's branch, which is kept. Do not run that command while a git is
+still at work there, or on a task that only says "waiting". A worktree that you locked yourself
+(`git worktree lock`) is waited for in the same way: `git worktree unlock`.
 
-**A task says "... is not a worktree any more" or "... is not a worktree that git has made"**
-A directory stands in the place of the task's worktree that git does not know as one: its `.git` names
-administrative files that are gone (a `git worktree add` that was asked to stop took apart what it had begun and
-did not get to the end, or `git worktree prune` ran while the directory was out of reach), or it has no `.git`
-at all. kfk does not put an agent in it. It may hold work that was not committed: look, and move the directory
-away (`mv`), then `kfk task reopen <id>`. The next attempt makes the worktree again from the task's branch.
+**A task says "... is not a whole worktree: of its administrative files ... these are not there", or "... is not a worktree that git has made"**
+A directory stands in the place of the task's worktree that is not a whole worktree: some of git's
+administrative files for it are gone, or its index was never written (a `git worktree add` that was asked to
+stop took apart what it had begun, or was cut short over it), or the repository was moved so that they are not
+where the worktree says, or the directory has no `.git` at all. kfk does not put an agent in it, and waits and
+then sets the task `blocked` as above. What to do is in the message. If the repository was moved,
+`git -C <repo> worktree repair <worktree>` mends it, with what was in it. Otherwise look whether the directory
+holds work that was not committed, move it away (`mv`), run `git -C <repo> worktree prune` so that git forgets
+it, and `kfk task reopen <id>`: the next attempt makes the worktree again from the task's branch.
 
 **A task is `blocked`: "the task's repository is not there", "git could not be run", "is in a git repository ... and git does not accept it", or "... that has no work tree"**
 kfk could not decide where the task's agent should work, and did not let it work in the wrong place. The

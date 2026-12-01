@@ -86,6 +86,13 @@ impl Store {
         self.c.execute("update tasks set result=?1 where id=?2 and status='running' and runner=?3 and result!=?1", params![why, tid, runner])?;
         Ok(())
     }
+    /// An attempt of the task begins. What the task said had kept it from running is over, and is taken off it:
+    /// what it was waiting for, also where another runner had been the one that waited; and why kfk could not run
+    /// it before it was reopened, which may say what to do about a state that is no more.
+    pub fn runs_again(&self, tid: i64, runner: i64) -> Result<()> {
+        self.c.execute("update tasks set result='' where id=?1 and status='running' and runner=?2 and (result like 'waiting: %' or result like 'kfk could not run it: %')", params![tid, runner])?;
+        Ok(())
+    }
     pub fn unattempt(&self, tid: i64, runner: i64) -> Result<()> {
         self.c.execute("update tasks set attempts=max(0,attempts-1) where id=?1 and status='running' and runner=?2", params![tid, runner])?;
         Ok(())

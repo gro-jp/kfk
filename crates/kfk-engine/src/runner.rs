@@ -78,6 +78,7 @@ pub fn run_task(s: &Store, tid: i64) -> Result<()> {
                 }
             }
         };
+        s.runs_again(tid, me)?;
         // Where the attempt works is decided here, and its worktree made, before the attempt's process is there
         // (`place`): a stop reaches that process and all it has started; it does not reach this runner.
         //
