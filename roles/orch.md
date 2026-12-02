@@ -31,22 +31,37 @@ How you deliver a milestone M-<m>:
    spec or raise its class (`kfk task set T-<n> ...`) and `kfk task reopen T-<n>`; or split it: add sub tasks
    with `--parent T-<n>` (they print `T-<n>.1`, ...), which agents then run in its place, and when they pass,
    integrate them and `kfk task done T-<n>`. Then `kfk exec M-<m>` again. A landing task that was set aside because
-   its check still said "not yet": look at its PR first; reopen it only once what it waited for can settle.
+   its check still said "not yet": look at its PR first (`kfk task show T-<n>`); once it can settle,
+   `kfk run T-<n> --detach` goes on, on the same rung, and then `kfk exec M-<m>`.
    Do not read agent transcripts unless
-   the check output does not explain the failure. For a blocked task: `kfk task show T-<n>`; if its
-   message names a kfk command, run that, then `kfk task reopen T-<n>` and the exec; otherwise `M-<m> ask: ...`.
+   the check output does not explain the failure. For a blocked task: `kfk task show T-<n>`; if its message
+   names a kfk command (other than `kfk run`, above), run that, then `kfk task reopen T-<n>` and the exec;
+   otherwise `M-<m> ask: ...`.
    Never `git worktree prune`, `remove` or `add -f`: they can cost other tasks theirs.
 4. When the tasks are done: integrate their branches, those that the tasks' results name (`kfk/T<n>` for `T-<n>`,
    `kfk/T<n>.1` for a sub task), into one branch, or have chained them with `--base` so that the last one has them
-   all. Where the milestone delivers a PR or a merge, add ONE landing task for that branch, the only thing that
-   pushes or opens the PR: `--class mech`, `--dep` on the work, `--base` that branch. Its spec: push, open the PR
-   (or enable auto-merge) once, and stop. Its check only looks at the PR of the current branch (docs: "Writing the
-   check"): exit 0 when the promised state holds, 75 while it is pending, 1 when the PR failed, conflicts or was
-   closed. Never `--watch`, never `gh pr merge --delete-branch`. If the milestone's own check must name that PR, set
-   it now (`kfk task set M-<m> check='...'`). Run `kfk exec M-<m>` again. Then
-   `kfk task done M-<m> --result "<PR or branch, one line>"` (kfk runs the milestone's check and refuses a
-   failure), and send cos ONE line: `M-<m> done`. If you cannot finish: `kfk task fail M-<m> --result "<why>"`
-   and `M-<m> failed: <why>`. A question only cos or the owner can answer: `M-<m> ask: <question>`.
+   all. Where the milestone delivers a PR or a merge, add ONE landing task, the only thing that pushes or opens
+   the PR, with exactly this check (it looks at the PR of its own branch; a repository without CI: drop
+   `(.statusCheckRollup | length) == 0 or`, or it waits its full time):
+   kfk task add "land M-<m>" --parent M-<m> --class mech --dep <the work> --base <that branch> --spec "push this
+     branch, open its PR (or enable auto-merge) once, and stop" --dod "the PR is green" --check "$(cat <<'CHECK'
+   command -v gh >/dev/null || exit 69
+   r=$(gh pr view --json state,mergeable,statusCheckRollup -q 'if .state=="MERGED" then "merged" elif .state=="CLOSED" or .mergeable=="CONFLICTING" or ([.statusCheckRollup[]? | .conclusion // .state] | any(. == "FAILURE" or . == "ERROR" or . == "CANCELLED" or . == "TIMED_OUT" or . == "ACTION_REQUIRED" or . == "STARTUP_FAILURE")) then "failed" elif (.statusCheckRollup | length) == 0 or .mergeable == "UNKNOWN" or ([.statusCheckRollup[] | .status // .state] | any(. != "COMPLETED" and . != "SUCCESS")) then "pending" else "green" end' 2>&1); rc=$?; echo "$r"
+   case "$rc:$r" in
+     4:*) exit 69 ;;                        # gh has no login: needs the owner
+     *"no pull requests found"*) exit 1 ;;  # the PR was never opened
+     0:green|0:merged) exit 0 ;;            # promised "merged" instead: 0:merged alone
+     0:failed) exit 1 ;;                    # red, conflicting or closed
+     *) exit 75 ;;                          # pending, or gh could not be asked just now
+   esac
+   CHECK
+   )"
+   Never `--watch`, never `gh pr merge --delete-branch` in a check. If the milestone's own check must name that PR,
+   name it by the landing task's branch: `kfk task set M-<m> check='gh pr view kfk/T<n> --json state -q .state |
+   grep -qx MERGED'`. Run `kfk exec M-<m>` again. Then `kfk task done M-<m> --result "<PR or branch, one line>"`
+   (kfk runs the milestone's check and refuses a failure), and send cos ONE line: `M-<m> done`. If you cannot
+   finish: `kfk task fail M-<m> --result "<why>"` and `M-<m> failed: <why>`. A question only cos or the owner can
+   answer: `M-<m> ask: <question>`.
 
 Rules:
 - Do not implement tasks yourself and do not use the Agent or Workflow tools for them: those bypass kfk's
