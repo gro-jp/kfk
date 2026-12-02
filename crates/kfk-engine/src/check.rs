@@ -52,13 +52,16 @@ pub fn doubts(spec: &str, chk: &str) -> Vec<String> {
     if ["false", "exit 1"].contains(&chk.trim()) {
         said.push("its check always fails: every attempt would climb the ladder for nothing".to_string());
     }
-    if chk.contains("--watch") || chk.contains("gh run watch") {
-        said.push("its check waits until CI is over: let it exit 75 while CI is pending instead, and kfk runs it again".to_string());
+    let watch = chk.split(|c: char| c.is_whitespace() || c == ';' || c == '&' || c == '|').any(|w| w == "--watch");
+    if watch || chk.contains("gh run watch") {
+        said.push("its check waits until CI is over: keep task checks local, and land a PR with a task of its own whose check only looks (exit 75 while CI is pending)".to_string());
     }
-    if chk.contains("gh pr merge") && (chk.contains("--delete-branch") || chk.contains(" -d")) {
+    let merge = chk.split(['\n', ';', '&', '|']).filter(|c| c.contains("gh pr merge")).any(|c| c.split_whitespace().any(|w| w == "-d" || w == "--delete-branch"));
+    if merge {
         said.push("its check merges and deletes the branch: in a worktree, git cannot then go back to the base, and the check fails after the merge".to_string());
     }
-    let parsed = Command::new("/bin/bash").args(["-n", "-c", chk]).env_clear().env("PATH", "/usr/bin:/bin").stdin(Stdio::null()).output();
+    // (by the bash that the check itself runs under)
+    let parsed = Command::new("bash").args(["-n", "-c", chk]).env_clear().env("PATH", std::env::var("PATH").unwrap_or_default()).stdin(Stdio::null()).output();
     if let Some(o) = parsed.ok().filter(|o| !chk.trim().is_empty() && !o.status.success()) {
         said.push(format!("bash cannot parse its check ({}); it may still run, where `shopt` changes how it is read", String::from_utf8_lossy(&o.stderr).lines().next().unwrap_or("").trim()));
     }

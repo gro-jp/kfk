@@ -65,11 +65,14 @@ fn runs_nodes_and_milestones_add_up() {
 fn an_attempt_set_aside_is_counted_apart() {
     let s = Store::temp();
     let a = task(&s, "a", None, "impl");
-    run(&s, a, 1, "sonnet", "fail", 10);
-    run(&s, a, 1, "sonnet", "fail", 10);
+    for status in ["fail", "fail", "fail", "lost"] {
+        run(&s, a, 1, "sonnet", status, 10);
+    }
     s.c.execute("update runs set check_rc=75, started=100, pending_since=160, ended=4000 where id=1", []).unwrap();
     s.c.execute("update runs set check_rc=1, started=100, ended=130 where id=2", []).unwrap();
+    s.c.execute("update runs set check_rc=69, started=100, ended=110 where id=3", []).unwrap();
+    s.c.execute("update runs set check_rc=75, started=100, ended=105 where id=4", []).unwrap(); // (taken away while it waited)
     let r = summarise(&s, 0.0, 10.0).unwrap();
     let g = &r.rungs[0];
-    assert_eq!((g.runs, g.pass, g.fail, g.set_aside, g.secs), (2, 0, 1, 1, 60 + 30));
+    assert_eq!((g.runs, g.pass, g.fail, g.set_aside, g.secs), (4, 0, 1, 2, 60 + 30 + 10 + 5));
 }

@@ -105,7 +105,8 @@ pub fn exec(c: &Ctx, id: &str, jobs: Option<usize>, detach: bool) -> Result<i32>
     if !bad.is_empty() {
         bail!("these lack a spec, a definition of done or a check: {} (kfk task set <id> spec=... dod=... check='...')", bad.join(", "));
     }
-    let jobs = jobs.unwrap_or(c.s.cfgi("max_agents") as usize).max(1);
+    // (none given: 0, which lets the exec loop follow max_agents, and not count a runner whose check only waits)
+    let jobs = jobs.map(|j| j.max(1)).unwrap_or(0);
     // the loop is nobody's process (`launch`): it, its runners and their agents outlive this command and whoever
     // ran it, an orchestrator whose node is restarted among them
     let p = launch(&["_exec".into(), t.id.to_string(), jobs.to_string()], &format!("exec-{}", t.slug()), false)?;

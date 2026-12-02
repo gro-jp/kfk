@@ -66,6 +66,7 @@ fn a_run_woken_again_is_counted_whole() {
     let s = [
         said("m1", [8, 16980, 0, 3]),
         said("m1", [8, 16980, 0, 9]),
+        said("m1", [8, 16980, 0, 2]),
         result(4, 0.0048, [8, 16980, 95807, 972], &[(h, [8, 16980, 95807, 972])], "waiting for the build"),
         said("m2", [8, 1504, 88328, 2]),
         result(3, 0.0064, [8, 1504, 88328, 770], &[(h, [16, 18484, 184135, 1742])], "still waiting"),
@@ -75,9 +76,12 @@ fn a_run_woken_again_is_counted_whole() {
     let o = parse(&s);
     assert_eq!((o.input, o.cw, o.cr, o.out, o.turns, o.cost, o.text.as_str()), (22, 19205, 245457, 2046, 9, 0.0073, "done"));
     // cut short after its second result: what followed is counted from its message, once
-    let cut: Vec<&str> = s.lines().take(6).collect();
+    let cut: Vec<&str> = s.lines().take(7).collect();
     let o = parse(&cut.join("\n"));
     assert_eq!((o.input, o.cw, o.cr, o.out, o.turns, o.text.as_str()), (16 + 6, 18484 + 721, 184135 + 61322, 1742 + 1, 7 + 1, "still waiting"));
+    // cut short before its first result: a message counts at the most it was seen to use, not at its last line
+    let o = parse(&s.lines().take(3).collect::<Vec<_>>().join("\n"));
+    assert_eq!((o.input, o.cw, o.out, o.turns, o.result), (8, 16980, 9, 1, false));
 }
 
 /// Usage of several models (a subagent on another model) is all counted; a stream with no `modelUsage` (an older
@@ -94,4 +98,12 @@ fn every_model_counts_and_an_older_stream_adds_up_its_turns() {
     // a later result with `modelUsage` holds all that came before it
     let mixed = format!("{}\n{}", old.lines().next().unwrap(), result(3, 0.1, [9, 9, 9, 9], &[("m", [7, 7, 7, 7])], "c"));
     assert_eq!(parse(&mixed).out, 7);
+}
+
+/// What a session has used so far never shrinks: a later result that says nothing (a crash) does not undo it.
+#[test]
+fn a_result_that_says_nothing_undoes_nothing() {
+    let s = [result(3, 0.2, [1, 1, 1, 1], &[("m", [10, 20, 30, 40])], "a"), result(1, 0.0, [0, 0, 0, 0], &[("m", [0, 0, 0, 0])], "crashed")].join("\n");
+    let o = parse(&s);
+    assert_eq!((o.input, o.cw, o.cr, o.out, o.turns, o.text.as_str()), (10, 20, 30, 40, 4, "crashed"));
 }

@@ -68,7 +68,7 @@ impl Store {
                 self.run_end(r.id, "paused", None, "stopped: its ticket was paused")?;
                 // only a task that is still that runner's: one dropped or blocked meanwhile stays as it was set, and
                 // one that another runner has taken since is that runner's, with no attempt of its own to stop
-                let back = self.c.execute("update tasks set status='todo', runner=null, runner_born=null, attempts=max(0,attempts-1), updated=?1 where id=?2 and status='running' and runner is ?3", params![now(), t.id, runner])?;
+                let back = self.c.execute(&format!("update tasks set status='todo', result={}, runner=null, runner_born=null, attempts=max(0,attempts-1), updated=?1 where id=?2 and status='running' and runner is ?3", crate::STILL_SAID), params![now(), t.id, runner])?;
                 if back == 1 {
                     self.event(Some(t.id), "requeued", "paused");
                 }

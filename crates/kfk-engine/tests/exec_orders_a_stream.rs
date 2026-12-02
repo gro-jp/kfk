@@ -81,24 +81,32 @@ fn a_runner_that_dies_without_a_verdict_is_started_again_and_then_given_up_on() 
     assert_eq!((d.status.as_str(), starts[&loud], s.events(Some(loud), &["requeued"], 9).unwrap().len()), ("done", 1, 0));
 }
 
-/// A runner whose attempt only waits for its check to say yes or no holds none of exec's places: with one at a time,
-/// the next task starts meanwhile.
+/// A runner whose attempt only waits for its check to say yes or no holds none of exec's places: with one at a time
+/// (max_agents), the next task starts meanwhile. A limit given for the ticket (`--jobs`) counts it all the same: its
+/// check may turn red, and its runner go on to another attempt without asking.
 #[test]
 fn a_runner_that_only_waits_holds_no_place_in_exec() {
+    for (jobs, meanwhile) in [(0, true), (1, false)] {
+        a_runner_that_waits_under(jobs, meanwhile);
+    }
+}
+
+fn a_runner_that_waits_under(jobs: usize, meanwhile: bool) {
     let s = Store::temp();
+    s.set_cfg("max_agents", "1").unwrap();
     let m = task(&s, "milestone", "x", "true", "");
     let kid = |title: &str| s.add_task(&Task { title: title.into(), parent: Some(m.id), spec: "s".into(), dod: "d".into(), chk: "true".into(), class: "impl".into(), ..Default::default() }).unwrap();
     let (a, b) = (kid("waits for CI"), kid("meanwhile"));
     let go = format!("{}/go", s.kh);
     let db = |sql: &str| format!("sqlite3 -cmd '.timeout 60000' '{}/kfk.db' \"{sql}\" > /dev/null", s.kh);
     let waits = format!(
-        "cat > /dev/null; {}; i=0; while [ ! -e {go} ] && [ $i -lt 300 ]; do sleep 0.1; i=$((i+1)); done; {}",
+        "cat > /dev/null; {}; i=0; while [ ! -e {go} ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i+1)); done; {}",
         db(&format!("insert into runs(task,attempt,slot,model,effort,status,started,pending_since) values({a},1,-1,'m','e','running',0,1)")),
         db(&format!("update runs set status='pass' where task={a}; update tasks set status='done', runner=null where id={a} and runner=$$"))
     );
     let other = Store::open(&s.kh).unwrap();
     let mut while_it_waited = None;
-    exec_stream(&s, m.id, 1, &mut |id| {
+    exec_stream(&s, m.id, jobs, &mut |id| {
         if id == a {
             return Ok(std::process::Command::new("sh").args(["-c", &waits]).stdin(std::process::Stdio::piped()).spawn()?);
         }
@@ -107,5 +115,5 @@ fn a_runner_that_only_waits_holds_no_place_in_exec() {
         stand_in(&s.kh, id, "done")
     })
     .unwrap();
-    assert_eq!((s.task(a).unwrap().status, s.task(b).unwrap().status, while_it_waited), ("done".to_string(), "done".to_string(), Some(true)));
+    assert_eq!((s.task(a).unwrap().status, s.task(b).unwrap().status, while_it_waited), ("done".to_string(), "done".to_string(), Some(meanwhile)), "jobs {jobs}");
 }

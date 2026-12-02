@@ -82,5 +82,8 @@ fn an_attempt_that_waits_holds_no_place() {
     assert_eq!(s.last_failed(b, run + 9).unwrap(), None);
     s.c.execute("update runs set check_rc=1 where id=?1", [run + 1]).unwrap();
     assert_eq!(s.last_failed(b, run + 9).unwrap(), Some(("/d".to_string(), "/w".to_string())));
+    // a later attempt that waited out: what the earlier one failed over is not the state of the work any more
+    s.c.execute("insert into runs(task,attempt,slot,model,effort,status,started,check_rc) values(?1,2,0,'m','e','fail',0,75)", [b]).unwrap();
+    assert_eq!(s.last_failed(b, run + 9).unwrap(), None);
     assert!(s.pending_tasks().unwrap().is_empty());
 }

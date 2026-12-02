@@ -53,20 +53,30 @@ done, and the next attempt climbs the ladder, with two exceptions that a check c
   settled. kfk runs the check again every `check_retry_s` (two minutes), without an agent and without holding an
   agent's place, for up to `check_wait_s` (an hour): until it says 0 (done) or anything else (an ordinary failure,
   whose output the next attempt sees). If it still says 75 then, the task is set `blocked`, uncounted, with no dearer
-  model: reopened, it begins on the same rung.
+  model: `kfk run` goes on, on the same rung (`kfk task reopen` starts from the first).
 - **69, "what it needs is not there"**: a tool, a licence or a login is missing (git exits 69 while Xcode's licence
   is not accepted). The task is set `blocked` at once with `needs owner:` and the check's last lines, uncounted.
 
-Write implementation checks to test the worktree only. Pushing, waiting for CI and merging belong to a landing task
-of their own (a `mech` task with `--dep` on the work), whose check only looks and says 75 while it waits:
+Write implementation checks to test the worktree only. Pushing, waiting for CI and merging belong to one landing task
+of their own (a `mech` task with `--dep` on the work and `--base` the branch that holds all of it), whose agent pushes
+and opens the PR once, and whose check only looks at the PR of its current branch. For "the checks are green":
 
 ```sh
---check 'state=$(gh pr view "$PR" --json state,mergeStateStatus -q ".state") || exit 69
-         [ "$state" = MERGED ] && exit 0
-         gh pr checks "$PR" >/dev/null; case $? in 0) exit 0 ;; 8) exit 75 ;; *) exit 1 ;; esac'
+--check 'st=$(gh pr view --json state -q .state 2>&1); rc=$?; echo "$st"
+  case "$rc:$st" in
+    0:MERGED) exit 0 ;; 0:CLOSED) exit 1 ;;           # merged: done; closed unmerged: failed
+    *"no pull requests found"*) exit 1 ;;           # the PR was never opened
+    0:*) ;; *) exit 75 ;;                           # gh could not be asked just now: not yet
+  esac
+  out=$(gh pr checks 2>&1); rc=$?; echo "$out"
+  case $rc in 0) exit 0 ;; 8) exit 75 ;; esac       # 8: still pending
+  case "$out" in *"no checks reported"*) exit 75 ;; esac
+  exit 1'
 ```
 
-(`gh pr checks` exits 8 while checks are pending.) `kfk task add` and `kfk task set` say on stderr what looks wrong
+For "merged", let the agent enable auto-merge and keep only the first `case`, with `0:OPEN) exit 75`. A repository
+without CI reports no checks: there, `*"no checks reported"*` is `exit 0`, or the check waits its full time. Keep a
+missing login or tool for 69 (`gh auth status || exit 69`), not a failed request. `kfk task add` and `kfk task set` say on stderr what looks wrong
 with a check (`--watch`, a merge that deletes the branch, `false`, a placeholder, what bash cannot parse); they refuse
 nothing.
 
@@ -149,7 +159,7 @@ agent is running right now cannot be split; a failed or blocked one goes back to
 kfk run 12            # one task, in the foreground, until it settles
 kfk run 12 --detach   # in the background; then: kfk wait 12
 kfk exec M-3          # every open task under milestone M-3, in dependency order, in parallel
-kfk exec M-3 --jobs 2 # at most two agents at once for this milestone
+kfk exec M-3 --jobs 2 # at most two runners at once for this milestone, a check that waits included
 kfk exec M-3 --detach
 ```
 

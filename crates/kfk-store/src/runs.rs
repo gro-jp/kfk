@@ -95,8 +95,10 @@ impl Store {
     }
     /// the last attempt before this one that failed its check: its directory, and where it worked
     pub fn last_failed(&self, tid: i64, before: i64) -> Result<Option<(String, String)>> {
-        // (not one whose check said "not yet" or that what it needs is not there: the agent's work was not at fault)
-        Ok(self.c.query_row("select dir, wd from runs where task=?1 and id<?2 and check_rc is not null and check_rc not in (0, 75, 69) order by id desc limit 1", params![tid, before], |r| Ok((r.get(0)?, r.get(1)?))).optional()?)
+        // (the last attempt that was judged; not when its check said "not yet" or that what it needs is not there: the
+        // agent's work was not at fault, and what an earlier one failed over is not the state of the work any more)
+        let last: Option<(String, String, i64)> = self.c.query_row("select dir, wd, check_rc from runs where task=?1 and id<?2 and check_rc is not null order by id desc limit 1", params![tid, before], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).optional()?;
+        Ok(last.filter(|l| ![0, 75, 69].contains(&l.2)).map(|l| (l.0, l.1)))
     }
     /// the tasks whose attempt only waits for its check to say yes or no
     pub fn pending_tasks(&self) -> Result<Vec<i64>> {

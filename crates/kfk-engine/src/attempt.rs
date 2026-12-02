@@ -134,7 +134,7 @@ pub fn attempt(s: &Store, vault: &dyn Vault, rid: i64) -> Result<()> {
     // "Not yet": the agent's work is done, and what the check waits for outside (CI, a merge) has not settled. The
     // check alone is run again, now and then, without an agent and without holding an agent's place, until it says
     // yes or no or its time is up. Not for a task that was stopped or taken away meanwhile.
-    let (gone, waited) = (|| over(s, rid) || !s.mine(t.id, runner).unwrap_or(false), rc == NOT_YET);
+    let (gone, waited) = (|| over(s, rid) || !s.mine(t.id, runner).unwrap_or(true), rc == NOT_YET);
     if waited && !gone() {
         s.run_pending(rid)?;
         let end = Instant::now() + Duration::from_secs(s.cfgi("check_wait_s").max(0) as u64);
@@ -143,7 +143,8 @@ pub fn attempt(s: &Store, vault: &dyn Vault, rid: i64) -> Result<()> {
             if nap(s.cfgi("check_retry_s").max(1) as u64, &gone) {
                 break;
             }
-            rc = check_with(s, &t, &wd, &log, Some((rid, &mark)))?;
+            // (the check as it is now: someone may have mended it meanwhile)
+            rc = check_with(s, &s.task(t.id)?, &wd, &log, Some((rid, &mark)))?;
         }
     }
     if over(s, rid) {
@@ -155,7 +156,7 @@ pub fn attempt(s: &Store, vault: &dyn Vault, rid: i64) -> Result<()> {
     }
     if rc == NOT_YET || rc == UNUSABLE {
         let why = match rc == NOT_YET {
-            true => format!("kfk could not finish it: its check still said not yet (exit {NOT_YET}) after {}s. The agent's work is done; see what the check waits for, then kfk task reopen {}", s.cfgi("check_wait_s"), t.label),
+            true => format!("kfk could not finish it: its check still said not yet (exit {NOT_YET}) after {}s. The agent's work is done: see what the check waits for (kfk task show {1}); once it has settled, kfk run {1} goes on, on the same rung", s.cfgi("check_wait_s"), t.label),
             false => format!("needs owner: its check says what it needs is not there (exit {UNUSABLE}): {}", tail_lines(&fs::read_to_string(&log).unwrap_or_default(), 3, 400)),
         };
         s.set_aside(rid, t.id, runner, rc, &format!("{note}check exit {rc}: set aside"), &why)?;

@@ -55,6 +55,7 @@ fn a_check_that_says_not_yet_is_run_again_without_the_agent() {
     let runs = s.runs_of(t.id).unwrap();
     assert_eq!((x.status.as_str(), x.attempts, runs.len(), runs[0].status.as_str(), agents(&s), checks(&s)), ("done", 1, 1, "pass", 1, 3));
     assert!(runs[0].pending_since.is_some() && x.result.contains("check passed on attempt 1"), "{}", x.result);
+    assert!(fs::read_to_string(format!("{}/prompt.md", runs[0].dir)).unwrap().contains("exit 0 = pass, 75 = your work is done and what it waits for has not settled"));
     assert_eq!(fs::read_to_string(format!("{}/background", s.kh)).unwrap().trim(), "1");
     // with background work allowed, the agent has it
     s.set_cfg("agent_background", "on").unwrap();
@@ -93,7 +94,7 @@ fn a_check_that_never_settles_sets_its_task_aside() {
     let x = done(&s, &t, runner(&s, &t));
     let runs = s.runs_of(t.id).unwrap();
     assert_eq!((x.status.as_str(), x.attempts, runs.len(), runs[0].status.as_str(), runs[0].check_rc, agents(&s)), ("blocked", 0, 1, "fail", Some(75), 1));
-    assert!(x.result.starts_with(&format!("kfk could not finish it: its check still said not yet (exit 75) after 2s. The agent's work is done; see what the check waits for, then kfk task reopen {}", t.label)), "{}", x.result);
+    assert!(x.result.starts_with(&format!("kfk could not finish it: its check still said not yet (exit 75) after 2s. The agent's work is done: see what the check waits for (kfk task show {0}); once it has settled, kfk run {0} goes on, on the same rung", t.label)), "{}", x.result);
     s.set_status(t.id, "todo", None).unwrap();
     fs::write(format!("{}/checks", s.kh), "1000").unwrap();
     let x = done(&s, &t, runner(&s, &t));
@@ -144,7 +145,7 @@ fn a_waiting_check_is_stopped_at_once() {
     assert!(pause(&s, t.id, How::Stop).unwrap().paused);
     let x = done(&s, &t, it);
     assert!(began.elapsed() < Duration::from_secs(20), "{:?}", began.elapsed());
-    assert_eq!((x.status.as_str(), x.attempts, s.runs_of(t.id).unwrap()[0].status.as_str(), checks(&s)), ("todo", 0, "paused", 1));
+    assert_eq!((x.status.as_str(), x.attempts, s.runs_of(t.id).unwrap()[0].status.as_str(), checks(&s), x.result.as_str()), ("todo", 0, "paused", 1, ""));
     resume(&s, t.id).unwrap();
     // dropped while it waits: the attempt's process leaves without a word
     fs::remove_file(format!("{}/checks", s.kh)).unwrap();
@@ -158,4 +159,29 @@ fn a_waiting_check_is_stopped_at_once() {
     std::thread::sleep(Duration::from_secs(2));
     assert_eq!((done(&s, &t, it).status.as_str(), s.events(Some(t.id), &["late-verdict"], 9).unwrap().len(), s.runs_of(t.id).unwrap()[0].status.as_str()), ("cancelled", 0, "lost"));
     assert!(!Path::new(&format!("{}/red", s.kh)).exists());
+}
+
+/// A check that is mended while it waits is run as it is now; and after a wait, the next agent is not told of a failure
+/// that an attempt after it moved past.
+#[test]
+fn a_waiting_check_is_run_as_it_is_now() {
+    let _g = env_lock();
+    let s = Store::temp();
+    std::env::set_var("KFK_CLAUDE", agent(&s));
+    quick(&s, "60");
+    let t = task(&s, "a wrong PR number", "x", "exit 75", "");
+    let it = runner(&s, &t);
+    until("it waits", || s.runs_of(t.id).unwrap().first().is_some_and(|r| r.pending_since.is_some()));
+    s.set_field(t.id, "check", "true").unwrap();
+    assert_eq!(done(&s, &t, it).status, "done");
+    // a real failure, then a wait that ran out: reopened, the agent is told of neither
+    let t = task(&s, "failed, then waited", "x", &format!("[ -e {0}/second ] || {{ touch {0}/second; echo OLD_FAILURE; exit 1; }}; exit 75", s.kh), "");
+    s.set_cfg("check_wait_s", "2").unwrap();
+    assert_eq!(done(&s, &t, runner(&s, &t)).status, "blocked");
+    s.set_field(t.id, "check", "true").unwrap();
+    s.set_status(t.id, "todo", None).unwrap();
+    assert_eq!(done(&s, &t, runner(&s, &t)).status, "done");
+    let runs = s.runs_of(t.id).unwrap();
+    assert_eq!(runs.iter().map(|r| r.check_rc).collect::<Vec<_>>(), [Some(1), Some(75), Some(0)]);
+    assert!(!fs::read_to_string(format!("{}/prompt.md", runs[2].dir)).unwrap().contains("OLD_FAILURE"));
 }

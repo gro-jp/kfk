@@ -11,7 +11,8 @@ fn doubts_about_a_check_are_said_and_nothing_is_run() {
     assert!(has("x", "gh pr merge 7 --squash --delete-branch", "deletes the branch") && has("x", "gh pr merge 7 -d", "deletes the branch"));
     assert!(has("x", "if then fi", "bash cannot parse its check (") && has("x", "if then fi", "shopt"));
     // fine: words in a check, a local server, extended patterns bash reads only once they are on, an empty draft
-    for chk in ["! grep -rq TODO src", "cargo test todo_filter", "curl -fsS http://127.0.0.1:8080/ready", "true", "", "gh pr view 7 --json state -q .state | grep -qx MERGED"] {
+    assert!(has("x", "npm test -- --watch", "exit 75") && has("x", "make && gh pr merge 7 --squash -d; true", "deletes the branch"));
+    for chk in ["npm test -- --watchAll=false", "gh pr merge --auto --squash; test -d dist", "! grep -rq TODO src", "cargo test todo_filter", "curl -fsS http://127.0.0.1:8080/ready", "true", "", "gh pr view 7 --json state -q .state | grep -qx MERGED"] {
         assert!(doubts("the change, in full", chk).is_empty(), "{chk}: {:?}", doubts("x", chk));
     }
     let s = Store::temp();

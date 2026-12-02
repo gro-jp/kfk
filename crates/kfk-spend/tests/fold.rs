@@ -46,6 +46,9 @@ fn interleaved_messages_count_once() {
     let b = fold(&[at("m1", [0, 0, 100, 2]), at("m2", [0, 0, 100, 3]), at("m1", [0, 0, 100, 9])].join("\n"), &mut last);
     assert_eq!(b, vec![Bucket { hour: 1, u: [0, 0, 200, 12], turns: 2 }]);
     assert_eq!(fold(&at("m2", [0, 0, 100, 5]), &mut last)[0], Bucket { hour: 1, u: [0, 0, 0, 2], turns: 0 });
+    // and again, back and forth: each still counts once, at its latest usage
+    let b = fold(&[at("m1", [0, 0, 100, 11]), at("m2", [0, 0, 100, 6]), at("m1", [0, 0, 100, 12])].join("\n"), &mut last);
+    assert_eq!(b, vec![Bucket { hour: 1, u: [0, 0, 0, 4], turns: 0 }]);
     let mut old: Last = serde_json::from_str(r#"{"mid":"m1","u":[0,0,100,9]}"#).unwrap();
     assert_eq!(fold(&at("m1", [0, 0, 100, 10]), &mut old)[0].u, [0, 0, 0, 1]);
     // only so many are kept: one seen long before counts again

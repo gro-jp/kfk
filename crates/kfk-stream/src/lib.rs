@@ -79,7 +79,9 @@ pub fn parse(text: &str) -> Parsed {
                 each = plus(each, [n(&u, "input_tokens"), n(&u, "cache_creation_input_tokens"), n(&u, "cache_read_input_tokens"), n(&u, "output_tokens")]);
                 // (a stream of a Claude Code that gives no `modelUsage` has each turn's `usage` to add up)
                 let models = d.get("modelUsage").and_then(Value::as_object).filter(|m| !m.is_empty());
-                so_far = models.map(|m| m.values().fold([0; 4], |a, v| plus(a, [n(v, "inputTokens"), n(v, "cacheCreationInputTokens"), n(v, "cacheReadInputTokens"), n(v, "outputTokens")]))).or(so_far);
+                let now = models.map(|m| m.values().fold([0; 4], |a, v| plus(a, [n(v, "inputTokens"), n(v, "cacheCreationInputTokens"), n(v, "cacheReadInputTokens"), n(v, "outputTokens")])));
+                // (what a session has used so far never shrinks: a result of a crash that says nothing does not undo it)
+                so_far = match (so_far, now) { (Some(a), Some(b)) => Some([0, 1, 2, 3].map(|i| a[i].max(b[i]))), (a, b) => b.or(a) };
                 upto = seen.keys().cloned().collect();
             }
             _ => {}
