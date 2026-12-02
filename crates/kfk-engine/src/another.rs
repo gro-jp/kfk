@@ -89,7 +89,11 @@ pub fn new_worktree(s: &Store, t: &Task) -> Result<String> {
         return Err(anyhow!("{l} was given another worktree, or an attempt of it began, just now"));
     }
     s.event(Some(t.id), "new-worktree", &format!("{} ({branch})", tree_at(s, &t, next)));
-    let mut said = format!("{l}: its next attempt works in {}, on a branch of its own, {branch}, which begins at {words}. What is in {at} stays as it is; what was not committed there is not in the new one.", tree_at(s, &t, next));
+    let (made, left) = match words.starts_with("its base") {
+        true => (format!("its next attempt makes it, at {words}"), "the new one does not begin at it"),
+        false => (format!("made now, at {words}; what is committed there from now on is not in it"), "what was not committed there is not in the new one"),
+    };
+    let mut said = format!("{l}: its next attempt works in {}, on a branch of its own, {branch}: {made}. What is in {at} stays as it is; {left}.", tree_at(s, &t, next));
     let on = work_is_on(s, &t, &at);
     if its_own(&at) && !on.is_empty() && on != format!("branch {}, ", branch_of(&t, t.tree)) && !words.ends_with(&format!("where {at} is")) {
         said += &format!(" It is on {}: that is not in the new one either.", on.trim_end_matches(", "));

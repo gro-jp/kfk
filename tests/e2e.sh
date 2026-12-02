@@ -160,7 +160,7 @@ BROKEN=$($K task add "made again" --parent $MS --class mech --spec "write good" 
 SLUG=$(echo $BROKEN | tr -d -); mkdir -p "$KFK_HOME/wt/$SLUG"; echo kept > "$KFK_HOME/wt/$SLUG/mine.txt"
 $K config worktree_wait_s 2 >/dev/null; $K run $BROKEN > "$T/broken.out" 2>&1; $K config worktree_wait_s 600 >/dev/null
 ok "a task whose worktree is not whole is set aside, and says what to do" '[ "$(sqlite3 "$KFK_HOME/kfk.db" "select status||attempts from tasks where label=\"$BROKEN\"")" = blocked0 ] && $K task show $BROKEN | grep -q "kfk task new-worktree $BROKEN gives the task another one and leaves this as it is; then kfk task reopen $BROKEN"'
-ok "what it says to do gives it another one" '$K task new-worktree $BROKEN | grep -q "^$BROKEN: its next attempt works in $KFK_HOME/wt/$SLUG-2, on a branch of its own, kfk/$SLUG-2, "'
+ok "what it says to do gives it another one" '$K task new-worktree $BROKEN | grep -q "^$BROKEN: its next attempt works in $KFK_HOME/wt/$SLUG-2, on a branch of its own, kfk/$SLUG-2: "'
 ok "in which the task is run, and what there was is kept" '$K task reopen $BROKEN >/dev/null && $K run $BROKEN >/dev/null 2>&1 && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select status||\" \"||result from tasks where label=\"$BROKEN\"" | cut -d, -f1)" = "done branch kfk/$SLUG-2" ] && git -C "$KFK_HOME/wt/$SLUG-2" status >/dev/null && $K task show $BROKEN | grep -q "^WORKTREE: $KFK_HOME/wt/$SLUG-2 (made on branch kfk/$SLUG-2)" && ! $K task new-worktree $BROKEN 2>/dev/null && [ "$(ls "$KFK_HOME/wt/$SLUG")$(cat "$KFK_HOME/wt/$SLUG/mine.txt")" = mine.txtkept ]'
 $K task done $MS >/dev/null
 

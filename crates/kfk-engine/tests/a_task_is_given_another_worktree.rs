@@ -29,7 +29,9 @@ fn another_said(s: &Store, t: &Task) -> String {
 }
 /// the same: where its branch begins
 fn another_begins_at(s: &Store, t: &Task) -> String {
-    another_said(s, t).split("which begins at ").nth(1).unwrap().split(". ").next().unwrap().to_string()
+    let said = another_said(s, t);
+    let at = [": made now, at ", ": its next attempt makes it, at "].iter().find_map(|m| said.split(m).nth(1)).unwrap_or_else(|| panic!("{said}"));
+    at.split(". ").next().unwrap().split("; ").next().unwrap().to_string()
 }
 
 /// The task is given another worktree, with a branch that begins where its attempts' work is. What there was stays as
@@ -52,8 +54,15 @@ fn what_there_was_stays_as_it_is() {
     let before = git(&r, &["worktree", "list", "--porcelain"]).1;
     s.set_status(t.id, "todo", None).unwrap();
     let said = new_worktree(&s, &t).unwrap();
+    assert_eq!(git(&r, &["worktree", "list", "--porcelain"]).1, before, "the command changes nothing that git has on record");
     let second = format!("{first}-2");
-    assert_eq!(said, format!("{0}: its next attempt works in {second}, on a branch of its own, kfk/{1}-2, which begins at kfk/{1}. What is in {first} stays as it is; what was not committed there is not in the new one.", t.label, t.slug()));
+    // (committed by hand in the old worktree afterwards, once its index is back; what was not committed stays so)
+    finish(&first);
+    fs::write(format!("{first}/after.txt"), "x").unwrap();
+    assert!(git(&first, &["add", "after.txt"]).0 && git(&first, &["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m", "by hand"]).0);
+    unfinish(&first);
+    let before = git(&r, &["worktree", "list", "--porcelain"]).1; // (its HEAD has moved on)
+    assert_eq!(said, format!("{0}: its next attempt works in {second}, on a branch of its own, kfk/{1}-2: made now, at kfk/{1}; what is committed there from now on is not in it. What is in {first} stays as it is; what was not committed there is not in the new one.", t.label, t.slug()));
     assert_eq!(s.events(Some(t.id), &["new-worktree"], 9).unwrap().into_iter().map(|e| e.3).collect::<Vec<_>>(), [format!("{second} (kfk/{}-2)", t.slug())]);
     assert!(s.claim(t.id, me()).unwrap());
     run_task(&s, t.id).unwrap();
@@ -61,6 +70,7 @@ fn what_there_was_stays_as_it_is() {
     assert!(x.status == "done" && x.result.starts_with(&format!("branch kfk/{}-2, check passed", t.slug())), "{}", x.result);
     assert_eq!((x.tree, worktree_of(&s, &x), branch(&second)), (1, second.clone(), format!("kfk/{}-2", t.slug())));
     assert!(Path::new(&format!("{second}/good-{}.txt", t.slug())).exists(), "it began where the work was");
+    assert!(!Path::new(&format!("{second}/after.txt")).exists(), "what was committed there after the command is not in it");
     assert_eq!(fs::read_to_string(format!("{first}/not-committed.txt")).unwrap(), "kept\n");
     assert!(Path::new(&format!("{}/index-away", admin(&first))).exists() && git(&r, &["worktree", "list", "--porcelain"]).1.contains(before.trim()));
     let runs = s.runs_of(t.id).unwrap();
@@ -116,7 +126,7 @@ fn it_is_given_only_where_it_helps() {
     // its base is not there: its next attempt says so, as it did before, and goes on when it is corrected
     let bad = s.task(s.add_task(&Task { base: "no-such-base".into(), ..task(&s, "bad base", "x", "true", &r) }).unwrap()).unwrap();
     fs::create_dir_all(wt(&s, &bad)).unwrap();
-    assert!(new_worktree(&s, &bad).unwrap().contains("which begins at its base, no-such-base. "));
+    assert!(new_worktree(&s, &bad).unwrap().contains(": its next attempt makes it, at its base, no-such-base. "));
     let made = || workdir(&s, &s.task(bad.id).unwrap());
     let said = made().unwrap_err().to_string();
     assert!(said.ends_with(&format!(". Its base, no-such-base, is not there: kfk task set {0} base=<a branch or a commit>; then kfk task reopen {0}", bad.label)), "{said}");
@@ -144,7 +154,7 @@ fn what_is_another_s_is_not_taken() {
     std::os::unix::fs::symlink("/nonexistent/kfk-test", format!("{}-3", wt(&s, &t))).unwrap();
     assert!(git(&r, &["branch", &format!("kfk/{}-4", t.slug())]).0);
     let said = new_worktree(&s, &t).unwrap();
-    assert!(said.contains(&format!("kfk/{}-5, which begins at its base, HEAD. ", t.slug())), "{said}");
+    assert!(said.contains(&format!("kfk/{}-5: its next attempt makes it, at its base, HEAD. ", t.slug())), "{said}");
     let t = s.task(t.id).unwrap();
     let mine = workdir(&s, &t).unwrap();
     assert_eq!((mine.as_str(), Path::new(&format!("{mine}/theirs.txt")).exists()), (format!("{}-5", wt(&s, &t)).as_str(), false));
@@ -156,7 +166,7 @@ fn what_is_another_s_is_not_taken() {
     assert!(git(&other, &["branch", &format!("kfk/{}", t.slug())]).0);
     s.set_field(t.id, "repo", &other).unwrap();
     let said = new_worktree(&s, &t).unwrap();
-    assert!(said.contains("which begins at its base, HEAD. "), "{said}");
+    assert!(said.contains(": its next attempt makes it, at its base, HEAD. "), "{said}");
     assert_eq!(branch(&first), format!("kfk/{}", t.slug()));
 }
 
@@ -238,21 +248,21 @@ fn it_begins_where_the_last_attempt_worked() {
     let _w = with(&[("GIT_TRACE", "1")]);
     let said = another_said(&s, &t);
     drop(_w);
-    assert!(said.contains(&format!("which begins at {head}, where {at} is. ")) && !said.contains(" It is on "), "{said}");
+    assert!(said.contains(&format!(": made now, at {head}, where {at} is; ")) && !said.contains(" It is on "), "{said}");
     // it is on a branch that the agent made, beside the task's: that is said
     let t = task(&s, "on a topic branch", "x", "true", &r);
     let at = attempt_at(&s, &t);
     assert!(git(&at, &["checkout", "-q", "-b", "topic"]).0);
     unfinish(&at);
     let said = new_worktree(&s, &t).unwrap();
-    assert!(said.contains(&format!("which begins at kfk/{}. ", t.slug())) && said.ends_with(" It is on branch topic: that is not in the new one either."), "{said}");
+    assert!(said.contains(&format!(": made now, at kfk/{}; ", t.slug())) && said.ends_with(" It is on branch topic: that is not in the new one either."), "{said}");
     // (not by the original's files in a copy)
     let (a, b) = (task(&s, "the original", "x", "true", &r), task(&s, "a copy", "x", "true", &r));
     let (at, copy) = (attempt_at(&s, &a), attempt_at(&s, &b));
     assert!(git(&r, &["worktree", "remove", "--force", &copy]).0 && git(&r, &["branch", "-D", &format!("kfk/{}", b.slug())]).0);
     assert!(std::process::Command::new("cp").args(["-R", &at, &copy]).status().unwrap().success());
     let said = new_worktree(&s, &b).unwrap();
-    assert!(said.contains("which begins at its base, HEAD. ") && !said.contains(" It is on "), "nor by what the copy is on: {said}");
+    assert!(said.contains(": its next attempt makes it, at its base, HEAD. ") && !said.contains(" It is on "), "nor by what the copy is on: {said}");
     // one that was stopped before it had a process worked nowhere
     let t = task(&s, "stopped over its place", "x", "true", &r);
     assert!(s.claim(t.id, me()).unwrap());
@@ -298,7 +308,7 @@ fn the_work_is_found_when_the_worktree_is_not() {
         let at = attempt_at(&s, &t);
         lose(&at);
         let said = new_worktree(&s, &t).unwrap();
-        assert!(said.contains(&format!("which begins at kfk/{}. ", t.slug())), "{title}: {said}");
+        assert!(said.contains(&format!(": made now, at kfk/{}; ", t.slug())), "{title}: {said}");
         assert_eq!(workdir(&s, &s.task(t.id).unwrap()).unwrap(), format!("{at}-2"), "{title}");
     }
     let t = task(&s, "its repository was moved", "x", "true", &r);
@@ -306,7 +316,7 @@ fn the_work_is_found_when_the_worktree_is_not() {
     fs::rename(&r, format!("{r}-moved")).unwrap();
     s.set_field(t.id, "repo", &format!("{r}-moved")).unwrap();
     let said = new_worktree(&s, &t).unwrap();
-    assert!(said.contains(&format!("which begins at kfk/{}. ", t.slug())) && workdir(&s, &s.task(t.id).unwrap()).unwrap() == format!("{at}-2"), "{said}");
+    assert!(said.contains(&format!(": made now, at kfk/{}; ", t.slug())) && workdir(&s, &s.task(t.id).unwrap()).unwrap() == format!("{at}-2"), "{said}");
 }
 
 /// What git will not make again, and kfk cannot mend without touching git's records of other worktrees: the task goes

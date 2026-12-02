@@ -1,6 +1,8 @@
 - **`kfk task new-worktree <id>`** gives a task another worktree, with a branch of its own (`kfk/T7-2`), when the one it
-  has cannot be worked in or made. The branch begins where the task's branch is, and open tasks based on the old branch
-  are based on the new one, if they have not begun. Nothing is moved or removed. Tasks no longer carry git commands that
+  has cannot be worked in or made. The branch begins at the task's earlier work and is made at once there (commit in the
+  old worktree first what you want kept: what is committed there afterwards is not in it); where there is none, the next
+  attempt makes it at the task's base. Open tasks based on the old branch are based on the new one, unless they have
+  begun on work of their own. Nothing is moved or removed. Tasks no longer carry git commands that
   remove or prune worktrees (those of v0.0.10 could cost you another task's worktree).
 - A passed task's result names the branch its work is on, also where that is not `kfk/T<n>`: integrate that one.
 - A worktree that is a copy of another one, or of another repository than the task names now (its `repo` was

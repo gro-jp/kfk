@@ -162,12 +162,16 @@ sqlite3 -readonly ~/.kfk/kfk.db \
    started) is on record as `error` and is not counted.
 
    What cannot be worked in is left as it is, and the task is given another: `kfk task new-worktree` counts up which
-   worktree of its own the task is on (`tasks.tree`); the next attempt makes that one (`T<n>-2`) with a branch of its
-   own (`kfk/T<n>-2`). The branch begins where the branch is that an attempt of the task worked on last, by what is on
+   worktree of its own the task is on (`tasks.tree`); the next attempt makes that one (`T<n>-2`), on a branch of its
+   own (`kfk/T<n>-2`). Where the work of an earlier attempt is still there (as below: its branch, or what its worktree is
+   on), the command makes the branch at once, at that work, so that what is based on it has the work also if the task
+   never runs again; what is committed on that branch or in that worktree afterwards is in neither. Otherwise the next
+   attempt makes it, at the base as it is then. The branch begins where the branch is that an attempt of the task worked on last, by what is on
    record of the attempts (another data home's tasks have the same names; a worktree that is seen to be of another
    repository does not count); where that branch is gone, at what its worktree is on; where there is neither, at the
-   task's base. Open tasks of the same repository whose base was one of the task's branches get the new one, unless they
-   have a branch of their own already. It is refused for a worktree that is whole; a message advises it only where
+   task's base. Open tasks of the same repository whose base was one of the task's branches get the new one where they would
+   begin at their base by their own record, not by a branch's name: one whose branch is there already is moved too, and
+   that branch is worked on as it is. Those that have begun on work of their own keep the old one. It is refused for a worktree that is whole; a message advises it only where
    something is in the worktree's place, or git has the place or the branch on record for a worktree. No command of kfk's
    moves or removes a worktree, or changes what git has on record of one. A passed task's result names what the worktree
    it worked in is on when its check has passed.

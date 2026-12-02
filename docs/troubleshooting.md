@@ -127,13 +127,17 @@ killed and left the worktree half-made, or something else is in its place: then 
 `worktree_wait_s` (ten minutes) the task is set `blocked`.
 
 `kfk task new-worktree <id>` gives the task another worktree, with a branch of its own (`<data home>/wt/T7-2`,
-`kfk/T7-2`), and `kfk task reopen <id>` lets the next attempt make both and work there. The branch begins where the
-branch is that an attempt of the task worked on last, or, where none has, at the task's `base` as it is then; the
-command says which, and what else the old worktree is on. A runner that
+`kfk/T7-2`), and `kfk task reopen <id>` lets the next attempt work there. Where the work of an earlier attempt is still
+there (on its branch, or, where that is gone, in its worktree), the command makes the branch at once, at that work: so
+commit what you want kept **before** you run it, as what is committed there afterwards is in neither the new branch nor
+what is based on it. Otherwise (no attempt worked, or nothing of its work is left) the next attempt makes the branch, at
+the task's `base` as it is then. The command says which, and what else the old worktree is on. A runner that
 still waits goes on in the new one by itself (one that was started by v0.0.10 or before does not: `kfk task reopen
 <id>` takes the task from it). Nothing is moved or removed: work that was not committed in the old one is not in the
 new one, and is still there to be copied or compared (`diff -r`). Open tasks of the same repository whose `base` was the
-old branch get the new one, if they have no branch of their own yet, and the command names both kinds; anything else that
+old branch get the new one, unless they have begun on work of their own: those keep the old one. The command names both
+kinds, and, among those that get the new one, those that have a branch of their own already (that branch is worked on as
+it is); anything else that
 names the old branch (a check, a spec) still means the old one. When you integrate, take the branch that the task's
 result names.
 
