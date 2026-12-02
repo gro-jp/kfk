@@ -96,7 +96,6 @@ fn with_an_agent_at_work_a_pause_asks_first_and_stop_ends_it_at_once() {
     std::env::set_var("KFK_CLAUDE", fake(&s.kh, OK));
     runner(&s, t.id).join().unwrap();
     assert_eq!(s.task(t.id).unwrap().status, "done");
-    std::env::remove_var("KFK_CLAUDE");
 }
 
 #[test]
@@ -115,7 +114,6 @@ fn pause_with_stop_ends_a_check_that_is_running() {
     let (now, r) = (s.task(t.id).unwrap(), s.runs_of(t.id).unwrap().remove(0));
     assert_eq!((now.status.as_str(), now.attempts, r.status.as_str(), r.check_rc), ("todo", 0, "paused", None));
     assert!(s.events(Some(t.id), &["late-verdict"], 9).unwrap().is_empty());
-    std::env::remove_var("KFK_CLAUDE");
 }
 
 #[test]
@@ -140,7 +138,6 @@ fn pause_without_stop_lets_the_attempt_end_and_the_runner_waits_to_be_resumed() 
     run.join().unwrap();
     let runs = s.runs_of(t.id).unwrap();
     assert_eq!((s.task(t.id).unwrap().status.as_str(), runs.len(), runs[1].attempt, runs[1].model.as_str(), runs[1].status.as_str()), ("done", 2, 2, "opus", "pass"));
-    std::env::remove_var("KFK_CLAUDE");
 }
 
 #[test]
@@ -156,7 +153,6 @@ fn an_attempt_on_a_task_that_was_dropped_meanwhile_still_ends_with_its_verdict()
     // the attempt is closed, so it does not count as an agent at work for ever; the task stays as it was set
     let r = s.runs_of(t.id).unwrap().remove(0);
     assert_eq!((r.status.as_str(), r.check_rc, s.task(t.id).unwrap().status.as_str(), s.running().unwrap().len()), ("pass", Some(0), "cancelled", 0));
-    std::env::remove_var("KFK_CLAUDE");
 }
 
 #[test]
@@ -179,7 +175,6 @@ fn an_attempt_that_was_ended_before_its_process_started_is_not_begun() {
     assert!(start_attempt(&s, run).unwrap().wait().unwrap().success());
     let r = s.run(run).unwrap();
     assert!(r.status == "paused" && r.pid.is_none() && r.work.is_none() && !wrote(&s, t.id, "started.txt") && !std::path::Path::new(&format!("{}/prompt.md", r.dir)).exists(), "{r:?}");
-    std::env::remove_var("KFK_CLAUDE");
 }
 
 #[test]
@@ -218,7 +213,6 @@ fn a_runner_leaves_a_task_that_is_no_longer_its_own() {
     resume(&s, c.id).unwrap();
     rc.join().unwrap();
     assert_eq!(s.task(c.id).unwrap().status, "done");
-    std::env::remove_var("KFK_CLAUDE");
 }
 
 #[test]
@@ -341,7 +335,6 @@ fn a_stop_while_the_worktree_is_being_made_leaves_it_whole() {
     let at = s.run(at.id).unwrap();
     assert!(at.status == "paused" && at.pid.is_none() && !std::path::Path::new(&format!("{wt}/started.txt")).exists(), "and no agent started in it");
     assert!(!std::path::Path::new(&format!("{}/result.md", at.dir)).exists(), "nor is anything put on record as said by an agent that never ran");
-    std::env::remove_var("KFK_CLAUDE");
 }
 
 /// An agent that does not go when it is asked is made to stop, and the attempt's own process with it, which was
@@ -360,7 +353,6 @@ fn what_a_stopped_agent_had_spent_is_on_record_also_when_it_had_to_be_made_to_st
     run.join().unwrap();
     let r = s.runs_of(t.id).unwrap().remove(0);
     assert_eq!((r.status.as_str(), r.in_tok, r.out_tok, std::path::Path::new(&format!("{}/result.md", r.dir)).exists()), ("paused", 1000, 500, true));
-    std::env::remove_var("KFK_CLAUDE");
 }
 
 /// The agent and the check get the environment they always got. What a runner tells the attempt's own process
@@ -376,7 +368,6 @@ fn what_the_attempts_process_is_told_is_not_handed_on_to_the_agent_or_the_check(
     let r = s.runs_of(t.id).unwrap().remove(0);
     let ours = format!("unset unset {}\n", std::env::var("KFK_HOME").unwrap_or("unset".to_string()));
     assert_eq!((r.status.as_str(), fs::read_to_string(format!("{}/agent-env.txt", r.wd)).unwrap(), fs::read_to_string(format!("{}/check-env.txt", r.wd)).unwrap()), ("pass", ours.clone(), ours));
-    std::env::remove_var("KFK_CLAUDE");
 }
 
 /// Where an attempt works is decided when it begins, from the task as it is then: a task that got its repository
@@ -404,7 +395,6 @@ fn the_place_of_an_attempt_is_decided_from_the_task_as_it_is_when_the_attempt_be
     run.join().unwrap();
     let (at, wt) = (s.runs_of(t.id).unwrap().remove(0), format!("{}/wt/{}", s.kh, t.slug()));
     assert_eq!((at.status.as_str(), at.wd.as_str(), std::path::Path::new(&format!("{wt}/started.txt")).exists()), ("pass", wt.as_str(), true));
-    std::env::remove_var("KFK_CLAUDE");
 }
 
 /// A place that cannot be made (the base the task names does not exist): the attempt is ended with git's reason
@@ -422,5 +412,4 @@ fn a_place_that_cannot_be_made_sets_the_task_aside_with_the_reason() {
     assert_eq!((x.status.as_str(), r.status.as_str(), r.pid, r.wd.as_str()), ("blocked", "error", None, ""));
     assert!(x.result.starts_with("kfk could not run it: git worktree add failed: ") && r.note.starts_with("git worktree add failed: "), "{} | {}", x.result, r.note);
     assert!(!std::path::Path::new(&format!("{}/runs/{}", s.kh, r.id)).exists() && s.events(Some(t.id), &["blocked"], 9).unwrap().len() == 1, "nothing of the attempt was begun");
-    std::env::remove_var("KFK_CLAUDE");
 }

@@ -102,6 +102,8 @@ pub struct Task {
     pub runner_start: Option<i64>,
     /// how often a runner of this task has died without a verdict since someone last decided on the task
     pub deaths: i64,
+    /// which worktree of its own the task is on, counted from none (`tree_name` in kfk-engine)
+    pub tree: i64,
     pub result: String,
     pub created: f64,
     pub updated: f64,
@@ -184,7 +186,7 @@ impl Task {
     pub fn slug(&self) -> String {
         self.label.replace('-', "")
     }
-    /// what `KFK_TASK` holds: for a task or sub task its number alone, so that `T$KFK_TASK` is its branch name
+    /// what `KFK_TASK` holds: for a task or sub task its number alone, so that `kfk/T$KFK_TASK` is its first branch
     pub fn env_id(&self) -> &str {
         self.label.strip_prefix("T-").unwrap_or(&self.label)
     }

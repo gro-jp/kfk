@@ -1,4 +1,5 @@
 //! running agents: one short-lived `claude -p` per attempt, in the task's own worktree, judged by the task's check
+mod another;
 mod attempt;
 mod check;
 mod detach;
@@ -11,7 +12,9 @@ mod prompt;
 mod runner;
 mod tally;
 mod workdir;
+mod worktree;
 
+pub use another::*;
 pub use attempt::*;
 pub use check::*;
 pub use detach::*;
@@ -24,6 +27,7 @@ pub use prompt::*;
 pub use runner::*;
 pub use tally::*;
 pub use workdir::*;
+pub use worktree::*;
 
 #[allow(unused_imports)]
 mod prelude {

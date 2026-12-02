@@ -1,5 +1,5 @@
 //! taking a task for running, the concurrency gate, and recovery of orphans
-use crate::{model::{Gate, Left}, rows, Store};
+use crate::{model::{Gate, Left, Task}, rows, Store};
 use anyhow::{bail, Result};
 use kfk_util::now;
 use rusqlite::params;
@@ -9,6 +9,9 @@ use std::collections::HashMap;
 fn born(runner: i64) -> Option<String> {
     kfk_util::started(runner).map(|at| format!("{runner}:{at}"))
 }
+
+/// How kfk's own words began that it did not mark as such, up to v0.0.10.
+const OLD: &str = "result like 'kfk could not run it: %' or result like 'waiting: no account has headroom %' or result like 'waiting: an earlier attempt of this task %' or result like 'waiting: git has not finished %' or result like 'waiting: % is not a whole worktree: %' or result like 'waiting: % is not a worktree that git has made: %'";
 
 impl Store {
     fn take(&self, id: i64, runner: i64, from: &str) -> Result<bool> {
@@ -83,15 +86,41 @@ impl Store {
     }
     /// what a running task is waiting for, shown as its result until the runner's last word
     pub fn waiting(&self, tid: i64, runner: i64, why: &str) -> Result<()> {
-        self.c.execute("update tasks set result=?1 where id=?2 and status='running' and runner=?3 and result!=?1", params![why, tid, runner])?;
+        self.c.execute("update tasks set result=?1, said=?1 where id=?2 and status='running' and runner=?3 and (result!=?1 or said is not ?1)", params![why, tid, runner])?;
         Ok(())
     }
-    /// An attempt of the task begins. What the task said had kept it from running is over, and is taken off it:
-    /// what it was waiting for, also where another runner had been the one that waited; and why kfk could not run
-    /// it before it was reopened, which may say what to do about a state that is no more.
+    /// An attempt of the task begins. What kfk had said kept the task from running is over, and is taken off it: what
+    /// it was waiting for, also where another runner had been the one that waited; and why kfk could not run it
+    /// before it was reopened, which may say what to do about a state that is no more. What anyone else wrote stays.
     pub fn runs_again(&self, tid: i64, runner: i64) -> Result<()> {
-        self.c.execute("update tasks set result='' where id=?1 and status='running' and runner=?2 and (result like 'waiting: %' or result like 'kfk could not run it: %')", params![tid, runner])?;
+        self.c.execute(&format!("update tasks set result='', said=null where id=?1 and status='running' and runner=?2 and (result=said or (said is null and ({OLD})))"), params![tid, runner])?;
         Ok(())
+    }
+    /// An attempt that never had a process (there was no place for it to work, or kfk could not be started): it ends as
+    /// an error, and is not counted.
+    pub fn never_ran(&self, run: i64, tid: i64, runner: i64, why: &str) -> Result<()> {
+        self.tx(|| {
+            self.run_end(run, "error", None, why)?;
+            self.unattempt(tid, runner)
+        })
+    }
+    /// The task's next attempt works in another worktree, on `branch`: not while an attempt of it is running, and not when
+    /// it is on another one already. Those that are to begin where its branch was begin at the new one.
+    pub fn next_tree(&self, t: &Task, next: i64, based: &[Task], branch: &str) -> Result<bool> {
+        self.tx(|| {
+            let free = "coalesce(tree,0)=?4 and not exists (select 1 from runs where task=?3 and status='running')";
+            let n = self.c.execute(&format!("update tasks set tree=?1, updated=?2 where id=?3 and {free}"), params![next, now(), t.id, t.tree])?;
+            for b in based.iter().filter(|_| n == 1) {
+                self.c.execute("update tasks set base=?1, updated=?2 where id=?3", params![branch, now(), b.id])?;
+                self.event(Some(b.id), "note", &format!("its base is {branch} now, which was {}", b.base));
+            }
+            Ok(n == 1)
+        })
+    }
+    /// the tickets that are not over and whose base is one of these branches
+    pub fn based_on(&self, branches: &[String]) -> Result<Vec<Task>> {
+        let open = self.list("select * from tasks where base!='' and status not in ('done','cancelled') order by id", [], rows::task)?;
+        Ok(open.into_iter().filter(|t| branches.iter().any(|b| *b == t.base.strip_prefix("refs/heads/").unwrap_or(&t.base))).collect())
     }
     pub fn unattempt(&self, tid: i64, runner: i64) -> Result<()> {
         self.c.execute("update tasks set attempts=max(0,attempts-1) where id=?1 and status='running' and runner=?2", params![tid, runner])?;
@@ -100,14 +129,14 @@ impl Store {
     /// The runner's last word on a task: written only while the task is still that runner's. A verdict that comes
     /// late (the task was requeued, given to another runner, paused, dropped) changes nothing and is put on record.
     pub fn finish(&self, tid: i64, runner: i64, status: &str, result: &str) -> Result<bool> {
-        let n = self.c.execute("update tasks set status=?1, result=?2, runner=null, runner_born=null, deaths=0, updated=?3 where id=?4 and status='running' and runner=?5", params![status, result, now(), tid, runner])?;
+        let n = self.c.execute("update tasks set status=?1, result=?2, said=case when ?1='blocked' then ?2 end, runner=null, runner_born=null, deaths=0, updated=?3 where id=?4 and status='running' and runner=?5", params![status, result, now(), tid, runner])?;
         self.event(Some(tid), if n == 1 { status } else { "late-verdict" }, &if n == 1 { result.to_string() } else { format!("{status} from runner {runner}, whose task this no longer is: {result}") });
         Ok(n == 1)
     }
     /// Set a task that waits to start to blocked, with the reason: only while it still waits. One that someone
     /// has taken, finished or dropped meanwhile is left alone. True when it was blocked.
     pub fn block_queued(&self, id: i64, why: &str) -> Result<bool> {
-        let n = self.c.execute("update tasks set status='blocked', result=?1, updated=?2 where id=?3 and status='todo'", params![why, now(), id])?;
+        let n = self.c.execute("update tasks set status='blocked', result=?1, said=?1, updated=?2 where id=?3 and status='todo'", params![why, now(), id])?;
         if n == 1 {
             self.event(Some(id), "blocked", why);
         }
@@ -148,7 +177,7 @@ impl Store {
                 let lost = self.runs_of(seen.id)?.iter().any(|r| r.status == "running" && own(r)) as i64;
                 // a death is counted against the task itself, whoever notices it: three with no verdict in between
                 // and exec stops starting it (a task claimed by a kfk before v0.0.3 that no runner took is not a death)
-                self.c.execute("update tasks set status='todo', runner=null, runner_born=null, attempts=max(0,attempts-?1), deaths=coalesce(deaths,0)+?4, updated=?2 where id=?3", params![lost, now(), seen.id, seen.runner.is_some() as i64])?;
+                self.c.execute(&format!("update tasks set status='todo', result={}, runner=null, runner_born=null, attempts=max(0,attempts-?1), deaths=coalesce(deaths,0)+?4, updated=?2 where id=?3", crate::STILL_SAID), params![lost, now(), seen.id, seen.runner.is_some() as i64])?;
                 self.event(Some(seen.id), "requeued", if seen.runner.is_some() { "runner died" } else { "no runner took it" });
                 Ok(1)
             };

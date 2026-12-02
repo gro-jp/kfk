@@ -44,7 +44,6 @@ fn edges_of_an_attempt() {
     let text = prompt(&s, &Task { tests: " an empty name is refused ".into(), eval: "no new dependency".into(), ..p.clone() }, 99, "/w");
     let at = |needle: &str| text.find(needle).unwrap_or_else(|| panic!("{needle}"));
     assert!(at("## Done when") < at("## Test cases\nan empty name is refused\n") && at("## Test cases") < at("## Evaluation criteria\nno new dependency\n") && at("## Evaluation criteria") < at("## Check"));
-    std::env::remove_var("KFK_CLAUDE");
 }
 
 #[test]
@@ -68,7 +67,6 @@ fn a_full_house_makes_the_runner_wait() {
     free.join().unwrap();
     assert!(t0.elapsed().as_millis() >= 1400);
     assert_eq!(s.task(t.id).unwrap().status, "done");
-    std::env::remove_var("KFK_CLAUDE");
 }
 
 #[test]
@@ -103,5 +101,4 @@ fn a_runner_can_wait_for_a_window_to_reset() {
     run_task(&s, b.id).unwrap();
     let b = s.task(b.id).unwrap();
     assert!(b.status == "blocked" && b.result.starts_with("no account has headroom"), "{}", b.result);
-    std::env::remove_var("KFK_CLAUDE");
 }

@@ -399,19 +399,120 @@ fn an_attempt_that_names_no_runner_is_uncounted_once() {
     assert_eq!((s.reconcile(&dead, &|_| {}).unwrap(), s.task(a).unwrap().attempts, s.task(a).unwrap().deaths), (1, 2, 2));
 }
 
-/// When an attempt of a task begins, what the task said had kept it from running is taken off it: what it was
-/// waiting for, and why kfk could not run it. Any other word on it stays, and only its own runner takes it off.
+/// When an attempt of a task begins, what kfk had said kept it from running is taken off it: what it was waiting for,
+/// and why kfk could not run it, whatever the words. What anyone else wrote stays, also when it reads like that; and
+/// only the task's own runner takes anything off.
 #[test]
 fn what_kept_a_task_from_running_is_taken_off_it_when_it_runs() {
     let s = temp();
     let me = std::process::id() as i64;
-    for (said, left) in [("waiting: git has not finished making the worktree", ""), ("kfk could not run it: the worktree is not whole", ""), ("check still failing after 3 attempts", "check still failing after 3 attempts")] {
+    let said = |id: i64| s.task(id).unwrap().result;
+    let new = |title: &str| {
+        let id = s.add_task(&t(title, None)).unwrap();
+        assert!(s.claim(id, me).unwrap());
+        id
+    };
+    let a = new("waits");
+    s.waiting(a, me, "waiting: git has not finished making the worktree").unwrap();
+    s.runs_again(a, me + 1).unwrap();
+    assert_eq!(said(a), "waiting: git has not finished making the worktree", "not by another runner");
+    s.runs_again(a, me).unwrap();
+    assert_eq!(said(a), "");
+    for (status, why, left) in [("blocked", "no account has headroom for sonnet; earliest reset 5h", ""), ("blocked", "kfk could not run it: x", ""), ("failed", "check still failing after 3 attempts", "check still failing after 3 attempts")] {
+        let id = new(why);
+        assert!(s.finish(id, me, status, why).unwrap());
+        s.set_status(id, "todo", None).unwrap();
+        assert_eq!(said(id), why, "it stays until the task runs");
+        assert!(s.claim(id, me).unwrap());
+        s.runs_again(id, me).unwrap();
+        assert_eq!(said(id), left);
+    }
+    let id = s.add_task(&t("its runners died", None)).unwrap();
+    assert!(s.block_queued(id, "kfk: its runner died 3 times").unwrap());
+    s.set_status(id, "todo", None).unwrap();
+    assert!(s.claim(id, me).unwrap());
+    s.runs_again(id, me).unwrap();
+    assert_eq!(said(id), "");
+    // what an older kfk said, which did not mark its words, and says this one too
+    let id = s.add_task(&t("said by an older kfk", None)).unwrap();
+    assert!(s.claim(id, me).unwrap());
+    s.c.execute("update tasks set result='waiting: for a place' where id=?1", [id]).unwrap();
+    s.waiting(id, me, "waiting: for a place").unwrap();
+    s.runs_again(id, me).unwrap();
+    assert_eq!(said(id), "");
+    // and what v0.0.10 had left on it, which did not mark its words; not what reads otherwise
+    for (words, left) in [("kfk could not run it: move it away and run git worktree prune", ""), ("waiting: no account has headroom for opus", ""), ("waiting: an earlier attempt of this task is still running", ""), ("waiting: git has not finished making the worktree", ""), ("waiting: /h/wt/T1 is not a whole worktree: of its administrative files", ""), ("waiting: /h/wt/T1 is not a worktree that git has made: there is no", ""), ("waiting: for the owner", "waiting: for the owner"), ("branch kfk/T1, check passed", "branch kfk/T1, check passed")] {
+        let id = new(words);
+        s.c.execute("update tasks set result=?1, said=null where id=?2", (words, id)).unwrap();
+        s.runs_again(id, me).unwrap();
+        assert_eq!(said(id), left);
+    }
+    // a person's or an orchestrator's words, over what kfk had said
+    for words in ["waiting: for the owner to choose A or B", "kfk could not run it: ask me"] {
+        let id = new(words);
+        s.waiting(id, me, "waiting: for a place").unwrap();
+        s.set_status(id, "blocked", Some(words)).unwrap();
+        s.set_status(id, "todo", None).unwrap();
+        assert!(s.claim(id, me).unwrap());
+        s.runs_again(id, me).unwrap();
+        assert_eq!(said(id), words);
+    }
+}
+
+/// What a runner was waiting for is not left on a task that nobody runs any more: one that was dropped or put back
+/// meanwhile, or whose runner died. Why kfk could not run it is, and so is what anyone else wrote.
+#[test]
+fn what_a_runner_waited_for_does_not_stay_on_a_task_that_nobody_runs() {
+    let s = temp();
+    let me = std::process::id() as i64;
+    for (status, said, left) in [("cancelled", "waiting: for a place", ""), ("todo", "waiting: for a place", ""), ("todo", "kfk could not run it: x", "kfk could not run it: x")] {
         let id = s.add_task(&t(said, None)).unwrap();
         assert!(s.claim(id, me).unwrap());
-        s.c.execute("update tasks set result=?1 where id=?2", rusqlite::params![said, id]).unwrap();
-        s.runs_again(id, me + 1).unwrap();
-        assert_eq!(s.task(id).unwrap().result, said, "not by another runner");
-        s.runs_again(id, me).unwrap();
+        s.waiting(id, me, said).unwrap();
+        s.set_status(id, status, None).unwrap();
         assert_eq!(s.task(id).unwrap().result, left);
     }
+    let id = s.add_task(&t("said by someone", None)).unwrap();
+    s.set_status(id, "blocked", Some("waiting: for me")).unwrap();
+    s.set_status(id, "todo", None).unwrap();
+    assert_eq!(s.task(id).unwrap().result, "waiting: for me");
+    let id = s.add_task(&t("its runner dies", None)).unwrap();
+    assert!(s.claim(id, 99_999_999).unwrap());
+    s.waiting(id, 99_999_999, "waiting: for a place").unwrap();
+    s.reconcile(&|p, _| p != 99_999_999, &|_| ()).unwrap();
+    let x = s.task(id).unwrap();
+    assert_eq!((x.status.as_str(), x.result.as_str()), ("todo", ""));
+    assert!(s.set_status(99_999, "todo", None).is_err(), "a ticket that is not there");
+}
+
+/// The task's next attempt works in another worktree: not while an attempt of it is running, and once for each time
+/// that it was asked for. An attempt that never had a process ends as an error and is not counted; what is decided for
+/// one that was ended meanwhile is not put on record.
+#[test]
+fn a_task_is_given_another_worktree_between_two_attempts() {
+    let s = temp();
+    let me = std::process::id() as i64;
+    let a = s.add_task(&t("x", None)).unwrap();
+    let next = |from: i64, to: i64| s.next_tree(&Task { tree: from, ..s.task(a).unwrap() }, to, &[], "n").unwrap();
+    assert_eq!(s.task(a).unwrap().tree, 0);
+    assert_eq!((next(0, 1), next(0, 1), next(1, 4)), (true, false, true));
+    assert!(s.claim(a, me).unwrap());
+    let Gate::Started { run, .. } = s.begin_run(a, me, 1, "sonnet", "medium", &[]).unwrap() else { panic!() };
+    assert!(!next(4, 5) && s.task(a).unwrap().attempts == 1);
+    s.never_ran(run, a, me, "no place for it").unwrap();
+    let (x, r) = (s.task(a).unwrap(), s.run(run).unwrap());
+    assert_eq!((x.tree, x.attempts, r.status.as_str(), r.note.as_str()), (4, 0, "error", "no place for it"));
+    s.run_place(run, "/d", "/w").unwrap();
+    assert_eq!((s.run(run).unwrap().dir.as_str(), s.run(run).unwrap().wd.as_str()), ("", ""));
+    // another task's attempt that is running does not matter
+    let b = s.add_task(&t("another", None)).unwrap();
+    assert!(s.claim(b, me).unwrap() && matches!(s.begin_run(b, me, 1, "sonnet", "medium", &[]).unwrap(), Gate::Started { .. }));
+    assert_eq!((next(4, 5), s.task(a).unwrap().tree), (true, 5));
+    // what is based on it is moved with it, and not without it
+    let c = s.add_task(&Task { base: "kfk/T1".into(), ..t("based on it", None) }).unwrap();
+    let based = s.based_on(&["kfk/T1".into()]).unwrap();
+    assert_eq!((based.iter().map(|t| t.id).collect::<Vec<_>>(), s.based_on(&["kfk/T".into()]).unwrap().len()), (vec![c], 0));
+    let x = s.task(a).unwrap();
+    assert!(!s.next_tree(&Task { tree: 9, ..x.clone() }, 10, &based, "kfk/T1-2").unwrap() && s.task(c).unwrap().base == "kfk/T1");
+    assert!(s.next_tree(&x, 6, &based, "kfk/T1-2").unwrap() && s.task(c).unwrap().base == "kfk/T1-2");
 }

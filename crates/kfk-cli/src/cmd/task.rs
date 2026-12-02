@@ -126,6 +126,10 @@ pub fn task(c: &Ctx, cmd: Option<TaskCmd>) -> Result<i32> {
         Some(TaskCmd::Block { id, result }) => mark(&id, "blocked", result),
         Some(TaskCmd::Cancel { id, result }) => mark(&id, "cancelled", result),
         Some(TaskCmd::Reopen { id }) => mark(&id, "todo", None),
+        Some(TaskCmd::NewWorktree { id }) => {
+            println!("{}", kfk_engine::new_worktree(&c.s, &c.s.find(&id)?)?);
+            Ok(0)
+        }
         Some(TaskCmd::Pause { id, stop, finish }) => {
             let t = c.s.find(&id)?;
             let how = if stop { kfk_store::How::Stop } else if finish { kfk_store::How::Finish } else { kfk_store::How::IfIdle };

@@ -32,6 +32,10 @@ pub fn show(c: &Ctx, t: &Task, json: bool) -> Result<i32> {
             println!("{head}: {}", v.trim());
         }
     }
+    let at = kfk_engine::worktree_of(&c.s, t);
+    if t.tree > 0 || runs.iter().any(|r| r.wd == at) {
+        println!("WORKTREE: {at} (made on branch {})", kfk_engine::branch_of(t, t.tree));
+    }
     let kids = c.s.children(t.id)?;
     if !kids.is_empty() {
         let mut n = std::collections::BTreeMap::new();
@@ -44,7 +48,7 @@ pub fn show(c: &Ctx, t: &Task, json: bool) -> Result<i32> {
         println!("{}", run_line(r));
     }
     // (an attempt that was never given a place to work in has no files to show)
-    if let Some(last) = runs.last().filter(|r| t.status != "done" && !r.dir.is_empty()) {
+    if let Some(last) = runs.iter().rev().find(|r| !r.dir.is_empty()).filter(|_| t.status != "done") {
         for (file, label) in [("check.log", "check output"), ("result.md", "agent's last words")] {
             let text = std::fs::read_to_string(format!("{}/{file}", last.dir)).unwrap_or_default();
             if !text.trim().is_empty() {

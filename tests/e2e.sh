@@ -28,7 +28,7 @@ O=$($K orch start --model sonnet --effort medium)
 ok "orch start names o1" '[ "$O" = o1 ]'
 sleep 1
 ok "cos and o1 are on different accounts" '[ "$($K status --json | python3 -c "import json,sys; print(len({s[\"slot\"] for s in json.load(sys.stdin)[\"seats\"]}))")" = 2 ]'
-ok "node got its token and role" 'tmux -L $KFK_TMUX_SOCKET capture-pane -p -t "=kfk:=o1" | grep -q "fake node: o1 slot=[01] token=set"'
+ok "node got its token and role" 'tmux -L $KFK_TMUX_SOCKET capture-pane -p -S - -t "=kfk:=o1" | grep -q "fake node: o1 slot=[01] token=set"'
 
 # four levels: a goal, a milestone under it, tasks under that, and later sub tasks under a task
 ok "a goal, a milestone and a task are labelled by kind" '[ "$($K task add "ship it" --kind goal)" = G-1 ] && [ "$($K task add "milestone one" --parent G-1 --owner o1 --spec s --dod d --check true)" = M-1 ] && [ "$($K task add "easy" --parent M-1 --class mech --spec "write good" --dod "out.txt is good" --check "grep -q good out.txt")" = T-1 ]'
@@ -151,6 +151,18 @@ kill "$(sqlite3 "$KFK_HOME/kfk.db" "select pid from seats where seat='cos'")"; s
 ok "diwan restarted cos" '$K status | grep -qE "^cos +up" && $K diwan | grep -q "node-start cos"'
 $K task cancel M-3 >/dev/null; $K config orch_idle_s 2 >/dev/null; sleep 6
 ok "idle orchestrator stopped" '$K status | grep -qE "^o1 +stopped"'
+
+# a task whose worktree is not whole is set aside and says what to do; doing exactly that gives the next attempt a
+# whole one, and what stood in its place is kept
+$K task add "its worktree is not whole" --kind milestone --owner o1 --spec s --dod d --check true >/dev/null
+MS=$(sqlite3 "$KFK_HOME/kfk.db" "select label from tasks order by id desc limit 1")
+BROKEN=$($K task add "made again" --parent $MS --class mech --spec "write good" --dod d --check "grep -q good out.txt" | cut -d' ' -f1)
+SLUG=$(echo $BROKEN | tr -d -); mkdir -p "$KFK_HOME/wt/$SLUG"; echo kept > "$KFK_HOME/wt/$SLUG/mine.txt"
+$K config worktree_wait_s 2 >/dev/null; $K run $BROKEN > "$T/broken.out" 2>&1; $K config worktree_wait_s 600 >/dev/null
+ok "a task whose worktree is not whole is set aside, and says what to do" '[ "$(sqlite3 "$KFK_HOME/kfk.db" "select status||attempts from tasks where label=\"$BROKEN\"")" = blocked0 ] && $K task show $BROKEN | grep -q "kfk task new-worktree $BROKEN gives the task another one and leaves this as it is; then kfk task reopen $BROKEN"'
+ok "what it says to do gives it another one" '$K task new-worktree $BROKEN | grep -q "^$BROKEN: its next attempt works in $KFK_HOME/wt/$SLUG-2, on a branch of its own, kfk/$SLUG-2: "'
+ok "in which the task is run, and what there was is kept" '$K task reopen $BROKEN >/dev/null && $K run $BROKEN >/dev/null 2>&1 && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select status||\" \"||result from tasks where label=\"$BROKEN\"" | cut -d, -f1)" = "done branch kfk/$SLUG-2" ] && git -C "$KFK_HOME/wt/$SLUG-2" status >/dev/null && $K task show $BROKEN | grep -q "^WORKTREE: $KFK_HOME/wt/$SLUG-2 (made on branch kfk/$SLUG-2)" && ! $K task new-worktree $BROKEN 2>/dev/null && [ "$(ls "$KFK_HOME/wt/$SLUG")$(cat "$KFK_HOME/wt/$SLUG/mine.txt")" = mine.txtkept ]'
+$K task done $MS >/dev/null
 
 if [ "$PGBIN" ]; then
 # the log archive. The keeper archives too, every round, and would get to a new line before the command that is
