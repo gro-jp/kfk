@@ -9,6 +9,7 @@
   the agents' tokens in a week of a real fleet. The orchestrators' meter no longer counts twice a message whose lines
   come between another's. `kfk report` counts attempts set aside apart from failures, and their wait apart from the
   agent's time.
-- The role pages: an agent runs the check, fixes what it shows, stops at 0 or 75, and never waits for CI; an orchestrator keeps task checks local, lands a
-  PR with a task of its own whose check only looks, and files a change whose files and interfaces are named as
-  `impl`. `kfk task add` and `kfk task set` say on stderr what looks wrong with a check.
+- The role pages: an agent runs the check, fixes what it shows, stops at 0 or 75, and never waits for CI. An
+  orchestrator keeps task checks local, and lands a PR with one task of its own, whose check (on its page and in
+  docs/tasks-and-checks.md) only looks at the PR and says what it waits for or what failed; a change whose files and
+  interfaces are named is `impl`. `kfk task add` and `kfk task set` say on stderr what looks wrong with a check.
