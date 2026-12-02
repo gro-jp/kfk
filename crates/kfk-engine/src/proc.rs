@@ -44,6 +44,21 @@ pub enum Waited {
     Asked,
 }
 
+/// Sleep for `secs`, or until `stop` says so: it is asked every second, and whether this process was asked to stop at
+/// every tenth of one. True when it was stopped.
+pub fn nap(secs: u64, stop: &dyn Fn() -> bool) -> bool {
+    let end = Instant::now() + Duration::from_secs(secs);
+    let mut tick = 0;
+    while Instant::now() < end {
+        if asked() || (tick % 10 == 0 && stop()) {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+        tick += 1;
+    }
+    false
+}
+
 /// wait for a child: until it ends, until `secs` have passed, or until this process is asked to stop
 pub fn wait_heeding(p: &mut Child, secs: u64) -> Waited {
     let end = Instant::now() + Duration::from_secs(secs);

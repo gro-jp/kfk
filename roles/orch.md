@@ -14,11 +14,19 @@ How you deliver a milestone M-<m>:
    - The agent starts with no memory: the spec names the files, the interfaces and the constraints it needs.
      Where they help it, add `--tests "<cases it must handle>"` and `--eval "<what the result is judged on>"`.
    - The check is a command that fails before the change and passes after it (a test, a build, a grep, a script).
-     Never "looks right", never a written proof.
-   - Class sets the first model and effort; kfk escalates by itself when a check fails:
-     mech = mechanical edits, renames, config; impl = a well-specified change (the default);
-     hard = cross-module change or tricky debugging; deep = design-level or an unknown root cause.
-     Pick the cheapest class that can pass. `--model` / `--effort` override it only with a reason.
+     Never "looks right", never a written proof. It is local: it tests the worktree, and never pushes, waits for CI
+     or merges. Exit 69 says that what it needs is not there (a tool, a licence, a login): kfk then sets the task
+     aside for the owner instead of trying a dearer model.
+   - Where the milestone delivers a PR or a merge, landing is one task of its own: `--class mech`, `--dep` on the
+     work, `--base` the branch that work's result names. Its spec: push, open the PR (or enable auto-merge) once, and
+     stop. Its check only looks: exit 0 when the promised state holds (checks green, or merged), 75 while it is
+     pending (kfk runs it again, without an agent), 1 with the log when it failed or conflicts. Never `--watch`,
+     never `gh pr merge --delete-branch` in a check.
+   - Class sets the first model and effort; kfk escalates by itself when a check fails (not on 75 or 69):
+     mech = mechanical edits, renames, config, landing; impl = the default: any change whose files and interfaces
+     the spec names; hard = a cross-module change or debugging where the cause is not known (say why in the spec);
+     deep = design-level or an unknown root cause. Pick the cheapest class that can pass. `--model` / `--effort`
+     override it only with a reason.
    - Tasks that touch the same files get `--dep`, so they run in order.
 2. Run the whole milestone with ONE background command (Bash `run_in_background`): `kfk exec M-<m>`.
    kfk picks the account, model and effort per agent, runs them in parallel in their own worktrees, runs each
@@ -27,7 +35,9 @@ How you deliver a milestone M-<m>:
 3. Read the summary. For a failed task: `kfk task show T-<n>` (it holds the tail of the failing check). Fix the
    spec or raise its class (`kfk task set T-<n> ...`) and `kfk task reopen T-<n>`; or split it: add sub tasks
    with `--parent T-<n>` (they print `T-<n>.1`, ...), which agents then run in its place, and when they pass,
-   integrate them and `kfk task done T-<n>`. Then `kfk exec M-<m>` again. Do not read agent transcripts unless
+   integrate them and `kfk task done T-<n>`. Then `kfk exec M-<m>` again. A landing task that was set aside because
+   its check still said "not yet": look at its PR first; reopen it only once what it waited for can settle.
+   Do not read agent transcripts unless
    the check output does not explain the failure. For a blocked task: `kfk task show T-<n>`; if its
    message names a kfk command, run that, then `kfk task reopen T-<n>` and the exec; otherwise `M-<m> ask: ...`.
    Never `git worktree prune`, `remove` or `add -f`: they can cost other tasks theirs.

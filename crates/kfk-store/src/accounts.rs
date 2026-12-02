@@ -44,7 +44,7 @@ impl Store {
     pub fn pick_slot(&self, model: &str, exclude: &[i64], limit: f64, spread: &HashMap<i64, f64>) -> Result<Option<i64>> {
         let cands: Vec<Cand> = self.pool()?.into_iter().map(|a| Cand { slot: a.slot, off: a.off, wins: a.wins }).collect();
         let mut load = spread.clone();
-        for s in self.list("select slot from runs where status='running'", [], |r| r.get::<_, i64>(0))? {
+        for s in self.list(&format!("select slot from runs where {}", crate::claim::AGENTS), [], |r| r.get::<_, i64>(0))? {
             *load.entry(s).or_default() += 3.0;
         }
         for s in self.list("select slot from seats where state='up' and slot is not null", [], |r| r.get::<_, i64>(0))? {

@@ -58,3 +58,18 @@ fn runs_nodes_and_milestones_add_up() {
     let later = summarise(&s, now + 7200.0, now + 7300.0).unwrap();
     assert_eq!((later.runs, later.nodes, later.milestones.len()), (0, 0, 0));
 }
+
+/// An attempt whose check said not yet until its time was up, or that something is not there, is counted neither as a
+/// pass nor as a failure; and the time it waited is not its agent's.
+#[test]
+fn an_attempt_set_aside_is_counted_apart() {
+    let s = Store::temp();
+    let a = task(&s, "a", None, "impl");
+    run(&s, a, 1, "sonnet", "fail", 10);
+    run(&s, a, 1, "sonnet", "fail", 10);
+    s.c.execute("update runs set check_rc=75, started=100, pending_since=160, ended=4000 where id=1", []).unwrap();
+    s.c.execute("update runs set check_rc=1, started=100, ended=130 where id=2", []).unwrap();
+    let r = summarise(&s, 0.0, 10.0).unwrap();
+    let g = &r.rungs[0];
+    assert_eq!((g.runs, g.pass, g.fail, g.set_aside, g.secs), (2, 0, 1, 1, 60 + 30));
+}

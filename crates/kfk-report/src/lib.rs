@@ -12,6 +12,9 @@ pub struct Rung {
     pub pass: i64,
     pub fail: i64,
     pub limit: i64,
+    /// attempts whose check said "not yet" until its time was up, or that what it needs is not there: the agent's
+    /// work was not at fault, and they are counted neither way
+    pub set_aside: i64,
     pub weighted: i64,
     pub secs: i64,
 }
@@ -74,9 +77,11 @@ pub fn summarise(s: &Store, since: f64, now: f64) -> Result<Summary> {
         let a = agg.entry((class.clone(), model.clone())).or_insert_with(|| Rung { class, model, ..Default::default() });
         a.runs += 1;
         a.weighted += r.weighted();
-        a.secs += (r.ended.unwrap_or(now) - r.started).max(0.0) as i64;
+        // (the time an attempt waited for something outside is not its agent's time)
+        a.secs += (r.pending_since.or(r.ended).unwrap_or(now) - r.started).max(0.0) as i64;
         match r.status.as_str() {
             "pass" => a.pass += 1,
+            "fail" if matches!(r.check_rc, Some(75) | Some(69)) => a.set_aside += 1,
             "fail" => a.fail += 1,
             "limit" => a.limit += 1,
             _ => {}

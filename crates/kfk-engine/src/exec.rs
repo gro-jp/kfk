@@ -102,7 +102,10 @@ pub fn exec_stream(s: &Store, root: i64, jobs: usize, start: &mut dyn FnMut(i64)
             // only paused work is left, or work at someone else's runner: wait for the resume, or for that runner
             std::thread::sleep(Duration::from_millis(800));
         }
-        for k in ready.into_iter().take(jobs.saturating_sub(procs.len())) {
+        // (a runner whose attempt only waits for its check to say yes or no holds no place)
+        let pending = s.pending_tasks()?;
+        let busy = procs.iter().filter(|p| !pending.contains(&p.0)).count();
+        for k in ready.into_iter().take(jobs.saturating_sub(busy)) {
             let mut p = start(k.id)?;
             let won = s.claim_queued(k.id, p.id() as i64);
             open_gate(&mut p);

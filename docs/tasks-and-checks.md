@@ -46,7 +46,29 @@ tasks.
 
 ## Writing the check
 
-A check is a shell command run with `bash -c` in the task's worktree. Exit status 0 means done.
+A check is a shell command run with `bash -c` in the task's worktree. Exit status 0 means done; any other means not
+done, and the next attempt climbs the ladder, with two exceptions that a check can use on purpose:
+
+- **75, "not yet"**: the agent's work is done, and what the check waits for outside (CI, a merge queue) has not
+  settled. kfk runs the check again every `check_retry_s` (two minutes), without an agent and without holding an
+  agent's place, for up to `check_wait_s` (an hour): until it says 0 (done) or anything else (an ordinary failure,
+  whose output the next attempt sees). If it still says 75 then, the task is set `blocked`, uncounted, with no dearer
+  model: reopened, it begins on the same rung.
+- **69, "what it needs is not there"**: a tool, a licence or a login is missing (git exits 69 while Xcode's licence
+  is not accepted). The task is set `blocked` at once with `needs owner:` and the check's last lines, uncounted.
+
+Write implementation checks to test the worktree only. Pushing, waiting for CI and merging belong to a landing task
+of their own (a `mech` task with `--dep` on the work), whose check only looks and says 75 while it waits:
+
+```sh
+--check 'state=$(gh pr view "$PR" --json state,mergeStateStatus -q ".state") || exit 69
+         [ "$state" = MERGED ] && exit 0
+         gh pr checks "$PR" >/dev/null; case $? in 0) exit 0 ;; 8) exit 75 ;; *) exit 1 ;; esac'
+```
+
+(`gh pr checks` exits 8 while checks are pending.) `kfk task add` and `kfk task set` say on stderr what looks wrong
+with a check (`--watch`, a merge that deletes the branch, `false`, a placeholder, what bash cannot parse); they refuse
+nothing.
 
 Good checks:
 
@@ -62,7 +84,8 @@ Rules of thumb:
 - **It fails now and passes after.** Run it before you add the task. A check that already passes proves nothing.
 - **It tests the outcome, not the effort.** "A file exists" is weak; "the test that exercises it passes" is strong.
 - **It is specific.** Run the tests for this change, plus whatever must not regress.
-- **It is self-contained.** It gets no input and cannot ask anything. It has 15 minutes (`check_timeout_s`).
+- **It is self-contained.** It gets no input and cannot ask anything. It has 15 minutes (`check_timeout_s`) each
+  time it runs.
   It runs after the agent has ended, and can use what the agent left running (a database it brought up for the
   tests). kfk does not stop what an attempt leaves running; it says so on the attempt (`left running: ...`).
   Tell the agent in the spec to stop what it starts, or have the check do it.

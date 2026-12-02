@@ -6,12 +6,18 @@ use std::collections::BTreeMap;
 pub type Tok = [i64; 4];
 const KEYS: [&str; 4] = ["input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens"];
 
-/// the last assistant message seen: a transcript repeats a message id once per content block
+/// The last assistant messages seen: a transcript repeats a message id once per content block, and the blocks of two
+/// messages can come between each other. (`mid` and `u` are the last one, as kfk before v0.0.12 kept it alone.)
 #[derive(Serialize, Deserialize, Default, Clone, Debug, PartialEq)]
 pub struct Last {
     pub mid: String,
     pub u: Tok,
+    #[serde(default)]
+    pub before: Vec<(String, Tok)>,
 }
+
+/// how many messages before the last one are kept to be told apart
+const KEPT: usize = 32;
 
 #[derive(Debug, PartialEq, Clone, Default)]
 pub struct Bucket {
@@ -32,17 +38,26 @@ pub fn usage_of(line: &str) -> Option<(i64, String, Tok)> {
     Some((ts.div_euclid(3600), m.get("id")?.as_str()?.to_string(), KEYS.map(|k| u.get(k).and_then(Value::as_i64).unwrap_or(0))))
 }
 
-/// add the complete lines of `text` to hourly buckets; a repeated message id counts once, at its latest usage
+/// add the complete lines of `text` to hourly buckets; a message id seen again counts once, at its latest usage
 pub fn fold(text: &str, last: &mut Last) -> Vec<Bucket> {
     let mut by: BTreeMap<i64, Bucket> = BTreeMap::new();
     for (hour, mid, u) in text.lines().filter_map(usage_of) {
         let b = by.entry(hour).or_insert_with(|| Bucket { hour, ..Default::default() });
-        let same = mid == last.mid;
+        let was = if mid == last.mid { Some(last.u) } else { last.before.iter().find(|(m, _)| *m == mid).map(|(_, u)| *u) };
         for i in 0..4 {
-            b.u[i] += u[i] - if same { last.u[i] } else { 0 };
+            b.u[i] += u[i] - was.map_or(0, |w| w[i]);
         }
-        b.turns += !same as i64;
-        *last = Last { mid, u };
+        b.turns += was.is_none() as i64;
+        if mid != last.mid {
+            last.before.retain(|(m, _)| *m != mid);
+            if !last.mid.is_empty() {
+                last.before.push((std::mem::take(&mut last.mid), last.u));
+            }
+            if last.before.len() > KEPT {
+                last.before.remove(0);
+            }
+        }
+        (last.mid, last.u) = (mid, u);
     }
     by.into_values().collect()
 }

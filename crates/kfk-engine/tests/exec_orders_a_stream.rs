@@ -80,3 +80,32 @@ fn a_runner_that_dies_without_a_verdict_is_started_again_and_then_given_up_on() 
     assert_eq!((c.status.as_str(), starts[&quiet], s.events(Some(quiet), &["requeued"], 9).unwrap().len()), ("done", 2, 1));
     assert_eq!((d.status.as_str(), starts[&loud], s.events(Some(loud), &["requeued"], 9).unwrap().len()), ("done", 1, 0));
 }
+
+/// A runner whose attempt only waits for its check to say yes or no holds none of exec's places: with one at a time,
+/// the next task starts meanwhile.
+#[test]
+fn a_runner_that_only_waits_holds_no_place_in_exec() {
+    let s = Store::temp();
+    let m = task(&s, "milestone", "x", "true", "");
+    let kid = |title: &str| s.add_task(&Task { title: title.into(), parent: Some(m.id), spec: "s".into(), dod: "d".into(), chk: "true".into(), class: "impl".into(), ..Default::default() }).unwrap();
+    let (a, b) = (kid("waits for CI"), kid("meanwhile"));
+    let go = format!("{}/go", s.kh);
+    let db = |sql: &str| format!("sqlite3 -cmd '.timeout 60000' '{}/kfk.db' \"{sql}\" > /dev/null", s.kh);
+    let waits = format!(
+        "cat > /dev/null; {}; i=0; while [ ! -e {go} ] && [ $i -lt 300 ]; do sleep 0.1; i=$((i+1)); done; {}",
+        db(&format!("insert into runs(task,attempt,slot,model,effort,status,started,pending_since) values({a},1,-1,'m','e','running',0,1)")),
+        db(&format!("update runs set status='pass' where task={a}; update tasks set status='done', runner=null where id={a} and runner=$$"))
+    );
+    let other = Store::open(&s.kh).unwrap();
+    let mut while_it_waited = None;
+    exec_stream(&s, m.id, 1, &mut |id| {
+        if id == a {
+            return Ok(std::process::Command::new("sh").args(["-c", &waits]).stdin(std::process::Stdio::piped()).spawn()?);
+        }
+        while_it_waited = Some(other.task(a).unwrap().status == "running");
+        fs::write(&go, "").unwrap();
+        stand_in(&s.kh, id, "done")
+    })
+    .unwrap();
+    assert_eq!((s.task(a).unwrap().status, s.task(b).unwrap().status, while_it_waited), ("done".to_string(), "done".to_string(), Some(true)));
+}

@@ -25,7 +25,7 @@ fn a_repeated_message_counts_once_at_its_latest_usage() {
     let mut last = Last::default();
     let b = fold(&text, &mut last);
     assert_eq!(b, vec![Bucket { hour: 1, u: [15, 5, 105, 12], turns: 2 }, Bucket { hour: 2, u: [1, 1, 1, 1], turns: 1 }]);
-    assert_eq!(last, Last { mid: "c".into(), u: [1, 1, 1, 1] });
+    assert_eq!(last, Last { mid: "c".into(), u: [1, 1, 1, 1], before: vec![("a".into(), [10, 0, 100, 7]), ("b".into(), [5, 5, 5, 5])] });
 }
 
 #[test]
@@ -35,4 +35,23 @@ fn the_cursor_carries_a_message_across_chunks() {
     let b = fold(&line("1970-01-01T01:00:02Z", "a", [10, 0, 0, 9]), &mut last);
     assert_eq!(b, vec![Bucket { hour: 1, u: [0, 0, 0, 8], turns: 0 }]);
     assert!(fold("", &mut last).is_empty());
+}
+
+/// The lines of two messages can come between each other: each counts once, at its latest usage, also across chunks;
+/// and what kfk before v0.0.12 kept between rounds is read as it was.
+#[test]
+fn interleaved_messages_count_once() {
+    let at = |mid: &str, u| line("1970-01-01T01:00:00Z", mid, u);
+    let mut last = Last::default();
+    let b = fold(&[at("m1", [0, 0, 100, 2]), at("m2", [0, 0, 100, 3]), at("m1", [0, 0, 100, 9])].join("\n"), &mut last);
+    assert_eq!(b, vec![Bucket { hour: 1, u: [0, 0, 200, 12], turns: 2 }]);
+    assert_eq!(fold(&at("m2", [0, 0, 100, 5]), &mut last)[0], Bucket { hour: 1, u: [0, 0, 0, 2], turns: 0 });
+    let mut old: Last = serde_json::from_str(r#"{"mid":"m1","u":[0,0,100,9]}"#).unwrap();
+    assert_eq!(fold(&at("m1", [0, 0, 100, 10]), &mut old)[0].u, [0, 0, 0, 1]);
+    // only so many are kept: one seen long before counts again
+    let many: Vec<String> = (0..40).map(|n| at(&format!("x{n}"), [1, 0, 0, 0])).collect();
+    let mut last = Last::default();
+    fold(&many.join("\n"), &mut last);
+    assert_eq!((last.before.len(), last.before[0].0.as_str()), (32, "x7"));
+    assert_eq!(fold(&at("x0", [1, 0, 0, 0]), &mut last)[0].turns, 1);
 }

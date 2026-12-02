@@ -2,7 +2,7 @@
 use kfk_usage::{Win, Wins};
 use regex::Regex;
 use serde_json::Value;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Default, Debug)]
 pub struct Parsed {
@@ -36,16 +36,30 @@ pub fn wins_from_event(info: &Value) -> Wins {
     }
 }
 
+/// input, cache write, cache read, output
+type Tok = [i64; 4];
+
+fn plus(a: Tok, b: Tok) -> Tok {
+    [a[0] + b[0], a[1] + b[1], a[2] + b[2], a[3] + b[3]]
+}
+
+/// What a run used and said. A run that background work wakes again prints a result for each turn: each result's
+/// `modelUsage` (and its cost) covers the whole run so far, per model, and its `usage` that turn alone; the turns add
+/// up. What came after the last result (a run that was cut short) is counted from its messages, each once, at the most
+/// it was seen to use: their output is a lower bound, as a message's output is printed before it is written.
 pub fn parse(text: &str) -> Parsed {
     let mut o = Parsed::default();
-    let mut seen: BTreeMap<String, Value> = BTreeMap::new();
+    let mut seen: BTreeMap<String, Tok> = BTreeMap::new();
+    let (mut upto, mut so_far, mut each): (BTreeSet<String>, Option<Tok>, Tok) = (BTreeSet::new(), None, [0; 4]);
     for line in text.lines() {
         let Ok(d) = serde_json::from_str::<Value>(line) else { continue };
         match d.get("type").and_then(Value::as_str) {
             Some("assistant") => {
                 if let Some(u) = d.pointer("/message/usage") {
-                    let id = d.pointer("/message/id").and_then(Value::as_str).map(String::from).unwrap_or_else(|| seen.len().to_string());
-                    seen.insert(id, u.clone());
+                    let id = d.pointer("/message/id").and_then(Value::as_str).map(String::from).unwrap_or_else(|| format!("#{}", seen.len()));
+                    let now = [n(u, "input_tokens"), n(u, "cache_creation_input_tokens"), n(u, "cache_read_input_tokens"), n(u, "output_tokens")];
+                    let was = seen.entry(id).or_default();
+                    *was = [0, 1, 2, 3].map(|i| was[i].max(now[i]));
                 }
             }
             Some("rate_limit_event") => {
@@ -58,22 +72,23 @@ pub fn parse(text: &str) -> Parsed {
             Some("result") => {
                 let u = d.get("usage").cloned().unwrap_or(Value::Null);
                 o.result = true;
-                o.turns = n(&d, "num_turns");
+                o.turns += n(&d, "num_turns");
                 o.cost = d.get("total_cost_usd").and_then(Value::as_f64).unwrap_or(0.0);
                 o.text = d.get("result").and_then(Value::as_str).unwrap_or("").to_string();
                 o.error = d.get("is_error").and_then(Value::as_bool).unwrap_or(false);
-                (o.input, o.cw, o.cr, o.out) = (n(&u, "input_tokens"), n(&u, "cache_creation_input_tokens"), n(&u, "cache_read_input_tokens"), n(&u, "output_tokens"));
+                each = plus(each, [n(&u, "input_tokens"), n(&u, "cache_creation_input_tokens"), n(&u, "cache_read_input_tokens"), n(&u, "output_tokens")]);
+                // (a stream of a Claude Code that gives no `modelUsage` has each turn's `usage` to add up)
+                let models = d.get("modelUsage").and_then(Value::as_object).filter(|m| !m.is_empty());
+                so_far = models.map(|m| m.values().fold([0; 4], |a, v| plus(a, [n(v, "inputTokens"), n(v, "cacheCreationInputTokens"), n(v, "cacheReadInputTokens"), n(v, "outputTokens")]))).or(so_far);
+                upto = seen.keys().cloned().collect();
             }
             _ => {}
         }
     }
+    let after: Vec<Tok> = seen.iter().filter(|(id, _)| !upto.contains(*id)).map(|(_, u)| *u).collect();
+    let [input, cw, cr, out] = after.iter().fold(if o.result { so_far.unwrap_or(each) } else { [0; 4] }, |a, u| plus(a, *u));
+    (o.input, o.cw, o.cr, o.out, o.turns) = (input, cw, cr, out, o.turns + after.len() as i64);
     if !o.result {
-        for u in seen.values() {
-            o.input += n(u, "input_tokens");
-            o.cw += n(u, "cache_creation_input_tokens");
-            o.cr += n(u, "cache_read_input_tokens");
-            o.out += n(u, "output_tokens");
-        }
         o.text = kfk_util::tail_lines(text, 30, 1500);
     }
     if o.error || !o.result {

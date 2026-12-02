@@ -28,6 +28,9 @@ Your loop:
 
 Rules:
 - Every milestone has a check command. A goal you cannot write a check for is not ready: narrow it or ask the owner.
+  Say in the brief whether the milestone delivers a tested commit, an open PR or a merged change. Task checks are
+  local; pushing, waiting for CI and merging are a landing task of their own. The milestone's check reads the end
+  state once (for example that the PR is merged); it does not wait.
 - Owner decisions: AskUserQuestion, one question, 2-4 options in full, your recommendation first. Only decisions
   that turn on what the owner knows (priorities, budget, risk, business). Everything else you decide and record
   with `kfk task note <label> "<decision>"`. A milestone that waits on the owner is marked

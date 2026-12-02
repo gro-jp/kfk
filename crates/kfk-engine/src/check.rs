@@ -40,3 +40,27 @@ pub fn check_with(s: &Store, t: &Task, wd: &str, log: &str, attempt: Option<(i64
         }
     })
 }
+
+/// What looks wrong with a task's spec or check when it is written, said and not refused (a check that bash cannot
+/// parse may still run: `bash -n` does not see what `shopt` changes). The check is never run here.
+pub fn doubts(spec: &str, chk: &str) -> Vec<String> {
+    let mut said = vec![];
+    let placeholder = |x: &str| ["tbd", "todo", "fixme", "..."].contains(&x.trim().to_lowercase().as_str());
+    if placeholder(spec) || placeholder(chk) {
+        said.push("its spec or check is a placeholder: an agent would run against it".to_string());
+    }
+    if ["false", "exit 1"].contains(&chk.trim()) {
+        said.push("its check always fails: every attempt would climb the ladder for nothing".to_string());
+    }
+    if chk.contains("--watch") || chk.contains("gh run watch") {
+        said.push("its check waits until CI is over: let it exit 75 while CI is pending instead, and kfk runs it again".to_string());
+    }
+    if chk.contains("gh pr merge") && (chk.contains("--delete-branch") || chk.contains(" -d")) {
+        said.push("its check merges and deletes the branch: in a worktree, git cannot then go back to the base, and the check fails after the merge".to_string());
+    }
+    let parsed = Command::new("/bin/bash").args(["-n", "-c", chk]).env_clear().env("PATH", "/usr/bin:/bin").stdin(Stdio::null()).output();
+    if let Some(o) = parsed.ok().filter(|o| !chk.trim().is_empty() && !o.status.success()) {
+        said.push(format!("bash cannot parse its check ({}); it may still run, where `shopt` changes how it is read", String::from_utf8_lossy(&o.stderr).lines().next().unwrap_or("").trim()));
+    }
+    said
+}

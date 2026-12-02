@@ -133,6 +133,8 @@ pub struct Run {
     pub dir: String,
     pub wd: String,
     pub check_rc: Option<i64>,
+    /// since when its check has said "not yet": its agent is gone, and only the check is run again
+    pub pending_since: Option<f64>,
     pub in_tok: i64,
     pub cw_tok: i64,
     pub cr_tok: i64,
