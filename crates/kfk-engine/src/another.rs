@@ -37,23 +37,27 @@ pub fn begins_at(s: &Store, t: &Task, top: &str) -> Result<(String, String)> {
     Ok((base(t).to_string(), format!("its base, {}", base(t))))
 }
 
-/// The open tasks that are to begin where the task's branch was, in the same repository: those that can begin at another,
-/// and those that cannot, because they have a branch of their own already or their repository could not be asked.
+/// The open tasks that are to begin where the task's branch was, in the same repository: those that would begin there
+/// now (their own work, if they had any, is not on record or gone), and the others, which have begun already, or whose
+/// repository could not be asked. Not by a branch name: another data home's tasks have the same names.
 fn based_on(s: &Store, t: &Task, top: &str) -> Result<(Vec<Task>, Vec<Task>)> {
-    let was: Vec<String> = (0..=t.tree).map(|n| branch_of(t, n)).collect();
+    let (was, ours) = ((0..=t.tree).map(|n| branch_of(t, n)).collect::<Vec<_>>(), same(&common_dir(top)?));
     let (mut movable, mut not) = (vec![], vec![]);
     for b in s.based_on(&was)? {
-        match repository(s, &b).ok().flatten().map(|its| (same(&common_dir(&its).unwrap_or_default()) == same(&common_dir(top).unwrap_or_default()), its)) {
-            Some((false, _)) => {}
-            Some((true, its)) if !has_branch(&its, &branch_of(&b, b.tree)).unwrap_or(true) => movable.push(b),
+        let its = repository(s, &b).ok().flatten();
+        match its.as_deref().map(|its| (common_dir(its).ok().map(|c| same(&c) == ours), its)) {
+            Some((Some(false), _)) => {}
+            Some((Some(true), its)) if begins_at(s, &b, its).is_ok_and(|(_, words)| words.starts_with("its base")) => movable.push(b),
             _ => not.push(b),
         }
     }
     Ok((movable, not))
 }
 
-/// Give the task another worktree, with a branch of its own: its next attempt makes them. What there was stays as it is,
-/// with whatever is in it. Not while an attempt of the task is running, and not where the worktree it has is whole.
+/// Give the task another worktree, with a branch of its own. Where an attempt of it worked before, the branch is made here,
+/// at that work, so that what is based on it now has it; otherwise the next attempt makes it, at the task's base as it is
+/// then. What there was stays as it is, with whatever is in it. Not while an attempt of the task is running, and not where
+/// the worktree it has is whole.
 pub fn new_worktree(s: &Store, t: &Task) -> Result<String> {
     let _ = recover(s); // (an attempt whose runner died is not running)
     let (t, l) = (s.task(t.id)?, &t.label);
@@ -69,12 +73,18 @@ pub fn new_worktree(s: &Store, t: &Task) -> Result<String> {
     if Path::new(&at).is_dir() && whole(&t, &at, &common_dir(&top)?).is_ok() {
         return Err(anyhow!("the worktree of {l}, {at}, is whole: its next attempt works there"));
     }
-    let words = begins_at(s, &t, &top)?.1;
+    let (begin, words) = begins_at(s, &t, &top)?;
     let mut next = t.tree + 1;
     while fs::symlink_metadata(tree_at(s, &t, next)).is_ok() || has_branch(&top, &branch_of(&t, next))? {
         next += 1;
     }
     let (branch, (movable, not)) = (branch_of(&t, next), based_on(s, &t, &top)?);
+    if !words.starts_with("its base") {
+        let (ok, said) = git(&top, &["branch", "--no-track", &branch, &begin]);
+        if !ok {
+            return Err(anyhow!("git could not make the branch {branch} at {words}: {}", why(&said)));
+        }
+    }
     if !s.next_tree(&t, next, &movable, &branch)? {
         return Err(anyhow!("{l} was given another worktree, or an attempt of it began, just now"));
     }
@@ -85,7 +95,10 @@ pub fn new_worktree(s: &Store, t: &Task) -> Result<String> {
         said += &format!(" It is on {}: that is not in the new one either.", on.trim_end_matches(", "));
     }
     let labels = |of: &[Task]| of.iter().map(|b| b.label.clone()).collect::<Vec<_>>().join(", ");
-    for (of, what) in [(&movable, "Based on it now, as on the branch before it"), (&not, "Based on the branch before it, and begun already")] {
+    // (one whose first branch is there already, left by an earlier data home, is worked on as that branch is)
+    let own = |b: &Task| repository(s, b).ok().flatten().is_some_and(|its| has_branch(&its, &branch_of(b, b.tree)).unwrap_or(true));
+    let (has, fresh): (Vec<Task>, Vec<Task>) = movable.into_iter().partition(own);
+    for (of, what) in [(&fresh, "Based on it now, as on the branch before it"), (&has, "Based on it now, but with a branch of its own already, which is worked on as it is"), (&not, "Based on the branch before it, and begun already")] {
         if !of.is_empty() {
             said += &format!(" {what}: {}.", labels(of));
         }

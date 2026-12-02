@@ -47,7 +47,7 @@ pub fn not_whole(wt: &str) -> Option<NotWhole> {
 fn named(wt: &str, file: &str) -> Option<PathBuf> {
     let admin = admin_of(wt)?;
     let names = fs::read_to_string(admin.join(file)).ok()?;
-    Some(admin.join(names.trim()))
+    (!names.trim().is_empty()).then(|| admin.join(names.trim()))
 }
 
 /// what is at a path, by what it is and not by the path

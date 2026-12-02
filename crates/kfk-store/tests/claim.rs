@@ -441,7 +441,7 @@ fn what_kept_a_task_from_running_is_taken_off_it_when_it_runs() {
     s.runs_again(id, me).unwrap();
     assert_eq!(said(id), "");
     // and what v0.0.10 had left on it, which did not mark its words; not what reads otherwise
-    for (words, left) in [("kfk could not run it: move it away and run git worktree prune", ""), ("waiting: no account has headroom for opus", ""), ("waiting: an earlier attempt of this task is still running", ""), ("waiting: git has not finished making the worktree", ""), ("waiting: for the owner", "waiting: for the owner"), ("branch kfk/T1, check passed", "branch kfk/T1, check passed")] {
+    for (words, left) in [("kfk could not run it: move it away and run git worktree prune", ""), ("waiting: no account has headroom for opus", ""), ("waiting: an earlier attempt of this task is still running", ""), ("waiting: git has not finished making the worktree", ""), ("waiting: /h/wt/T1 is not a whole worktree: of its administrative files", ""), ("waiting: /h/wt/T1 is not a worktree that git has made: there is no", ""), ("waiting: for the owner", "waiting: for the owner"), ("branch kfk/T1, check passed", "branch kfk/T1, check passed")] {
         let id = new(words);
         s.c.execute("update tasks set result=?1, said=null where id=?2", (words, id)).unwrap();
         s.runs_again(id, me).unwrap();

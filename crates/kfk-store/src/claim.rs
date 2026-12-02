@@ -11,7 +11,7 @@ fn born(runner: i64) -> Option<String> {
 }
 
 /// How kfk's own words began that it did not mark as such, up to v0.0.10.
-const OLD: &str = "result like 'kfk could not run it: %' or result like 'waiting: no account has headroom %' or result like 'waiting: an earlier attempt of this task %' or result like 'waiting: git has not finished %'";
+const OLD: &str = "result like 'kfk could not run it: %' or result like 'waiting: no account has headroom %' or result like 'waiting: an earlier attempt of this task %' or result like 'waiting: git has not finished %' or result like 'waiting: % is not a whole worktree: %' or result like 'waiting: % is not a worktree that git has made: %'";
 
 impl Store {
     fn take(&self, id: i64, runner: i64, from: &str) -> Result<bool> {

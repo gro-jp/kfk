@@ -408,7 +408,8 @@ fn a_worktree_that_cannot_be_made_says_why() {
     let cannot = cannot.unwrap_err().to_string();
     assert!(cannot.ends_with("git does not accept it: fatal: detected dubious ownership"), "{cannot}");
     // what is none of git's own words is passed on whole
-    let t = task(&s, "a git that is not git", "x", "true", &r);
+    let t = s.task(s.add_task(&Task { base: "no-such-base".into(), ..task(&s, "a git that is not git", "x", "true", &r) }).unwrap()).unwrap();
+    assert!(git(&r, &["branch", &format!("kfk/{}", t.slug())]).0, "(its branch is there: its base does not matter)");
     git_is(&s, &_g.1, "*worktree\\ add*) echo \"not today ($LANGUAGE)\" >&2; exit 1;;");
     let cannot = workdir(&s, &t);
     std::env::set_var("PATH", &_g.1);
