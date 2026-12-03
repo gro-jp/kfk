@@ -61,43 +61,51 @@ done, and the next attempt climbs the ladder, with two exceptions that a check c
 Write implementation checks to test the worktree only. Pushing and landing belong to one landing task of their own (a
 `mech` task with `--dep` on the work and `--base` the branch that holds all of it), whose agent pushes and opens the
 PR once. Its check does not read the PR's CI: GitHub judges. It asks, in one request, for the PR of its current
-branch, and compares the PR's head with the worktree's. As written it is done when that PR is open at this head:
-for a milestone that delivers an open PR.
+branch and whether that PR holds the worktree's head, as its head or as one of its commits (so a commit someone
+added on top, such as GitHub's "Update branch", does not count against it), and prints its reason on the last
+line, which the agent follows. As written it is done when that PR is open and holds this head: for a milestone
+that delivers an open PR.
 
 ```sh
 kfk task add "land M-3" --parent M-3 --class mech --dep T-12 --base kfk/T12 \
-  --spec "push this branch and open its PR, once; if the done-when says merged, also enable auto-merge on it \
-(gh pr merge --auto, with the repository's merge method). If it has an open PR that conflicts with its base, \
-bring the base in and push. If its PR was merged or closed, change nothing. Then stop." \
+  --spec "push this branch and open its PR, once; if the done-when says merged, enable auto-merge on it \
+(gh pr merge --auto, with the repository's merge method), and if gh refuses that, say so and stop. Then run \
+the check and do only what its last line says. Never force-push (fetch the PR's head first), never merge \
+other than with --auto, never --admin." \
   --dod "its PR is open" --check "$(cat <<'CHECK'
 command -v gh >/dev/null || { echo "no gh on PATH"; exit 69; }
-H=$(git rev-parse HEAD) || { echo "not in a git worktree"; exit 69; }
-r=$(gh pr view --json url,state,headRefOid,mergeable -q '"\(.state) \(.headRefOid) \(.mergeable) \(.url)"' 2>&1)
+H=$(git rev-parse HEAD) || { echo "not in a git worktree"; exit 69; }; export H
+r=$(GH_DEBUG=0 gh pr view --json url,state,headRefOid,mergeable,baseRefName,commits -q '
+  (if .headRefOid == env.H or any(.commits[]?; .oid == env.H) then "here" else .headRefOid end) as $at
+  | "\(.state) \($at) \(.mergeable) \(.url) into \(.baseRefName)"' 2>&1)
 rc=$?; printf '%s\nthis branch is at %s\n' "$r" "$H"; o=${r#* }; o=${o%% *}
 case "$rc:$r" in
-  (0:"MERGED $H "*) exit 0 ;;             # merged, at this branch's head
-  (0:"OPEN $H CONFLICTING "*) exit 1 ;;   # conflicts with its base: bring the base in and push
-  (0:"OPEN $H "*) exit 0 ;;               # open at this branch's head (a promised merge: exit 75)
+  (0:"MERGED here "*) echo "merged, holding this branch's head"; exit 0 ;;
+  (0:"OPEN "*" CONFLICTING "*) echo "it conflicts with its base: fetch it, bring the base in, push"; exit 1 ;;
+  (0:"OPEN here UNKNOWN "*) echo "GitHub has not said yet whether it can merge"; exit 75 ;;
+  (0:"OPEN here "*) echo "open, holding this branch's head"; exit 0 ;;  # a promised merge: exit 75
   (0:OPEN*) git merge-base --is-ancestor "$o" HEAD 2>/dev/null && { echo "not pushed yet: push it"; exit 1; }
-    exit 75 ;;                            # open at another head: someone pushed to it since
-  (0:"CLOSED $H "*) exit 69 ;;            # someone closed it unmerged: the owner decides
-  (0:CLOSED*|*"no pull requests found"*) exit 1 ;;  # no PR of this work yet: open it
-  (0:MERGED*) exit 69 ;;                  # merged at another head: the owner says whether it is this work
-  (4:*|*"HTTP 401"*) exit 69 ;;           # gh has no login, or GitHub refuses it
-  (*) exit 75 ;;                          # gh could not be asked just now
+    echo "open at a head that does not hold this branch's: someone rewrote it"; exit 75 ;;
+  (0:"CLOSED here "*) echo "someone closed it unmerged: the owner decides"; exit 69 ;;
+  (0:CLOSED*|*"no pull requests found"*) echo "no PR of this work yet: open one"; exit 1 ;;
+  (0:MERGED*) echo "a merged PR that does not hold this branch's head: the owner says"; exit 69 ;;
+  (*"not on any branch"*) echo "the worktree is off its branch (a rebase left open?)"; exit 1 ;;
+  (4:*|*"HTTP 401"*|*SAML*|*"no git remotes"*|*"none of the git remotes"*) echo "gh cannot use it: the owner"; exit 69 ;;
+  (*) echo "gh could not be asked just now"; exit 75 ;;
 esac
 CHECK
 )"
 ```
 
 For a promised merge: `--dod "its PR is merged"`, and `exit 75` in place of `exit 0` on the line
-`(0:"OPEN $H "*)`. The agent enables auto-merge, GitHub merges once what the base branch requires (checks, reviews)
-has passed, and the check waits for that. A PR whose CI is red stays open: the check waits its hour, and the task
-comes back to the orchestrator. So does one on which GitHub refuses auto-merge (it is not allowed in the
-repository, or the base branch requires nothing). Keep 69 for what needs the owner: no `gh`; no worktree; no login,
-where `gh pr view` exits 4; a login GitHub refuses (`HTTP 401`); a PR that someone closed; a PR merged at another
-head (an older PR of the same branch name, or one with commits that are not this branch's). Never use it for a
-request that failed: a network error during an hour of polling would set the task aside for the owner.
+`(0:"OPEN here "*)`. The agent enables auto-merge with `gh pr merge --auto`: GitHub merges once what the base branch
+requires (checks, reviews) has passed, and at once if that already holds; checks it does not require hold nothing
+back. So promise a merge only where the base branch requires its checks. A PR that a required check holds back
+stays open: the check waits its hour, and the task comes back to the orchestrator. Keep 69 for what needs the
+owner: no `gh`; no worktree; no login, a login GitHub refuses (`HTTP 401`) or one that SAML blocks; no GitHub
+remote; a PR that someone closed; a merged PR that does not hold this head (an older PR of the same branch name).
+Never use it for a request that failed: a network error during an hour of polling would set the task aside for
+the owner.
 
 `kfk task add` and `kfk task set` say on stderr what looks wrong
 with a check (`--watch`, a merge that deletes the branch, `false`, a placeholder, what bash cannot parse); they refuse
