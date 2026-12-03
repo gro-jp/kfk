@@ -55,14 +55,16 @@ done, and the next attempt climbs the ladder, with two exceptions that a check c
   ordinary failure, whose output the next attempt sees). If it still says 75 then, the task is set `blocked`,
   uncounted, with no dearer model: `kfk run` goes on, on the same rung (`kfk task reopen` starts from the first).
 - **69, "what it needs is not there"**: a tool, a licence or a login is missing (git exits 69 while Xcode's licence
-  is not accepted). The task is set `blocked` at once with `needs owner:` and the check's last lines, uncounted.
+  is not accepted), or what comes next is the owner's to decide (a PR someone closed, a check that waits for a
+  person). The task is set `blocked` at once with `needs owner:` and the check's last lines, uncounted.
 
 Write implementation checks to test the worktree only. Pushing, waiting for CI and merging belong to one landing task
 of their own (a `mech` task with `--dep` on the work and `--base` the branch that holds all of it), whose agent pushes
 and opens the PR once, and whose check only looks at the PR of its current branch. It decides on what GitHub says of
 the PR, in one request, and not on exit codes that a network error shares with a red check, and it says what it
-waits for or what failed. Only the newest run of each check counts, as in `gh pr checks`: a re-run takes the place
-of the run it repeats.
+waits for or what failed. A re-run (the same job, in the same workflow run) takes the place of the run it repeats,
+and a run not yet started is the newest; runs of the same job for other events (a push and the pull request)
+count each. `gh pr checks` also keeps runs of other events apart, but takes a run not yet started for the oldest.
 
 ```sh
 kfk task add "land M-3" --parent M-3 --class mech --dep T-12 --base kfk/T12 \
@@ -71,8 +73,10 @@ kfk task add "land M-3" --parent M-3 --class mech --dep T-12 --base kfk/T12 \
 command -v gh >/dev/null || exit 69
 r=$(gh pr view --json url,state,mergeable,statusCheckRollup -q '
   ([.statusCheckRollup[]? | {n: (.name // .context), w: .workflowName, s: (.status // .state),
-    c: (.conclusion // .state), t: (.startedAt // "" | if . == "" or startswith("0001") then "9" else . end)}]
-    | group_by([.n, .w]) | map(max_by(.t))) as $c
+    r: ((.detailsUrl // "" | capture("/actions/runs/(?<r>[0-9]+)/") | .r) // ""), c: (.conclusion // .state),
+    t: (if (.startedAt // "" | . == "" or startswith("0001")) | not then .startedAt
+        elif .status == "COMPLETED" then .completedAt else "9" end)}]
+    | group_by([.n, .w, .r]) | map(max_by(.t))) as $c
   | [$c[] | select(.c | IN("FAILURE", "ERROR", "CANCELLED", "TIMED_OUT", "STARTUP_FAILURE")) | .n] as $red
   | [$c[] | select(.c | IN("ACTION_REQUIRED", "STALE")) | .n] as $hand
   | [$c[] | select(.s != "COMPLETED" and .s != "SUCCESS") | .n] as $wait

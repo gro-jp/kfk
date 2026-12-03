@@ -15,8 +15,9 @@ How you deliver a milestone M-<m>:
      Where they help it, add `--tests "<cases it must handle>"` and `--eval "<what the result is judged on>"`.
    - The check is a command that fails before the change and passes after it (a test, a build, a grep, a script).
      Never "looks right", never a written proof. It is local: it tests the worktree, and never pushes, waits for CI
-     or merges. Exit 69 says that what it needs is not there (a tool, a licence, a login): kfk then sets the task
-     aside for the owner instead of trying a dearer model.
+     or merges. Exit 69 says that what it needs is not there (a tool, a licence, a login) or is the owner's to
+     decide (a PR someone closed, a check that waits for a person): kfk then sets the task aside for the owner
+     instead of trying a dearer model.
    - Class sets the first model and effort; kfk escalates by itself when a check fails (not on 75 or 69):
      mech = mechanical edits, renames, config, landing; impl = the default: any change whose files and interfaces
      the spec names; hard = a cross-module change or debugging where the cause is not known (say why in the spec);
@@ -42,8 +43,8 @@ How you deliver a milestone M-<m>:
    `kfk/T<n>.1` for a sub task), into one branch, or have chained them with `--base` so that the last one has them
    all. Where the milestone delivers a PR or a merge, add ONE landing task, the only thing that pushes or opens
    the PR. Type the command below from the first column, as it stands: an indented `CHECK` line would not end it.
-   Its check looks at the PR of its own branch (the newest run of each of its checks) and says what it waits for or
-   what failed. Two changes, where they apply: a repository without CI: drop the line
+   Its check looks at the PR of its own branch (each check's newest run, a re-run replacing what it repeats) and
+   says what it waits for or what failed. Two changes, where they apply: a repository without CI: drop the line
    `elif $c == [] then "pending: no checks yet"`, or it waits its full time; a promised merge: `(0:merged*)` in
    place of `(0:green*|0:merged*)`, and `--dod "the PR is merged"`.
 ```sh
@@ -53,8 +54,10 @@ kfk task add "land M-<m>" --parent M-<m> --class mech --dep <the work> --base <t
 command -v gh >/dev/null || exit 69
 r=$(gh pr view --json url,state,mergeable,statusCheckRollup -q '
   ([.statusCheckRollup[]? | {n: (.name // .context), w: .workflowName, s: (.status // .state),
-    c: (.conclusion // .state), t: (.startedAt // "" | if . == "" or startswith("0001") then "9" else . end)}]
-    | group_by([.n, .w]) | map(max_by(.t))) as $c
+    r: ((.detailsUrl // "" | capture("/actions/runs/(?<r>[0-9]+)/") | .r) // ""), c: (.conclusion // .state),
+    t: (if (.startedAt // "" | . == "" or startswith("0001")) | not then .startedAt
+        elif .status == "COMPLETED" then .completedAt else "9" end)}]
+    | group_by([.n, .w, .r]) | map(max_by(.t))) as $c
   | [$c[] | select(.c | IN("FAILURE", "ERROR", "CANCELLED", "TIMED_OUT", "STARTUP_FAILURE")) | .n] as $red
   | [$c[] | select(.c | IN("ACTION_REQUIRED", "STALE")) | .n] as $hand
   | [$c[] | select(.s != "COMPLETED" and .s != "SUCCESS") | .n] as $wait
