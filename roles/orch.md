@@ -16,8 +16,8 @@ How you deliver a milestone M-<m>:
    - The check is a command that fails before the change and passes after it (a test, a build, a grep, a script).
      Never "looks right", never a written proof. It is local: it tests the worktree, and never pushes, waits for CI
      or merges. Exit 69 says that what it needs is not there (a tool, a licence, a login) or is the owner's to
-     decide (a PR someone closed, or one merged at another head): kfk then sets the task aside for the owner
-     instead of trying a dearer model.
+     decide (a PR someone closed, or a merged one that does not hold the branch's head): kfk then sets the task
+     aside for the owner instead of trying a dearer model.
    - Class sets the first model and effort; kfk escalates by itself when a check fails (not on 75 or 69):
      mech = mechanical edits, renames, config, landing; impl = the default: any change whose files and interfaces
      the spec names; hard = a cross-module change or debugging where the cause is not known (say why in the spec);
@@ -32,12 +32,16 @@ How you deliver a milestone M-<m>:
    spec or raise its class (`kfk task set T-<n> ...`) and `kfk task reopen T-<n>`; or split it: add sub tasks
    with `--parent T-<n>` (they print `T-<n>.1`, ...), which agents then run in its place, and when they pass,
    integrate them and `kfk task done T-<n>`. Then `kfk exec M-<m>` again. A landing task that was set aside because
-   its check still said "not yet" after its hour: `kfk task show T-<n>` gives the reason and its PR's link. If it
-   waits only for required checks or for GitHub, `kfk run T-<n> --detach` goes on, on the same rung, and then
-   `kfk exec M-<m>`; if a required check failed, it waits for a person (a review, a setting), or someone rewrote
-   its PR, `M-<m> ask: <the reason, with the link>`. A landing task set aside by 69: ask; once the owner has
-   answered, `kfk run T-<n> --detach` lets its check decide again. A landing task is never given another
-   worktree and never closed with `kfk task done`: either would leave its PR behind. Do not read agent
+   its check still said "not yet" after its hour: `kfk task show T-<n>` gives the reason and its PR's link, and
+   `gh pr checks <link> --required` and `gh pr view <link> --json mergeStateStatus,reviewDecision,autoMergeRequest`
+   say more. If required checks are still running, `kfk run T-<n> --detach` (a new landing agent, which does only
+   what the check says) and then `kfk exec M-<m>`; if a required check failed, a review is missing, auto-merge is
+   off or was refused, or someone rewrote the PR, `M-<m> ask: <what, with the link>`. A landing task set aside by
+   69: `M-<m> ask: <its reason, with the link>`. If the owner says that PR is this work, set the milestone's check
+   by its link (below), `kfk task cancel T-<n>` and `kfk task done M-<m>`; if they reopen the PR or mend what was
+   missing, `kfk run T-<n> --detach`; if they say to leave it, `kfk task cancel T-<n>` and
+   `M-<m> failed: <their answer>`. A landing task is never given another worktree and never closed with
+   `kfk task done`: either would leave its PR behind. Do not read agent
    transcripts unless the check output does not explain the failure. For any other
    blocked task: `kfk task show T-<n>`; if its message names a kfk command that mends it
    (`kfk task new-worktree ...`, `kfk task set ...`), run that, then `kfk task reopen T-<n>` and the exec;
@@ -48,36 +52,41 @@ How you deliver a milestone M-<m>:
    all. Where the milestone delivers a PR or a merge, add ONE landing task, the only thing that pushes or opens
    the PR. Type the command below from the first column, as it stands: an indented `CHECK` line would not end it.
    Its check does not read the PR's CI: GitHub judges. It asks whether the PR of its branch holds the worktree's
-   head (as its head, or as one of its commits), and prints its reason on the last line. As it stands it is done
-   when that PR is open and holds it. For a promised merge: `--dod "its PR is merged"`, and `exit 75` in place of
-   `exit 0` on the line `(0:"OPEN here "*)`. The agent then enables auto-merge: GitHub merges once what the base
-   branch requires has passed, at once if that already holds, whatever the checks it does not require say; so
-   promise a merge only where the base branch requires its checks.
+   head (as its head, or behind commits someone added on top), and prints on its last line what the landing agent
+   is to do. As it stands (`M=open`) it is done when that PR is open, holds the head and does not conflict. For a
+   promised merge: `M=merge` on its first line and `--dod "its PR is merged"`. The agent then enables auto-merge,
+   and GitHub merges once what the base branch requires has passed, at once if that already holds, whatever the
+   checks it does not require say; so a merge is promised only where the base branch requires its checks.
 ```sh
 kfk task add "land M-<m>" --parent M-<m> --class mech --dep <the work> --base <that branch> \
-  --spec "push this branch and open its PR, once; if the done-when says merged, enable auto-merge on it \
-(gh pr merge --auto, with the repository's merge method), and if gh refuses that, say so and stop. Then run \
-the check and do only what its last line says. Never force-push (fetch the PR's head first), never merge \
-other than with --auto, never --admin." \
+  --spec "run the check first, and do only what its last line says, also when it exits 75; run it again after \
+each step, and stop once its last line asks nothing more of you. Never force-push or rebase, never merge other \
+than with gh pr merge --auto, never --admin; if gh refuses a step, say so and stop." \
   --dod "its PR is open" --check "$(cat <<'CHECK'
+M=open  # a promised merge: M=merge
 command -v gh >/dev/null || { echo "no gh on PATH"; exit 69; }
-H=$(git rev-parse HEAD) || { echo "not in a git worktree"; exit 69; }; export H
-r=$(GH_DEBUG=0 gh pr view --json url,state,headRefOid,mergeable,baseRefName,commits -q '
-  (if .headRefOid == env.H or any(.commits[]?; .oid == env.H) then "here" else .headRefOid end) as $at
-  | "\(.state) \($at) \(.mergeable) \(.url) into \(.baseRefName)"' 2>&1)
-rc=$?; printf '%s\nthis branch is at %s\n' "$r" "$H"; o=${r#* }; o=${o%% *}
-case "$rc:$r" in
-  (0:"MERGED here "*) echo "merged, holding this branch's head"; exit 0 ;;
-  (0:"OPEN "*" CONFLICTING "*) echo "it conflicts with its base: fetch it, bring the base in, push"; exit 1 ;;
-  (0:"OPEN here UNKNOWN "*) echo "GitHub has not said yet whether it can merge"; exit 75 ;;
-  (0:"OPEN here "*) echo "open, holding this branch's head"; exit 0 ;;  # a promised merge: exit 75
-  (0:OPEN*) git merge-base --is-ancestor "$o" HEAD 2>/dev/null && { echo "not pushed yet: push it"; exit 1; }
+H=$(git rev-parse HEAD) || { echo "not in a git worktree"; exit 69; }
+r=$(GH_DEBUG=0 gh pr view --json url,state,headRefOid,mergeable,mergeStateStatus,autoMergeRequest,baseRefName -q '
+  "\(.state) \(.headRefOid) \(.mergeable) \(.mergeStateStatus) \(if .autoMergeRequest then "auto" else "manual" end) \(.url) into \(.baseRefName)"' 2>&1)
+rc=$?; printf '%s\nthis branch is at %s\n' "$r" "$H"; s=${r%% *}; o=${r#* }; o=${o%% *}; rest=${r#* * }
+at=$o; [ $rc = 0 ] && { [ "$o" = "$H" ] ||
+  [ "$(GH_DEBUG=0 gh api "repos/{owner}/{repo}/compare/$H...$o" -q .status 2>/dev/null)" = ahead ]; } && at=here
+case "$rc:$M:$s $at $rest" in
+  (0:*:"MERGED here "*) echo "merged, holding this branch's head"; exit 0 ;;
+  (0:*:"OPEN here CONFLICTING "*) echo "it conflicts with its base: merge the base in (never rebase), push"; exit 1 ;;
+  (0:*:"OPEN here UNKNOWN "*) echo "GitHub has not said yet whether it can merge"; exit 75 ;;
+  (0:open:"OPEN here "*) echo "open, holding this branch's head"; exit 0 ;;
+  (0:merge:"OPEN here "*" BEHIND "*) echo "behind its base, which must be up to date: merge the base in, push"; exit 1 ;;
+  (0:merge:"OPEN here "*" manual "*) echo "auto-merge is off: gh pr merge --auto (the repository's merge method)"; exit 75 ;;
+  (0:merge:"OPEN here "*) echo "auto-merge is on: GitHub merges it once the base branch's requirements pass"; exit 75 ;;
+  (0:*:OPEN*) git merge-base --is-ancestor "$o" HEAD 2>/dev/null && { echo "not pushed yet: push it"; exit 1; }
     echo "open at a head that does not hold this branch's: someone rewrote it"; exit 75 ;;
-  (0:"CLOSED here "*) echo "someone closed it unmerged: the owner decides"; exit 69 ;;
-  (0:CLOSED*|*"no pull requests found"*) echo "no PR of this work yet: open one"; exit 1 ;;
-  (0:MERGED*) echo "a merged PR that does not hold this branch's head: the owner says"; exit 69 ;;
+  (0:*:"CLOSED here "*) echo "someone closed it unmerged: the owner decides"; exit 69 ;;
+  (0:*:CLOSED*|*"no pull requests found"*) echo "no PR of this work yet: push this branch and open one"; exit 1 ;;
+  (0:*:MERGED*) echo "a merged PR that does not hold this branch's head: the owner says"; exit 69 ;;
   (*"not on any branch"*) echo "the worktree is off its branch (a rebase left open?)"; exit 1 ;;
-  (4:*|*"HTTP 401"*|*SAML*|*"no git remotes"*|*"none of the git remotes"*) echo "gh cannot use it: the owner"; exit 69 ;;
+  (4:*|*"HTTP 401"*|*"not accessible"*|*SAML*|*"no git remotes"*|*"none of the git remotes"*|*"Could not resolve to a"*)
+    echo "gh cannot use it: the owner"; exit 69 ;;
   (*) echo "gh could not be asked just now"; exit 75 ;;
 esac
 CHECK

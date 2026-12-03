@@ -13,6 +13,7 @@
 - The role pages: an agent runs the check, fixes what it shows, stops at 0, 75 or 69, and never waits for CI. An
   orchestrator keeps task checks local, and lands a PR with one task of its own, whose check (on its page and in
   docs/tasks-and-checks.md) does not read the PR's CI but lets GitHub judge: it asks whether the PR of its branch
-  holds the worktree's head and says why on its last line, and a promised merge is GitHub's auto-merge (which
-  merges at once where nothing the base branch requires holds it back). A change whose files and interfaces are
-  named is `impl`. `kfk task add` and `kfk task set` say on stderr what looks wrong with a check.
+  holds the worktree's head and says on its last line what the landing agent is to do, which is all the agent does;
+  a promised merge is GitHub's auto-merge (which merges at once where nothing the base branch requires holds it
+  back). A change whose files and interfaces are named is `impl`. `kfk task add` and `kfk task set` say on stderr
+  what looks wrong with a check.
