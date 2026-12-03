@@ -52,8 +52,8 @@ done, and the next attempt climbs the ladder, with two exceptions that a check c
 - **75, "not yet"**: the agent's work is done, and what the check waits for outside (CI, a merge queue) has not
   settled. kfk runs the check again every `check_retry_s` (two minutes), without an agent and without holding an
   agent's place, for up to `check_wait_s` (an hour): until it says 0 (done), 69 (below) or anything else (an
-  ordinary failure, whose output the next attempt sees). If it still says 75 then, the task is set `blocked`, uncounted, with no dearer
-  model: `kfk run` goes on, on the same rung (`kfk task reopen` starts from the first).
+  ordinary failure, whose output the next attempt sees). If it still says 75 then, the task is set `blocked`,
+  uncounted, with no dearer model: `kfk run` goes on, on the same rung (`kfk task reopen` starts from the first).
 - **69, "what it needs is not there"**: a tool, a licence or a login is missing (git exits 69 while Xcode's licence
   is not accepted). The task is set `blocked` at once with `needs owner:` and the check's last lines, uncounted.
 
@@ -61,10 +61,8 @@ Write implementation checks to test the worktree only. Pushing, waiting for CI a
 of their own (a `mech` task with `--dep` on the work and `--base` the branch that holds all of it), whose agent pushes
 and opens the PR once, and whose check only looks at the PR of its current branch. It decides on what GitHub says of
 the PR, in one request, and not on exit codes that a network error shares with a red check, and it says what it
-waits for or what failed. It was run, under bash 3.2 and 5.3, against gh 2.103.3 and a local stand-in for GitHub,
-in 38 cases: open and green, skipped, neutral or stale checks, running, queued or waiting ones, red ones of every
-kind, old-style statuses, conflicting, mergeability unknown, no checks, closed, merged, no PR, no `gh`, no login,
-a refused login, network and server errors, a rate limit:
+waits for or what failed. Only the newest run of each check counts, as in `gh pr checks`: a re-run takes the place
+of the run it repeats.
 
 ```sh
 kfk task add "land M-3" --parent M-3 --class mech --dep T-12 --base kfk/T12 \
@@ -72,22 +70,25 @@ kfk task add "land M-3" --parent M-3 --class mech --dep T-12 --base kfk/T12 \
   --dod "the PR is green" --check "$(cat <<'CHECK'
 command -v gh >/dev/null || exit 69
 r=$(gh pr view --json url,state,mergeable,statusCheckRollup -q '
-  [.statusCheckRollup[]? | {n: (.name // .context), s: (.status // .state), c: (.conclusion // .state)}] as $c
-  | [$c[] | select(.c | IN("FAILURE", "ERROR", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE")) | .n]
-    as $red
+  ([.statusCheckRollup[]? | {n: (.name // .context), w: .workflowName, s: (.status // .state),
+    c: (.conclusion // .state), t: (.startedAt // "" | if . == "" or startswith("0001") then "9" else . end)}]
+    | group_by([.n, .w]) | map(max_by(.t))) as $c
+  | [$c[] | select(.c | IN("FAILURE", "ERROR", "CANCELLED", "TIMED_OUT", "STARTUP_FAILURE")) | .n] as $red
+  | [$c[] | select(.c | IN("ACTION_REQUIRED", "STALE")) | .n] as $hand
   | [$c[] | select(.s != "COMPLETED" and .s != "SUCCESS") | .n] as $wait
   | if .state == "MERGED" then "merged"
-    elif .state == "CLOSED" then "closed: closed unmerged"
+    elif .state == "CLOSED" then "owner: someone closed it unmerged"
     elif .mergeable == "CONFLICTING" then "failed: conflicts with its base"
     elif $red != [] then "failed: red: \($red | join(", "))"
+    elif $hand != [] then "owner: a person must act on \($hand | join(", "))"
     elif .mergeable == "UNKNOWN" then "pending: mergeability not known yet"
     elif $c == [] then "pending: no checks yet"
     elif $wait != [] then "pending: \($wait | join(", "))"
-    else "green" end + " " + .url' 2>&1); rc=$?; echo "$r"
+    else "green, not merged" end + " " + .url' 2>&1); rc=$?; echo "$r"
 case "$rc:$r" in
   (0:green*|0:merged*) exit 0 ;;          # a promised merge: (0:merged*) alone
   (0:failed*) exit 1 ;;                   # red or conflicting: it says which
-  (0:closed*) exit 69 ;;                  # someone closed it: the owner decides
+  (0:owner*) exit 69 ;;                   # closed by someone, or a check waits for a person
   (0:*) exit 75 ;;                        # pending: it says on what
   (4:*|*"HTTP 401"*) exit 69 ;;           # gh has no login, or GitHub refuses it: needs the owner
   (*"no pull requests found"*) exit 1 ;;  # the PR was never opened
@@ -98,10 +99,11 @@ CHECK
 ```
 
 A repository without CI reports no checks: there, drop the line `elif $c == [] then "pending: no checks yet"`, or
-the check waits its full time. Where a merge is promised, `(0:merged*)` takes the place of `(0:green*|0:merged*)`.
-Keep 69 for what needs the owner: no `gh`; no login, where `gh pr view` exits 4; a login GitHub refuses
-(`HTTP 401`); a PR that someone closed. Never use it for a request that failed: a network error during an hour of
-polling would set the task aside for the owner.
+the check waits its full time. Where a merge is promised, `(0:merged*)` takes the place of `(0:green*|0:merged*)`,
+and the done-when is `--dod "the PR is merged"`. Keep 69 for what needs the owner: no `gh`; no login, where
+`gh pr view` exits 4; a login GitHub refuses (`HTTP 401`); a PR that someone closed; a check that waits for a person
+(`ACTION_REQUIRED`) or will never finish by itself (`STALE`). Never use it for a request that failed: a network
+error during an hour of polling would set the task aside for the owner.
 
 `kfk task add` and `kfk task set` say on stderr what looks wrong
 with a check (`--watch`, a merge that deletes the branch, `false`, a placeholder, what bash cannot parse); they refuse
