@@ -55,59 +55,49 @@ done, and the next attempt climbs the ladder, with two exceptions that a check c
   ordinary failure, whose output the next attempt sees). If it still says 75 then, the task is set `blocked`,
   uncounted, with no dearer model: `kfk run` goes on, on the same rung (`kfk task reopen` starts from the first).
 - **69, "what it needs is not there"**: a tool, a licence or a login is missing (git exits 69 while Xcode's licence
-  is not accepted), or what comes next is the owner's to decide (a PR someone closed, a check that waits for a
-  person). The task is set `blocked` at once with `needs owner:` and the check's last lines, uncounted.
+  is not accepted), or what comes next is the owner's to decide (a PR someone closed, or one merged at another
+  head). The task is set `blocked` at once with `needs owner:` and the check's last lines, uncounted.
 
-Write implementation checks to test the worktree only. Pushing, waiting for CI and merging belong to one landing task
-of their own (a `mech` task with `--dep` on the work and `--base` the branch that holds all of it), whose agent pushes
-and opens the PR once, and whose check only looks at the PR of its current branch. It decides on what GitHub says of
-the PR, in one request, and not on exit codes that a network error shares with a red check, and it says what it
-waits for or what failed. A re-run (the same job, in the same workflow run) takes the place of the run it repeats,
-and a run not yet started is the newest; runs of the same job for other events (a push and the pull request)
-count each. `gh pr checks` also keeps runs of other events apart, but takes a run not yet started for the oldest.
+Write implementation checks to test the worktree only. Pushing and landing belong to one landing task of their own (a
+`mech` task with `--dep` on the work and `--base` the branch that holds all of it), whose agent pushes and opens the
+PR once. Its check does not read the PR's CI: GitHub judges. It asks, in one request, for the PR of its current
+branch, and compares the PR's head with the worktree's. As written it is done when that PR is open at this head:
+for a milestone that delivers an open PR.
 
 ```sh
 kfk task add "land M-3" --parent M-3 --class mech --dep T-12 --base kfk/T12 \
-  --spec "push this branch, open its PR (and enable auto-merge on it, if a merge is promised) once, and stop" \
-  --dod "the PR is green" --check "$(cat <<'CHECK'
-command -v gh >/dev/null || exit 69
-r=$(gh pr view --json url,state,mergeable,statusCheckRollup -q '
-  ([.statusCheckRollup[]? | {n: (.name // .context), w: .workflowName, s: (.status // .state),
-    r: ((.detailsUrl // "" | capture("/actions/runs/(?<r>[0-9]+)/") | .r) // ""), c: (.conclusion // .state),
-    t: (if (.startedAt // "" | . == "" or startswith("0001")) | not then .startedAt
-        elif .status == "COMPLETED" then .completedAt else "9" end)}]
-    | group_by([.n, .w, .r]) | map(max_by(.t))) as $c
-  | [$c[] | select(.c | IN("FAILURE", "ERROR", "CANCELLED", "TIMED_OUT", "STARTUP_FAILURE")) | .n] as $red
-  | [$c[] | select(.c | IN("ACTION_REQUIRED", "STALE")) | .n] as $hand
-  | [$c[] | select(.s != "COMPLETED" and .s != "SUCCESS") | .n] as $wait
-  | if .state == "MERGED" then "merged"
-    elif .state == "CLOSED" then "owner: someone closed it unmerged"
-    elif .mergeable == "CONFLICTING" then "failed: conflicts with its base"
-    elif $red != [] then "failed: red: \($red | join(", "))"
-    elif $hand != [] then "owner: a person must act on \($hand | join(", "))"
-    elif .mergeable == "UNKNOWN" then "pending: mergeability not known yet"
-    elif $c == [] then "pending: no checks yet"
-    elif $wait != [] then "pending: \($wait | join(", "))"
-    else "green, not merged" end + " " + .url' 2>&1); rc=$?; echo "$r"
+  --spec "push this branch and open its PR, once; if the done-when says merged, also enable auto-merge on it \
+(gh pr merge --auto, with the repository's merge method). If it has an open PR that conflicts with its base, \
+bring the base in and push. If its PR was merged or closed, change nothing. Then stop." \
+  --dod "its PR is open" --check "$(cat <<'CHECK'
+command -v gh >/dev/null || { echo "no gh on PATH"; exit 69; }
+H=$(git rev-parse HEAD) || { echo "not in a git worktree"; exit 69; }
+r=$(gh pr view --json url,state,headRefOid,mergeable -q '"\(.state) \(.headRefOid) \(.mergeable) \(.url)"' 2>&1)
+rc=$?; printf '%s\nthis branch is at %s\n' "$r" "$H"; o=${r#* }; o=${o%% *}
 case "$rc:$r" in
-  (0:green*|0:merged*) exit 0 ;;          # a promised merge: (0:merged*) alone
-  (0:failed*) exit 1 ;;                   # red or conflicting: it says which
-  (0:owner*) exit 69 ;;                   # closed by someone, or a check waits for a person
-  (0:*) exit 75 ;;                        # pending: it says on what
-  (4:*|*"HTTP 401"*) exit 69 ;;           # gh has no login, or GitHub refuses it: needs the owner
-  (*"no pull requests found"*) exit 1 ;;  # the PR was never opened
+  (0:"MERGED $H "*) exit 0 ;;             # merged, at this branch's head
+  (0:"OPEN $H CONFLICTING "*) exit 1 ;;   # conflicts with its base: bring the base in and push
+  (0:"OPEN $H "*) exit 0 ;;               # open at this branch's head (a promised merge: exit 75)
+  (0:OPEN*) git merge-base --is-ancestor "$o" HEAD 2>/dev/null && { echo "not pushed yet: push it"; exit 1; }
+    exit 75 ;;                            # open at another head: someone pushed to it since
+  (0:"CLOSED $H "*) exit 69 ;;            # someone closed it unmerged: the owner decides
+  (0:CLOSED*|*"no pull requests found"*) exit 1 ;;  # no PR of this work yet: open it
+  (0:MERGED*) exit 69 ;;                  # merged at another head: the owner says whether it is this work
+  (4:*|*"HTTP 401"*) exit 69 ;;           # gh has no login, or GitHub refuses it
   (*) exit 75 ;;                          # gh could not be asked just now
 esac
 CHECK
 )"
 ```
 
-A repository without CI reports no checks: there, drop the line `elif $c == [] then "pending: no checks yet"`, or
-the check waits its full time. Where a merge is promised, `(0:merged*)` takes the place of `(0:green*|0:merged*)`,
-and the done-when is `--dod "the PR is merged"`. Keep 69 for what needs the owner: no `gh`; no login, where
-`gh pr view` exits 4; a login GitHub refuses (`HTTP 401`); a PR that someone closed; a check that waits for a person
-(`ACTION_REQUIRED`) or will never finish by itself (`STALE`). Never use it for a request that failed: a network
-error during an hour of polling would set the task aside for the owner.
+For a promised merge: `--dod "its PR is merged"`, and `exit 75` in place of `exit 0` on the line
+`(0:"OPEN $H "*)`. The agent enables auto-merge, GitHub merges once what the base branch requires (checks, reviews)
+has passed, and the check waits for that. A PR whose CI is red stays open: the check waits its hour, and the task
+comes back to the orchestrator. So does one on which GitHub refuses auto-merge (it is not allowed in the
+repository, or the base branch requires nothing). Keep 69 for what needs the owner: no `gh`; no worktree; no login,
+where `gh pr view` exits 4; a login GitHub refuses (`HTTP 401`); a PR that someone closed; a PR merged at another
+head (an older PR of the same branch name, or one with commits that are not this branch's). Never use it for a
+request that failed: a network error during an hour of polling would set the task aside for the owner.
 
 `kfk task add` and `kfk task set` say on stderr what looks wrong
 with a check (`--watch`, a merge that deletes the branch, `false`, a placeholder, what bash cannot parse); they refuse

@@ -31,7 +31,7 @@ Rules:
   Say in the brief whether the milestone delivers a tested commit, an open PR or a merged change. Task checks are
   local; pushing, waiting for CI and merging are a landing task of their own. The milestone's check reads the end
   state once and does not wait: it tests the default branch, or leaves naming the PR to the orchestrator, which
-  sets it once the landing task exists.
+  sets it once the landing task is done.
 - Owner decisions: AskUserQuestion, one question, 2-4 options in full, your recommendation first. Only decisions
   that turn on what the owner knows (priorities, budget, risk, business). Everything else you decide and record
   with `kfk task note <label> "<decision>"`. A milestone that waits on the owner is marked
