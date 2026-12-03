@@ -49,71 +49,18 @@ tasks.
 A check is a shell command run with `bash -c` in the task's worktree. Exit status 0 means done; any other means not
 done, and the next attempt climbs the ladder, with two exceptions that a check can use on purpose:
 
-- **75, "not yet"**: the agent's work is done, and what the check waits for outside (CI, a merge queue) has not
-  settled. kfk runs the check again every `check_retry_s` (two minutes), without an agent and without holding an
-  agent's place, for up to `check_wait_s` (an hour): until it says 0 (done), 69 (below) or anything else (an
+- **75, "not yet"**: the agent's work is done, and what the check waits for outside (a build or a service elsewhere)
+  has not settled. kfk runs the check again every `check_retry_s` (two minutes), without an agent and without holding
+  an agent's place, for up to `check_wait_s` (an hour): until it says 0 (done), 69 (below) or anything else (an
   ordinary failure, whose output the next attempt sees). If it still says 75 then, the task is set `blocked`,
   uncounted, with no dearer model: `kfk run` goes on, on the same rung (`kfk task reopen` starts from the first).
 - **69, "what it needs is not there"**: a tool, a licence or a login is missing (git exits 69 while Xcode's licence
-  is not accepted), or what comes next is the owner's to decide (a PR someone closed, or a merged one that does
-  not hold the branch's head). The task is set `blocked` at once with `needs owner:` and the check's last lines,
-  uncounted.
+  is not accepted), or what comes next is the owner's to decide. The task is set `blocked` at once with
+  `needs owner:` and the check's last lines, uncounted.
 
-Write implementation checks to test the worktree only. Pushing and landing belong to one landing task of their own (a
-`mech` task with `--dep` on the work and `--base` the branch that holds all of it), whose agent pushes and opens the
-PR once. Its check does not read the PR's CI: GitHub judges. It asks for the PR of its current branch (one GraphQL
-request, which costs one point of the hourly budget) and whether that PR holds the worktree's head: as its head, or
-behind commits someone added on top (GitHub's Update branch with a merge commit, a reviewer's commit), which one
-REST compare decides; a PR someone rebased does not, and goes to the owner. It prints on its last line what the
-landing agent is to do, and the agent's spec is to run the check first and do only that. As written (`M=open`) it
-is done when the PR is open, holds the head and does not conflict: for a milestone that delivers an open PR.
-
-```sh
-kfk task add "land M-3" --parent M-3 --class mech --dep T-12 --base kfk/T12 \
-  --spec "run the check first, and do only what its last line says, also when it exits 75; run it again after \
-each step, and stop once its last line asks nothing more of you. Never force-push or rebase, never merge other \
-than with gh pr merge --auto, never --admin; if gh refuses a step, say so and stop." \
-  --dod "its PR is open" --check "$(cat <<'CHECK'
-M=open  # a promised merge: M=merge
-command -v gh >/dev/null || { echo "no gh on PATH"; exit 69; }
-H=$(git rev-parse HEAD) || { echo "not in a git worktree"; exit 69; }
-r=$(GH_DEBUG=0 gh pr view --json url,state,headRefOid,mergeable,mergeStateStatus,autoMergeRequest,baseRefName -q '
-  "\(.state) \(.headRefOid) \(.mergeable) \(.mergeStateStatus) \(if .autoMergeRequest then "auto" else "manual" end) \(.url) into \(.baseRefName)"' 2>&1)
-rc=$?; printf '%s\nthis branch is at %s\n' "$r" "$H"; s=${r%% *}; o=${r#* }; o=${o%% *}; rest=${r#* * }
-at=$o; [ $rc = 0 ] && { [ "$o" = "$H" ] ||
-  [ "$(GH_DEBUG=0 gh api "repos/{owner}/{repo}/compare/$H...$o" -q .status 2>/dev/null)" = ahead ]; } && at=here
-case "$rc:$M:$s $at $rest" in
-  (0:*:"MERGED here "*) echo "merged, holding this branch's head"; exit 0 ;;
-  (0:*:"OPEN here CONFLICTING "*) echo "it conflicts with its base: merge the base in (never rebase), push"; exit 1 ;;
-  (0:*:"OPEN here UNKNOWN "*) echo "GitHub has not said yet whether it can merge"; exit 75 ;;
-  (0:open:"OPEN here "*) echo "open, holding this branch's head"; exit 0 ;;
-  (0:merge:"OPEN here "*" BEHIND "*) echo "behind its base, which must be up to date: merge the base in, push"; exit 1 ;;
-  (0:merge:"OPEN here "*" manual "*) echo "auto-merge is off: gh pr merge --auto (the repository's merge method)"; exit 75 ;;
-  (0:merge:"OPEN here "*) echo "auto-merge is on: GitHub merges it once the base branch's requirements pass"; exit 75 ;;
-  (0:*:OPEN*) git merge-base --is-ancestor "$o" HEAD 2>/dev/null && { echo "not pushed yet: push it"; exit 1; }
-    echo "open at a head that does not hold this branch's: someone rewrote it"; exit 75 ;;
-  (0:*:"CLOSED here "*) echo "someone closed it unmerged: the owner decides"; exit 69 ;;
-  (0:*:CLOSED*|*"no pull requests found"*) echo "no PR of this work yet: push this branch and open one"; exit 1 ;;
-  (0:*:MERGED*) echo "a merged PR that does not hold this branch's head: the owner says"; exit 69 ;;
-  (*"not on any branch"*) echo "the worktree is off its branch (a rebase left open?)"; exit 1 ;;
-  (4:*|*"HTTP 401"*|*"not accessible"*|*SAML*|*"no git remotes"*|*"none of the git remotes"*|*"Could not resolve to a"*)
-    echo "gh cannot use it: the owner"; exit 69 ;;
-  (*) echo "gh could not be asked just now"; exit 75 ;;
-esac
-CHECK
-)"
-```
-
-For a promised merge: `M=merge` on the check's first line and `--dod "its PR is merged"`. The check then has the
-agent enable auto-merge, and waits: GitHub merges once what the base branch requires (checks, reviews) has passed,
-and at once if that already holds; checks it does not require hold nothing back. So promise a merge only where the
-base branch requires its checks. Where it also requires branches to be up to date, the check has the agent merge
-the base in when the PR falls behind. A PR that a required check or review holds back stays open: the check waits
-its hour, and the task comes back to the orchestrator. Keep 69 for what needs the owner: no `gh`; no worktree; no
-login, a login GitHub refuses (`HTTP 401`), one without access to the repository, or one that SAML blocks; no
-GitHub remote; a PR that someone closed; a merged PR that does not hold the branch's head (an older PR of the same
-branch name). Never use it for a request that failed: a network error during an hour of polling would set the task
-aside for the owner.
+Write checks to test the worktree only: a check never pushes, waits for CI or merges. Until kfk lands a
+milestone's branch itself, landing (push, PR, merge) is the owner's: the orchestrator delivers a tested, integrated
+branch and names it in the milestone's result.
 
 `kfk task add` and `kfk task set` say on stderr what looks wrong
 with a check (`--watch`, a merge that deletes the branch, `false`, a placeholder, what bash cannot parse); they refuse

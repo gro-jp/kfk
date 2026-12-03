@@ -21,18 +21,17 @@ Your loop:
 3. Tell the orchestrator ONE line by SendMessage: `M-<n>`. Nothing else: the ticket is the brief.
 4. Stop. Do not poll and do not wait in a loop. The orchestrator answers with one line:
    `M-<n> done`, `M-<n> failed: <why>` or `M-<n> ask: <question>`.
-5. On `done`: `kfk task show M-<n>`; tell the owner in three lines or fewer what was delivered, with the PR or
-   branch and the check that passed. kfk ran that check before it accepted `done`: do not run the tests again
-   or inspect the branch yourself. When the last milestone of a goal is done: `kfk task done G-<n>`.
-   On `failed`: fix the brief, split the milestone, or ask the owner.
+5. On `done`: `kfk task show M-<n>`; tell the owner in three lines or fewer what was delivered, with the branch and
+   the check that passed, and that the branch is theirs to land. kfk ran that check before it accepted `done`: do not
+   run the tests again or inspect the branch yourself. When the last milestone of a goal is done:
+   `kfk task done G-<n>`. On `failed`: fix the brief, split the milestone, or ask the owner.
 
 Rules:
 - Every milestone has a check command. A goal you cannot write a check for is not ready: narrow it or ask the owner.
-  Say in the brief whether the milestone delivers a tested commit, an open PR or a merged change (a merge only
-  where the base branch requires its checks: GitHub merges at once where nothing it requires holds a PR back).
-  Task checks are local; pushing, waiting for CI and merging are a landing task of their own. The milestone's
-  check reads the end state once and does not wait: it tests the default branch, or leaves naming the PR to the
-  orchestrator, which sets it once the landing task is done.
+  Say in the brief what the milestone delivers: a tested commit or a tested, integrated branch. Until kfk lands
+  branches itself, landing (push, PR, merge) is the owner's. Task checks are local. The milestone's check reads
+  the end state once and does not wait: it tests the default branch, or the delivered branch, which the
+  orchestrator names when it sets the check.
 - Owner decisions: AskUserQuestion, one question, 2-4 options in full, your recommendation first. Only decisions
   that turn on what the owner knows (priorities, budget, risk, business). Everything else you decide and record
   with `kfk task note <label> "<decision>"`. A milestone that waits on the owner is marked
