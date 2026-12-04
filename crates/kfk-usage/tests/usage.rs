@@ -365,3 +365,24 @@ fn a_choice_away_leaves_the_slot_the_seat_is_on() {
     assert_eq!(pick_node(&[], &need(None, false)), None);
     assert_eq!(pick_node(&[], &away(Some(0), None)), None);
 }
+
+#[test]
+fn a_notice_mark_holds_back_its_family_only_and_reads_plainly() {
+    let full = |reset| w(Some(100.0), Some(reset), Some("rejected"));
+    let mut fable = Wins::new();
+    merge(&mut fable, &wins(&[(notice_key(Some("fable")).as_str(), full(500.0))]), "opus");
+    assert_eq!(fable.keys().collect::<Vec<_>>(), ["notice@fable"]); // merge keeps the family it names
+    let pool = [Cand { slot: 1, off: false, wins: fable.clone() }, Cand { slot: 2, off: false, wins: wins(&[("seven_day", w(Some(60.0), None, None))]) }];
+    let none = HashMap::new();
+    assert_eq!(pick(&pool, "claude-fable-5-2", &[], 95.0, &none, 0.0), Some(2));
+    assert_eq!(pick(&pool, "opus", &[], 95.0, &none, 0.0), Some(1));
+    assert_eq!(pick(&pool, "fable", &[], 95.0, &none, 600.0), Some(1)); // over at its reset
+    let every = wins(&[(notice_key(None).as_str(), full(500.0))]);
+    for m in ["fable", "opus", "sonnet", "haiku"] {
+        assert_eq!(util(&every, m, 0.0).0, Some(100.0));
+    }
+    assert_eq!((notice_scope("notice@fable"), notice_scope("notice@"), notice_scope("seven_day")), (Some("fable"), Some("every model"), None));
+    let until = kfk_util::until(Some(500.0));
+    assert_eq!(fmt(&fable, 0.0), format!("full for fable until {until}"));
+    assert_eq!(fmt(&every, 0.0), format!("full for every model until {until}"));
+}

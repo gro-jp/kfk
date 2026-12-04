@@ -150,6 +150,18 @@ fn accounts_show_live_windows_and_who_is_on_them() {
 }
 
 #[test]
+fn a_notice_mark_shows_as_full_for_its_family_until_its_reset() {
+    let w = world();
+    let reset = kfk_util::now() + 3600.0;
+    let mark = |k: &str| [(k.to_string(), kfk_usage::Win { util: Some(100.0), reset: Some(reset), status: Some("rejected".into()) })].into_iter().collect();
+    w.s.record_windows(2, &mark("notice@fable"), "opus").unwrap();
+    w.s.record_windows(2, &mark("notice@"), "opus").unwrap();
+    let a = accounts(&w.s).unwrap();
+    let shown: Vec<_> = a[1].windows.iter().map(|x| (x.name.as_str(), x.full, x.reset)).collect();
+    assert_eq!(shown, [("notice: full for every model", true, Some(reset)), ("notice: full for fable", true, Some(reset))]);
+}
+
+#[test]
 fn history_takes_a_sane_period() {
     let w = world();
     assert_eq!(history(&w.s, 7.0, None).unwrap().days, 7.0);

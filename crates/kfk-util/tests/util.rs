@@ -103,6 +103,19 @@ fn a_timestamp_is_read_with_its_zone() {
 }
 
 #[test]
+fn an_offset_out_of_range_is_utc() {
+    assert_eq!(kfk_util::utc_offset(1e18), 0);
+}
+
+#[test]
+fn the_utc_offset_is_what_the_local_clock_shows() {
+    let t = 1_780_000_000.0;
+    let off = kfk_util::utc_offset(t);
+    assert!(off.abs() <= 14 * 3600);
+    assert_eq!(kfk_util::stamp(t, "%z"), format!("{}{:02}{:02}", if off < 0 { '-' } else { '+' }, off.abs() / 3600, off.abs() % 3600 / 60));
+}
+
+#[test]
 fn the_data_home_is_the_env_then_the_pointer_then_the_default() {
     use kfk_util::{home_pointer, resolve_home};
     assert_eq!(resolve_home(Some("/e"), Some("/p"), "/u"), "/e");
