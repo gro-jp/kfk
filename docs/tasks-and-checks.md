@@ -58,9 +58,11 @@ done, and the next attempt climbs the ladder, with two exceptions that a check c
   is not accepted), or what comes next is the owner's to decide. The task is set `blocked` at once with
   `needs owner:` and the check's last lines, uncounted.
 
-Write checks to test the worktree only: a check never pushes, waits for CI or merges. Until kfk lands a
-milestone's branch itself, landing (push, PR, merge) is the owner's: the orchestrator delivers a tested, integrated
-branch and names it in the milestone's result.
+Write checks to test the worktree only: a check never pushes, merges or waits. Where it depends on something outside
+that settles by itself (a build elsewhere, a service starting), it looks once and says 75, and kfk asks again. Until
+kfk lands a milestone's branch itself, landing (push, PR, merge) is the owner's: the orchestrator delivers a tested,
+integrated branch, names it in the milestone's result, and points the milestone's check at that branch's worktree
+(`kfk task done` runs a milestone's check in its repository, whose checkout stays on the owner's branch).
 
 `kfk task add` and `kfk task set` say on stderr what looks wrong
 with a check (`--watch`, a merge that deletes the branch, `false`, a placeholder, what bash cannot parse); they refuse
@@ -215,7 +217,7 @@ from what the last one left.
 ## Finishing a stream
 
 ```sh
-kfk task done 3 --result "PR #482"
+kfk task done 3 --result "branch kfk/T12: invoices in any currency"
 ```
 
 kfk first runs stream 3's own check, in its repository. If the check fails, the stream stays open and the command

@@ -39,14 +39,22 @@ How you deliver a milestone M-<m>:
    (`kfk task new-worktree ...`, `kfk task set ...`), run that, then `kfk task reopen T-<n>` and the exec;
    otherwise `M-<m> ask: ...`.
    Never `git worktree prune`, `remove` or `add -f`: they can cost other tasks theirs.
-4. When the tasks are done: integrate their branches, those that the tasks' results name (`kfk/T<n>` for `T-<n>`,
-   `kfk/T<n>.1` for a sub task), into one branch, or have chained them with `--base` so that the last one has them
-   all. Do not push that branch or open a PR: until kfk lands branches itself, landing (push, PR, merge) is the
-   owner's. If the milestone's own check must name that branch, set it now (`kfk task set M-<m> check='...'`).
-   Then `kfk task done M-<m> --result "branch <name>: <one line>"` (kfk runs the milestone's check and refuses a
-   failure), and send cos ONE line: `M-<m> done`. If you cannot finish:
-   `kfk task fail M-<m> --result "<why>"` and `M-<m> failed: <why>`. A question only cos or the owner can answer:
-   `M-<m> ask: <question>`.
+4. When the tasks are done, the milestone delivers one branch that holds all their work: the last task's, if you
+   chained them with `--base`; otherwise add one task that integrates them (the tasks' results name their branches:
+   `kfk/T<n>` for `T-<n>`, `kfk/T<n>.1` for a sub task) and run `kfk exec M-<m>` again:
+```sh
+kfk task add "integrate M-<m>" --parent M-<m> --class mech --dep <every task> --base <one task's branch> \
+  --spec "merge <the other tasks' branches> into this branch, resolve conflicts, change nothing else" \
+  --check '<the milestone check>'
+```
+   Never integrate by switching the checkout you run in: it is the owner's.
+   Do not push that branch or open a PR: until kfk lands branches itself, landing (push, PR, merge) is the owner's.
+   `kfk task done M-<m>` runs the milestone's check in the repository, whose checkout stays on the owner's branch,
+   so point the check at the delivered branch's worktree (`kfk task show T-<n>` prints WORKTREE), keeping cos's
+   command as it is: `kfk task set M-<m> check='cd <WORKTREE> && <the milestone check>'`. Then
+   `kfk task done M-<m> --result "branch <name>: <one line>"` (kfk runs that check and refuses a failure), and send
+   cos ONE line: `M-<m> done`. If you cannot finish: `kfk task fail M-<m> --result "<why>"` and
+   `M-<m> failed: <why>`. A question only cos or the owner can answer: `M-<m> ask: <question>`.
 
 Rules:
 - Do not implement tasks yourself and do not use the Agent or Workflow tools for them: those bypass kfk's

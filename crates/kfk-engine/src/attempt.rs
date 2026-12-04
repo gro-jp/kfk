@@ -131,9 +131,9 @@ pub fn attempt(s: &Store, vault: &dyn Vault, rid: i64) -> Result<()> {
     }
     let (log, runner) = (format!("{rdir}/check.log"), run.runner.unwrap_or_default());
     let mut rc = check_with(s, &t, &wd, &log, Some((rid, &mark)))?;
-    // "Not yet": the agent's work is done, and what the check waits for outside (CI, a merge) has not settled. The
-    // check alone is run again, now and then, without an agent and without holding an agent's place, until it says
-    // yes or no or its time is up. Not for a task that was stopped or taken away meanwhile.
+    // "Not yet": the agent's work is done, and what the check waits for outside (a build or a service elsewhere) has
+    // not settled. The check alone is run again, now and then, without an agent and without holding an agent's
+    // place, until it says yes or no or its time is up. Not for a task that was stopped or taken away meanwhile.
     let (gone, waited) = (|| over(s, rid) || !s.mine(t.id, runner).unwrap_or(true), rc == NOT_YET);
     if waited && !gone() {
         s.run_pending(rid)?;

@@ -79,7 +79,7 @@ kfk attach                      # talk to cos (a tmux session; detach with Ctrl-
 Tell cos what you want, in plain words, with the outcome you expect:
 
 > Add rate limiting to the public API: 100 requests per minute per key, a 429 with a Retry-After header when
-> exceeded, and tests. Deliver as a pull request.
+> exceeded, and tests. Deliver it on a local branch; I will open the PR.
 
 cos creates a stream, starts an orchestrator, and reports back in a few lines when the stream's check has passed.
 Meanwhile:

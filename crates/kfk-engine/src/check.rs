@@ -54,7 +54,7 @@ pub fn doubts(spec: &str, chk: &str) -> Vec<String> {
     }
     let watch = chk.split(|c: char| c.is_whitespace() || c == ';' || c == '&' || c == '|').any(|w| w == "--watch");
     if watch || chk.contains("gh run watch") {
-        said.push("its check waits until CI is over: a check tests the worktree only, and landing (push, PR, merge) is the owner's".to_string());
+        said.push("its check waits for something that may not end (CI, a watcher): a check looks once and ends, with 75 for what has not settled yet".to_string());
     }
     let merge = chk.split(['\n', ';', '&', '|']).filter(|c| c.contains("gh pr merge")).any(|c| c.split_whitespace().any(|w| w == "-d" || w == "--delete-branch"));
     if merge {
