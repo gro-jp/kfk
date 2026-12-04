@@ -29,41 +29,20 @@ How you deliver a milestone M-<m>:
    it runs.
 3. Read the summary. For a failed task: `kfk task show T-<n>` (it holds the tail of the failing check). Fix the
    spec or raise its class (`kfk task set T-<n> ...`) and `kfk task reopen T-<n>`; or split it: add sub tasks
-   with `--parent T-<n>`, each with `--dep` and `--base` on the one before so that the last holds them all (they
-   print `T-<n>.1`, ...); agents then run them in its place. When they pass, point T-<n>'s check at the last sub
-   task's worktree as step 4 does for the milestone, and `kfk task done T-<n> --result "branch <its branch>"`.
-   Then `kfk exec M-<m>` again. A task that was set aside because its
+   with `--parent T-<n>` (they print `T-<n>.1`, ...), which agents then run in its place, and when they pass,
+   integrate them and `kfk task done T-<n>`. Then `kfk exec M-<m>` again. A task that was set aside because its
    check still said "not yet" after its hour: `kfk task show T-<n>` says what it waits for; once that can settle,
    `kfk run T-<n> --detach` goes on, on the same rung, and then `kfk exec M-<m>`; if it waits for a person,
-   `M-<m> ask: <what it waits for>`. Do not read agent
-   transcripts unless the check output does not explain the failure. For any other
-   blocked task: `kfk task show T-<n>`; if its message names a kfk command that mends it
+   `M-<m> ask: <what it waits for>`. Do not read agent transcripts unless the check output does not explain the
+   failure. For any other blocked task: `kfk task show T-<n>`; if its message names a kfk command that mends it
    (`kfk task new-worktree ...`, `kfk task set ...`), run that, then `kfk task reopen T-<n>` and the exec;
    otherwise `M-<m> ask: ...`.
    Never `git worktree prune`, `remove` or `add -f`: they can cost other tasks theirs.
-4. When the tasks are done, the milestone delivers one branch that holds all their work: the last task's, if you
-   chained them with `--base`; otherwise add one task that integrates them (the tasks' results name their branches)
-   and run `kfk exec M-<m>` again:
-```sh
-kfk task add "integrate M-<m>" --parent M-<m> --class impl --base <one task's branch> \
-  --dep <a task> --dep <another task> \
-  --spec "merge <the other tasks' branches> into this branch, resolve conflicts, commit, change nothing else" \
-  --dod "this branch holds every task's work, committed" --check '<the milestone check>'
-```
-   Never integrate by switching the checkout you run in: it is the owner's. Do not push that branch or open a PR:
-   until kfk lands branches itself, landing (push, PR, merge) is the owner's. `kfk task done M-<m>` runs the
-   milestone's check in the repository, whose checkout stays on the owner's branch, so point the check at the
-   delivered branch's worktree (`kfk task show T-<n>` prints WORKTREE), refusing what is not committed there, and
-   keep cos's command as it is (if it holds a single quote, put these lines in a file and use `check=@<file>`):
-```sh
-kfk task set M-<m> check='cd "<WORKTREE>" || exit 1
-[ -z "$(git status --porcelain)" ] || { echo "not committed in $PWD:"; git status --short; exit 1; }
-<the milestone check>'
-```
-   If it says something is not committed there, `kfk task reopen` the task that left it (agents commit their
-   work) and exec again. In a plain directory (no git) there is no branch: leave the milestone's check as it is.
-   Then `kfk task done M-<m> --result "branch <name>: <one line>"` (kfk runs that check and refuses a failure),
-   and send cos ONE line: `M-<m> done`. If you cannot finish: `kfk task fail M-<m> --result "<why>"` and
+4. When the milestone's own check passes: integrate as its spec says (merge the task branches, those that the
+   tasks' results name: `kfk/T<n>` for `T-<n>`, `kfk/T<n>.1` for a sub task), without pushing it or opening a PR:
+   until kfk lands branches itself, landing (push, PR, merge) is the owner's. Then
+   `kfk task done M-<m> --result "<branch, one line>"` (kfk runs the milestone's check and refuses a failure), and
+   send cos ONE line: `M-<m> done`. If you cannot finish: `kfk task fail M-<m> --result "<why>"` and
    `M-<m> failed: <why>`. A question only cos or the owner can answer: `M-<m> ask: <question>`.
 
 Rules:

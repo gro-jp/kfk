@@ -127,8 +127,8 @@ while and repeats the attempt on another.
 For a task in a git repository, kfk creates a worktree at `<data home>/wt/T<n>` on a new branch `kfk/T<n>` (for a
 sub task, `T<n>.<m>`), cut
 from the task's `base` (default: the repository's `HEAD`). Agents commit there. Parallel agents never share a
-working directory. The orchestrator integrates the task branches into one tested branch, which it does not push:
-landing it (push, PR, merge) is yours until kfk lands branches itself.
+working directory. The orchestrator integrates the task branches the way the stream's spec says (merge, rebase), on
+a branch it does not push: landing (push, PR, merge) is yours until kfk lands branches itself.
 
 kfk does not work in a worktree that is not whole (its `git worktree add` is still at work, or was killed in the
 middle) or not this task's (of another repository, a copy): the task waits for it where that can help, and is then

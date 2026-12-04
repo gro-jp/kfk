@@ -60,10 +60,8 @@ done, and the next attempt climbs the ladder, with two exceptions that a check c
 
 Write checks to test the worktree only: a check never pushes, merges or waits. Where it depends on something outside
 that settles by itself (a build elsewhere, a service starting), it looks once and says 75, and kfk asks again. Until
-kfk lands a milestone's branch itself, landing (push, PR, merge) is the owner's: the orchestrator delivers a tested,
-integrated branch, names it in the milestone's result, and points the milestone's check at that branch's worktree,
-refusing what is not committed there (`kfk task done` runs a milestone's check in its repository, whose checkout
-stays on the owner's branch; roles/orch.md has the form).
+kfk lands a milestone's branch itself, landing (push, PR, merge) is the owner's: the orchestrator integrates the
+tasks' branches as the milestone's spec says, does not push them, and names the branch in the milestone's result.
 
 `kfk task add` and `kfk task set` say on stderr what looks wrong
 with a check (`--watch`, a merge that deletes the branch, `false`, a placeholder, what bash cannot parse); they refuse
@@ -134,13 +132,12 @@ A task that proves too large is split into sub tasks:
 
 ```sh
 kfk task add "UI: the picker component" --parent T-6 --check '...'   # T-6.1
-kfk task add "UI: wire it into the form" --parent T-6 --dep T-6.1 --base kfk/T6.1 --check '...'   # T-6.2
+kfk task add "UI: wire it into the form" --parent T-6 --dep T-6.1 --check '...'   # T-6.2
 kfk exec T-6        # or kfk exec M-3: either runs the sub tasks
 ```
 
-From then on agents run the sub tasks, each on a branch of its own (`kfk/T6.1`), and never T-6 itself; chained with
-`--base`, the last holds them all. When they are done, point T-6's check at the last one's worktree, as for a
-milestone, and close the task with `kfk task done T-6`, which runs T-6's own check in its repository. A task that an
+From then on agents run the sub tasks, each on a branch of its own (`kfk/T6.1`), and never T-6 itself. When they
+are done, integrate them and close the task with `kfk task done T-6`, which runs T-6's own check. A task that an
 agent is running right now cannot be split; a failed or blocked one goes back to `todo` when it is.
 
 ## Running
