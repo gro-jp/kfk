@@ -14,4 +14,4 @@
   orchestrator keeps task checks local and integrates the tasks' branches as the milestone's spec says, without
   pushing or opening a PR: landing (push, PR, merge) is the owner's until kfk lands branches itself. A change whose
   files and interfaces are named is `impl`. `kfk task add` and `kfk task set` say on stderr what looks wrong with a
-  check.
+  task's check.

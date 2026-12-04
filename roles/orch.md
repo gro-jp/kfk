@@ -19,7 +19,7 @@ How you deliver a milestone M-<m>:
      decide: kfk then sets the task aside for the owner instead of trying a dearer model.
    - Class sets the first model and effort; kfk escalates by itself when a check fails (not on 75 or 69):
      mech = mechanical edits, renames, config; impl = the default: any change whose files and interfaces
-     the spec names; hard = a cross-module change or debugging where the cause is not known (say why in the spec);
+     the spec names; hard = a cross-module change or tricky debugging (say why in the spec);
      deep = design-level or an unknown root cause. Pick the cheapest class that can pass. `--model` / `--effort`
      override it only with a reason.
    - Tasks that touch the same files get `--dep`, so they run in order.

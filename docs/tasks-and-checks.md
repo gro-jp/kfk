@@ -63,9 +63,8 @@ that settles by itself (a build elsewhere, a service starting), it looks once an
 kfk lands a milestone's branch itself, landing (push, PR, merge) is the owner's: the orchestrator integrates the
 tasks' branches as the milestone's spec says, does not push them, and names the branch in the milestone's result.
 
-`kfk task add` and `kfk task set` say on stderr what looks wrong
-with a check (`--watch`, a merge that deletes the branch, `false`, a placeholder, what bash cannot parse); they refuse
-nothing.
+`kfk task add` and `kfk task set` say on stderr what looks wrong with a task's check (`--watch`, a merge that deletes
+the branch, `false`, a placeholder, what bash cannot parse); they refuse nothing.
 
 Good checks:
 
@@ -216,10 +215,10 @@ from what the last one left.
 ## Finishing a stream
 
 ```sh
-kfk task done 3 --result "branch kfk/T12: invoices in any currency"
+kfk task done M-3 --result "branch feat/currency: invoices in any currency"
 ```
 
-kfk first runs stream 3's own check, in its repository. If the check fails, the stream stays open and the command
+kfk first runs M-3's own check, in its repository. If the check fails, the stream stays open and the command
 exits 3 with the tail of the output. `--force` only overrides the guard against open children; it does not skip the
 check. What is still open beneath a ticket closed this way stays as it is, and is nobody's work any more:
 `kfk exec` on a ticket above no longer runs it, and it no longer counts. Not in the summary of `kfk exec`, not
