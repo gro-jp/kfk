@@ -12,5 +12,6 @@
   agent's time.
 - The role pages: an agent runs the check, fixes what it shows, stops at 0, 75 or 69, and never waits for CI. An
   orchestrator keeps task checks local and delivers a tested, integrated branch, which it does not push: landing
-  (push, PR, merge) is the owner's until kfk lands branches itself. A change whose files and interfaces are named
-  is `impl`. `kfk task add` and `kfk task set` say on stderr what looks wrong with a check.
+  (push, PR, merge) is the owner's until kfk lands branches itself. It points the milestone's check, and a split
+  task's, at the delivered branch's worktree, refusing what is not committed there. A change whose files and
+  interfaces are named is `impl`. `kfk task add` and `kfk task set` say on stderr what looks wrong with a check.
