@@ -129,6 +129,7 @@ pub(crate) fn run(r: &Row) -> rusqlite::Result<Run> {
         dir: r.get("dir")?,
         wd: r.get("wd")?,
         check_rc: r.get("check_rc")?,
+        pending_since: r.get("pending_since")?,
         in_tok: r.get("in_tok")?,
         cw_tok: r.get("cw_tok")?,
         cr_tok: r.get("cr_tok")?,

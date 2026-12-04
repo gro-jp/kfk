@@ -69,6 +69,21 @@ impl Store {
             self.finish(tid, runner, "done", result)
         })
     }
+    /// The check of a running attempt says "not yet": from now on its agent's place is free. Once, at the first.
+    pub fn run_pending(&self, id: i64) -> Result<()> {
+        self.c.execute("update runs set pending_since=?1 where id=?2 and status='running' and pending_since is null", params![now(), id])?;
+        Ok(())
+    }
+    /// The task of an attempt whose agent did its work is set aside, uncounted, in one write with the attempt's end:
+    /// its check said "not yet" for as long as it is given, or that what it needs is not there. Another model would
+    /// not mend it, so no other attempt is begun. True when the task was still this runner's.
+    pub fn set_aside(&self, run: i64, tid: i64, runner: i64, rc: i64, note: &str, result: &str) -> Result<bool> {
+        self.tx(|| {
+            self.run_end(run, "fail", Some(rc), note)?;
+            self.unattempt(tid, runner)?;
+            self.finish(tid, runner, "blocked", result)
+        })
+    }
     pub fn run_usage(&self, id: i64, p: &kfk_stream::Parsed) -> Result<()> {
         self.c.execute("update runs set in_tok=?1, cw_tok=?2, cr_tok=?3, out_tok=?4, cost=?5, turns=?6 where id=?7", params![p.input, p.cw, p.cr, p.out, p.cost, p.turns, id])?;
         Ok(())
@@ -80,6 +95,13 @@ impl Store {
     }
     /// the last attempt before this one that failed its check: its directory, and where it worked
     pub fn last_failed(&self, tid: i64, before: i64) -> Result<Option<(String, String)>> {
-        Ok(self.c.query_row("select dir, wd from runs where task=?1 and id<?2 and check_rc is not null and check_rc!=0 order by id desc limit 1", params![tid, before], |r| Ok((r.get(0)?, r.get(1)?))).optional()?)
+        // (the last attempt that was judged; not when its check said "not yet" or that what it needs is not there: the
+        // agent's work was not at fault, and what an earlier one failed over is not the state of the work any more)
+        let last: Option<(String, String, i64)> = self.c.query_row("select dir, wd, check_rc from runs where task=?1 and id<?2 and check_rc is not null order by id desc limit 1", params![tid, before], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).optional()?;
+        Ok(last.filter(|l| ![0, 75, 69].contains(&l.2)).map(|l| (l.0, l.1)))
+    }
+    /// the tasks whose attempt only waits for its check to say yes or no
+    pub fn pending_tasks(&self) -> Result<Vec<i64>> {
+        self.list("select task from runs where status='running' and pending_since is not null", [], |r| r.get(0))
     }
 }

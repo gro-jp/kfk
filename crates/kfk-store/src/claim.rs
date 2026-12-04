@@ -13,6 +13,10 @@ fn born(runner: i64) -> Option<String> {
 /// How kfk's own words began that it did not mark as such, up to v0.0.10.
 const OLD: &str = "result like 'kfk could not run it: %' or result like 'waiting: no account has headroom %' or result like 'waiting: an earlier attempt of this task %' or result like 'waiting: git has not finished %' or result like 'waiting: % is not a whole worktree: %' or result like 'waiting: % is not a worktree that git has made: %'";
 
+/// The attempts that hold a place among the agents: those running, but not one whose check only waits for something
+/// outside (an older kfk counts those too, which is the safe side).
+pub(crate) const AGENTS: &str = "status='running' and pending_since is null";
+
 impl Store {
     fn take(&self, id: i64, runner: i64, from: &str) -> Result<bool> {
         self.tx(|| {
@@ -73,7 +77,7 @@ impl Store {
             if busy > 0 {
                 return Ok(Gate::Busy);
             }
-            let n: i64 = self.c.query_row("select count(*) from runs where status='running'", [], |r| r.get(0))?;
+            let n: i64 = self.c.query_row(&format!("select count(*) from runs where {AGENTS}"), [], |r| r.get(0))?;
             if n >= self.cfgi("max_agents") {
                 return Ok(Gate::Full);
             }

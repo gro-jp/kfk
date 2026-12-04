@@ -106,7 +106,7 @@ Outside the data home, kfk writes two things: the pointer `~/.config/kfk/home`, 
 | `accounts` | `slot`, `label`, `minted`, `off`, `windows` (JSON), `asof` | Slot `-1` is the saved login. No tokens. |
 | `seats` | `seat`, `role`, `slot`, `sid`, `pid`, `since`, `ctx`, `model`, `effort`, `state`, `restarts`, `idle_since`, `note` | One per node name ever used. |
 | `tasks` | `id`, `parent`, `owner`, `title`, `spec`, `dod`, `chk`, `repo`, `base`, `class`, `model`, `effort`, `timeout_s`, `max_attempts`, `deps`, `status`, `attempts`, `runner`, `result`, `said`, `created`, `updated`, `kind`, `num`, `label`, `old`, `tests`, `eval`, `paused`, `tree` | One row per ticket of any kind. `id` is the store's own key and is never shown; `label` (`G-1`, `M-2`, `T-3`, `T-3.1`) is what people and nodes use, and `old` is the label a v0.0.1 stream had. `deps` holds keys. `tree` counts which worktree of its own the task is on (0: `T3`, 1: `T3-2`). |
-| `runs` | `id`, `task`, `attempt`, `slot`, `model`, `effort`, `pid`, `pid_start`, `work`, `runner`, `runner_start`, `mark`, `status`, `started`, `ended`, `dir`, `wd`, `check_rc`, token counts, `cost`, `turns`, `note` | One per attempt. `pid` is the attempt's own process (`kfk _attempt`) and `work` what it has at work, its agent and then its check; each with when it started. Status: `running`, `pass`, `fail`, `limit`, `error`, `lost`, `paused` (stopped when its ticket was paused). |
+| `runs` | `id`, `task`, `attempt`, `slot`, `model`, `effort`, `pid`, `pid_start`, `work`, `runner`, `runner_start`, `mark`, `status`, `started`, `ended`, `dir`, `wd`, `check_rc`, `pending_since`, token counts, `cost`, `turns`, `note` | One per attempt. `pid` is the attempt's own process (`kfk _attempt`) and `work` what it has at work, its agent and then its check; each with when it started. Status: `running`, `pass`, `fail`, `limit`, `error`, `lost`, `paused` (stopped when its ticket was paused). |
 | `sessions` | `sid`, `seat`, `role`, `slot`, `model`, `effort`, `started`, `ended`, `path`, `bytes_done`, `last` | Every Claude session a node has had. |
 | `spend` | `sid`, `hour`, token counts, `turns` | Node tokens by hour. |
 | `events` | `id`, `ts`, `task`, `actor`, `kind`, `data` | The append-only log: adds, notes, results, starts, stops, swaps, rotations. |
@@ -195,19 +195,28 @@ sqlite3 -readonly ~/.kfk/kfk.db \
    below is done by that process. It writes the prompt to `runs/<id>/prompt.md`: the agent role, the task's
    spec, done-when and check, and, after a failed attempt, the tail of that attempt's check output.
 5. `claude -p --model <m> --effort <e> --output-format stream-json --verbose <agent_flags>` runs in the worktree
-   with a clean environment, the prompt on standard input, output to `stream.jsonl`.
+   with a clean environment, the prompt on standard input, output to `stream.jsonl`. Unless `agent_background` is
+   `on`, it runs with Claude Code's background work turned off (`CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1`): a session
+   that background work wakes again after it has answered stays on until its time is up.
 6. If it runs past the time limit, it is stopped, with everything it has started (an agent's tools run in
    sessions of their own) and with what has come into the attempt's process group since it started (what a
    script that has ended left in the background has no starter to be found through). They are asked, given ten
    seconds, and then made to. A check that runs past its own limit (step 9) is stopped the same way.
 7. The stream is parsed: tokens, cost, turns, usage windows, and whether it ended on a limit or an auth error. The
-   windows are stored on the account.
+   windows are stored on the account. A session that was woken again prints one result per turn: the last one's
+   `modelUsage` and cost cover the whole session, per model, and the turns add up; what followed the last result
+   (a session that was cut short) is counted from its messages, once each, its output as a lower bound.
 8. On a limit or auth error: the run is marked `limit`; the runner sets the account aside, does not count the
    attempt, and step 2 repeats with that account excluded.
 9. Otherwise the check runs in the worktree, output to `check.log`. It can use what the agent left running.
 10. Exit 0: the run is `pass` and the task `done`, in one write, so that a process that dies at this point leaves
-    either both or neither. Anything else: the run is `fail`, and the runner goes on one rung up until
-    `max_attempts`.
+    either both or neither. Exit 75, "not yet": the run is marked as waiting (`runs.pending_since`), which frees its
+    place among the agents and on its account, and the check alone runs again every `check_retry_s`, in sleeps that
+    a stop or the task being taken away ends at once, until it says something else or `check_wait_s` is up. Then,
+    and at once on exit 69 ("what it needs is not there"), the run is `fail` with that exit code and the task
+    `blocked` with its attempt uncounted, in one write: no dearer model would mend it. An attempt whose task was
+    taken away while its check waited ends `lost`, without a word. Anything else: the run is `fail`, and the runner
+    goes on one rung up until `max_attempts`.
 11. If the attempt left something running, the attempt's note says so (`left running: postgres (4711)`). Nothing
     of it is stopped. See [what an attempt leaves running](#what-an-attempt-leaves-running).
 

@@ -14,11 +14,14 @@ How you deliver a milestone M-<m>:
    - The agent starts with no memory: the spec names the files, the interfaces and the constraints it needs.
      Where they help it, add `--tests "<cases it must handle>"` and `--eval "<what the result is judged on>"`.
    - The check is a command that fails before the change and passes after it (a test, a build, a grep, a script).
-     Never "looks right", never a written proof.
-   - Class sets the first model and effort; kfk escalates by itself when a check fails:
-     mech = mechanical edits, renames, config; impl = a well-specified change (the default);
-     hard = cross-module change or tricky debugging; deep = design-level or an unknown root cause.
-     Pick the cheapest class that can pass. `--model` / `--effort` override it only with a reason.
+     Never "looks right", never a written proof. It is local: it tests the worktree, and never pushes, waits for CI
+     or merges. Exit 69 says that what it needs is not there (a tool, a licence, a login) or is the owner's to
+     decide: kfk then sets the task aside for the owner instead of trying a dearer model.
+   - Class sets the first model and effort; kfk escalates by itself when a check fails (not on 75 or 69):
+     mech = mechanical edits, renames, config; impl = the default: any change whose files and interfaces
+     the spec names; hard = a cross-module change or tricky debugging (say why in the spec);
+     deep = design-level or an unknown root cause. Pick the cheapest class that can pass. `--model` / `--effort`
+     override it only with a reason.
    - Tasks that touch the same files get `--dep`, so they run in order.
 2. Run the whole milestone with ONE background command (Bash `run_in_background`): `kfk exec M-<m>`.
    kfk picks the account, model and effort per agent, runs them in parallel in their own worktrees, runs each
@@ -27,15 +30,20 @@ How you deliver a milestone M-<m>:
 3. Read the summary. For a failed task: `kfk task show T-<n>` (it holds the tail of the failing check). Fix the
    spec or raise its class (`kfk task set T-<n> ...`) and `kfk task reopen T-<n>`; or split it: add sub tasks
    with `--parent T-<n>` (they print `T-<n>.1`, ...), which agents then run in its place, and when they pass,
-   integrate them and `kfk task done T-<n>`. Then `kfk exec M-<m>` again. Do not read agent transcripts unless
-   the check output does not explain the failure. For a blocked task: `kfk task show T-<n>`; if its
-   message names a kfk command, run that, then `kfk task reopen T-<n>` and the exec; otherwise `M-<m> ask: ...`.
+   integrate them and `kfk task done T-<n>`. Then `kfk exec M-<m>` again. A task that was set aside because its
+   check still said "not yet" after its hour: `kfk task show T-<n>` says what it waits for; once that can settle,
+   `kfk run T-<n> --detach` goes on, on the same rung, and then `kfk exec M-<m>`; if it waits for a person,
+   `M-<m> ask: <what it waits for>`. Do not read agent transcripts unless the check output does not explain the
+   failure. For any other blocked task: `kfk task show T-<n>`; if its message names a kfk command that mends it
+   (`kfk task new-worktree ...`, `kfk task set ...`), run that, then `kfk task reopen T-<n>` and the exec;
+   otherwise `M-<m> ask: ...`.
    Never `git worktree prune`, `remove` or `add -f`: they can cost other tasks theirs.
 4. When the milestone's own check passes: integrate as its spec says (merge the task branches, those that the
-   tasks' results name: `kfk/T<n>` for `T-<n>`, `kfk/T<n>.1` for a sub task, and open the PR), then
-   `kfk task done M-<m> --result "<PR or branch, one line>"` (kfk runs the milestone's check and refuses a
-   failure), and send cos ONE line: `M-<m> done`. If you cannot finish: `kfk task fail M-<m> --result "<why>"`
-   and `M-<m> failed: <why>`. A question only cos or the owner can answer: `M-<m> ask: <question>`.
+   tasks' results name: `kfk/T<n>` for `T-<n>`, `kfk/T<n>.1` for a sub task), without pushing it or opening a PR:
+   until kfk lands branches itself, landing (push, PR, merge) is the owner's. Then
+   `kfk task done M-<m> --result "<branch, one line>"` (kfk runs the milestone's check and refuses a failure), and
+   send cos ONE line: `M-<m> done`. If you cannot finish: `kfk task fail M-<m> --result "<why>"` and
+   `M-<m> failed: <why>`. A question only cos or the owner can answer: `M-<m> ask: <question>`.
 
 Rules:
 - Do not implement tasks yourself and do not use the Agent or Workflow tools for them: those bypass kfk's

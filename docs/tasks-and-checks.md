@@ -46,7 +46,25 @@ tasks.
 
 ## Writing the check
 
-A check is a shell command run with `bash -c` in the task's worktree. Exit status 0 means done.
+A check is a shell command run with `bash -c` in the task's worktree. Exit status 0 means done; any other means not
+done, and the next attempt climbs the ladder, with two exceptions that a check can use on purpose:
+
+- **75, "not yet"**: the agent's work is done, and what the check waits for outside (a build or a service elsewhere)
+  has not settled. kfk runs the check again every `check_retry_s` (two minutes), without an agent and without holding
+  an agent's place, for up to `check_wait_s` (an hour): until it says 0 (done), 69 (below) or anything else (an
+  ordinary failure, whose output the next attempt sees). If it still says 75 then, the task is set `blocked`,
+  uncounted, with no dearer model: `kfk run` goes on, on the same rung (`kfk task reopen` starts from the first).
+- **69, "what it needs is not there"**: a tool, a licence or a login is missing (git exits 69 while Xcode's licence
+  is not accepted), or what comes next is the owner's to decide; never for a request that failed, which is 75 or an
+  ordinary failure. The task is set `blocked` at once with `needs owner:` and the check's last lines, uncounted.
+
+Write checks to test the worktree only: a check never pushes, merges or waits. Where it depends on something outside
+that settles by itself (a build elsewhere, a service starting), it looks once and says 75, and kfk asks again. Until
+kfk lands a milestone's branch itself, landing (push, PR, merge) is the owner's: the orchestrator integrates the
+tasks' branches as the milestone's spec says, does not push them, and names the branch in the milestone's result.
+
+`kfk task add` and `kfk task set` say on stderr what looks wrong with a task's check (`--watch`, a merge that deletes
+the branch, `false`, a placeholder, what bash cannot parse); they refuse nothing.
 
 Good checks:
 
@@ -62,7 +80,8 @@ Rules of thumb:
 - **It fails now and passes after.** Run it before you add the task. A check that already passes proves nothing.
 - **It tests the outcome, not the effort.** "A file exists" is weak; "the test that exercises it passes" is strong.
 - **It is specific.** Run the tests for this change, plus whatever must not regress.
-- **It is self-contained.** It gets no input and cannot ask anything. It has 15 minutes (`check_timeout_s`).
+- **It is self-contained.** It gets no input and cannot ask anything. It has 15 minutes (`check_timeout_s`) each
+  time it runs.
   It runs after the agent has ended, and can use what the agent left running (a database it brought up for the
   tests). kfk does not stop what an attempt leaves running; it says so on the attempt (`left running: ...`).
   Tell the agent in the spec to stop what it starts, or have the check do it.
@@ -126,7 +145,7 @@ agent is running right now cannot be split; a failed or blocked one goes back to
 kfk run 12            # one task, in the foreground, until it settles
 kfk run 12 --detach   # in the background; then: kfk wait 12
 kfk exec M-3          # every open task under milestone M-3, in dependency order, in parallel
-kfk exec M-3 --jobs 2 # at most two agents at once for this milestone
+kfk exec M-3 --jobs 2 # at most two runners at once for this milestone, a check that waits included
 kfk exec M-3 --detach
 ```
 
@@ -196,10 +215,10 @@ from what the last one left.
 ## Finishing a stream
 
 ```sh
-kfk task done 3 --result "PR #482"
+kfk task done M-3 --result "branch feat/currency: invoices in any currency"
 ```
 
-kfk first runs stream 3's own check, in its repository. If the check fails, the stream stays open and the command
+kfk first runs M-3's own check, in its repository. If the check fails, the stream stays open and the command
 exits 3 with the tail of the output. `--force` only overrides the guard against open children; it does not skip the
 check. What is still open beneath a ticket closed this way stays as it is, and is nobody's work any more:
 `kfk exec` on a ticket above no longer runs it, and it no longer counts. Not in the summary of `kfk exec`, not

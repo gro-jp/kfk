@@ -23,8 +23,8 @@ pub fn history_page(h: &History) -> Markup {
         @if !r.rungs.is_empty() {
             section aria-labelledby="h-rungs" { h2 #h-rungs { "Agent runs by class and model" }
                 table aria-labelledby="h-rungs" {
-                    thead { tr { th scope="col" { "Class" } th scope="col" { "Model/effort" } th scope="col" { "Runs" } th scope="col" { "Pass" } th scope="col" { "Fail" } th scope="col" { "Limit" } th scope="col" { "Pass rate" } th scope="col" { "Weighted per run" } th scope="col" { "Average time" } } }
-                    tbody { @for a in &r.rungs { tr { th scope="row" { (a.class) } td { (a.model) } td.num { (a.runs) } td.num { (a.pass) } td.num { (a.fail) } td.num { (a.limit) } td.num { (a.pass_rate()) "%" } td { (tok(a.weighted / a.runs.max(1))) } td.num { (dur((a.secs / a.runs.max(1)) as f64)) } } } }
+                    thead { tr { th scope="col" { "Class" } th scope="col" { "Model/effort" } th scope="col" { "Runs" } th scope="col" { "Pass" } th scope="col" { "Fail" } th scope="col" { "Set aside" } th scope="col" { "Limit" } th scope="col" { "Pass rate" } th scope="col" { "Weighted per run" } th scope="col" { "Average time" } } }
+                    tbody { @for a in &r.rungs { tr { th scope="row" { (a.class) } td { (a.model) } td.num { (a.runs) } td.num { (a.pass) } td.num { (a.fail) } td.num { (a.set_aside) } td.num { (a.limit) } td.num { (a.pass_rate()) "%" } td { (tok(a.weighted / a.runs.max(1))) } td.num { (dur((a.secs / a.runs.max(1)) as f64)) } } } }
                 }
             }
         }

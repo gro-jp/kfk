@@ -14,8 +14,8 @@ pub fn report(c: &Ctx, days: f64) -> Result<i32> {
         println!("\n{}", table(&["node", "turns", "weighted", "input+write", "cache read", "output"], &rows));
     }
     if !r.rungs.is_empty() {
-        let rows: Vec<Vec<String>> = r.rungs.iter().map(|a| vec![a.class.clone(), a.model.clone(), a.runs.to_string(), a.pass.to_string(), a.fail.to_string(), a.limit.to_string(), format!("{}%", a.pass_rate()), ktok(a.weighted / a.runs), format!("{}m{:02}s", a.secs / a.runs / 60, a.secs / a.runs % 60)]).collect();
-        println!("\n{}", table(&["class", "model/effort", "runs", "pass", "fail", "limit", "pass rate", "weighted/run", "avg time"], &rows));
+        let rows: Vec<Vec<String>> = r.rungs.iter().map(|a| vec![a.class.clone(), a.model.clone(), a.runs.to_string(), a.pass.to_string(), a.fail.to_string(), a.set_aside.to_string(), a.limit.to_string(), format!("{}%", a.pass_rate()), ktok(a.weighted / a.runs), format!("{}m{:02}s", a.secs / a.runs / 60, a.secs / a.runs % 60)]).collect();
+        println!("\n{}", table(&["class", "model/effort", "runs", "pass", "fail", "set aside", "limit", "pass rate", "weighted/run", "avg time"], &rows));
     }
     if !r.milestones.is_empty() {
         let rows: Vec<Vec<String>> = r.milestones.iter().map(|s| vec![s.label.clone(), s.status.clone(), if s.owner.is_empty() { "-".into() } else { s.owner.clone() }, format!("{}/{}", s.done, s.children), ktok(s.weighted), s.title.chars().take(60).collect()]).collect();

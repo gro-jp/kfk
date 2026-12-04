@@ -50,3 +50,40 @@ fn gate_caps_agents_and_needs_headroom() {
     assert!(s.begin_run(a, me(), 1, "opus", "high", &[]).is_err());
     assert!(s.c.execute_batch("begin immediate; commit").is_ok());
 }
+
+/// An attempt whose check only waits holds no place among the agents, nor load on its account; set aside, its task is
+/// blocked and its attempt uncounted in one write; and the next attempt is not told of it as of a failure.
+#[test]
+fn an_attempt_that_waits_holds_no_place() {
+    let s = temp();
+    s.set_cfg("max_agents", "1").unwrap();
+    s.put_account(0, "a@b", "").unwrap();
+    s.put_account(1, "c@d", "").unwrap();
+    s.record_windows(0, &win(10.0), "opus").unwrap();
+    s.record_windows(1, &win(12.0), "opus").unwrap();
+    let (a, b) = (s.add_task(&t("waits", None)).unwrap(), s.add_task(&t("meanwhile", None)).unwrap());
+    assert!(s.claim(a, me()).unwrap() && s.claim(b, me()).unwrap());
+    let Gate::Started { run, slot } = s.begin_run(a, me(), 1, "opus", "high", &[]).unwrap() else { panic!() };
+    assert_eq!((slot, s.begin_run(b, me(), 1, "opus", "high", &[]).unwrap()), (0, Gate::Full));
+    s.run_pending(run).unwrap();
+    let since = s.run(run).unwrap().pending_since;
+    s.run_pending(run).unwrap();
+    assert!(since.is_some() && s.run(run).unwrap().pending_since == since, "once, at the first");
+    assert_eq!(s.pending_tasks().unwrap(), [a]);
+    assert_eq!(s.begin_run(b, me(), 1, "opus", "high", &[]).unwrap(), Gate::Started { run: run + 1, slot: 0 }, "the place and the account are free");
+    assert_eq!(s.begin_run(a, me(), 2, "opus", "high", &[]).unwrap(), Gate::Busy, "its worktree is not");
+    assert!(s.set_aside(run, a, me(), 75, "set aside", "kfk could not finish it").unwrap());
+    let (x, r) = (s.task(a).unwrap(), s.run(run).unwrap());
+    assert_eq!((x.status.as_str(), x.attempts, x.result.as_str(), r.status.as_str(), r.check_rc), ("blocked", 0, "kfk could not finish it", "fail", Some(75)));
+    assert!(!s.set_aside(run, a, me(), 75, "again", "x").unwrap(), "no longer its runner's");
+    // what the next attempt is told of: a failed check, not one that said not yet or that something is not there
+    s.run_place(run + 1, "/d", "/w").unwrap();
+    s.run_end(run + 1, "fail", Some(69), "x").unwrap();
+    assert_eq!(s.last_failed(b, run + 9).unwrap(), None);
+    s.c.execute("update runs set check_rc=1 where id=?1", [run + 1]).unwrap();
+    assert_eq!(s.last_failed(b, run + 9).unwrap(), Some(("/d".to_string(), "/w".to_string())));
+    // a later attempt that waited out: what the earlier one failed over is not the state of the work any more
+    s.c.execute("insert into runs(task,attempt,slot,model,effort,status,started,check_rc) values(?1,2,0,'m','e','fail',0,75)", [b]).unwrap();
+    assert_eq!(s.last_failed(b, run + 9).unwrap(), None);
+    assert!(s.pending_tasks().unwrap().is_empty());
+}

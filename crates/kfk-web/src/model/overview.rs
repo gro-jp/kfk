@@ -90,7 +90,8 @@ pub fn card(s: &Store, task: Task) -> Result<Card> {
 /// the agents at work now, each with the task it is on
 pub fn agents(s: &Store) -> Result<Vec<AgentRow>> {
     let mut agents = vec![];
-    for run in s.running()? {
+    // (not an attempt whose check only waits for something outside: it has no agent at work)
+    for run in s.running()?.into_iter().filter(|r| r.pending_since.is_none()) {
         let task = s.task(run.task).ok();
         let under = task.as_ref().and_then(|t| t.parent).and_then(|p| s.task(p).ok()).map(|p| p.label);
         agents.push(AgentRow { label: task.as_ref().map(|t| t.label.clone()).unwrap_or_default(), title: task.map(|t| t.title).unwrap_or_default(), under, run });

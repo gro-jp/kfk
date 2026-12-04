@@ -28,7 +28,7 @@ O=$($K orch start --model sonnet --effort medium)
 ok "orch start names o1" '[ "$O" = o1 ]'
 sleep 1
 ok "cos and o1 are on different accounts" '[ "$($K status --json | python3 -c "import json,sys; print(len({s[\"slot\"] for s in json.load(sys.stdin)[\"seats\"]}))")" = 2 ]'
-ok "node got its token and role" 'tmux -L $KFK_TMUX_SOCKET capture-pane -p -S - -t "=kfk:=o1" | grep -q "fake node: o1 slot=[01] token=set"'
+ok "node got its token and role" 'got=; for i in $(seq 40); do tmux -L $KFK_TMUX_SOCKET capture-pane -p -S - -t "=kfk:=o1" | grep -q "fake node: o1 slot=[01] token=set" && { got=1; break; }; sleep 0.25; done; [ "$got" ]'
 
 # four levels: a goal, a milestone under it, tasks under that, and later sub tasks under a task
 ok "a goal, a milestone and a task are labelled by kind" '[ "$($K task add "ship it" --kind goal)" = G-1 ] && [ "$($K task add "milestone one" --parent G-1 --owner o1 --spec s --dod d --check true)" = M-1 ] && [ "$($K task add "easy" --parent M-1 --class mech --spec "write good" --dod "out.txt is good" --check "grep -q good out.txt")" = T-1 ]'
@@ -163,6 +163,15 @@ ok "a task whose worktree is not whole is set aside, and says what to do" '[ "$(
 ok "what it says to do gives it another one" '$K task new-worktree $BROKEN | grep -q "^$BROKEN: its next attempt works in $KFK_HOME/wt/$SLUG-2, on a branch of its own, kfk/$SLUG-2: "'
 ok "in which the task is run, and what there was is kept" '$K task reopen $BROKEN >/dev/null && $K run $BROKEN >/dev/null 2>&1 && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select status||\" \"||result from tasks where label=\"$BROKEN\"" | cut -d, -f1)" = "done branch kfk/$SLUG-2" ] && git -C "$KFK_HOME/wt/$SLUG-2" status >/dev/null && $K task show $BROKEN | grep -q "^WORKTREE: $KFK_HOME/wt/$SLUG-2 (made on branch kfk/$SLUG-2)" && ! $K task new-worktree $BROKEN 2>/dev/null && [ "$(ls "$KFK_HOME/wt/$SLUG")$(cat "$KFK_HOME/wt/$SLUG/mine.txt")" = mine.txtkept ]'
 $K task done $MS >/dev/null
+
+# a check that says "not yet" is run again without an agent; a doubtful check is said, not refused
+$K config check_retry_s 1 >/dev/null
+$K task add "lands later" --kind milestone --owner o1 --spec s --dod d --check true >/dev/null
+MS=$(sqlite3 "$KFK_HOME/kfk.db" "select label from tasks order by id desc limit 1")
+LATER=$($K task add "waits for CI" --parent $MS --class mech --spec "write good" --dod d --check "[ -e $T/settled ] || { touch $T/settled; exit 75; }" | cut -d' ' -f1)
+ok "a check that says not yet is run again, without the agent" '$K run $LATER >/dev/null 2>&1 && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select count(*)||status from runs where task=(select id from tasks where label=\"$LATER\")")" = 1pass ]'
+ok "a doubtful check is said on stderr, and the task is added" 'out=$($K task add "always fails" --parent $MS --class mech --spec s --dod d --check false 2>"$T/doubt.err") && echo "$out" | grep -qx "T-[0-9.]*" && grep -q "always fails: every attempt would climb the ladder" "$T/doubt.err"'
+$K task cancel $MS >/dev/null; $K config check_retry_s 120 >/dev/null
 
 if [ "$PGBIN" ]; then
 # the log archive. The keeper archives too, every round, and would get to a new line before the command that is

@@ -60,6 +60,9 @@ pub const ADDED: &[&str] = &[
     // Which worktree of its own the task is on, counted from none: a task whose worktree cannot be worked in is given
     // another one, with a branch of its own, and what there was stays as it is.
     "alter table tasks add column tree integer default 0",
+    // Since when an attempt's check has said "not yet" (exit 75): its agent is gone, and only the check is run again
+    // until it says yes or no. Such an attempt holds no place among the agents.
+    "alter table runs add column pending_since real",
 ];
 
 /// config keys renamed after the first release; a value set under the old name moves to the new one

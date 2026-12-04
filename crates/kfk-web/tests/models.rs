@@ -16,6 +16,9 @@ fn the_overview_sorts_work_into_lanes_and_lists_what_needs_the_owner() {
     assert_eq!((o1.running, o1.todo, o1.blocked), (1, 5, 1));
     assert_eq!(o.agents.len(), 1);
     assert_eq!((o.agents[0].title.as_str(), o.agents[0].label.as_str(), o.agents[0].under.as_deref()), ("a running child", "T-1", Some("M-1")));
+    // an attempt whose check only waits for something outside has no agent at work
+    w.s.run_pending(w.s.running().unwrap()[0].id).unwrap();
+    assert!(overview(&w.s, &Fake::default()).unwrap().agents.is_empty());
     // how many goals and milestones stand in each lane, in the order of the board; the dropped one is in none
     assert_eq!(o.lanes, [(Lane::Planned, 1), (Lane::Queued, 1), (Lane::InFlight, 1), (Lane::Paused, 0), (Lane::Stuck, 1), (Lane::NeedsYou, 2), (Lane::Done, 1)]);
     assert_eq!(o.needs.iter().map(|n| (n.who.clone(), n.href.clone())).collect::<Vec<_>>(), [("cos".to_string(), "/node/cos".to_string()), ("M-5".to_string(), "/task/M-5".to_string())]);

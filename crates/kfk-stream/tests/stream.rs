@@ -45,3 +45,65 @@ fn an_assistant_line_without_usage_is_skipped() {
     let o = kfk_stream::parse("{\"type\":\"assistant\",\"message\":{\"id\":\"m\"}}\n{\"type\":\"assistant\",\"message\":{\"usage\":{\"output_tokens\":3}}}");
     assert_eq!((o.out, o.result), (3, false));
 }
+
+/// an assistant line, as `claude -p` prints one per content block of a message
+fn said(id: &str, u: [i64; 4]) -> String {
+    format!(r#"{{"type":"assistant","message":{{"id":"{id}","usage":{{"input_tokens":{},"cache_creation_input_tokens":{},"cache_read_input_tokens":{},"output_tokens":{}}}}}}}"#, u[0], u[1], u[2], u[3])
+}
+
+/// a result line: this turn's usage, and the run's usage so far per model
+fn result(turns: i64, cost: f64, turn: [i64; 4], models: &[(&str, [i64; 4])], text: &str) -> String {
+    let m: Vec<String> = models.iter().map(|(name, u)| format!(r#""{name}":{{"inputTokens":{},"cacheCreationInputTokens":{},"cacheReadInputTokens":{},"outputTokens":{},"costUSD":0.001}}"#, u[0], u[1], u[2], u[3])).collect();
+    format!(r#"{{"type":"result","is_error":false,"num_turns":{turns},"total_cost_usd":{cost},"result":"{text}","usage":{{"input_tokens":{},"cache_creation_input_tokens":{},"cache_read_input_tokens":{},"output_tokens":{}}},"modelUsage":{{{}}}}}"#, turn[0], turn[1], turn[2], turn[3], m.join(","))
+}
+
+/// A run that background work woke twice prints three results (the shape of a real run of Claude Code 2.1.334): the
+/// last one's `modelUsage` holds the whole run, and the turns add up. Only the last result's own usage was counted
+/// before: a quarter of the tokens and two of nine turns.
+#[test]
+fn a_run_woken_again_is_counted_whole() {
+    let h = "claude-haiku-5-5";
+    let s = [
+        said("m1", [8, 16980, 0, 3]),
+        said("m1", [8, 16980, 0, 9]),
+        said("m1", [8, 16980, 0, 2]),
+        result(4, 0.0048, [8, 16980, 95807, 972], &[(h, [8, 16980, 95807, 972])], "waiting for the build"),
+        said("m2", [8, 1504, 88328, 2]),
+        result(3, 0.0064, [8, 1504, 88328, 770], &[(h, [16, 18484, 184135, 1742])], "still waiting"),
+        said("m3", [6, 721, 61322, 1]),
+        result(2, 0.0073, [6, 721, 61322, 304], &[(h, [22, 19205, 245457, 2046])], "done"),
+    ].join("\n");
+    let o = parse(&s);
+    assert_eq!((o.input, o.cw, o.cr, o.out, o.turns, o.cost, o.text.as_str()), (22, 19205, 245457, 2046, 9, 0.0073, "done"));
+    // cut short after its second result: what followed is counted from its message, once
+    let cut: Vec<&str> = s.lines().take(7).collect();
+    let o = parse(&cut.join("\n"));
+    assert_eq!((o.input, o.cw, o.cr, o.out, o.turns, o.text.as_str()), (16 + 6, 18484 + 721, 184135 + 61322, 1742 + 1, 7 + 1, "still waiting"));
+    // cut short before its first result: a message counts at the most it was seen to use, not at its last line
+    let o = parse(&s.lines().take(3).collect::<Vec<_>>().join("\n"));
+    assert_eq!((o.input, o.cw, o.out, o.turns, o.result), (8, 16980, 9, 1, false));
+}
+
+/// Usage of several models (a subagent on another model) is all counted; a stream with no `modelUsage` (an older
+/// Claude Code, kfk's own test agent) adds up each result's usage.
+#[test]
+fn every_model_counts_and_an_older_stream_adds_up_its_turns() {
+    let s = result(5, 0.5, [1, 1, 1, 1], &[("claude-opus-5-5", [10, 100, 1000, 50]), ("claude-haiku-5-5", [1, 2, 3, 4])], "ok");
+    let o = parse(&s);
+    assert_eq!((o.input, o.cw, o.cr, o.out, o.turns), (11, 102, 1003, 54, 5));
+    let old = r#"{"type":"result","num_turns":2,"result":"a","usage":{"input_tokens":1,"cache_creation_input_tokens":2,"cache_read_input_tokens":3,"output_tokens":4}}
+{"type":"result","num_turns":1,"result":"b","usage":{"input_tokens":10,"cache_creation_input_tokens":20,"cache_read_input_tokens":30,"output_tokens":40},"modelUsage":{}}"#;
+    let o = parse(old);
+    assert_eq!((o.input, o.cw, o.cr, o.out, o.turns, o.text.as_str()), (11, 22, 33, 44, 3, "b"));
+    // a later result with `modelUsage` holds all that came before it
+    let mixed = format!("{}\n{}", old.lines().next().unwrap(), result(3, 0.1, [9, 9, 9, 9], &[("m", [7, 7, 7, 7])], "c"));
+    assert_eq!(parse(&mixed).out, 7);
+}
+
+/// What a session has used so far never shrinks: a later result that says nothing (a crash) does not undo it.
+#[test]
+fn a_result_that_says_nothing_undoes_nothing() {
+    let s = [result(3, 0.2, [1, 1, 1, 1], &[("m", [10, 20, 30, 40])], "a"), result(1, 0.0, [0, 0, 0, 0], &[("m", [0, 0, 0, 0])], "crashed")].join("\n");
+    let o = parse(&s);
+    assert_eq!((o.input, o.cw, o.cr, o.out, o.turns, o.text.as_str()), (10, 20, 30, 40, 4, "crashed"));
+}

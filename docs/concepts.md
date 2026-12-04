@@ -21,7 +21,7 @@ Everything kfk does is a **ticket**. There are four kinds, one under the other, 
 | Kind | Label | What it is | Written by |
 | --- | --- | --- | --- |
 | **goal** | `G-1` | What you want: "a website", "the release". | cos |
-| **milestone** | `M-2` | One deliverable on the way: a feature, a fix, a pull request. An orchestrator owns it. | cos |
+| **milestone** | `M-2` | One deliverable on the way: a feature or a fix, on a tested branch. An orchestrator owns it. | cos |
 | **task** | `T-3` | One independently verifiable change, sized for 5 to 20 minutes of agent time. | the orchestrator |
 | **sub task** | `T-3.1` | A part of a task that proved too large for one agent. | the orchestrator |
 
@@ -127,8 +127,8 @@ while and repeats the attempt on another.
 For a task in a git repository, kfk creates a worktree at `<data home>/wt/T<n>` on a new branch `kfk/T<n>` (for a
 sub task, `T<n>.<m>`), cut
 from the task's `base` (default: the repository's `HEAD`). Agents commit there. Parallel agents never share a
-working directory. The orchestrator integrates the task branches the way the stream's spec says: merge, rebase,
-pull request.
+working directory. The orchestrator integrates the task branches the way the stream's spec says (merge, rebase), on
+a branch it does not push: landing (push, PR, merge) is yours until kfk lands branches itself.
 
 kfk does not work in a worktree that is not whole (its `git worktree add` is still at work, or was killed in the
 middle) or not this task's (of another repository, a copy): the task waits for it where that can help, and is then

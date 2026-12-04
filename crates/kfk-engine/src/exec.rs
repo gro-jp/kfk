@@ -102,7 +102,12 @@ pub fn exec_stream(s: &Store, root: i64, jobs: usize, start: &mut dyn FnMut(i64)
             // only paused work is left, or work at someone else's runner: wait for the resume, or for that runner
             std::thread::sleep(Duration::from_millis(800));
         }
-        for k in ready.into_iter().take(jobs.saturating_sub(procs.len())) {
+        // Without a limit of its own (`jobs` 0) the loop follows max_agents, and a runner whose attempt only waits for
+        // its check to say yes or no holds no place. A limit given for this ticket (`--jobs`) counts every runner: one
+        // whose check turns red goes on to its next attempt without asking.
+        let pending = if jobs == 0 { s.pending_tasks()? } else { vec![] };
+        let (cap, busy) = (if jobs == 0 { s.cfgi("max_agents").max(1) as usize } else { jobs }, procs.iter().filter(|p| !pending.contains(&p.0)).count());
+        for k in ready.into_iter().take(cap.saturating_sub(busy)) {
             let mut p = start(k.id)?;
             let won = s.claim_queued(k.id, p.id() as i64);
             open_gate(&mut p);

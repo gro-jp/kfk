@@ -51,6 +51,8 @@ fn add(c: &Ctx, a: AddArgs) -> Result<i32> {
     };
     let t = c.s.task(c.s.add_task(&t)?)?;
     let leaf = matches!(t.kind.as_str(), "task" | "sub");
+    // (on stderr: what a script reads of this command is the label alone)
+    kfk_engine::doubts(&t.spec, &t.chk).iter().filter(|_| leaf).for_each(|d| eprintln!("kfk: note: {}: {d}", t.label));
     println!("{}{}", t.label, if leaf && !t.runnable() { "  (it cannot run until it has a spec, a definition of done and a check)" } else { "" });
     Ok(0)
 }
@@ -85,7 +87,12 @@ fn done(c: &Ctx, t: &Task, result: Option<String>, force: bool) -> Result<i32> {
         let rc = kfk_engine::check(&c.s, t, &wd, &log)?;
         if rc != 0 {
             c.s.event(Some(t.id), "done-refused", &format!("check exit {rc}"));
-            eprintln!("kfk: {l} is NOT done: its check exited {rc} in {wd}\n{}", tail_lines(&std::fs::read_to_string(&log).unwrap_or_default(), 15, 2000));
+            let why = match rc {
+                75 => " (not yet: what it waits for has not settled; run it again later)",
+                69 => " (what it needs is not there)",
+                _ => "",
+            };
+            eprintln!("kfk: {l} is NOT done: its check exited {rc}{why} in {wd}\n{}", tail_lines(&std::fs::read_to_string(&log).unwrap_or_default(), 15, 2000));
             return Ok(3);
         }
     }
@@ -112,6 +119,8 @@ pub fn task(c: &Ctx, cmd: Option<TaskCmd>) -> Result<i32> {
                 let Some((k, v)) = x.split_once('=') else { bail!("{x:?} is not key=value") };
                 c.s.set_field(t.id, k, &text(Some(v.to_string()))?)?;
             }
+            let now = c.s.task(t.id)?;
+            kfk_engine::doubts(&now.spec, &now.chk).iter().filter(|_| matches!(now.kind.as_str(), "task" | "sub")).for_each(|d| eprintln!("kfk: note: {}: {d}", t.label));
             println!("{} updated", t.label);
             Ok(0)
         }

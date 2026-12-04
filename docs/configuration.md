@@ -47,6 +47,8 @@ kfk config ladder_impl "sonnet:medium sonnet:high opus:high"
 | `max_attempts` | `3` | Attempts before a task is `failed`. A task can override it. |
 | `timeout_s` | `1200` | Seconds an agent may run per attempt. It is then stopped, and the check still runs on what it left. |
 | `check_timeout_s` | `900` | Seconds a check may run. Past that it counts as exit 124. |
+| `check_retry_s` | `120` | A check that says "not yet" (exit 75) is run again after this many seconds, without an agent. |
+| `check_wait_s` | `3600` | How long a check may keep saying "not yet" after it first did; then the task is set `blocked`, uncounted. |
 
 ### Context size
 
@@ -85,12 +87,13 @@ Sessions compact their context when it reaches this many tokens. Small windows k
 | --- | --- | --- |
 | `node_flags` | `--dangerously-skip-permissions` | Extra flags for cos and orchestrators. |
 | `agent_flags` | `--dangerously-skip-permissions` | Extra flags for agents. |
+| `agent_background` | `off` | `on` lets agents run commands and subagents in the background. Off (`CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1`), an agent is not woken again after it has answered; a command that outlives Bash's time limit is stopped instead of moved to the background. Nodes are not affected. |
 
 With the defaults, sessions run tools without asking. Read [Security](security.md) before you use kfk on anything
 you care about, and narrow these if you need to, for example:
 
 ```sh
-kfk config agent_flags "--permission-mode acceptEdits --allowedTools Bash(cargo:*) Bash(git:*)"
+kfk config agent_flags -- "--permission-mode acceptEdits --allowedTools Bash(cargo:*) Bash(git:*)"
 ```
 
 `claude --help` lists the flags your version has. An agent that stops to ask for a permission nobody can grant

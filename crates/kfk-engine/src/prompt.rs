@@ -8,7 +8,7 @@ pub fn prompt(s: &Store, t: &Task, rid: i64, wd: &str) -> String {
             p += &format!("\n## {head}\n{}\n", text.trim());
         }
     }
-    p += &format!("\n## Check (kfk runs this in {wd} after you exit; exit status 0 = pass)\n    {}\n", t.chk.trim());
+    p += &format!("\n## Check (kfk runs this in {wd} after you exit; exit 0 = pass, 75 = your work is done and what it waits for has not settled: kfk runs it again)\n    {}\n", t.chk.trim());
     // (a place is told by the last two parts of its path: a data home that was moved has the same ones elsewhere)
     let place = |p: &str| std::path::Path::new(p).components().rev().take(2).map(|c| c.as_os_str().to_os_string()).collect::<Vec<_>>();
     let before = s.runs_of(t.id).unwrap_or_default().into_iter().rfind(|r| r.id < rid && r.pid.is_some());

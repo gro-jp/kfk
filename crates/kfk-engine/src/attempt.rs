@@ -55,6 +55,11 @@ pub fn guard(s: &Store, vault: &dyn Vault, rid: i64) -> i32 {
     }
 }
 
+/// What a check exits with to say "not yet": the work is done, and what it waits for outside has not settled.
+pub const NOT_YET: i64 = 75;
+/// What a check exits with to say that what it needs is not there (git, on a Mac whose Xcode licence is not accepted).
+pub const UNUSABLE: i64 = 69;
+
 /// One attempt, in the process that is the attempt (`guard`): the agent in the task's worktree, then the check, then
 /// the verdict. The agent and the check carry the attempt's mark in their environment (`MARK`), and with them what
 /// they start. However it ends, it is in the store when this returns: passed (and then its task is done, in the
@@ -73,7 +78,10 @@ pub fn attempt(s: &Store, vault: &dyn Vault, rid: i64) -> Result<()> {
     fs::write(format!("{rdir}/prompt.md"), prompt(s, &t, rid, &wd))?;
     let timeout = t.timeout_s.unwrap_or_else(|| s.cfgi("timeout_s")).max(1) as u64;
     let tok = vault.get(slot);
-    let env = clean_env(tok.as_deref(), &[("KFK_TASK", t.env_id().to_string()), ("KFK_SLOT", slot.to_string()), (MARK, mark.clone()), ("CLAUDE_CODE_AUTO_COMPACT_WINDOW", s.cfg("agent_compact"))]);
+    let mut extra = vec![("KFK_TASK", t.env_id().to_string()), ("KFK_SLOT", slot.to_string()), (MARK, mark.clone()), ("CLAUDE_CODE_AUTO_COMPACT_WINDOW", s.cfg("agent_compact"))];
+    // (no work in the background, which would wake the agent again after it has answered, and keep it on)
+    extra.extend((s.cfg("agent_background") != "on").then(|| ("CLAUDE_CODE_DISABLE_BACKGROUND_TASKS", "1".to_string())));
+    let env = clean_env(tok.as_deref(), &extra);
     let out = File::create(format!("{rdir}/stream.jsonl"))?;
     // ended from outside (a pause that stops), or asked to stop: nothing more is started, and no verdict is given
     if over(s, rid) {
@@ -121,12 +129,38 @@ pub fn attempt(s: &Store, vault: &dyn Vault, rid: i64) -> Result<()> {
         }
         return s.run_end(rid, "limit", None, &format!("{} on this account; moved to another", if o.auth { "auth rejected" } else { "usage limit" }));
     }
-    let rc = check_with(s, &t, &wd, &format!("{rdir}/check.log"), Some((rid, &mark)))?;
+    let (log, runner) = (format!("{rdir}/check.log"), run.runner.unwrap_or_default());
+    let mut rc = check_with(s, &t, &wd, &log, Some((rid, &mark)))?;
+    // "Not yet": the agent's work is done, and what the check waits for outside (a build or a service elsewhere) has
+    // not settled. The check alone is run again, now and then, without an agent and without holding an agent's
+    // place, until it says yes or no or its time is up. Not for a task that was stopped or taken away meanwhile.
+    let (gone, waited) = (|| over(s, rid) || !s.mine(t.id, runner).unwrap_or(true), rc == NOT_YET);
+    if waited && !gone() {
+        s.run_pending(rid)?;
+        let end = Instant::now() + Duration::from_secs(s.cfgi("check_wait_s").max(0) as u64);
+        while rc == NOT_YET && Instant::now() < end {
+            let _ = s.waiting(t.id, runner, &format!("waiting: its check says not yet (exit {NOT_YET}); kfk runs it again every {}s", s.cfgi("check_retry_s")));
+            if nap(s.cfgi("check_retry_s").max(1) as u64, &gone) {
+                break;
+            }
+            // (the check as it is now: someone may have mended it meanwhile)
+            rc = check_with(s, &s.task(t.id)?, &wd, &log, Some((rid, &mark)))?;
+        }
+    }
     if over(s, rid) {
         return Ok(());
     }
-    let runner = run.runner.unwrap_or_default();
-    if rc == 0 {
+    if waited && !s.mine(t.id, runner)? {
+        // (taken away while its check waited: nobody's word is wanted on it, and its runner leaves it so)
+        return s.run_end(rid, "lost", Some(rc), "its task was taken away while its check waited");
+    }
+    if rc == NOT_YET || rc == UNUSABLE {
+        let why = match rc == NOT_YET {
+            true => format!("kfk could not finish it: its check still said not yet (exit {NOT_YET}) after {}s. The agent's work is done: see what the check waits for (kfk task show {1}); once it has settled, kfk run {1} goes on, on the same rung", s.cfgi("check_wait_s"), t.label),
+            false => format!("needs owner: its check says what it needs is not there (exit {UNUSABLE}): {}", tail_lines(&fs::read_to_string(&log).unwrap_or_default(), 3, 400)),
+        };
+        s.set_aside(rid, t.id, runner, rc, &format!("{note}check exit {rc}: set aside"), &why)?;
+    } else if rc == 0 {
         // the attempt has passed and its task is done: one write, so that a process that dies here leaves both or neither
         s.pass(rid, t.id, runner, &format!("{note}check passed"), &format!("{}check passed on attempt {} ({}/{}, slot {})", work_is_on(s, &t, &wd), run.attempt, run.model, run.effort, if slot == LOGIN { "login".into() } else { slot.to_string() }))?;
     } else {

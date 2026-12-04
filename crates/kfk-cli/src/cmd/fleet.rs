@@ -53,7 +53,7 @@ fn first_screen(c: &Ctx) -> Option<dw::Wait> {
 pub fn down(c: &Ctx, force: bool) -> Result<i32> {
     let n = c.s.running()?.len();
     if n > 0 && !force {
-        bail!("{n} agent(s) are still running; wait for them (kfk status), or kfk down --force (agents finish on their own; only the nodes stop)");
+        bail!("{n} attempt(s) are still running (agents, or checks that wait); wait for them (kfk status), or kfk down --force (attempts finish on their own; only the nodes stop)");
     }
     println!("{}", dw::diwan_stop(&c.s.kh));
     for s in c.s.seats()? {

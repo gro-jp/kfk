@@ -26,7 +26,8 @@ pub fn status(c: &Ctx, json: bool) -> Result<i32> {
     for s in seats.iter().filter(|s| !s.note.is_empty() && s.state == "up") {
         println!("{}: {}", s.seat, s.note);
     }
-    println!("\nagents running: {} of {}", running.len(), c.s.cfgi("max_agents"));
+    let waiting = running.iter().filter(|r| r.pending_since.is_some()).count();
+    println!("\nagents running: {} of {}{}", running.len() - waiting, c.s.cfgi("max_agents"), if waiting > 0 { format!(" (and {waiting} check(s) that wait for something outside: no agent, no place)") } else { String::new() });
     for r in &running {
         let title: String = c.s.task(r.task).map(|t| t.title).unwrap_or_default().chars().take(60).collect();
         println!("  {} run {} | {}/{} slot {} | {} | {title}", label(r.task), r.id, r.model, r.effort, slot_name(Some(r.slot)), ago(Some(r.started), now()));
