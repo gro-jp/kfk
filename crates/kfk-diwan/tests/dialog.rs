@@ -1,17 +1,35 @@
-use kfk_diwan::{note_for, pane_wait, Wait};
+use kfk_diwan::{limit_notice, note_for, pane_wait, Notice, Wait};
+
+const RULE: &str = "────────────────────────────────────────────────────────────────────── n1 ─";
+
+/// an invented Claude Code screen: the transcript, the input frame with `prompt`, then the status lines
+fn screen(talk: &str, prompt: &str, status: &str) -> String {
+    format!("{talk}\n\n{RULE}\n{prompt}\n{RULE}\n  n1 | Opus 5.5 | ctx 40k | wk 30%\n  ⏵⏵ bypass permissions on (shift+tab to cycle){status}\n")
+}
+
+fn idle(talk: &str) -> String {
+    screen(talk, "❯ ", "")
+}
+
+fn working(talk: &str) -> String {
+    screen(talk, "❯ ", " · esc to interrupt")
+}
+
+const HINT: &str = "     /usage-credits to finish what you’re working on.";
 
 #[test]
 fn dialogs_are_recognised_in_the_tail_of_a_pane() {
     assert_eq!(pane_wait(""), None);
-    assert_eq!(pane_wait("❯ \n  cos | Fable 5.2 | ctx 0 | wk ?\n"), None);
+    assert_eq!(pane_wait("❯ \n  n1 | Fable 5.2 | ctx 0 | wk ?\n"), None);
     assert_eq!(pane_wait(" Security guide\n\n ❯ No, exit\n   Yes, I trust this folder\n\n Enter to confirm\n\n\n"), Some(Wait::Trust));
     assert_eq!(pane_wait("WARNING: Bypass Permissions mode\n 1. No, exit\n 2. Yes, I accept\n"), Some(Wait::Bypass));
     assert_eq!(pane_wait("Bypass permissions mode is on"), None);
     assert_eq!(pane_wait("Select login method:\n 1. Claude account"), Some(Wait::Login));
     assert_eq!(pane_wait("Paste code here if prompted >"), Some(Wait::Login));
     assert_eq!(pane_wait("Invalid API key · Please run /login"), Some(Wait::Login));
+    assert_eq!(pane_wait(&idle("⏺ Reading.\n  ⎿  Invalid API key · Please run /login")), Some(Wait::Login));
     assert_eq!(pane_wait("You've hit your limit · resets 3pm"), Some(Wait::Limit));
-    assert_eq!(pane_wait("Usage limit reached"), Some(Wait::Limit));
+    assert_eq!(pane_wait("Usage limit reached · resets 9pm"), Some(Wait::Limit));
     assert_eq!(pane_wait("5-hour limit reached · resets 9pm"), Some(Wait::Limit));
     // A limit that is named, and the dialog that follows it (Claude Code 2.1.337, a node on an account whose
     // window for fable is full; the screen as tmux shows it), and each by itself. A limit that is only talked
@@ -120,4 +138,88 @@ fn a_limit_that_comes_while_diwan_may_not_move_the_node_is_noted_in_words_that_s
     assert_eq!(note_for(Some(Wait::Limit), &held, None), Wait::Limit.note());
     assert_eq!(note_for(Some(Wait::Trust), "", Some(t)), Wait::Trust.note());
     assert_eq!(note_for(None, &held, Some(t)), "");
+}
+
+#[test]
+fn dialog_words_a_node_prints_above_its_input_frame_are_not_a_dialog() {
+    let quoted = idle("⏺ Bash(cat dialogs.txt)\n  ⎿  ❯ No, exit\n     Yes, I trust this folder");
+    assert_eq!(pane_wait(&quoted), None);
+    let quoted = idle("⏺ Bash(cat dialogs.txt)\n  ⎿  WARNING: Bypass Permissions mode\n     2. Yes, I accept");
+    assert_eq!(pane_wait(&quoted), None);
+    let quoted = idle("⏺ The sign-in screen says \"Select login method\" and then \"Paste code here\".");
+    assert_eq!(pane_wait(&quoted), None);
+    assert_eq!(pane_wait(&screen("⏺ Done.", ">", "")), None);
+}
+
+#[test]
+fn a_model_notice_on_an_idle_node_is_a_limit() {
+    for model in ["Fable", "Opus", "Sonnet", "Haiku", "Quill 7"] {
+        let notice = format!("  ⎿  You've hit your {model} limit · resets Dec 9 at 6pm (Asia/Tokyo)");
+        let pane = idle(&format!("⏺ Reading the queue.\n{notice}\n{HINT}\n                         4% until auto-compact"));
+        assert_eq!(pane_wait(&pane), Some(Wait::Limit), "{model}");
+        let want = Notice { model: Some(model.to_string()), resets: Some("Dec 9 at 6pm (Asia/Tokyo)".to_string()) };
+        assert_eq!(limit_notice(&pane), Some(want));
+    }
+    // under a message the node was sent, with the curly apostrophe
+    let pane = idle(&format!("› Message from a peer: the lock is free.\n  (ctrl+o to expand)\n  ⎿  You’ve hit your Opus limit · resets 3pm\n{HINT}"));
+    assert_eq!(limit_notice(&pane).and_then(|n| n.model), Some("Opus".to_string()));
+}
+
+#[test]
+fn the_general_notice_is_a_limit() {
+    let pane = idle(&format!("⏺ Reading the queue.\n  ⎿  You've hit your limit · resets 3pm\n{HINT}"));
+    assert_eq!(pane_wait(&pane), Some(Wait::Limit));
+    assert_eq!(limit_notice(&pane), Some(Notice { model: None, resets: Some("3pm".to_string()) }));
+    assert_eq!(limit_notice("5-hour limit reached · resets 9pm"), Some(Notice { model: None, resets: Some("9pm".to_string()) }));
+    assert_eq!(limit_notice("You've hit your limit · resets"), Some(Notice { model: None, resets: None }));
+    // a second entry under a tool call is Claude Code's, not the tool's
+    let pane = idle("⏺ Bash(cargo build)\n  ⎿  Finished\n  ⎿  You've hit your limit · resets 3pm");
+    assert_eq!(pane_wait(&pane), Some(Wait::Limit));
+    // without " · resets" it is not the notice
+    assert_eq!(pane_wait(&idle("⏺ Reading.\n  ⎿  You've hit your limit")), None);
+}
+
+#[test]
+fn a_notice_quoted_in_tool_output_is_not_a_limit() {
+    let pane = idle(&format!("⏺ Bash(cat banner.txt)\n  ⎿  You've hit your Opus limit · resets 3pm\n{HINT}"));
+    assert_eq!(pane_wait(&pane), None);
+    let pane = idle("● mcp__files__read(banner.txt)\n  ⎿  You've hit your limit · resets 3pm");
+    assert_eq!(pane_wait(&pane), None);
+    let pane = idle("⏺ Bash(cat banner.txt)\n  ⎿  first line\n     You've hit your limit · resets 3pm");
+    assert_eq!(pane_wait(&pane), None);
+}
+
+#[test]
+fn a_notice_quoted_then_the_node_keeps_working_is_not_a_limit() {
+    let talk = "⏺ Bash(cat banner.txt)\n  ⎿  You've hit your limit · resets 3pm\n⏺ That is the banner. Next I add the test.\n  ⎿  $ cargo test\n✻ Thinking… (12s · ↓ 1.1k tokens)";
+    assert_eq!(pane_wait(&working(talk)), None);
+    assert_eq!(pane_wait(&idle(talk)), None);
+    // the notice still last, but the node is working
+    assert_eq!(pane_wait(&working("⏺ Reading.\n  ⎿  You've hit your limit · resets 3pm")), None);
+}
+
+#[test]
+fn a_notice_in_a_command_or_a_sentence_is_not_a_limit() {
+    let typed = screen("⏺ Done.", "❯ echo \"You've hit your limit · resets 3pm\"", "");
+    assert_eq!(pane_wait(&typed), None);
+    assert_eq!(pane_wait(&idle("⏺ Bash(echo \"You've hit your limit · resets 3pm\")")), None);
+    assert_eq!(pane_wait(&idle("⏺ You've hit your limit · resets 3pm is the line it prints")), None);
+    assert_eq!(pane_wait(&idle("It said that we have hit your limit · resets soon")), None);
+    assert_eq!(pane_wait(&idle("A reader that only looks for usage limit reached · resets 3pm")), None);
+}
+
+#[test]
+fn a_notice_from_before_a_restart_is_over() {
+    let restarted = format!(
+        "› Message from a peer: the lock is free.\n  ⎿  You've hit your Fable limit · resets Dec 9 at 6pm (Asia/Tokyo)\n{HINT}\n❯ kfk: this node was restarted ({}); your session is kept.",
+        Wait::Limit.note()
+    );
+    assert_eq!(pane_wait(&idle(&restarted)), None);
+    assert_eq!(pane_wait(&working(&restarted)), None);
+    let again = format!("{restarted}\n  ⎿  4 skills available\n⏺ Reading the record\n✻ Compacting conversation… (5s)\n                  auto-compact next");
+    assert_eq!(pane_wait(&working(&again)), None);
+    assert_eq!(limit_notice(&idle(&again)), None);
+    // a new notice after the restart counts again
+    let new = format!("{again}\n⏺ Reading.\n  ⎿  You've hit your Opus limit · resets 9pm");
+    assert_eq!(pane_wait(&idle(&new)), Some(Wait::Limit));
 }

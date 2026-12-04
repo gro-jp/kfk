@@ -1,4 +1,5 @@
 //! what a node's pane is waiting for that no LLM can answer
+use crate::notice::{frame, limit_notice, tail};
 
 #[derive(Debug, PartialEq, Clone, Copy)]
 pub enum Wait {
@@ -35,42 +36,42 @@ pub fn note_for(wait: Option<Wait>, was: &str, held: Option<f64>) -> String {
     }
 }
 
-/// read the visible tail of a pane
+/// read the visible tail of a pane. Trust, bypass and the sign-in dialogs replace Claude Code's input frame, so with
+/// the frame on screen their words are only printed. A limit with the frame on screen is what `limit_notice` finds;
+/// without it, a dialog or a part of a screen is read by `at_limit`.
 pub fn pane_wait(pane: &str) -> Option<Wait> {
-    let lines: Vec<String> = pane.lines().filter(|l| !l.trim().is_empty()).map(|l| l.to_lowercase()).collect();
-    let tail = &lines[lines.len().saturating_sub(25)..];
-    let text = tail.join("\n");
+    let lines = tail(pane);
+    let dialog = frame(&lines).is_none();
+    let low: Vec<String> = lines.iter().map(|l| l.to_lowercase()).collect();
+    let text = low.join("\n");
     let has = |x: &str| text.contains(x);
-    if has("trust this folder") {
+    if dialog && has("trust this folder") {
         Some(Wait::Trust)
-    } else if has("bypass permissions mode") && has("yes, i accept") {
+    } else if dialog && has("bypass permissions mode") && has("yes, i accept") {
         Some(Wait::Bypass)
-    } else if has("select login method") || has("paste code here") || has("please run /login") {
+    } else if (dialog && (has("select login method") || has("paste code here"))) || has("please run /login") {
         Some(Wait::Login)
-    } else if at_limit(tail) {
+    } else if limit_notice(pane).is_some() || (dialog && at_limit(&low)) {
         Some(Wait::Limit)
     } else {
         None
     }
 }
 
-/// The screen is at a limit: nothing has come after the last line that names one, or the question that follows a
+/// A screen without the input frame is at a limit: nothing has come after the last line that names one, or the question that follows a
 /// limit ("stop and wait for limit to reset", "what do you want to do?") stands below it before anything else has
 /// come. A node that is resumed draws its conversation again, an old limit included, and goes on below it (Claude
 /// Code 2.1.337): what comes after it is output (a line that starts with "⏺") or a prompt that was sent ("❯ <text>"
-/// at the start of a line); the input box, the "❯" line between the two rules at the bottom, is neither. The words
-/// of the question in output, or in a prompt, are no question on the screen.
+/// at the start of a line). The words of the question in output, or in a prompt, are no question on the screen.
 fn at_limit(tail: &[String]) -> bool {
     let named = |l: &str| l.contains("hit your limit") || hit_a_named_limit(l) || l.contains("usage limit reached") || l.contains("limit reached ·");
     let asks = |l: &str| l.contains("stop and wait for limit to reset");
     let Some(at) = tail.iter().rposition(|l| named(l) || asks(l)) else { return false };
-    let rule = |l: &str| l.trim().chars().count() > 2 && l.trim().chars().all(|c| c == '─');
-    let input = (1..tail.len()).rev().find(|&i| rule(&tail[i - 1]) && tail[i].trim_start().starts_with('❯') && tail[i + 1..].iter().any(|l| rule(l)));
     // (a prompt that was sent stands at the start of its line; a "❯" further in is the cursor of a dialog)
-    let sent = |i: usize, l: &str| Some(i) != input && l.strip_prefix('❯').is_some_and(|rest| !rest.trim().is_empty());
-    let drawn = |i: usize, l: &str| !l.trim_start().starts_with('⏺') && !sent(i, l);
-    let Some(more) = tail.iter().enumerate().skip(at + 1).position(|(i, l)| !drawn(i, l)) else { return true };
-    tail.iter().enumerate().take(at + more + 1).skip(at).any(|(i, l)| drawn(i, l) && (asks(l) || l.contains("what do you want to do?")))
+    let sent = |l: &str| l.strip_prefix('❯').is_some_and(|rest| !rest.trim().is_empty());
+    let drawn = |l: &str| !l.trim_start().starts_with('⏺') && !sent(l);
+    let Some(more) = tail.iter().enumerate().skip(at + 1).position(|(_, l)| !drawn(l)) else { return true };
+    tail.iter().enumerate().take(at + more + 1).skip(at).any(|(_, l)| drawn(l) && (asks(l) || l.contains("what do you want to do?")))
 }
 
 /// "you've hit your fable limit", "...your weekly limit": a limit that Claude Code names by one word
