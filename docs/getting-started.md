@@ -149,12 +149,12 @@ The work is committed on branch `kfk/T1` in your repository. Merge it when you l
 ## 7. Add accounts (optional)
 
 ```sh
-kfk auth 0
+kfk auth
 ```
 
-A browser window opens. Sign in as the account you want in slot 0, and type its email when asked for a label. Repeat
-with `kfk auth 1`, `kfk auth 2`, and so on. From then on diwan spreads sessions and agents over the pool. Details:
-[Accounts](accounts.md).
+A browser window opens. Sign in as the account you want to add, and type its email when asked for a label. It goes
+into the next free slot: 0 for the first. Run `kfk auth` again for each further account. From then on diwan spreads
+sessions and agents over the pool. Details: [Accounts](accounts.md).
 
 ## 8. Stop
 

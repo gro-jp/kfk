@@ -26,7 +26,7 @@ pub fn dispatch(c: &Ctx, cmd: Cmd) -> Result<i32> {
         Cmd::Diwan { action } => fleet::diwan(c, &action),
         Cmd::Status { json } => status::status(c, json),
         Cmd::Report { days } => report::report(c, days),
-        Cmd::Auth { slots, paste, from_log, label } => auth::auth(c, &slots, paste, from_log, label),
+        Cmd::Auth { slots, paste, from_log, label } => auth::auth(c, slots, paste, from_log, label),
         Cmd::Accounts => accounts::list(c),
         Cmd::Check { slots } => accounts::check(c, slots),
         Cmd::Off { slot } => accounts::onoff(c, slot, true),

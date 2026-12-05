@@ -34,6 +34,25 @@ pub fn until(ts: Option<f64>) -> String {
     ts.map(|t| stamp(t, "%a %H:%M")).unwrap_or_else(|| "-".into())
 }
 
+/// slots are numbered from 0 to this
+pub const LAST_SLOT: i64 = 99;
+
+/// The next free slot: the lowest that holds no account (`taken` are those that do). A slot without an account
+/// that holds a token all the same is not free: the token is some other data home's, or what a removed data home
+/// left, and it is not this function's to write over. Those slots are passed over and returned with the answer.
+/// `None` when no slot is free. (The question is taken as `&dyn`: one function whoever asks, so that its lines are
+/// counted together by the coverage gate, which counts every instance of a generic function by itself.)
+pub fn next_free(taken: &[i64], holds_token: &dyn Fn(i64) -> bool) -> (Option<i64>, Vec<i64>) {
+    let mut passed = vec![];
+    for slot in (0..=LAST_SLOT).filter(|s| !taken.contains(s)) {
+        if !holds_token(slot) {
+            return (Some(slot), passed);
+        }
+        passed.push(slot);
+    }
+    (None, passed)
+}
+
 /// one slot, a list (3,12) or a range (10-20)
 pub fn parse_slots(s: &str) -> Result<Vec<i64>> {
     let mut out = vec![];
@@ -44,7 +63,7 @@ pub fn parse_slots(s: &str) -> Result<Vec<i64>> {
             None => (part, part),
         };
         let (Ok(a), Ok(b)) = (a.parse::<i64>(), b.parse::<i64>()) else { bail!("{s:?} is not a slot, a list (3,12) or a range (10-20)") };
-        if a > b || b > 99 {
+        if a > b || b > LAST_SLOT {
             bail!("slots are 0-99, a range goes upward: {s:?}");
         }
         out.extend(a..=b);

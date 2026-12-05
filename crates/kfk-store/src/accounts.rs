@@ -1,6 +1,6 @@
 //! the account pool and its usage windows
 use crate::{model::Account, rows, Store};
-use anyhow::Result;
+use anyhow::{bail, Result};
 use kfk_usage::{self as usage, Cand, Wins};
 use kfk_util::now;
 use rusqlite::{params, OptionalExtension};
@@ -19,6 +19,23 @@ impl Store {
             params![slot, label, minted],
         )?;
         Ok(())
+    }
+    /// An account for a slot that is chosen now. `pick` is given the slots that hold accounts and says which one
+    /// this account takes; `store` then puts its token there. All of it is one write transaction: of two accounts
+    /// that are added at once, the second waits and finds the first one's slot taken; and when `pick` or `store`
+    /// fails, no account is left behind. An account that is there is never written over this way. (`&dyn`: one
+    /// function whoever calls, so that the coverage gate counts its lines together.)
+    pub fn add_account(&self, label: &str, minted: &str, pick: &dyn Fn(&[i64]) -> Result<i64>, store: &dyn Fn(i64) -> Result<()>) -> Result<i64> {
+        self.tx(|| {
+            let taken: Vec<i64> = self.pool()?.iter().map(|a| a.slot).collect();
+            let slot = pick(&taken)?;
+            if taken.contains(&slot) {
+                bail!("slot {slot} holds an account");
+            }
+            self.put_account(slot, label, minted)?;
+            store(slot)?;
+            Ok(slot)
+        })
     }
     pub fn set_off(&self, slot: i64, off: bool) -> Result<bool> {
         Ok(self.c.execute("update accounts set off=?1 where slot=?2 and slot>=0", params![off as i64, slot])? == 1)

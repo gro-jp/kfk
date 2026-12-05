@@ -57,6 +57,6 @@ echo "data home: $home   (recorded in $pointer; \$KFK_HOME overrides it)"
 [ -n "$pgbin" ] && echo "PostgreSQL: $pgbin   (kfk logs init creates the archive)" || echo "PostgreSQL: not set; the log archive is optional (kfk config pg_bin <dir>, then kfk logs init)"
 case ":$PATH:" in *":$prefix/bin:"*) ;; *) echo "note: $prefix/bin is not on your PATH" ;; esac
 echo
-echo "next:  kfk auth 0            # optional: add accounts to the pool (repeat for 1, 2, ...)"
+echo "next:  kfk auth              # optional: add an account to the pool (again for each further one)"
 echo "       kfk up --dir <repo>   # start cos, diwan and the web view"
 echo "       kfk attach            # talk to cos"

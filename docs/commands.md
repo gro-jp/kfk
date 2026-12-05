@@ -87,7 +87,7 @@ In `--json` output, `id`, `parent` and `deps` are labels, so they can be passed 
 
 | Command | Does |
 | --- | --- |
-| `kfk auth <slots> [--paste] [--from-log <file>] [--label <email>]` | Signs in an account and stores its token. `<slots>` is one slot, a list (`3,12`) or a range (`10-20`). |
+| `kfk auth [<slots>] [--paste] [--from-log <file>] [--label <email>]` | Signs in an account and stores its token. With no slot, in the next free one: the lowest that holds no account. `<slots>` is one slot, a list (`3,12`) or a range (`10-20`), and each is written whatever it holds: that is how an account is signed in again, or replaced. |
 | `kfk accounts` (alias `kfk ls`) | The pool with usage windows and who is on each account. |
 | `kfk check [<slots>]` | One small call per account: `ok`, `REJECTED`, or a non-auth failure. Refreshes usage windows. |
 | `kfk off <slot>` / `kfk on <slot>` | Takes an account out of the choice, or puts it back. |
