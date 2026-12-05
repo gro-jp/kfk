@@ -27,6 +27,10 @@ ok "up starts cos and diwan" '$K status | grep -qE "^cos +up" && $K diwan | grep
 O=$($K orch start --model sonnet --effort medium)
 ok "orch start names o1" '[ "$O" = o1 ]'
 sleep 1
+# a node was given the label of its account when it started: another label for the account says which nodes
+# have the old one (slot 0 is a@x and slot 1 is b@x; cos is on one of them)
+CS=$($K status --json | python3 -c "import json,sys; print([s['slot'] for s in json.load(sys.stdin)['seats'] if s['seat'] == 'cos'][0])")
+ok "label names the nodes that run on the account" '$K label $CS t@x | grep -q "cos runs on this account and was given the old label when it started" && $K label $CS $([ "$CS" = 0 ] && echo a@x || echo b@x) | grep -q "was t@x"'
 ok "cos and o1 are on different accounts" '[ "$($K status --json | python3 -c "import json,sys; print(len({s[\"slot\"] for s in json.load(sys.stdin)[\"seats\"]}))")" = 2 ]'
 ok "node got its token and role" 'got=; for i in $(seq 40); do tmux -L $KFK_TMUX_SOCKET capture-pane -p -S - -t "=kfk:=o1" | grep -q "fake node: o1 slot=[01] token=set" && { got=1; break; }; sleep 0.25; done; [ "$got" ]'
 
@@ -238,4 +242,17 @@ ok "and takes the one that is typed" 'printf "%s\\n%s\\n" "$TOK" j@x | $K auth 1
 { for i in $(seq 200); do grep -q "slot 10 is the next free one" "$T/auth-none.out" 2>/dev/null && break; sleep 0.1; done
   sqlite3 -cmd ".timeout 5000" "$KFK_HOME/kfk.db" "insert into accounts(slot,label) values(10,'o@x')"; echo "$TOK"; } | $K auth --paste > "$T/auth-none.out" 2>&1; NONE=$?
 ok "a new account has no label on offer, and is not stored without one" '[ $NONE != 0 ] && grep -qF "account label (its email): " "$T/auth-none.out" && ! grep -qF "[o@x]" "$T/auth-none.out" && grep -q "not an email-shaped word; nothing stored" "$T/auth-none.out" && [ "$($K accounts | grep -c "@x")" = 10 ]'
+# an account is given another label without a new sign-in (slot 1 is j@x by now): its token, the day it was signed
+# in and what is known of its usage stay as they are
+cp "$KFK_TOKEN_FILE" "$T/tok-before.json"; ROW=$(sqlite3 "$KFK_HOME/kfk.db" "select minted,off,windows,asof from accounts where slot=1")
+vlabel() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get(sys.argv[2], "none"))' "$KFK_TOKEN_FILE.labels" "$1"; }
+ok "label gives the account in a slot another label, in the pool and where its token is kept" '[ "$(vlabel 1)" = j@x ] && $K label 1 p@x > "$T/label.out" 2>&1 && grep -qx "slot 1 = p@x, was j@x" "$T/label.out" && $K accounts | grep -qE "^1 +p@x" && ! $K accounts | grep -q "j@x" && [ "$(vlabel 1)" = p@x ]'
+ok "and changes nothing else of it: the token and what is known of its usage are as they were" '[ -n "$ROW" ] && cmp -s "$KFK_TOKEN_FILE" "$T/tok-before.json" && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select minted,off,windows,asof from accounts where slot=1")" = "$ROW" ]'
+ok "a label that is no label, and a slot without an account, are refused" '! $K label 1 "not a label" > "$T/label-bad.out" 2>&1 && grep -q "not an email-shaped word; nothing changed" "$T/label-bad.out" && ! $K label 50 r@x > "$T/label-none.out" 2>&1 && grep -q "slot 50 holds no account" "$T/label-none.out" && $K accounts | grep -qE "^1 +p@x" && ! $K accounts | grep -q "r@x"'
+# where the token is kept comes first: when that does not take the label, the pool is not given it either
+mv "$KFK_TOKEN_FILE.labels" "$T/labels.aside"; mkdir "$KFK_TOKEN_FILE.labels"
+ok "a label that cannot be written where the token is kept is not written to the pool" '! $K label 1 z@x > "$T/label-refused.out" 2>&1 && grep -q "labels cannot be written: .*\. Nothing was changed in the pool" "$T/label-refused.out" && $K accounts | grep -qE "^1 +p@x" && ! $K accounts | grep -q "z@x"'
+rmdir "$KFK_TOKEN_FILE.labels"; mv "$T/labels.aside" "$KFK_TOKEN_FILE.labels"
+# slot 6 was given its account above without a token: the pool has the label, and kfk says what is missing
+ok "an account without a token is given the label too, and that is said" '$K label 6 s@x > "$T/label-no-token.out" 2>&1 && grep -qx "slot 6 = s@x, was g@x" "$T/label-no-token.out" && grep -q "no token is kept for slot 6 (kfk auth 6 signs it in again)" "$T/label-no-token.out" && $K accounts | grep -qE "^6 +s@x +- +NO TOKEN" && cmp -s "$KFK_TOKEN_FILE" "$T/tok-before.json" && [ "$(vlabel 6)" = none ] && [ "$(vlabel 1)" = p@x ]'
 echo; [ $fails = 0 ] && echo "ALL PASSED" || echo "$fails FAILED"; exit $fails

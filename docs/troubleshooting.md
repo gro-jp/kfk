@@ -207,6 +207,14 @@ empties a slot that holds an account.
 **`slot N did not read back what was written (Keychain locked?)`**
 Unlock the login keychain (`security unlock-keychain`) and repeat. Over SSH the keychain is usually locked.
 
+**An account has the wrong label (a mistyped email)**
+`kfk label <slot> <email>` gives it the right one. No new sign-in is needed; the token and the usage windows stay.
+If it says "the Keychain could not be asked for the entry of slot N" or "the Keychain entry of slot N did not
+take the label", the Keychain is locked (over SSH it usually is) and nothing was changed: unlock the login keychain
+(`security unlock-keychain`) and repeat. "The token of slot N is not the one that was there before" means that
+`kfk auth N` or `kfk rm N` ran at the same moment: look at `kfk accounts`, and give the label again if it is still
+wanted.
+
 **`NO TOKEN` in `kfk accounts`**
 The Keychain entry is gone. `kfk auth <slot>`.
 

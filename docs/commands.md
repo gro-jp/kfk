@@ -91,6 +91,7 @@ In `--json` output, `id`, `parent` and `deps` are labels, so they can be passed 
 | `kfk accounts` (alias `kfk ls`) | The pool with usage windows and who is on each account. |
 | `kfk check [<slots>]` | One small call per account: `ok`, `REJECTED`, or a non-auth failure. Refreshes usage windows. |
 | `kfk off <slot>` / `kfk on <slot>` | Takes an account out of the choice, or puts it back. |
+| `kfk label <slot> <email>` | Gives the account in a slot another label, for one that was mistyped. No new sign-in: the token, the usage windows and the nodes on the account stay as they are. |
 | `kfk rm <slot> [--yes]` | Removes the account and its Keychain entry; nodes on it are moved. |
 | `kfk swap <seat> [<slot>] [--no-restart]` | Moves a node to another account (default: the best one). A live node is restarted with its session kept. |
 | `kfk seat ls` | Nodes and their accounts. |

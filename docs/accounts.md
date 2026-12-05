@@ -22,7 +22,8 @@ kfk auth
    terminal window while it runs.
 3. kfk reads the token back, checks its shape and makes one small call with it to prove it works.
 4. It asks for a label; type the account's email. (kfk cannot read it from the token: see
-   [the FAQ](faq.md#why-does-kfk-auth-ask-for-the-accounts-email).)
+   [the FAQ](faq.md#why-does-kfk-auth-ask-for-the-accounts-email).) A label that was mistyped is put right
+   afterwards with [`kfk label`](#managing).
 5. The token is stored in the macOS Keychain (service `kfk`, account `slot0`). It is never written to the kfk
    database, and it is never passed on a command line.
 
@@ -143,6 +144,7 @@ account.
 ```sh
 kfk off 1                 # never choose slot 1 for anything new (a node already on it stays)
 kfk on 1
+kfk label 1 you@example.com   # another label for slot 1 (a mistyped email); no new sign-in
 kfk rm 1                  # remove from the pool and the Keychain; asks for "yes" (--yes to skip)
 kfk swap o1               # move orchestrator o1 to the best other account now; its session is kept
 kfk swap cos 4            # move cos to slot 4
@@ -150,6 +152,18 @@ kfk swap o1 --no-restart  # only record it; takes effect at the node's next star
 kfk seat ls               # which node is on which account
 kfk seat set o2 3         # the same as swap --no-restart
 ```
+
+`kfk label` changes the label and nothing else. The token is not written again, the usage windows and the day of
+the sign-in stay, and nodes on the account go on working:
+
+```
+slot 1 = you@example.com, was yuo@example.com
+```
+
+The label is kept in two places: the pool, and the Keychain entry of the token, where Keychain Access shows it as
+the comment. Both are changed, the entry first: if the Keychain is locked, kfk says so and changes nothing. A node
+that is running was given the label when it started (as `KFK_ACCOUNT`) and has the new one from its next start;
+kfk names such nodes. To put another account into a slot, sign in instead: `kfk auth <slot>`.
 
 Removing an account does not revoke its token; that token stays valid until it expires. Nodes that were on the
 removed slot are moved to another account.
