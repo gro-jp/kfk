@@ -194,6 +194,11 @@ not resize.
 **`kfk auth`: "the server rejected this token"**
 The token was cut or belongs to an account that cannot use it. Sign in again.
 
+**`kfk auth`: "passed over slot(s) N"**
+Slot N holds no account here, and a token in the Keychain all the same: another data home put it there (the
+Keychain is one for all of them), or a data home that was deleted left it. kfk does not write over it by itself
+and took the next free slot. If nothing uses that token any more, `kfk auth N` puts an account there.
+
 **`slot N did not read back what was written (Keychain locked?)`**
 Unlock the login keychain (`security unlock-keychain`) and repeat. Over SSH the keychain is usually locked.
 

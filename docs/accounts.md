@@ -14,35 +14,47 @@ slot `login`. It still tracks that login's usage windows and shows them in `kfk 
 ## Adding an account
 
 ```sh
-kfk auth 0
+kfk auth
 ```
 
-1. kfk runs `claude setup-token`. A browser opens: sign in as the account you want in slot 0. Do not resize the
+1. kfk takes the next free slot: the lowest number that holds no account, so 0 for the first.
+2. It runs `claude setup-token`. A browser opens: sign in as the account you want to add. Do not resize the
    terminal window while it runs.
-2. kfk reads the token back, checks its shape and makes one small call with it to prove it works.
-3. It asks for a label; type the account's email.
-4. The token is stored in the macOS Keychain (service `kfk`, account `slot0`). It is never written to the kfk
+3. kfk reads the token back, checks its shape and makes one small call with it to prove it works.
+4. It asks for a label; type the account's email.
+5. The token is stored in the macOS Keychain (service `kfk`, account `slot0`). It is never written to the kfk
    database, and it is never passed on a command line.
 
 ```
+kfk: slot 0 is the next free one
+...
 slot(s) 0 = you@example.com, verified ok
 ```
 
-Slots are numbers from 0 to 99. Add as many as you have accounts:
+Slots are numbers from 0 to 99. Run `kfk auth` once for each account you have; each goes into the next free slot,
+and a slot that `kfk rm` emptied is filled again before the pool grows.
+
+To sign in again an account that is already in the pool (its token was rejected, or its Keychain entry is gone), or
+to put another account in its place, name the slot. A slot that is named is written whatever it holds:
 
 ```sh
-kfk auth 1
 kfk auth 2
 ```
 
 Other ways in:
 
 ```sh
-kfk auth 3 --paste                       # paste a token you already minted with `claude setup-token`
-kfk auth 3 --label you@example.com       # skip the label question
+kfk auth --paste                         # paste a token you already minted with `claude setup-token`
+kfk auth --label you@example.com         # skip the label question
 kfk auth 4,5                             # the same account in two slots (rarely useful)
-kfk auth 3 --from-log <file>             # retry from a kept sign-in transcript (kfk prints this when needed)
+kfk auth --from-log <file>               # retry from a kept sign-in transcript (kfk prints this when needed)
 ```
+
+Each of these takes a slot as well (`kfk auth 3 --paste`), and without one the next free slot.
+
+A slot is free only if it holds nothing at all. One that has no account here and a token in the Keychain all the
+same (another data home's, or what a data home you deleted left there) is passed over, and kfk says which; name it
+to use it. And if another `kfk auth` fills the chosen slot while you sign in, the account goes into the next one.
 
 Never run `/login` inside a fleet window: it would replace the login of that one session and confuse the accounting.
 

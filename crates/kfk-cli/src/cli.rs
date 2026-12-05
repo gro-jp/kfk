@@ -29,8 +29,14 @@ pub enum Cmd {
     Status { #[arg(long)] json: bool },
     /// delivery and token numbers
     Report { #[arg(long, default_value_t = 1.0)] days: f64 },
-    /// mint and store an account token: one slot, a list (3,12) or a range (10-20)
-    Auth { slots: String, #[arg(long)] paste: bool, #[arg(long)] from_log: Option<String>, #[arg(long)] label: Option<String> },
+    /// sign in an account and store its token: in the next free slot, or in the slot named, replacing what is there
+    Auth {
+        /// one slot, a list (3,12) or a range (10-20); none: the next free slot
+        slots: Option<String>,
+        #[arg(long)] paste: bool,
+        #[arg(long)] from_log: Option<String>,
+        #[arg(long)] label: Option<String>,
+    },
     /// the account pool
     #[command(alias = "ls")]
     Accounts,

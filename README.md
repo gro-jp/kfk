@@ -107,8 +107,8 @@ kfk run 1
 With no accounts added, everything runs on the login `claude` already has. To spread load over several accounts:
 
 ```sh
-kfk auth 0        # a browser sign-in; the token goes into the Keychain
-kfk auth 1
+kfk auth          # a browser sign-in; the token goes into the Keychain, the account into the next free slot
+kfk auth          # again, for each further account
 kfk accounts      # the pool, with each account's usage windows
 ```
 

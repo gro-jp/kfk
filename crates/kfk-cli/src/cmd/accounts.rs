@@ -26,7 +26,7 @@ pub fn list(c: &Ctx) -> Result<i32> {
     }).collect();
     println!("{}", table(&["slot", "account", "minted", "state", "usage", "resets", "seen", "seats", "agents"], &rows));
     if pool.is_empty() {
-        println!("\nno accounts in the pool: everything runs on the saved login. Add one: kfk auth 0");
+        println!("\nno accounts in the pool: everything runs on the saved login. Add one: kfk auth");
     }
     Ok(0)
 }

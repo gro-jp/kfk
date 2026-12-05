@@ -28,6 +28,39 @@ fn slots() {
 }
 
 #[test]
+fn the_next_free_slot_is_the_lowest_without_an_account() {
+    let none = |_: i64| false;
+    assert_eq!(next_free(&[], none), (Some(0), vec![]));
+    assert_eq!(next_free(&[0, 1, 2], none), (Some(3), vec![]));
+    // a gap is filled before the pool grows, in whatever order the accounts are given
+    assert_eq!(next_free(&[3, 0, 2], none), (Some(1), vec![]));
+    assert_eq!(next_free(&[1, 2], none), (Some(0), vec![]));
+}
+
+#[test]
+fn a_slot_that_holds_a_token_without_an_account_is_passed_over_not_written_over() {
+    let kept = |s: i64| s == 1 || s == 2;
+    assert_eq!(next_free(&[0], kept), (Some(3), vec![1, 2]));
+    // only slots without an account are asked about: an account's own token says nothing new
+    let asked = std::cell::RefCell::new(vec![]);
+    let (slot, passed) = next_free(&[0, 2], |s| {
+        asked.borrow_mut().push(s);
+        s == 1
+    });
+    assert_eq!((slot, passed, asked.into_inner()), (Some(3), vec![1], vec![1, 3]));
+}
+
+#[test]
+fn when_every_slot_is_in_use_none_is_free() {
+    let all: Vec<i64> = (0..=LAST_SLOT).collect();
+    assert_eq!(next_free(&all, |_| false), (None, vec![]));
+    // the last slot is one too
+    assert_eq!(next_free(&all[..99], |_| false), (Some(99), vec![]));
+    // and slots that only hold tokens are in use as well
+    assert_eq!(next_free(&all[..98], |_| true), (None, vec![98, 99]));
+}
+
+#[test]
 fn alive_self_and_not() {
     assert!(alive(std::process::id() as i64));
     assert!(!alive(0));

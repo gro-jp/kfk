@@ -207,4 +207,19 @@ ok "and starts it once, not twice" '[ "$(sqlite3 "$KFK_HOME/kfk.db" "select coun
 $K down >/dev/null; $K up --fresh >/dev/null; sleep 2
 ok "up --fresh gives cos a new conversation" '! tmux -L $KFK_TMUX_SOCKET capture-pane -p -J -t "=kfk:=cos" | tr -d "\n" | grep -q -- "--resume"'
 $K down >/dev/null
+
+# accounts are added with kfk auth: with no slot named into the next free one (0, 1 and 2 hold accounts by now);
+# a slot that is named is written whatever it holds
+TOK="sk-ant-oat01-$(printf 'a%.0s' $(seq 95))"
+ok "auth without a slot takes the next free one" 'echo "$TOK" | $K auth --paste --label d@x | grep -q "slot(s) 3 = d@x, verified ok" && $K accounts | grep -qE "^3 +d@x +[0-9-]+ +ok"'
+ok "auth with a slot replaces the account there, and adds none" 'echo "$TOK" | $K auth 1 --paste --label e@x | grep -q "slot(s) 1 = e@x, verified ok" && $K accounts | grep -qE "^1 +e@x" && [ "$($K accounts | grep -c "@x")" = 4 ]'
+# slot 4 holds a token and no account: another data home's, or what a removed one left behind
+python3 -c 'import json, sys; m = json.load(open(sys.argv[1])); m["4"] = "kept"; json.dump(m, open(sys.argv[1], "w"))' "$KFK_TOKEN_FILE"
+ok "a slot that holds a token without an account is passed over, not written over" 'echo "$TOK" | $K auth --paste --label f@x > "$T/auth-kept.out" && grep -q "passed over slot(s) 4" "$T/auth-kept.out" && grep -q "slot(s) 5 = f@x" "$T/auth-kept.out" && grep -q "\"4\": *\"kept\"" "$KFK_TOKEN_FILE"'
+# the slot is chosen before the sign-in: when another auth has filled it by the end, the account goes into the next.
+# Here slot 6 gets an account while kfk waits for the token to be pasted.
+{ for i in $(seq 200); do grep -q "slot 6 is the next free one" "$T/auth-race.out" 2>/dev/null && break; sleep 0.1; done
+  sqlite3 -cmd ".timeout 5000" "$KFK_HOME/kfk.db" "insert into accounts(slot,label) values(6,'g@x')"; echo "$TOK"; } | $K auth --paste --label h@x > "$T/auth-race.out" 2>&1
+ok "a slot filled during the sign-in is not written over" 'grep -q "slot 6 was filled meanwhile" "$T/auth-race.out" && grep -q "slot(s) 7 = h@x, verified ok" "$T/auth-race.out" && $K accounts | grep -qE "^6 +g@x" && $K accounts | grep -qE "^7 +h@x"'
+ok "a token that is no token is refused, and the command to repeat names no slot" '! echo short | $K auth --paste --label i@x > "$T/auth-bad.out" 2>&1 && grep -q "nothing stored" "$T/auth-bad.out" && ! $K accounts | grep -q "i@x" && echo nothing > "$T/empty.log" && ! $K auth --from-log "$T/empty.log" --label i@x > "$T/auth-log.out" 2>&1 && grep -q "sign in again: kfk auth$" "$T/auth-log.out"'
 echo; [ $fails = 0 ] && echo "ALL PASSED" || echo "$fails FAILED"; exit $fails
