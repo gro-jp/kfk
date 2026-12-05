@@ -3,6 +3,14 @@
 Versions are `v<0-99>.<0-99>.<0-99>`, counting up by one with every release. Newest first. The release job writes
 this file, from what the pull requests say under [`changes/`](changes/README.md).
 
+## v0.0.14 (2026-12-05)
+
+- **`kfk label <slot> <email>` gives an account another label.** For a label that was mistyped at the sign-in:
+  no new sign-in is needed. Only the label changes, in the pool and on the Keychain entry (its comment); the token
+  is not written again, and the usage windows, the day of the sign-in and the nodes on the account stay as they
+  are (a node that is running shows the new label from its next start). To put another account into a slot, sign
+  in as before: `kfk auth <slot>`.
+
 ## v0.0.13 (2026-12-05)
 
 - **A slot that is signed in again keeps its label.** `kfk auth <slot>` on a slot that holds an account offers the
