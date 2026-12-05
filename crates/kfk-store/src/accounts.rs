@@ -37,6 +37,12 @@ impl Store {
             Ok(slot)
         })
     }
+    /// Another label for the account in a slot, and nothing else of it: what is known of its usage, the day it was
+    /// signed in and whether it is off stay as they are (`put_account` is a new sign-in and starts those over).
+    /// `false`: the slot holds no account. The saved login is not an account of the pool and keeps its name.
+    pub fn set_label(&self, slot: i64, label: &str) -> Result<bool> {
+        Ok(self.c.execute("update accounts set label=?1 where slot=?2 and slot>=0", params![label, slot])? == 1)
+    }
     pub fn set_off(&self, slot: i64, off: bool) -> Result<bool> {
         Ok(self.c.execute("update accounts set off=?1 where slot=?2 and slot>=0", params![off as i64, slot])? == 1)
     }

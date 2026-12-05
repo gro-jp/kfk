@@ -67,6 +67,9 @@ pub fn label_answer(answer: &str, held: Option<&str>) -> String {
 pub trait Vault {
     fn get(&self, slot: i64) -> Option<String>;
     fn put(&self, slot: i64, tok: &str, label: &str) -> Result<()>;
+    /// Another label on what holds the token of a slot, where that carries one; the token itself is not written.
+    /// `false`: no token is kept for the slot, so there is nothing to carry a label.
+    fn relabel(&self, slot: i64, label: &str) -> Result<bool>;
     fn del(&self, slot: i64);
 }
 
@@ -89,6 +92,10 @@ impl Vault for FileVault {
         std::fs::write(&self.0, serde_json::to_string(&m)?)?;
         Ok(())
     }
+    /// the file holds tokens and no labels
+    fn relabel(&self, slot: i64, _label: &str) -> Result<bool> {
+        Ok(self.get(slot).is_some())
+    }
     fn del(&self, slot: i64) {
         let mut m = self.load();
         m.remove(&slot.to_string());
@@ -99,6 +106,17 @@ impl Vault for FileVault {
 /// the macOS Keychain: the service named here ("kfk"), account "slotN"; written through `security -i` on stdin,
 /// never in an argv
 pub struct Keychain(pub &'static str);
+
+impl Keychain {
+    /// the label on the entry of a slot (its comment, as Keychain Access shows it); `None` when there is no entry,
+    /// or none that says it in plain letters
+    pub fn label(&self, slot: i64) -> Option<String> {
+        let o = Command::new("security").args(["find-generic-password", "-s", self.0, "-a", &format!("slot{slot}")]).output().ok()?;
+        let said = String::from_utf8_lossy(&o.stdout).into_owned();
+        let label = said.lines().find_map(|l| l.trim().strip_prefix("\"icmt\"<blob>=\""))?;
+        label.strip_suffix('"').map(str::to_string)
+    }
+}
 
 impl Vault for Keychain {
     fn get(&self, slot: i64) -> Option<String> {
@@ -117,6 +135,19 @@ impl Vault for Keychain {
             bail!("slot {slot} did not read back what was written (Keychain locked?)");
         }
         Ok(())
+    }
+    /// Only the comment of the entry is written: `add-generic-password -U` without a password changes what it is
+    /// given and leaves the token alone. The token is not read out and put back, which would undo a sign-in of
+    /// this slot made at the same moment. The look comes first because the same call makes an entry, an empty
+    /// one, where there is none (so does an entry that `kfk rm` takes away between the look and the write; `get`
+    /// reads an empty entry as none). What is read back afterwards must be the label, and the token as it was.
+    fn relabel(&self, slot: i64, label: &str) -> Result<bool> {
+        let Some(tok) = self.get(slot) else { return Ok(false) };
+        let _ = Command::new("security").args(["add-generic-password", "-U", "-s", self.0, "-a", &format!("slot{slot}"), "-j", label]).stdin(Stdio::null()).output();
+        if self.label(slot).as_deref() != Some(label) || self.get(slot).as_deref() != Some(tok.as_str()) {
+            bail!("the Keychain entry of slot {slot} did not read back with the label as written (Keychain locked?)");
+        }
+        Ok(true)
     }
     fn del(&self, slot: i64) {
         let _ = Command::new("security").args(["delete-generic-password", "-s", self.0, "-a", &format!("slot{slot}")]).output();

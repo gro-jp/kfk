@@ -72,6 +72,10 @@ fn file_vault_round_trip() {
     v.put(4, "t4", "a@b").unwrap();
     assert_eq!(v.get(3).as_deref(), Some("t3"));
     assert_eq!(v.get(-1), None);
+    // the file holds no labels: another label leaves it as it is, and says whether a token is kept for the slot
+    let held = std::fs::read(&f).unwrap();
+    assert!(v.relabel(3, "c@d").unwrap() && !v.relabel(9, "c@d").unwrap());
+    assert_eq!(std::fs::read(&f).unwrap(), held);
     v.del(3);
     assert_eq!(v.get(3), None);
     assert_eq!(v.get(4).as_deref(), Some("t4"));
@@ -95,6 +99,36 @@ fn keychain_round_trip_under_a_test_service() {
     // a write that cannot be read back is an error, not a silent loss
     assert!(k.put(-1, &t, "a@b").unwrap_err().to_string().contains("did not read back"));
     k.del(-1);
+}
+
+/// is there an entry for the slot at all, whatever it holds
+fn entry(service: &str, slot: i64) -> bool {
+    std::process::Command::new("security").args(["find-generic-password", "-s", service, "-a", &format!("slot{slot}")]).output().unwrap().status.success()
+}
+
+#[test]
+fn another_label_on_a_keychain_entry_leaves_its_token_as_it_is() {
+    let k = Keychain("kfk-selftest-label");
+    k.del(7);
+    k.del(8);
+    let t = tok(95);
+    k.put(7, &t, "a.a@b").unwrap();
+    assert_eq!(k.label(7).as_deref(), Some("a.a@b"));
+    assert!(k.relabel(7, "a@b").unwrap());
+    assert_eq!((k.label(7).as_deref(), k.get(7).as_deref()), (Some("a@b"), Some(t.as_str())));
+    // the same label again is no error
+    assert!(k.relabel(7, "a@b").unwrap());
+    assert_eq!((k.label(7).as_deref(), k.get(7).as_deref()), (Some("a@b"), Some(t.as_str())));
+    // where no token is kept there is nothing to label, and no entry is made for it
+    assert!(!k.relabel(8, "c@d").unwrap());
+    assert!(!entry("kfk-selftest-label", 8) && k.label(8).is_none() && k.get(8).is_none());
+    assert!(!k.relabel(-1, "c@d").unwrap());
+    // a label that does not read back as it was written is an error (the Keychain says this one in numbers);
+    // the token is still the one that was there
+    assert!(k.relabel(7, "\u{e9}@b").unwrap_err().to_string().contains("did not read back with the label as written"));
+    assert_eq!(k.get(7).as_deref(), Some(t.as_str()));
+    k.del(7);
+    assert!(!entry("kfk-selftest-label", 7) && k.label(7).is_none());
 }
 
 #[test]

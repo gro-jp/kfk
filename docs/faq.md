@@ -18,7 +18,7 @@ for the profile of its account, the server answers 403, and the sign-in itself p
 only learn the email by running the whole sign-in itself, with wider rights, in place of `claude`; kfk leaves the
 sign-in to Claude Code, and holds no more than the token it is given. So it asks once, when an account is added
 (`--label <email>` answers in advance). When a slot is signed in again (`kfk auth <slot>`), the label it holds is on
-offer and Enter keeps it.
+offer and Enter keeps it. A label that was typed wrong is changed without a sign-in: `kfk label <slot> <email>`.
 
 ### Does it work with an API key instead of a subscription login?
 

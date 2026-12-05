@@ -22,6 +22,29 @@ fn accounts_and_windows() {
     assert!(s.account(5).unwrap().is_none());
 }
 
+#[test]
+fn another_label_for_an_account_changes_its_label_and_nothing_else() {
+    let s = temp();
+    s.put_account(2, "a.a@b", "2026-11-22").unwrap();
+    s.put_account(3, "c@d", "2026-11-23").unwrap();
+    s.record_windows(2, &win(40.0), "opus").unwrap();
+    assert!(s.set_off(2, true).unwrap());
+    let before = s.account(2).unwrap().unwrap();
+    assert!(s.set_label(2, "a@b").unwrap());
+    let a = s.account(2).unwrap().unwrap();
+    assert_eq!(a.label, "a@b");
+    // the day it was signed in, what is known of its usage and when that was learned, and that it is off
+    assert_eq!((a.minted.as_str(), a.off, a.wins["seven_day"].util, a.asof), ("2026-11-22", true, Some(40.0), before.asof));
+    assert!(before.asof.is_some());
+    // the account beside it is not touched
+    assert_eq!(s.account(3).unwrap().unwrap().label, "c@d");
+    // a slot without an account has no label to change, and none is made for it; the saved login keeps its name
+    assert!(!s.set_label(9, "e@f").unwrap() && !s.set_label(LOGIN, "e@f").unwrap());
+    assert!(s.account(9).unwrap().is_none());
+    assert_eq!(s.account(LOGIN).unwrap().unwrap().label, "saved-login");
+    assert_eq!(s.pool().unwrap().len(), 2);
+}
+
 /// the lowest slot that holds no account
 fn lowest(taken: &[i64]) -> anyhow::Result<i64> {
     Ok((0..).find(|n| !taken.contains(n)).unwrap())

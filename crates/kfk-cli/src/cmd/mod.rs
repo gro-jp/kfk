@@ -31,6 +31,7 @@ pub fn dispatch(c: &Ctx, cmd: Cmd) -> Result<i32> {
         Cmd::Check { slots } => accounts::check(c, slots),
         Cmd::Off { slot } => accounts::onoff(c, slot, true),
         Cmd::On { slot } => accounts::onoff(c, slot, false),
+        Cmd::Label { slot, label } => accounts::label(c, slot, &label),
         Cmd::Rm { slot, yes } => accounts::rm(c, slot, yes),
         Cmd::Swap { seat, slot, no_restart } => seats::swap(c, &seat, slot, !no_restart),
         Cmd::Seat { cmd } => seats::seat(c, cmd),

@@ -1,6 +1,7 @@
 //! the account pool
 use crate::ctx::{slot_name, Ctx};
-use anyhow::{bail, Result};
+use anyhow::{anyhow, bail, Result};
+use kfk_token::label_ok;
 use kfk_usage::{fmt, util, LOGIN};
 use kfk_util::{ago, now, parse_slots, table, until};
 use std::collections::HashMap;
@@ -55,6 +56,26 @@ pub fn onoff(c: &Ctx, slot: i64, off: bool) -> Result<i32> {
     }
     c.s.event(None, if off { "off" } else { "on" }, &format!("slot {slot}"));
     println!("slot {slot} is {}", if off { "OFF: never chosen for a new agent or seat; a seat already on it keeps it" } else { "ON: back in the pool" });
+    Ok(0)
+}
+
+/// Another label for the account in a slot: a label that was mistyped at the sign-in is put right without a new
+/// sign-in. The label is in two places, the pool and the Keychain entry of the token (as its comment). The entry
+/// comes first: when it does not take the label, the pool is as it was, and the same command puts both right.
+pub fn label(c: &Ctx, slot: i64, label: &str) -> Result<i32> {
+    if !label_ok(label) {
+        bail!("the label {label:?} is not an email-shaped word; nothing changed");
+    }
+    let Some(a) = c.s.account(slot)?.filter(|a| a.slot >= 0) else { bail!("slot {slot} holds no account") };
+    let kept = c.v.relabel(slot, label).map_err(|e| anyhow!("{e}; the label in the pool is as it was ({})", a.label))?;
+    if !c.s.set_label(slot, label)? {
+        bail!("slot {slot} holds no account any more: it was removed meanwhile");
+    }
+    c.s.event(None, "label", &format!("slot {slot} {} -> {label}", a.label));
+    println!("slot {slot} = {label}{}", if a.label == label { ", as before".to_string() } else { format!(", was {}", a.label) });
+    if !kept {
+        println!("kfk: note - no token is kept for slot {slot} (kfk auth {slot} signs it in again), so only the pool has the label");
+    }
     Ok(0)
 }
 
