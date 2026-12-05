@@ -11,6 +11,15 @@ on.
 No. With none added, kfk runs everything on the login Claude Code already has. A pool only matters when one
 account's usage limits are too small for the work.
 
+### Why does `kfk auth` ask for the account's email?
+
+Because nothing will say it. A token from `claude setup-token` may be used for requests and for nothing else: asked
+for the profile of its account, the server answers 403, and the sign-in itself prints the token alone. A tool can
+only learn the email by running the whole sign-in itself, with wider rights, in place of `claude`; kfk leaves the
+sign-in to Claude Code, and holds no more than the token it is given. So it asks once, when an account is added
+(`--label <email>` answers in advance). When a slot is signed in again (`kfk auth <slot>`), the label it holds is on
+offer and Enter keeps it.
+
 ### Does it work with an API key instead of a subscription login?
 
 Not as built. kfk removes `ANTHROPIC_API_KEY` from the environment of the sessions it starts and injects OAuth

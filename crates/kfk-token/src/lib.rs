@@ -44,6 +44,26 @@ pub fn label_ok(label: &str) -> bool {
     !label.is_empty() && label.chars().all(|c| c.is_ascii_alphanumeric() || "._%+@-".contains(c))
 }
 
+/// The label that is offered when an account is asked for and the slots to be written already hold accounts:
+/// theirs, when they all carry one and the same. A slot without an account, or with a label that could not be
+/// stored again, says nothing; with two different labels there is nothing to go by. (A slice, not anything that
+/// can be gone through: one function whoever calls, so that the coverage gate counts its lines together.)
+pub fn label_held<'a>(held: &[&'a str]) -> Option<&'a str> {
+    let mut one = None;
+    for label in held.iter().copied().filter(|l| label_ok(l)) {
+        if one.is_some_and(|o| o != label) {
+            return None;
+        }
+        one = Some(label);
+    }
+    one
+}
+
+/// What was answered when the label was asked for: an empty answer takes the label on offer.
+pub fn label_answer(answer: &str, held: Option<&str>) -> String {
+    if answer.is_empty() { held.unwrap_or_default() } else { answer }.to_string()
+}
+
 pub trait Vault {
     fn get(&self, slot: i64) -> Option<String>;
     fn put(&self, slot: i64, tok: &str, label: &str) -> Result<()>;
