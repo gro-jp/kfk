@@ -161,7 +161,9 @@ slot 1 = you@example.com, was yuo@example.com
 ```
 
 The label is kept in two places: the pool, and the Keychain entry of the token, where Keychain Access shows it as
-the comment. Both are changed. To put another account into a slot, sign in instead: `kfk auth <slot>`.
+the comment. Both are changed, the entry first: if the Keychain is locked, kfk says so and changes nothing. A node
+that is running was given the label when it started (as `KFK_ACCOUNT`) and has the new one from its next start;
+kfk names such nodes. To put another account into a slot, sign in instead: `kfk auth <slot>`.
 
 Removing an account does not revoke its token; that token stays valid until it expires. Nodes that were on the
 removed slot are moved to another account.

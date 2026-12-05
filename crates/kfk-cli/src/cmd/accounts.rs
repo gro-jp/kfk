@@ -61,13 +61,15 @@ pub fn onoff(c: &Ctx, slot: i64, off: bool) -> Result<i32> {
 
 /// Another label for the account in a slot: a label that was mistyped at the sign-in is put right without a new
 /// sign-in. The label is in two places, the pool and the Keychain entry of the token (as its comment). The entry
-/// comes first: when it does not take the label, the pool is as it was, and the same command puts both right.
+/// comes first: when it does not take the label, this command changes nothing in the pool, and given again it
+/// puts both right. (A node that runs was given the label when it started, as `KFK_ACCOUNT`, and has the old
+/// one until it is started again; that is said when there is one.)
 pub fn label(c: &Ctx, slot: i64, label: &str) -> Result<i32> {
     if !label_ok(label) {
         bail!("the label {label:?} is not an email-shaped word; nothing changed");
     }
     let Some(a) = c.s.account(slot)?.filter(|a| a.slot >= 0) else { bail!("slot {slot} holds no account") };
-    let kept = c.v.relabel(slot, label).map_err(|e| anyhow!("{e}; the label in the pool is as it was ({})", a.label))?;
+    let kept = c.v.relabel(slot, label).map_err(|e| anyhow!("{e}. Nothing was changed in the pool"))?;
     if !c.s.set_label(slot, label)? {
         bail!("slot {slot} holds no account any more: it was removed meanwhile");
     }
@@ -75,6 +77,10 @@ pub fn label(c: &Ctx, slot: i64, label: &str) -> Result<i32> {
     println!("slot {slot} = {label}{}", if a.label == label { ", as before".to_string() } else { format!(", was {}", a.label) });
     if !kept {
         println!("kfk: note - no token is kept for slot {slot} (kfk auth {slot} signs it in again), so only the pool has the label");
+    }
+    let seats: Vec<String> = c.s.seats()?.into_iter().filter(|s| s.slot == Some(slot) && s.state == "up").map(|s| s.seat).collect();
+    if !seats.is_empty() && a.label != label {
+        println!("kfk: note - {} runs on this account and was given the old label when it started ($KFK_ACCOUNT); it has the new one from its next start", seats.join(", "));
     }
     Ok(0)
 }

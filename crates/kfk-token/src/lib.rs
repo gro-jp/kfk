@@ -73,12 +73,24 @@ pub trait Vault {
     fn del(&self, slot: i64);
 }
 
-/// tests only (KFK_TOKEN_FILE): a JSON file in place of the Keychain
+/// tests only (KFK_TOKEN_FILE): a JSON file in place of the Keychain. The labels are in a file of their own beside
+/// it (`<file>.labels`), so that a test sees what a command gave the vault, and the file of the tokens is only
+/// written when a token is.
 pub struct FileVault(pub String);
 
 impl FileVault {
     fn load(&self) -> BTreeMap<String, String> {
         std::fs::read_to_string(&self.0).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
+    }
+    /// `label`: the one to keep for the slot; `None` takes it away
+    fn labelled(&self, slot: i64, label: Option<&str>) -> Result<()> {
+        let path = format!("{}.labels", self.0);
+        let mut m: BTreeMap<String, String> = std::fs::read_to_string(&path).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+        match label {
+            Some(label) => drop(m.insert(slot.to_string(), label.to_string())),
+            None => drop(m.remove(&slot.to_string())),
+        }
+        std::fs::write(&path, serde_json::to_string(&m)?).map_err(|e| anyhow::anyhow!("{path} cannot be written: {e}"))
     }
 }
 
@@ -86,20 +98,23 @@ impl Vault for FileVault {
     fn get(&self, slot: i64) -> Option<String> {
         if slot < 0 { None } else { self.load().get(&slot.to_string()).cloned() }
     }
-    fn put(&self, slot: i64, tok: &str, _label: &str) -> Result<()> {
+    fn put(&self, slot: i64, tok: &str, label: &str) -> Result<()> {
         let mut m = self.load();
         m.insert(slot.to_string(), tok.to_string());
         std::fs::write(&self.0, serde_json::to_string(&m)?)?;
-        Ok(())
+        self.labelled(slot, Some(label))
     }
-    /// the file holds tokens and no labels
-    fn relabel(&self, slot: i64, _label: &str) -> Result<bool> {
-        Ok(self.get(slot).is_some())
+    fn relabel(&self, slot: i64, label: &str) -> Result<bool> {
+        if self.get(slot).is_none() {
+            return Ok(false);
+        }
+        self.labelled(slot, Some(label)).map(|_| true)
     }
     fn del(&self, slot: i64) {
         let mut m = self.load();
         m.remove(&slot.to_string());
         let _ = std::fs::write(&self.0, serde_json::to_string(&m).unwrap_or_default());
+        let _ = self.labelled(slot, None);
     }
 }
 
@@ -137,15 +152,30 @@ impl Vault for Keychain {
         Ok(())
     }
     /// Only the comment of the entry is written: `add-generic-password -U` without a password changes what it is
-    /// given and leaves the token alone. The token is not read out and put back, which would undo a sign-in of
-    /// this slot made at the same moment. The look comes first because the same call makes an entry, an empty
-    /// one, where there is none (so does an entry that `kfk rm` takes away between the look and the write; `get`
-    /// reads an empty entry as none). What is read back afterwards must be the label, and the token as it was.
+    /// given and leaves the token alone. The token is never put back from what was read, which would undo a
+    /// sign-in of this slot made at the same moment; it is read, before and after, only to see that it is the same.
+    ///
+    /// The look comes first because the same call makes an entry, an empty one, where there is none. It asks for
+    /// the entry and not for its token, and tells "there is none" (the exit status 44 of `security`) from "it
+    /// cannot be asked": a Keychain that is locked is not one without a token. (An entry that `kfk rm` takes
+    /// away between the look and the write is made again by the write, empty; `get` reads an empty entry as
+    /// none, and the next sign-in of the slot writes over it.)
     fn relabel(&self, slot: i64, label: &str) -> Result<bool> {
-        let Some(tok) = self.get(slot) else { return Ok(false) };
-        let _ = Command::new("security").args(["add-generic-password", "-U", "-s", self.0, "-a", &format!("slot{slot}"), "-j", label]).stdin(Stdio::null()).output();
-        if self.label(slot).as_deref() != Some(label) || self.get(slot).as_deref() != Some(tok.as_str()) {
-            bail!("the Keychain entry of slot {slot} did not read back with the label as written (Keychain locked?)");
+        let acct = format!("slot{slot}");
+        let there = Command::new("security").args(["find-generic-password", "-s", self.0, "-a", &acct]).output()?.status;
+        if there.code() == Some(44) {
+            return Ok(false);
+        }
+        if !there.success() {
+            bail!("the Keychain could not be asked for the entry of slot {slot} (Keychain locked? security unlock-keychain)");
+        }
+        let before = self.get(slot);
+        let _ = Command::new("security").args(["add-generic-password", "-U", "-s", self.0, "-a", &acct, "-j", label]).stdin(Stdio::null()).output();
+        if self.label(slot).as_deref() != Some(label) {
+            bail!("the Keychain entry of slot {slot} did not take the label (Keychain locked? security unlock-keychain)");
+        }
+        if self.get(slot) != before {
+            bail!("the token of slot {slot} is not the one that was there before its label was written: kfk auth {slot} or kfk rm {slot} ran at the same moment. Look at kfk accounts, and give the label again if it is still wanted");
         }
         Ok(true)
     }

@@ -47,7 +47,13 @@ pub enum Cmd {
     /// back in the pool
     On { slot: i64 },
     /// give the account in a slot another label (its email); its token and what is known of its usage stay
-    Label { slot: i64, label: String },
+    Label {
+        /// the slot of the account
+        slot: i64,
+        /// its label from now on: the email of the account, or any word of letters, digits and . _ % + @ -
+        #[arg(value_name = "EMAIL")]
+        label: String,
+    },
     /// remove an account from the pool
     Rm { slot: i64, #[arg(long)] yes: bool },
     /// move a node to another account (default: the best one); its session is kept

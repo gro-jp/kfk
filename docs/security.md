@@ -50,7 +50,7 @@ pre-accepts it. It tells you a node is waiting (`kfk status`, the web view) and 
   made readable only by you and is deleted as soon as the token is stored. If storing fails, the file is kept and
   kfk prints its path so you can retry; delete it afterwards.
 - `kfk label <slot> <email>` writes the comment of the Keychain entry, where the account's label is kept, and
-  nothing else of it: the token is not read out and written again.
+  nothing else of it. The token is not written: it is read before and after, only to see that it is the same.
 - `kfk rm <slot>` deletes the Keychain entry. It does **not** revoke the token: revoke it from the account's own
   settings if it may have leaked.
 - Any process running as you can ask the Keychain for these entries, and any session on an account holds that

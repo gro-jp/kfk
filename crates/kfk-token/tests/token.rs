@@ -72,13 +72,28 @@ fn file_vault_round_trip() {
     v.put(4, "t4", "a@b").unwrap();
     assert_eq!(v.get(3).as_deref(), Some("t3"));
     assert_eq!(v.get(-1), None);
-    // the file holds no labels: another label leaves it as it is, and says whether a token is kept for the slot
+    // the labels are in a file beside the tokens: another label is written there, and the tokens are not written
+    let labels = || std::fs::read_to_string(format!("{}.labels", f.display())).unwrap();
+    assert_eq!(labels(), "{\"3\":\"a@b\",\"4\":\"a@b\"}");
     let held = std::fs::read(&f).unwrap();
-    assert!(v.relabel(3, "c@d").unwrap() && !v.relabel(9, "c@d").unwrap());
-    assert_eq!(std::fs::read(&f).unwrap(), held);
+    assert!(v.relabel(3, "c@d").unwrap());
+    assert_eq!((labels().as_str(), std::fs::read(&f).unwrap()), ("{\"3\":\"c@d\",\"4\":\"a@b\"}", held.clone()));
+    // where no token is kept there is nothing to label
+    assert!(!v.relabel(9, "c@d").unwrap() && !v.relabel(-1, "c@d").unwrap());
+    assert_eq!((labels().as_str(), std::fs::read(&f).unwrap()), ("{\"3\":\"c@d\",\"4\":\"a@b\"}", held));
+    // a label that cannot be written is an error, for another label and for a token that is put
+    let aside = format!("{}.labels.aside", f.display());
+    std::fs::rename(format!("{}.labels", f.display()), &aside).unwrap();
+    std::fs::create_dir(format!("{}.labels", f.display())).unwrap();
+    assert!(v.relabel(3, "e@f").unwrap_err().to_string().contains(".labels cannot be written: "));
+    assert!(v.put(4, "t4", "e@f").unwrap_err().to_string().contains(".labels cannot be written: "));
+    std::fs::remove_dir(format!("{}.labels", f.display())).unwrap();
+    std::fs::rename(&aside, format!("{}.labels", f.display())).unwrap();
     v.del(3);
+    assert_eq!(labels(), "{\"4\":\"a@b\"}");
     assert_eq!(v.get(3), None);
     assert_eq!(v.get(4).as_deref(), Some("t4"));
+    let _ = std::fs::remove_file(format!("{}.labels", f.display()));
     let _ = std::fs::remove_file(f);
 }
 
@@ -108,27 +123,29 @@ fn entry(service: &str, slot: i64) -> bool {
 
 #[test]
 fn another_label_on_a_keychain_entry_leaves_its_token_as_it_is() {
-    let k = Keychain("kfk-selftest-label");
-    k.del(7);
-    k.del(8);
+    // The real Keychain, under the test service: this is what says that `security` writes a comment without
+    // touching the token. Two slots of this run's own, so that two runs at once do not meet.
+    let k = Keychain("kfk-selftest");
+    let (a, b) = (1000 + (std::process::id() as i64 % 4000) * 2, 1001 + (std::process::id() as i64 % 4000) * 2);
+    k.del(a);
+    k.del(b);
     let t = tok(95);
-    k.put(7, &t, "a.a@b").unwrap();
-    assert_eq!(k.label(7).as_deref(), Some("a.a@b"));
-    assert!(k.relabel(7, "a@b").unwrap());
-    assert_eq!((k.label(7).as_deref(), k.get(7).as_deref()), (Some("a@b"), Some(t.as_str())));
+    k.put(a, &t, "a.a@b").unwrap();
+    assert_eq!(k.label(a).as_deref(), Some("a.a@b"));
+    assert!(k.relabel(a, "a@b").unwrap());
+    assert_eq!((k.label(a).as_deref(), k.get(a).as_deref()), (Some("a@b"), Some(t.as_str())));
     // the same label again is no error
-    assert!(k.relabel(7, "a@b").unwrap());
-    assert_eq!((k.label(7).as_deref(), k.get(7).as_deref()), (Some("a@b"), Some(t.as_str())));
-    // where no token is kept there is nothing to label, and no entry is made for it
-    assert!(!k.relabel(8, "c@d").unwrap());
-    assert!(!entry("kfk-selftest-label", 8) && k.label(8).is_none() && k.get(8).is_none());
-    assert!(!k.relabel(-1, "c@d").unwrap());
+    assert!(k.relabel(a, "a@b").unwrap());
+    assert_eq!((k.label(a).as_deref(), k.get(a).as_deref()), (Some("a@b"), Some(t.as_str())));
+    // where there is no entry there is nothing to label, and none is made
+    assert!(!k.relabel(b, "c@d").unwrap());
+    assert!(!entry("kfk-selftest", b) && k.label(b).is_none() && k.get(b).is_none());
     // a label that does not read back as it was written is an error (the Keychain says this one in numbers);
     // the token is still the one that was there
-    assert!(k.relabel(7, "\u{e9}@b").unwrap_err().to_string().contains("did not read back with the label as written"));
-    assert_eq!(k.get(7).as_deref(), Some(t.as_str()));
-    k.del(7);
-    assert!(!entry("kfk-selftest-label", 7) && k.label(7).is_none());
+    assert!(k.relabel(a, "\u{e9}@b").unwrap_err().to_string().contains(&format!("the Keychain entry of slot {a} did not take the label")));
+    assert_eq!(k.get(a).as_deref(), Some(t.as_str()));
+    k.del(a);
+    assert!(!entry("kfk-selftest", a) && k.label(a).is_none());
 }
 
 #[test]
@@ -142,5 +159,6 @@ fn the_vault_is_the_keychain_unless_a_file_is_named() {
     assert_eq!(vault().get(-1), None);
     std::env::remove_var("KFK_TOKEN_FILE");
     assert_eq!(vault().get(-1), None);
+    let _ = std::fs::remove_file(format!("{}.labels", f.display()));
     let _ = std::fs::remove_file(f);
 }

@@ -91,8 +91,10 @@ real account.
    which the end-to-end test can only imitate; `pilot.sh` runs real agents through pause, resume and recovery.
    Run them before a release that touches what they prove; the README there says which.
 
-One Keychain test writes and deletes an entry under the service name `kfk-selftest`. It never touches the `kfk`
-service that holds real tokens.
+Two Keychain tests write and delete entries under the service name `kfk-selftest` (the account `slot7`, and two
+accounts numbered from `slot1000` up, which differ from run to run). They never touch the `kfk` service that holds
+real tokens; an entry of that service that a stopped run left behind can be deleted. A third test puts a stand-in
+for `security` first on its `PATH` and asks no Keychain at all.
 
 ## The coverage gate
 
