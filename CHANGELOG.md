@@ -3,6 +3,22 @@
 Versions are `v<0-99>.<0-99>.<0-99>`, counting up by one with every release. Newest first. The release job writes
 this file, from what the pull requests say under [`changes/`](changes/README.md).
 
+## v0.0.13 (2026-12-05)
+
+- **A slot that is signed in again keeps its label.** `kfk auth <slot>` on a slot that holds an account offers the
+  label it has (`account label (its email) [you@example.com]:`): Enter keeps it, anything typed replaces it, and
+  `--label` still answers in advance. A new account is asked for its email as before: a token from
+  `claude setup-token` cannot say whose it is, and kfk leaves the sign-in to Claude Code
+  ([why](docs/faq.md#why-does-kfk-auth-ask-for-the-accounts-email)).
+- **`kfk auth` finds the slot itself.** With no slot named, the account goes into the next free slot: the lowest
+  number that holds no account (a slot that `kfk rm` emptied is filled again before the pool grows).
+  `kfk auth <slot>` still writes the slot it is given, whatever it holds: that is how an account is signed in again,
+  or replaced. A slot that holds a token without an account (another data home's, or what a deleted one left in the
+  Keychain) is passed over and named, never written over; and when another `kfk auth` fills the chosen slot during
+  the sign-in, the account goes into the next free one, so two that are added at once never share a slot.
+- When storing fails after a browser sign-in, `kfk auth` now says where the kept transcript is and how to retry
+  from it, as it did for the failures before that point.
+
 ## v0.0.12 (2026-12-04)
 
 - **A check can say "not yet"** (exit 75): the agent's work is done, and what the check waits for outside (a build or
