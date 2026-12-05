@@ -87,11 +87,14 @@ pub fn auth(c: &Ctx, slots: Option<String>, paste: bool, log: Option<String>, la
             // token alone. kfk does not run the sign-in itself to learn it (decided 2026-12-05: that would put
             // Claude Code's sign-in into kfk; see docs/faq.md). So the label is asked for. Slots that are named
             // and hold accounts already have one: it is on offer, for an account that is signed in again.
+            // Never for the next free slot: an account that is found there by now is another's, added meanwhile.
             let mut held = vec![];
-            for slot in list.iter().filter(|_| !free) {
-                held.extend(c.s.account(*slot)?.map(|a| a.label));
+            if !free {
+                for slot in &list {
+                    held.extend(c.s.account(*slot)?.map(|a| a.label));
+                }
             }
-            let held = label_held(held.iter().map(String::as_str));
+            let held = label_held(&held.iter().map(String::as_str).collect::<Vec<_>>());
             let offer = held.map(|h| format!(" [{h}]")).unwrap_or_default();
             label_answer(&ask(&format!("account label (its email){offer}: "))?, held)
         }

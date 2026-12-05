@@ -39,18 +39,18 @@ fn shapes() {
 
 #[test]
 fn the_label_a_slot_holds_is_on_offer_when_it_is_signed_in_again() {
-    assert_eq!(label_held(["a@x"]), Some("a@x"));
+    assert_eq!(label_held(&["a@x"]), Some("a@x"));
     // the same account in several slots; a slot without an account says nothing
-    assert_eq!(label_held(["a@x", "a@x"]), Some("a@x"));
-    assert_eq!(label_held(["", "a@x", ""]), Some("a@x"));
+    assert_eq!(label_held(&["a@x", "a@x"]), Some("a@x"));
+    assert_eq!(label_held(&["", "a@x", ""]), Some("a@x"));
     // nothing held, or nothing to go by
-    assert_eq!(label_held([]), None);
-    assert_eq!(label_held([""]), None);
-    assert_eq!(label_held(["a@x", "b@x"]), None);
-    assert_eq!(label_held(["a@x", "a@x", "b@x"]), None);
+    assert_eq!(label_held(&[]), None);
+    assert_eq!(label_held(&[""]), None);
+    assert_eq!(label_held(&["a@x", "b@x"]), None);
+    assert_eq!(label_held(&["a@x", "a@x", "b@x"]), None);
     // a label that could not be stored again is not offered
-    assert_eq!(label_held(["two words"]), None);
-    assert_eq!(label_held(["two words", "a@x"]), Some("a@x"));
+    assert_eq!(label_held(&["two words"]), None);
+    assert_eq!(label_held(&["two words", "a@x"]), Some("a@x"));
 }
 
 #[test]

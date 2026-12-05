@@ -46,10 +46,11 @@ pub fn label_ok(label: &str) -> bool {
 
 /// The label that is offered when an account is asked for and the slots to be written already hold accounts:
 /// theirs, when they all carry one and the same. A slot without an account, or with a label that could not be
-/// stored again, says nothing; with two different labels there is nothing to go by.
-pub fn label_held<'a>(held: impl IntoIterator<Item = &'a str>) -> Option<&'a str> {
+/// stored again, says nothing; with two different labels there is nothing to go by. (A slice, not anything that
+/// can be gone through: one function whoever calls, so that the coverage gate counts its lines together.)
+pub fn label_held<'a>(held: &[&'a str]) -> Option<&'a str> {
     let mut one = None;
-    for label in held.into_iter().filter(|l| label_ok(l)) {
+    for label in held.iter().copied().filter(|l| label_ok(l)) {
         if one.is_some_and(|o| o != label) {
             return None;
         }
