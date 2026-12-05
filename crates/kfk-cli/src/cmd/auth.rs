@@ -2,7 +2,7 @@
 use crate::ctx::Ctx;
 use anyhow::{anyhow, bail, Result};
 use kfk_engine::claude_bin;
-use kfk_token::{from_log, label_ok, shape_ok, LEN};
+use kfk_token::{from_log, label_answer, label_held, label_ok, shape_ok, LEN};
 use kfk_util::{next_free, now, parse_slots, stamp};
 use std::io::{BufRead, Write};
 use std::process::Command;
@@ -81,7 +81,20 @@ pub fn auth(c: &Ctx, slots: Option<String>, paste: bool, log: Option<String>, la
     }
     let label = match label {
         Some(l) => l,
-        None => ask("account label (its email): ")?,
+        None => {
+            // Nothing says whose a token is. One from `claude setup-token` may be used for requests and for nothing
+            // else: the account's profile is closed to it (the server answers 403), and the sign-in prints the
+            // token alone. kfk does not run the sign-in itself to learn it (decided 2026-12-05: that would put
+            // Claude Code's sign-in into kfk; see docs/faq.md). So the label is asked for. Slots that are named
+            // and hold accounts already have one: it is on offer, for an account that is signed in again.
+            let mut held = vec![];
+            for slot in list.iter().filter(|_| !free) {
+                held.extend(c.s.account(*slot)?.map(|a| a.label));
+            }
+            let held = label_held(held.iter().map(String::as_str));
+            let offer = held.map(|h| format!(" [{h}]")).unwrap_or_default();
+            label_answer(&ask(&format!("account label (its email){offer}: "))?, held)
+        }
     };
     if !label_ok(&label) {
         bail!("the label {label:?} is not an email-shaped word; nothing stored.{retry}");

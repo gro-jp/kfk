@@ -38,6 +38,32 @@ fn shapes() {
 }
 
 #[test]
+fn the_label_a_slot_holds_is_on_offer_when_it_is_signed_in_again() {
+    assert_eq!(label_held(["a@x"]), Some("a@x"));
+    // the same account in several slots; a slot without an account says nothing
+    assert_eq!(label_held(["a@x", "a@x"]), Some("a@x"));
+    assert_eq!(label_held(["", "a@x", ""]), Some("a@x"));
+    // nothing held, or nothing to go by
+    assert_eq!(label_held([]), None);
+    assert_eq!(label_held([""]), None);
+    assert_eq!(label_held(["a@x", "b@x"]), None);
+    assert_eq!(label_held(["a@x", "a@x", "b@x"]), None);
+    // a label that could not be stored again is not offered
+    assert_eq!(label_held(["two words"]), None);
+    assert_eq!(label_held(["two words", "a@x"]), Some("a@x"));
+}
+
+#[test]
+fn an_empty_answer_takes_the_label_on_offer() {
+    assert_eq!(label_answer("", Some("a@x")), "a@x");
+    assert_eq!(label_answer("b@x", Some("a@x")), "b@x");
+    assert_eq!(label_answer("b@x", None), "b@x");
+    // with nothing on offer an empty answer stays empty, which is no label
+    assert_eq!(label_answer("", None), "");
+    assert!(!label_ok(&label_answer("", None)));
+}
+
+#[test]
 fn file_vault_round_trip() {
     let f = std::env::temp_dir().join(format!("kfk-vault-{}.json", uuid::Uuid::new_v4()));
     let v = FileVault(f.to_string_lossy().into_owned());

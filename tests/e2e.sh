@@ -230,4 +230,8 @@ echo "$TOK" | $K auth --paste --label m@x > "$T/auth-two-a.out" 2>&1 & TWO=$!
 echo "$TOK" | $K auth --paste --label n@x > "$T/auth-two-b.out" 2>&1; wait $TWO
 ok "two accounts that are added at once take two slots" 'grep -q "= m@x, verified ok" "$T/auth-two-a.out" && grep -q "= n@x, verified ok" "$T/auth-two-b.out" && [ "$($K accounts | grep -cE "^(3|9) +[mn]@x")" = 2 ] && [ "$($K accounts | grep -c "@x")" = 9 ]'
 ok "a token that is no token is refused, and the command to repeat names no slot" '! echo short | $K auth --paste --label i@x > "$T/auth-bad.out" 2>&1 && grep -q "nothing stored" "$T/auth-bad.out" && ! $K accounts | grep -q "i@x" && echo nothing > "$T/empty.log" && ! $K auth --from-log "$T/empty.log" --label i@x > "$T/auth-log.out" 2>&1 && grep -q "sign in again: kfk auth$" "$T/auth-log.out"'
+# the label is asked for: a slot that is signed in again has its own on offer, a new account has none
+ok "a slot that is signed in again keeps its label when none is given" 'echo "$TOK" | $K auth 1 --paste > "$T/auth-keep.out" 2>&1 && grep -qF "account label (its email) [e@x]: " "$T/auth-keep.out" && grep -q "slot(s) 1 = e@x, verified ok" "$T/auth-keep.out"'
+ok "and takes the one that is typed" 'printf "%s\n%s\n" "$TOK" j@x | $K auth 1 --paste | grep -q "slot(s) 1 = j@x, verified ok" && $K accounts | grep -qE "^1 +j@x"'
+ok "a new account has no label on offer, and is not stored without one" '! echo "$TOK" | $K auth --paste > "$T/auth-none.out" 2>&1 && grep -qF "account label (its email): " "$T/auth-none.out" && grep -q "not an email-shaped word; nothing stored" "$T/auth-none.out" && [ "$($K accounts | grep -c "@x")" = 7 ]'
 echo; [ $fails = 0 ] && echo "ALL PASSED" || echo "$fails FAILED"; exit $fails

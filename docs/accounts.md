@@ -21,7 +21,8 @@ kfk auth
 2. It runs `claude setup-token`. A browser opens: sign in as the account you want to add. Do not resize the
    terminal window while it runs.
 3. kfk reads the token back, checks its shape and makes one small call with it to prove it works.
-4. It asks for a label; type the account's email.
+4. It asks for a label; type the account's email. (kfk cannot read it from the token: see
+   [the FAQ](faq.md#why-does-kfk-auth-ask-for-the-accounts-email).)
 5. The token is stored in the macOS Keychain (service `kfk`, account `slot0`). It is never written to the kfk
    database, and it is never passed on a command line.
 
@@ -40,6 +41,12 @@ to put another account in its place, name the slot. A slot that is named is writ
 ```sh
 kfk auth 2
 ```
+
+```
+account label (its email) [you@example.com]:
+```
+
+The label the slot holds is on offer: press Enter to keep it, or type the other account's email.
 
 Other ways in:
 
