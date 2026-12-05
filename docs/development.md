@@ -165,8 +165,9 @@ for on every turn of every node. After a change, rebuild, install, and start nod
 
 [`tests/fake-claude`](../tests/fake-claude) stands in for `claude`:
 
-- with `-p` it is an agent: it reads the prompt, writes `out.txt` (`good`, or `wrong` on the first attempt when the
-  prompt contains `FLAKY`), commits, and prints a small stream with usage and a rate-limit event;
+- with `-p` it is an agent: it reads the prompt on standard input, writes `out.txt` (`good`, or `wrong` on the first
+  attempt when the prompt contains `FLAKY`), commits, and prints a small stream with usage and a rate-limit event.
+  Called without a prompt there (the small call of `kfk auth` and `kfk check`), it only prints the stream;
 - without `-p` it is a node: it prints its seat, slot and arguments and then sleeps.
 
 Use it to try kfk without spending anything:

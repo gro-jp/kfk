@@ -3,4 +3,6 @@
   `kfk auth <slot>` still writes the slot it is given, whatever it holds: that is how an account is signed in again,
   or replaced. A slot that holds a token without an account (another data home's, or what a deleted one left in the
   Keychain) is passed over and named, never written over; and when another `kfk auth` fills the chosen slot during
-  the sign-in, the account goes into the next one.
+  the sign-in, the account goes into the next free one, so two that are added at once never share a slot.
+- When storing fails after a browser sign-in, `kfk auth` now says where the kept transcript is and how to retry
+  from it, as it did for the failures before that point.

@@ -221,5 +221,13 @@ ok "a slot that holds a token without an account is passed over, not written ove
 { for i in $(seq 200); do grep -q "slot 6 is the next free one" "$T/auth-race.out" 2>/dev/null && break; sleep 0.1; done
   sqlite3 -cmd ".timeout 5000" "$KFK_HOME/kfk.db" "insert into accounts(slot,label) values(6,'g@x')"; echo "$TOK"; } | $K auth --paste --label h@x > "$T/auth-race.out" 2>&1
 ok "a slot filled during the sign-in is not written over" 'grep -q "slot 6 was filled meanwhile" "$T/auth-race.out" && grep -q "slot(s) 7 = h@x, verified ok" "$T/auth-race.out" && $K accounts | grep -qE "^6 +g@x" && $K accounts | grep -qE "^7 +h@x"'
+# and the slot that was said is kept while it is free, whatever else became free meanwhile: here slot 3 is emptied
+{ for i in $(seq 200); do grep -q "slot 8 is the next free one" "$T/auth-kept-slot.out" 2>/dev/null && break; sleep 0.1; done
+  $K rm 3 --yes >/dev/null; echo "$TOK"; } | $K auth --paste --label k@x > "$T/auth-kept-slot.out" 2>&1
+ok "the slot that was said is the one that is taken when it is still free" 'grep -q "slot(s) 8 = k@x, verified ok" "$T/auth-kept-slot.out" && ! grep -q "meanwhile" "$T/auth-kept-slot.out" && ! $K accounts | grep -qE "^3 "'
+# two accounts that are added at once: each takes a slot of its own (3, which was emptied, and 9)
+echo "$TOK" | $K auth --paste --label m@x > "$T/auth-two-a.out" 2>&1 & TWO=$!
+echo "$TOK" | $K auth --paste --label n@x > "$T/auth-two-b.out" 2>&1; wait $TWO
+ok "two accounts that are added at once take two slots" 'grep -q "= m@x, verified ok" "$T/auth-two-a.out" && grep -q "= n@x, verified ok" "$T/auth-two-b.out" && [ "$($K accounts | grep -cE "^(3|9) +[mn]@x")" = 2 ] && [ "$($K accounts | grep -c "@x")" = 9 ]'
 ok "a token that is no token is refused, and the command to repeat names no slot" '! echo short | $K auth --paste --label i@x > "$T/auth-bad.out" 2>&1 && grep -q "nothing stored" "$T/auth-bad.out" && ! $K accounts | grep -q "i@x" && echo nothing > "$T/empty.log" && ! $K auth --from-log "$T/empty.log" --label i@x > "$T/auth-log.out" 2>&1 && grep -q "sign in again: kfk auth$" "$T/auth-log.out"'
 echo; [ $fails = 0 ] && echo "ALL PASSED" || echo "$fails FAILED"; exit $fails

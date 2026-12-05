@@ -199,6 +199,11 @@ Slot N holds no account here, and a token in the Keychain all the same: another 
 Keychain is one for all of them), or a data home that was deleted left it. kfk does not write over it by itself
 and took the next free slot. If nothing uses that token any more, `kfk auth N` puts an account there.
 
+**`kfk auth`: "every slot from 0 to 99 is in use"**
+All hundred slots hold an account, or a token without one (those are named in the line before). Name the slot
+this account is to take: `kfk auth <slot>` replaces what is there, an account or a kept token. `kfk rm <slot>`
+empties a slot that holds an account.
+
 **`slot N did not read back what was written (Keychain locked?)`**
 Unlock the login keychain (`security unlock-keychain`) and repeat. Over SSH the keychain is usually locked.
 

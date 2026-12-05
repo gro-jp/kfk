@@ -54,7 +54,8 @@ Each of these takes a slot as well (`kfk auth 3 --paste`), and without one the n
 
 A slot is free only if it holds nothing at all. One that has no account here and a token in the Keychain all the
 same (another data home's, or what a data home you deleted left there) is passed over, and kfk says which; name it
-to use it. And if another `kfk auth` fills the chosen slot while you sign in, the account goes into the next one.
+to use it. And if another `kfk auth` fills the chosen slot while you sign in, the account goes into the next free
+one: two accounts that are added at the same time never end up in one slot.
 
 Never run `/login` inside a fleet window: it would replace the login of that one session and confuse the accounting.
 

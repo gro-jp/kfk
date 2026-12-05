@@ -40,8 +40,9 @@ pub const LAST_SLOT: i64 = 99;
 /// The next free slot: the lowest that holds no account (`taken` are those that do). A slot without an account
 /// that holds a token all the same is not free: the token is some other data home's, or what a removed data home
 /// left, and it is not this function's to write over. Those slots are passed over and returned with the answer.
-/// `None` when no slot is free.
-pub fn next_free(taken: &[i64], holds_token: impl Fn(i64) -> bool) -> (Option<i64>, Vec<i64>) {
+/// `None` when no slot is free. (The question is taken as `&dyn`: one function whoever asks, so that its lines are
+/// counted together by the coverage gate, which counts every instance of a generic function by itself.)
+pub fn next_free(taken: &[i64], holds_token: &dyn Fn(i64) -> bool) -> (Option<i64>, Vec<i64>) {
     let mut passed = vec![];
     for slot in (0..=LAST_SLOT).filter(|s| !taken.contains(s)) {
         if !holds_token(slot) {

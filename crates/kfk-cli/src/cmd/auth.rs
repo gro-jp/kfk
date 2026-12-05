@@ -15,24 +15,32 @@ fn ask(q: &str) -> Result<String> {
     Ok(a.trim().to_string())
 }
 
-/// The next free slot (see `next_free`). Slots it passes over, because they hold a token that no account here
-/// uses, are named when `say` is set.
-fn free_slot(c: &Ctx, say: bool) -> Result<i64> {
-    let taken: Vec<i64> = c.s.pool()?.iter().map(|a| a.slot).collect();
-    let (slot, passed) = next_free(&taken, |s| c.v.get(s).is_some());
-    if say && !passed.is_empty() {
+/// The next free slot among those that hold no account (see `next_free`), and the slots passed over on the way
+/// because a token is kept there all the same.
+fn free_slot(c: &Ctx, taken: &[i64]) -> Result<(i64, Vec<i64>)> {
+    let (slot, passed) = next_free(taken, &|s| c.v.get(s).is_some());
+    let slot = slot.ok_or_else(|| anyhow!("every slot from 0 to 99 is in use; name the slot whose account or kept token this one replaces (kfk auth <slot>), or remove an account (kfk rm <slot>)"))?;
+    Ok((slot, passed))
+}
+
+fn say_passed(passed: &[i64]) {
+    if !passed.is_empty() {
         let list: Vec<String> = passed.iter().map(|s| s.to_string()).collect();
         println!("kfk: passed over slot(s) {}: a token is kept there that no account here uses (kfk auth <slot> replaces it)", list.join(","));
     }
-    slot.ok_or_else(|| anyhow!("every slot from 0 to 99 is in use; replace an account (kfk auth <slot>) or remove one (kfk rm <slot>)"))
 }
 
 /// With slots named, the account goes into each of them, whatever they hold. With none, into the next free one.
 pub fn auth(c: &Ctx, slots: Option<String>, paste: bool, log: Option<String>, label: Option<String>) -> Result<i32> {
     let free = slots.is_none();
-    let mut list = match &slots {
-        Some(s) => parse_slots(s)?,
-        None => vec![free_slot(c, true)?],
+    let (mut list, passed) = match &slots {
+        Some(s) => (parse_slots(s)?, vec![]),
+        None => {
+            let taken: Vec<i64> = c.s.pool()?.iter().map(|a| a.slot).collect();
+            let (slot, passed) = free_slot(c, &taken)?;
+            say_passed(&passed);
+            (vec![slot], passed)
+        }
     };
     // the command that does this again: it names a slot only where the user did, so that it never writes over one
     let again = slots.as_ref().map(|s| format!("kfk auth {s}")).unwrap_or_else(|| "kfk auth".into());
@@ -78,17 +86,30 @@ pub fn auth(c: &Ctx, slots: Option<String>, paste: bool, log: Option<String>, la
     if !label_ok(&label) {
         bail!("the label {label:?} is not an email-shaped word; nothing stored.{retry}");
     }
+    let minted = stamp(now(), "%Y-%m-%d");
     if free {
-        // the slot was chosen before the sign-in: another `kfk auth` may have filled it since
-        let slot = free_slot(c, false).map_err(|e| anyhow!("{e}; nothing stored.{retry}"))?;
-        if slot != list[0] {
-            println!("kfk: slot {slots} was filled meanwhile; the account goes into slot {slot}");
-            (list, slots) = (vec![slot], slot.to_string());
+        // The slot was chosen before the sign-in, so that it could be said. It is looked at again and taken in one
+        // step of the store (`add_account`): of two accounts that are added at once, each gets a slot of its own.
+        // The slot that was said is kept while it is free, whatever else has become free since; when another
+        // `kfk auth` has filled it meanwhile, the account goes into the next free one.
+        let said = list[0];
+        let pick = |taken: &[i64]| {
+            if !taken.contains(&said) && c.v.get(said).is_none() {
+                return Ok(said);
+            }
+            let (slot, now_passed) = free_slot(c, taken)?;
+            say_passed(&now_passed.into_iter().filter(|s| !passed.contains(s)).collect::<Vec<_>>());
+            println!("kfk: slot {said} was filled meanwhile; the account goes into slot {slot}");
+            Ok(slot)
+        };
+        let slot = c.s.add_account(&label, &minted, &pick, &|slot| c.v.put(slot, &tok, &label)).map_err(|e| anyhow!("{e}; nothing stored.{retry}"))?;
+        (list, slots) = (vec![slot], slot.to_string());
+    } else {
+        for slot in &list {
+            c.v.put(*slot, &tok, &label).and_then(|_| c.s.put_account(*slot, &label, &minted)).map_err(|e| anyhow!("{e}.{retry}"))?;
         }
     }
     for slot in &list {
-        c.v.put(*slot, &tok, &label)?;
-        c.s.put_account(*slot, &label, &stamp(now(), "%Y-%m-%d"))?;
         c.s.record_windows(*slot, &o.wins, "haiku")?;
     }
     c.s.event(None, "auth", &format!("slots {slots} = {label}"));
