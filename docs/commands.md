@@ -20,7 +20,7 @@ would want it. A closed pipe (`kfk task ls | head -3`) ends kfk quietly.
 
 | Command | Does |
 | --- | --- |
-| `kfk up [--dir <repo>] [--fresh]` | Starts cos, diwan and the web view. `--dir` sets the project directory (remembered). cos resumes its last conversation unless `--fresh`. Orchestrators that were up are started again. |
+| `kfk up [--dir <path>] [--fresh]` | Starts cos, diwan and the web view. `--dir` is the directory to start in: a full path, `~/...`, or a path from where you are (`.`, `./app`, `../other`; refused when the directory you are in has been removed). It is saved as the default (the setting `project_dir`), unless the default leads there already, and without `--dir` the default is taken. Where there is no directory to take (none is saved yet, or the one named or saved is not there or is not a directory), kfk asks, and offers by number what there is: the default, the directory you are in, making the missing one where one can be made; the path of another directory can be typed instead. With nothing to read an answer from it fails (`no answer: ... kfk up --dir <path>`) and starts nothing. `kfk up` does not move a node that is up: where one stands in another directory than this start is in, kfk says so (`note - cos is up and stays in the directory it was started in; ...`), and the node is in the new one from its next start, whoever starts it (you, with `kfk down` and `kfk up` or with `kfk swap`, or diwan). cos resumes its last conversation unless `--fresh`. Orchestrators that were up when their windows went away (a reboot, a tmux server that ended) are started again; those that `kfk down` stopped stay stopped. See [Getting started](getting-started.md#3-start-the-fleet). |
 | `kfk down [--force]` | Stops diwan and every node. Refuses while agents are running unless `--force`; agents then finish on their own. Tasks, accounts and history are untouched. The web view keeps running. |
 | `kfk attach` | Opens the tmux session on cos. Detach with `Ctrl-b d`. Other nodes are other windows: `Ctrl-b n`. |
 | `kfk status [--json]` | Fleet state, each node with its account, usage, context and queue, running agents, blocked tasks, the last 24 hours. |
@@ -68,7 +68,7 @@ In `--json` output, `id`, `parent` and `deps` are labels, so they can be passed 
 | `--tests <text \| - \| @file>` | Optional: test cases, in words. Given to the agent. |
 | `--eval <text \| - \| @file>` | Optional: what the result is judged on. Given to the agent. |
 | `--class mech\|impl\|hard\|deep` | Default `impl`. |
-| `--repo <path>` | Default: the parent's repository, else the project directory. |
+| `--repo <path>` | Default: the parent's repository, else the default directory (the setting `project_dir`). |
 | `--base <ref>` | Where the task's branch starts. Default: the repository's `HEAD`. |
 | `--dep <id>` | A ticket that must be done first. Repeatable. It cannot be the ticket itself, one above it or one beneath it. |
 | `--model <m>`, `--effort <e>` | Pin them instead of using the class ladder. |
@@ -111,9 +111,12 @@ In `--json` output, `id`, `parent` and `deps` are labels, so they can be passed 
 
 | Command | Does |
 | --- | --- |
-| `kfk config` | Every key, its value, and the default where it differs. |
-| `kfk config <key>` | One value. |
-| `kfk config <key> <value>` | Sets it. See [Configuration](configuration.md). |
+| `kfk config` | Every key, its value, and the default where it differs (`(default 8)`, or `(empty by default)`); then the path of the settings file, `<data home>/settings.json`. |
+| `kfk config <key>` | One value. A key that is not a setting is refused, with exit status 1: `unknown setting "<key>" (kfk config lists them)`. |
+| `kfk config <key> <value>` | Sets it: the settings file then names the key. Refused when the value is not of the setting's kind (a number, `on` or `off`, text) or the key is not a setting. A number is kept in one spelling (`1e3` is `1000`). `project_dir` is stored as a full path, with a note when it is not a directory at that moment. A value that begins with a dash goes after `--`. |
+| `kfk config <key> --unset` | Takes the key out of the settings file: it is at its default again. Refused for a key that is not a setting. |
+
+The settings file can be edited by hand as well. See [Configuration](configuration.md).
 
 ## Recipes
 

@@ -65,5 +65,19 @@ pub const ADDED: &[&str] = &[
     "alter table runs add column pending_since real",
 ];
 
-/// config keys renamed after the first release; a value set under the old name moves to the new one
-pub const RENAMED: &[&str] = &["update or ignore config set k='diwan_every' where k='mizan_every'"];
+/// Settings renamed after the first release, each as (the name before, the name now). It is one list, written out
+/// for the two places where a name of before can still stand:
+/// - `RENAMES`, the pairs: a settings file that names a setting as it was called before is read under the name it
+///   has now (`settings::parse`);
+/// - `RENAMED`, the same as statements: a value set under the old name in the `config` table of an earlier kfk
+///   moves to the new one, before the rows are carried into the file.
+///
+/// To rename a setting, give it its new name in `DEFAULTS` and add the pair here. One that is renamed again gets a
+/// pair from each of its earlier names to the name it has now.
+macro_rules! renamed {
+    ($(($before:literal, $now:literal)),* $(,)?) => {
+        pub const RENAMES: &[(&str, &str)] = &[$(($before, $now)),*];
+        pub const RENAMED: &[&str] = &[$(concat!("update or ignore config set k='", $now, "' where k='", $before, "'")),*];
+    };
+}
+renamed![("mizan_every", "diwan_every")];

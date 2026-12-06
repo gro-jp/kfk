@@ -49,14 +49,18 @@ cargo build --release --bin kfk
 mkdir -p "$prefix/bin" "$home" "$(dirname "$pointer")"
 cp target/release/kfk "$prefix/bin/kfk.new" && mv "$prefix/bin/kfk.new" "$prefix/bin/kfk"   # never write over a running binary
 printf '%s\n' "$home" > "$pointer"
-[ -z "$pgbin" ] || "$prefix/bin/kfk" config pg_bin "$pgbin" >/dev/null
+# the settings file of the data home is made by the first kfk that opens it; what an earlier kfk kept in the
+# database is carried into it then
+KFK_HOME="$home" "$prefix/bin/kfk" config >/dev/null
+[ -z "$pgbin" ] || KFK_HOME="$home" "$prefix/bin/kfk" config pg_bin "$pgbin" >/dev/null
 
 echo
 echo "installed: $prefix/bin/kfk"
 echo "data home: $home   (recorded in $pointer; \$KFK_HOME overrides it)"
+echo "settings:  $home/settings.json   (what you set; kfk config lists every key)"
 [ -n "$pgbin" ] && echo "PostgreSQL: $pgbin   (kfk logs init creates the archive)" || echo "PostgreSQL: not set; the log archive is optional (kfk config pg_bin <dir>, then kfk logs init)"
 case ":$PATH:" in *":$prefix/bin:"*) ;; *) echo "note: $prefix/bin is not on your PATH" ;; esac
 echo
 echo "next:  kfk auth              # optional: add an account to the pool (again for each further one)"
-echo "       kfk up --dir <repo>   # start cos, diwan and the web view"
+echo "       kfk up                # start cos, diwan and the web view; asks where the first time (or: --dir <repo>)"
 echo "       kfk attach            # talk to cos"

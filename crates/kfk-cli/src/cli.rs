@@ -17,6 +17,8 @@ pub struct Cli {
 pub enum Cmd {
     /// start cos (on the best account) and diwan
     Up {
+        /// the directory to start in, kept as the default: a full path, ~/..., or one from here such as . or ./app.
+        /// Without it the default is taken; where there is none to take, kfk asks
         #[arg(long)] dir: Option<String>,
         /// give cos a new conversation instead of resuming its last one
         #[arg(long)] fresh: bool,
@@ -79,7 +81,12 @@ pub enum Cmd {
     /// the web interface: start | stop | status | run
     Web { #[arg(default_value = "status")] action: String },
     /// show or set configuration
-    Config { key: Option<String>, value: Option<String> },
+    Config {
+        key: Option<String>,
+        value: Option<String>,
+        /// take the key out of the settings file: it is at its default again
+        #[arg(long)] unset: bool,
+    },
     #[command(name = "_node", hide = true)]
     Node { seat: String, #[arg(long)] resume: Option<String> },
     #[command(name = "_statusline", hide = true)]

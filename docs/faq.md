@@ -88,8 +88,22 @@ Edit `roles/cos.md`, `roles/orch.md` or `roles/agent.md`, rebuild and reinstall.
 
 ### Where is everything stored? How do I back it up?
 
-In the data home (default `~/.kfk`): `kfk.db` (SQLite), `runs/`, `wt/`, `log/` and `pg/`. `kfk status` prints the
-path. See [Architecture](architecture.md#the-data-home) and [Log archive](logs.md#notes).
+In the data home (default `~/.kfk`): `kfk.db` (SQLite), `settings.json` (what you set), `runs/`, `wt/`, `log/` and
+`pg/`. `kfk status` prints the path. See [Architecture](architecture.md#the-data-home) and
+[Log archive](logs.md#notes).
+
+### Where are my settings? Can I edit them?
+
+In `settings.json` in the data home, and yes. The file names only what you set; every other key is at kfk's
+default, which is why it is short. `kfk config` lists every key and writes the file for you; an editor does as
+well. A file kfk cannot understand is an error, never a silent return to the defaults. See
+[Configuration](configuration.md).
+
+### Why does `kfk up` ask where to start?
+
+Because it has no directory to start in and does not guess: a fleet that starts in the wrong directory works in
+the wrong repository. It asks on the first start, and again only when the directory it was given or has saved is
+not there. `kfk up --dir <path>` says it in advance. See [Getting started](getting-started.md#3-start-the-fleet).
 
 ### How do I uninstall?
 

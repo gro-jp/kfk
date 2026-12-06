@@ -140,8 +140,19 @@ routes in core: the handlers take a `Probe`.
 - **No LLM in diwan.** Anything that can be a rule is a rule.
 - **Nothing is deleted** from tasks, runs or events.
 - **Schema changes are additive.** New tables go in `SCHEMA` (`create table if not exists`); new columns go in
-  `ADDED` (`alter table ... add column`), which is applied on every open and tolerates "already there". A renamed
-  config key goes in `RENAMED`, so a value set under the old name is kept.
+  `ADDED` (`alter table ... add column`), which is applied on every open and tolerates "already there".
+- **A setting is renamed in one list, and is not removed.** Settings are in the file `settings.json` of the data
+  home, and a file that names a key this kfk does not have is refused, with every command. So a setting that gets
+  another name still has to be read under the old one. To rename one, give it its new name in `DEFAULTS`
+  (`crates/kfk-store/src/defaults.rs`) and add the pair, the name before and the name now, to `renamed![...]` in
+  `crates/kfk-store/src/schema.rs`; one that is renamed again gets a pair from each of its earlier names to the
+  name it has now. That one list is written out twice. `RENAMES` is for the file: `settings::parse` reads a key
+  under the name it has now, where both names stand the value of the new one is taken, and the next write names
+  only the new one. `RENAMED` is for the rows of the old `config` table, which are renamed before they are carried
+  into the file. The command line does not take the old name: `settings::default_of` refuses it with the name of
+  now (`unknown setting "mizan_every": it is called diwan_every now`). A setting that is **removed** is not
+  provided for: a file that still names it is refused, so taking one out needs the same kind of care first (code
+  that reads past the old key).
 - `cargo fmt` is not enforced; match the file you are in. `cargo clippy` should be quiet.
 
 ## Adding a command
@@ -154,8 +165,11 @@ routes in core: the handlers take a `Probe`.
 
 ## Adding a config key
 
-Add it to `crates/kfk-store/src/defaults.rs` with its default. `kfk config` then knows it. Read it with
-`store.cfg("key")` or `store.cfgi("key")`. Document it in [`docs/configuration.md`](configuration.md).
+Add it to `crates/kfk-store/src/defaults.rs` with its default. `kfk config` then knows it, and so does the
+settings file. What the setting may be is told from that default (`settings::value_of`): a default that is a
+number makes it a number, `on` or `off` makes it on or off, and anything else, an empty default too, makes it
+text. Read it with `store.cfg("key")` or `store.cfgi("key")`. Document it in
+[`docs/configuration.md`](configuration.md).
 
 ## Changing how the fleet behaves
 

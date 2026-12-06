@@ -1,6 +1,9 @@
 //! the process inside a node's window
 use crate::prelude::*;
 
+/// how long a node whose exit could not be put on record waits before it tries again
+const RETRY_S: u64 = 5;
+
 /// runs inside the node's tmux window: claude as a child on the seat's account, then a visible exit line
 pub fn node_main(s: Store, vault: &dyn Vault, name: &str, resume: Option<&str>) -> Result<()> {
     let seat = s.seat(name)?.ok_or_else(|| anyhow!("no seat {name}"))?;
@@ -34,9 +37,20 @@ pub fn node_main(s: Store, vault: &dyn Vault, name: &str, resume: Option<&str>) 
     s.event(None, "node-start", &format!("{name} slot {slot} {}", if resume.is_some() { "resume" } else { "fresh" }));
     let kh = s.kh.clone();
     drop(s);
-    let rc = p.wait()?;
-    Store::open(&kh)?.seat_exited(name, p.id() as i64)?;
-    println!("\n[kfk] node {name} exited ({rc}) at {}. diwan restarts it; by hand: kfk up", stamp(now(), "%H:%M:%S"));
+    let (rc, at) = (p.wait()?, stamp(now(), "%H:%M:%S"));
+    // The store may be one that cannot be opened at this moment (a settings file that cannot be read stops every
+    // kfk that opens it). This process does not end over that: the window would go with it, and with the last
+    // window the tmux session, and diwan starts nothing in a session that is gone. It says so once, in its window,
+    // and tries again until the exit is on record.
+    let mut told = false;
+    while let Err(e) = Store::open(&kh).and_then(|s| s.seat_exited(name, p.id() as i64)) {
+        if !told {
+            println!("\n[kfk] node {name} exited ({rc}) at {at}. That cannot be put on record yet: {e}. kfk tries again every {RETRY_S}s, and this window stays.");
+        }
+        told = true;
+        std::thread::sleep(std::time::Duration::from_secs(RETRY_S));
+    }
+    println!("\n[kfk] node {name} exited ({rc}) at {at}. diwan restarts it; by hand: kfk up");
     std::thread::sleep(std::time::Duration::from_secs(86400 * 365));
     Ok(())
 }

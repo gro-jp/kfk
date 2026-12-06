@@ -39,18 +39,110 @@ What it does:
 1. Builds `target/release/kfk`.
 2. Copies it to `<prefix>/bin/kfk` (default `~/.local/bin/kfk`). Make sure that directory is on your `PATH`.
 3. Records the data home in `~/.config/kfk/home` (or `$XDG_CONFIG_HOME/kfk/home`).
-4. Stores the PostgreSQL directory with `kfk config pg_bin`.
+4. Makes the settings file, `<data home>/settings.json`, by running `kfk config` once. In a data home of an
+   earlier version, that carries over what was set in the database
+   ([Configuration](configuration.md#coming-from-an-earlier-version)).
+5. Stores the PostgreSQL directory with `kfk config pg_bin`, which writes it into that file.
 
-Run it again at any time to upgrade or to change the answers. The environment variable `KFK_HOME` overrides the
-recorded data home for one command or one shell.
+It ends by saying where everything is and what to do next:
+
+```
+installed: /Users/you/.local/bin/kfk
+data home: /Users/you/.kfk   (recorded in /Users/you/.config/kfk/home; $KFK_HOME overrides it)
+settings:  /Users/you/.kfk/settings.json   (what you set; kfk config lists every key)
+PostgreSQL: not set; the log archive is optional (kfk config pg_bin <dir>, then kfk logs init)
+
+next:  kfk auth              # optional: add an account to the pool (again for each further one)
+       kfk up                # start cos, diwan and the web view; asks where the first time (or: --dir <repo>)
+       kfk attach            # talk to cos
+```
+
+The settings file names only what you set; a new one holds `{}`, or the PostgreSQL directory if you gave one.
+`kfk config` lists every setting, and [Configuration](configuration.md) explains them.
+
+Run the installer again at any time to upgrade or to change the answers. The environment variable `KFK_HOME`
+overrides the recorded data home for one command or one shell.
 
 ## 3. Start the fleet
+
+```sh
+cd ~/code/my-repo
+kfk up
+```
+
+The fleet needs a directory to start in: the repository cos and its orchestrators work in, which new tasks take
+as theirs. The first time there is none yet, and kfk asks:
+
+```
+kfk: no directory to start in is set yet. cos and the orchestrators work in it, and new tasks take it as their repository.
+  1  start here: /Users/you/code/my-repo
+a number, or the path of another directory: 1
+kfk: /Users/you/code/my-repo is the default directory from now on (/Users/you/.kfk/settings.json)
+diwan started (pid 32696; log /Users/you/.kfk/log/diwan.log)
+web started (pid 32697): http://127.0.0.1:7878
+seat  node  slot   account      usage  model       ctx  since
+cos   up    login  saved-login  -      fable/high  -    10s
+
+project dir: /Users/you/code/my-repo
+data: /Users/you/.kfk
+talk to cos: kfk attach   (orchestrators appear as cos starts them)
+```
+
+`1` takes the directory you called kfk from. Instead of a number you can type the path of another directory, in
+any of the forms below; quotes around it and a backslash before a space are read as a shell reads them, so a
+folder dragged into the terminal works. Enter alone asks again.
+
+The directory is saved as the default (`project_dir` in the settings file), so from then on a plain `kfk up`
+starts there, from wherever you call it, and asks nothing.
+
+To say where without being asked, name the directory:
 
 ```sh
 kfk up --dir ~/code/my-repo
 ```
 
-`--dir` is the repository cos and its orchestrators work in. kfk remembers it; later a plain `kfk up` is enough.
+| `--dir` | Means |
+| --- | --- |
+| `/Users/you/code/my-repo` | A full path. |
+| `~/code/my-repo` | A path in your home directory. kfk reads the `~` itself where the shell does not: in `--dir=~/code/my-repo`, and at the question. |
+| `.`, `./app`, `../other`, `app` | A path from the directory you call kfk from. (Refused when that directory has been removed under your shell: give one of the other two forms.) |
+
+A directory given this way is saved as the default too, and kfk says so when that changes it; a default that
+leads there already, by a link or in another spelling, is left as you wrote it. `kfk up` does not move a node
+that is up, and says that as well:
+
+```
+kfk: /Users/you/code/other is the default directory from now on (/Users/you/.kfk/settings.json)
+kfk: note - cos is up and stays in the directory it was started in; a node starts in /Users/you/code/other when it is next started (cos: kfk down, then kfk up)
+```
+
+"When it is next started" is every start of the node, not only one of yours: diwan starts a node again by itself,
+for example to move it to another account, and that start is in the new default too
+([Troubleshooting](troubleshooting.md#starting)).
+
+kfk asks again only when it has no directory it can use: `--dir` names something that is not there or is not a
+directory, or the saved default is not there any more. What it offers depends on what there is: the default, when
+one is saved and is still a directory; the directory you are in, while it is there; and making the directory that
+is missing, where one can be made (not under a file, and not at or under a link that leads nowhere).
+
+```
+kfk: the default directory /Users/you/code/my-repo is not there any more.
+  1  start here: /Users/you/code
+  2  make /Users/you/code/my-repo and start there
+a number, or the path of another directory:
+```
+
+kfk never answers this question itself: a fleet that starts somewhere else than was meant works in the wrong
+repository. Where there is nothing to read an answer from (a scheduled job, `kfk up </dev/null`, a pipe that has
+ended), it starts nothing and says what to do:
+
+```
+kfk: no answer: there is nothing to read one from. Say where to start: kfk up --dir <path>
+```
+
+The answer is read from standard input, whatever that is: in a script, a line of a pipe or of a file that stands
+there is taken for it. A script names the directory with `--dir`
+([Troubleshooting](troubleshooting.md#starting)).
 
 `kfk up` starts three things:
 
@@ -107,12 +199,12 @@ cos   up    login  12%    fable/high   51k  0        0     0
 o1    up    login  12%    sonnet/high  38k  2        1     0
 
 agents running: 2 of 8
-  T4 run 3 | haiku/low slot login | 9s | stats.mean + tests
-  T5 run 4 | sonnet/medium slot login | 9s | stats.median + tests
+  T-4 run 3 | haiku/low slot login | 9s | stats.mean + tests
+  T-5 run 4 | sonnet/medium slot login | 9s | stats.median + tests
 ```
 
 ```sh
-kfk task ls              # every open ticket
+kfk task ls --open       # every open ticket
 kfk task show T-4        # one task: brief, attempts, the tail of a failing check
 kfk report               # what passed, what it cost, how much was coordination
 ```

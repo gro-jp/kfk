@@ -63,7 +63,7 @@ git clone https://github.com/gro-jp/kfk.git kfk && cd kfk
 
 The installer builds a release binary, puts it in `~/.local/bin/kfk`, and asks two questions:
 
-- **Data home**: where tasks, runs, logs and the databases go. Default `~/.kfk`.
+- **Data home**: where tasks, runs, logs, the settings file and the databases go. Default `~/.kfk`.
 - **PostgreSQL bin directory**: for the log archive. Leave it empty to skip the archive for now.
 
 Both can be given as flags (`./install.sh --home /data/kfk --pg-bin /opt/pg/bin --prefix ~/.local --yes`) and
@@ -72,9 +72,15 @@ changed later. See [Getting started](docs/getting-started.md).
 ## Quick start
 
 ```sh
-kfk up --dir ~/code/my-repo     # start cos, diwan and the web view
+cd ~/code/my-repo
+kfk up                          # start cos, diwan and the web view
 kfk attach                      # talk to cos (a tmux session; detach with Ctrl-b d)
 ```
+
+The first time, `kfk up` asks where to start and offers the directory you are in. It saves the answer as the
+default directory, so later a plain `kfk up` asks nothing. `kfk up --dir ~/code/my-repo` says it outright (a full
+path, `~/...`, or `.` and `./app` from where you are). A script should pass `--dir`: with nobody to ask, kfk
+starts nothing rather than guess.
 
 Tell cos what you want, in plain words, with the outcome you expect:
 
@@ -112,7 +118,30 @@ kfk auth          # again, for each further account
 kfk accounts      # the pool, with each account's usage windows
 ```
 
-diwan then picks the account with the most headroom for every session and agent. See [Accounts](docs/accounts.md).
+diwan then picks the account with the most headroom for every session and agent.
+
+`kfk auth` with no slot finds the next free one itself. Name a slot to sign its account in again or to put another
+one there, and give an account another label without a new sign-in:
+
+```sh
+kfk auth 2                      # slot 2 again; the label it holds is on offer
+kfk label 2 you@example.com     # another label for the account in slot 2
+```
+
+See [Accounts](docs/accounts.md).
+
+### Settings
+
+What you set is kept in one file, `settings.json` in the data home (`~/.kfk/settings.json`). It names only what
+you set; everything else is at kfk's default.
+
+```sh
+kfk config                        # every key with its value, and where the file is
+kfk config max_agents 4           # set one
+kfk config max_agents --unset     # back to the default
+```
+
+The file can be edited by hand as well. See [Configuration](docs/configuration.md).
 
 ## Documentation
 
@@ -126,7 +155,7 @@ diwan then picks the account with the most headroom for every session and agent.
 | [Web interface](docs/web.md) | The pages, and the live terminal on each node |
 | [Log archive](docs/logs.md) | Keeping every transcript in PostgreSQL |
 | [Commands](docs/commands.md) | Every command, flag and exit status |
-| [Configuration](docs/configuration.md) | Every config key and environment variable |
+| [Configuration](docs/configuration.md) | The settings file, every key and environment variable |
 | [Architecture](docs/architecture.md) | Crates, the data home, the database tables |
 | [Security](docs/security.md) | Tokens, permissions, what agents can do |
 | [Troubleshooting](docs/troubleshooting.md) | Symptoms and fixes |

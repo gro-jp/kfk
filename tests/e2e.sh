@@ -8,11 +8,30 @@ PGBIN=${KFK_PG_BIN:-$(dirname "$(command -v initdb 2>/dev/null)" 2>/dev/null)}; 
 export KFK_HOME=$T/h KFK_TOKEN_FILE=$T/tok.json KFK_CLAUDE=$(cd "$(dirname "$0")" && pwd)/fake-claude KFK_TMUX_SOCKET=kfk-e2e-$$
 fails=0
 ok() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fails=$((fails+1)); fi; }
+# what the settings file of the data home names: its keys, or what it gives one of them, as JSON (null: not named)
+named() { python3 -c 'import json, sys; m = json.load(open(sys.argv[1])); print(" ".join(sorted(m)) if len(sys.argv) < 3 else json.dumps(m.get(sys.argv[2])))' "$KFK_HOME/settings.json" "$@" 2>/dev/null; }
+# a settings file that says $1 stops the kfk that starts, which says which file it is and what is wrong in it ($2)
+bad() { printf '%s\n' "$1" > "$KFK_HOME/settings.json"; ! $K status > "$T/bad.out" 2>&1 && grep -qF "kfk: $KFK_HOME/settings.json: $2" "$T/bad.out" && grep -q "Put it right, or move it away to start from the defaults$" "$T/bad.out"; }
+# the directory the node of cos, or of the seat that is named, stands in: the one it was started in
+node_dir() { tmux -L "$KFK_TMUX_SOCKET" display-message -p -t "=kfk:=${1:-cos}" "#{pane_current_path}"; }
+# what the window of cos shows, a line that is longer than the window in one piece
+pane() { tmux -L "$KFK_TMUX_SOCKET" capture-pane -p -J -t "=kfk:=cos" 2>/dev/null; }
+# `kfk up` waits up to ten seconds for the first screen of cos, and the fake claude draws none. Where a check is
+# about what `kfk up` says and where it starts, and not about that wait, the command is put in the background and
+# this draws what kfk looks for (the "ctx" of the status line) into the window of cos until the command has ended.
+# $1 is the command's process; its exit status is this one's. (Were kfk to look for something else one day, these
+# checks would say the same, ten seconds later each.)
+drawn() { local n; for n in $(seq 150); do kill -0 "$1" 2>/dev/null || break; tmux -L "$KFK_TMUX_SOCKET" send-keys -l -t "=kfk:=cos" "ctx 1k " 2>/dev/null; sleep 0.2; done; wait "$1"; }
 # what a failed check may leave at work: an exec loop and its runner, if they are still this test's
 ours() { [ -n "${1:-}" ] && ps -o command= -p "$1" 2>/dev/null | grep -q "^$K _"; }
-cleanup() { for p in "${LOOP:-}" "${RUNNER:-}"; do ours "$p" && kill "$p" 2>/dev/null; done; $K web stop >/dev/null 2>&1; $K logs stop >/dev/null 2>&1; $K diwan stop >/dev/null 2>&1; tmux -L "$KFK_TMUX_SOCKET" kill-server 2>/dev/null; [ "${KEEP:-}" ] || rm -rf "$T"; }
+# (while the settings file is broken on purpose under a fleet that is running, $RIGHT is the good one: it is put
+# back first, because a kfk that finds the broken one stops nothing)
+cleanup() { [ -n "${RIGHT:-}" ] && cp "$RIGHT" "$KFK_HOME/settings.json"; for p in "${LOOP:-}" "${RUNNER:-}"; do ours "$p" && kill "$p" 2>/dev/null; done; $K web stop >/dev/null 2>&1; $K logs stop >/dev/null 2>&1; $K diwan stop >/dev/null 2>&1; tmux -L "$KFK_TMUX_SOCKET" kill-server 2>/dev/null; [ "${KEEP:-}" ] || rm -rf "$T"; }
 trap cleanup EXIT
 cd "$T/repo" && git init -q && git -c user.email=t@t -c user.name=t commit -q --allow-empty -m init
+# kfk says a directory that is there by its real path, and on a Mac /tmp is /private/tmp: what is compared with
+# what kfk says is named under $TP
+TP=$(cd "$T" && pwd -P); REPO=$TP/repo
 
 echo '{"0":"tok-a","1":"tok-b"}' > "$KFK_TOKEN_FILE"
 sqlite3 "$KFK_HOME/kfk.db" 'select 1' >/dev/null 2>&1; $K config diwan_every 1 >/dev/null
@@ -22,7 +41,79 @@ sqlite3 "$KFK_HOME/kfk.db" "insert into accounts(slot,label,minted) values(0,'a@
 ok "accounts lists both slots" '[ "$($K accounts | grep -c "@x")" = 2 ]'
 ok "--version prints the release number" '$K --version | grep -qE "^kfk [0-9]{1,2}\.[0-9]{1,2}\.[0-9]{1,2}$"'
 
-$K up --dir "$T/repo" >/dev/null
+# Settings are a file in the data home, settings.json. It names what was set and nothing else: every other key is
+# at the default of the kfk that reads it, so a default that a later kfk changes reaches a home that never set it.
+ok "the settings file names what was set, and nothing else" '[ "$(named)" = "diwan_every${PGBIN:+ pg_bin} web_addr" ] && [ "$(named diwan_every)" = 1 ] && [ "$(named web_addr)" = "\"127.0.0.1:$PORT\"" ]'
+ok "kfk config lists every key with its value, and says last where the file is" '$K config > "$T/config.out" && grep -qE "^diwan_every +1 +\(default [0-9]+\)$" "$T/config.out" && grep -qE "^max_agents +[0-9]+$" "$T/config.out" && [ "$(tail -1 "$T/config.out")" = "settings file: $KFK_HOME/settings.json (it names what was set; everything else is at its default)" ]'
+WAS=$($K config max_agents)
+ok "a setting that is set is named in the file, a number as a number, and --unset takes it out again" '$K config max_agents $((WAS + 1)) | grep -qx "max_agents = $((WAS + 1))" && [ "$(named max_agents)" = $((WAS + 1)) ] && $K config max_agents --unset | grep -qx "max_agents = $WAS (the default)" && [ "$(named max_agents)" = null ] && [ "$($K config max_agents)" = "$WAS" ]'
+ok "the directory to start in is kept as a path from the root, however it is named" '$K config project_dir . | grep -qxF "project_dir = $REPO" && [ "$(named project_dir)" = "\"$REPO\"" ] && (cd "$T/claude" && $K config project_dir ../repo/ | grep -qxF "project_dir = $REPO") && $K config project_dir --unset >/dev/null && [ "$(named project_dir)" = null ]'
+# It is kept as well when it is no directory (the owner may make it afterwards), and not without a word.
+ok "a directory to start in that is not there is kept, and kfk says that it is none" '$K config project_dir "$TP/not-made" > "$T/notdir.out" && [ "$(sed -n 1p "$T/notdir.out")" = "project_dir = $TP/not-made" ] && [ "$(sed -n 2p "$T/notdir.out")" = "kfk: note - $TP/not-made is not a directory now; kfk up will ask where to start until it is" ] && [ "$(wc -l < "$T/notdir.out" | tr -d " ")" = 2 ] && [ "$(named project_dir)" = "\"$TP/not-made\"" ] && [ "$($K config project_dir "$REPO" | wc -l | tr -d " ")" = 1 ]'
+# Beside a key that is set the list says its default, and of a default that is no text at all it says so in words:
+# "(default )" reads as if something were missing.
+ok "beside a key that is set, a default that is empty is said in words" '$K config project_dir "$REPO" >/dev/null && $K config > "$T/config-empty.out" && [ "$(grep "^project_dir " "$T/config-empty.out" | tr -s " ")" = "project_dir $REPO (empty by default)" ] && ! grep -qF "(default )" "$T/config-empty.out" && grep -qE "^diwan_every +1 +\(default [0-9]+\)\$" "$T/config-empty.out"'
+$K config project_dir --unset >/dev/null
+# A number has one spelling, however it was set: what kfk config answers is what every later reading gives and what
+# the file says, without an exponent, without a point that nothing follows, and without a sign before a zero. A
+# whole number above 2^53 is the nearest one kfk can hold, in digits. (The last of these has more digits than the
+# reading of JSON gives back for certain: what is checked of it is that kfk reads it as it was set.)
+ok "a number has one spelling, however it is set" '$K config timeout_s 1e3 | grep -qx "timeout_s = 1000" && [ "$($K config timeout_s)" = 1000 ] && grep -qE "^  \"timeout_s\": 1000,?\$" "$KFK_HOME/settings.json" && $K config agent_max_util 92.50 | grep -qx "agent_max_util = 92.5" && [ "$(named agent_max_util)" = 92.5 ] && $K config capacity_wait_s -- -0 | grep -qx "capacity_wait_s = 0" && [ "$(named capacity_wait_s)" = 0 ] && $K config check_wait_s 18446744073709551615 | grep -qx "check_wait_s = 18446744073709552000" && [ "$($K config check_wait_s)" = 18446744073709552000 ] && [ "$(named check_wait_s)" = 18446744073709552000 ] && $K config agent_compact 0.9590883267870819 | grep -qx "agent_compact = 0.9590883267870819" && [ "$($K config agent_compact)" = 0.9590883267870819 ]'
+ok "what is no number that can be held is refused, and the setting stays as it was" '! $K config timeout_s 1e999 2>"$T/kind.err" && grep -qxF "kfk: timeout_s must be a number, and \"1e999\" is not" "$T/kind.err" && ! $K config timeout_s inf 2>/dev/null && [ "$($K config timeout_s)" = 1000 ]'
+for k in timeout_s agent_max_util capacity_wait_s check_wait_s agent_compact; do $K config $k --unset >/dev/null; done
+cp "$KFK_HOME/settings.json" "$T/settings.good"
+ok "a value that does not fit its setting is refused, and the file is left as it is" '! $K config max_agents four 2>"$T/kind.err" && grep -qF "max_agents must be a number, and \"four\" is not" "$T/kind.err" && ! $K config web_shell perhaps 2>"$T/kind.err" && grep -qF "web_shell must be \"on\" or \"off\", and \"perhaps\" is not" "$T/kind.err" && ! $K config no_such_key 1 2>"$T/kind.err" && grep -qF "unknown setting \"no_such_key\"" "$T/kind.err" && cmp -s "$KFK_HOME/settings.json" "$T/settings.good"'
+# A key that is no setting has no value to show either: reading it is refused as setting it is (a script that asks
+# for a key it has misspelt is told so, and is not given an empty line). A name that a setting had before is no
+# setting on the command line; kfk says what it is called now.
+ok "a key that is no setting is refused when it is read as well" '$K config no_such_key > "$T/read.out" 2> "$T/read.err"; [ $? = 1 ] && [ ! -s "$T/read.out" ] && [ "$(cat "$T/read.err")" = "kfk: unknown setting \"no_such_key\" (kfk config lists them)" ]'
+ok "and one that was the name of a setting before is answered with the name of now" '$K config mizan_every > "$T/read.out" 2> "$T/read.err"; [ $? = 1 ] && [ ! -s "$T/read.out" ] && [ "$(cat "$T/read.err")" = "kfk: unknown setting \"mizan_every\": it is called diwan_every now" ] && ! $K config mizan_every 5 2>"$T/read.err" && grep -qxF "kfk: unknown setting \"mizan_every\": it is called diwan_every now" "$T/read.err" && ! $K config mizan_every --unset 2>/dev/null && cmp -s "$KFK_HOME/settings.json" "$T/settings.good"'
+# The file is the owner's to write by hand as well, and the next kfk reads it. In it a switch may be true or false
+# as well as "on" or "off", and a number may stand in quotes. However a number is written there, kfk reads it in
+# its one spelling (the file says 7200.0 here).
+python3 -c 'import json, sys; m = json.load(open(sys.argv[1])); m.update(max_agents=int(sys.argv[2]), web_actions=False, timeout_s="90", check_wait_s=7200.0); json.dump(m, open(sys.argv[1], "w"))' "$KFK_HOME/settings.json" $((WAS + 2))
+ok "a file that is written by hand is read by the next kfk" '[ "$($K config max_agents)" = $((WAS + 2)) ] && [ "$($K config web_actions)" = off ] && [ "$($K config timeout_s)" = 90 ] && grep -qF "\"check_wait_s\": 7200.0" "$KFK_HOME/settings.json" && [ "$($K config check_wait_s)" = 7200 ] && $K config | grep -qE "^max_agents +$((WAS + 2)) +\(default $WAS\)$"'
+# A file that kfk does not understand is never taken for one that sets nothing: the flags that sessions are started
+# with are settings, and a kfk that fell back to the defaults would start them with rights their owner had taken away.
+# Every kfk that starts then stops, one that a running fleet starts for itself among them, and says which file it
+# is and what is wrong in it; and nothing writes over the file. (No fleet is up yet: nothing here reads it meanwhile.)
+python3 -c 'import json, sys; m = json.load(open(sys.argv[1])); m["no_such_key"] = 1; json.dump(m, open(sys.argv[1], "w"))' "$KFK_HOME/settings.json"
+cp "$KFK_HOME/settings.json" "$T/settings.bad"
+ok "a settings file with a key that is no setting stops kfk, which names the file and the key" '! $K status > "$T/bad.out" 2>&1 && grep -qxF "kfk: $KFK_HOME/settings.json: unknown setting \"no_such_key\" (kfk config lists them). Put it right, or move it away to start from the defaults" "$T/bad.out" && ! $K _attempt 999999 2>"$T/bad-attempt.err" && grep -qF "$KFK_HOME/settings.json: unknown setting \"no_such_key\"" "$T/bad-attempt.err"'
+ok "and kfk config writes nothing into such a file" '! $K config max_agents 3 > "$T/bad-set.out" 2>&1 && grep -qF "$KFK_HOME/settings.json: unknown setting \"no_such_key\"" "$T/bad-set.out" && cmp -s "$KFK_HOME/settings.json" "$T/settings.bad"'
+ok "the same for a file that is not JSON, that is not one object, and for a value of the wrong kind" 'bad "{" "it is not JSON" && bad "[1]" "it must be one JSON object" && bad "{\"max_agents\": \"four\"}" "max_agents must be a number, and \"four\" is not" && bad "{\"web_actions\": 1}" "web_actions must be \"on\" or \"off\", and 1 is not" && bad "{\"agent_flags\": false}" "agent_flags must be text in quotes, and false is not"'
+# A file with nothing in it is such a file too, and not one that sets nothing: it is what an editor that writes in
+# place, or a full disk, leaves for a moment. What sets nothing is {}, or no file at all.
+: > "$KFK_HOME/settings.json"
+ok "a settings file with nothing in it stops kfk, which says what a file that sets nothing is, and the file stays as it is" '! $K status > "$T/bad.out" 2>&1 && [ "$(cat "$T/bad.out")" = "kfk: $KFK_HOME/settings.json: it has nothing in it (a file that sets nothing is {}). Put it right, or move it away to start from the defaults" ] && ! $K config max_agents 3 > "$T/bad-set.out" 2>&1 && grep -qF "$KFK_HOME/settings.json: it has nothing in it" "$T/bad-set.out" && [ -f "$KFK_HOME/settings.json" ] && [ ! -s "$KFK_HOME/settings.json" ] && bad " " "it has nothing in it (a file that sets nothing is {})"'
+ok "a file that says {} sets nothing, and neither does a home without the file" 'echo "{}" > "$KFK_HOME/settings.json" && [ "$($K config max_agents)" = "$WAS" ] && [ "$($K config diwan_every)" != 1 ] && rm "$KFK_HOME/settings.json" && [ "$($K config max_agents)" = "$WAS" ] && [ "$($K config diwan_every)" != 1 ] && $K status | grep -q "^fleet: down"'
+cp "$T/settings.good" "$KFK_HOME/settings.json"
+ok "put right, it is read again" '$K status | grep -q "^fleet: down" && [ "$($K config max_agents)" = "$WAS" ] && [ "$(named)" = "diwan_every${PGBIN:+ pg_bin} web_addr" ]'
+# A setting that a later kfk calls by another name (diwan_every was mizan_every in the first release): a file that
+# names it as it was called before is read under the name it has now, and the next kfk that writes the file names
+# it so. Named under both, what the name of now says stands. A value under the old name must fit all the same, and
+# what is said of it gives both names.
+python3 -c 'import json, sys; m = json.load(open(sys.argv[1])); m["mizan_every"] = m.pop("diwan_every"); json.dump(m, open(sys.argv[1], "w"))' "$KFK_HOME/settings.json"
+ok "a settings file that names a setting as it was called before is read under the name it has now, and is written so" '[ "$(named)" = "mizan_every${PGBIN:+ pg_bin} web_addr" ] && [ "$($K config diwan_every)" = 1 ] && $K config | grep -qE "^diwan_every +1 +\(default [0-9]+\)\$" && [ "$(named mizan_every)" = 1 ] && $K config max_agents $((WAS + 1)) >/dev/null && [ "$(named)" = "diwan_every max_agents${PGBIN:+ pg_bin} web_addr" ] && [ "$(named diwan_every)" = 1 ]'
+python3 -c 'import json, sys; m = json.load(open(sys.argv[1])); m["mizan_every"] = 5; json.dump(m, open(sys.argv[1], "w"))' "$KFK_HOME/settings.json"
+ok "named under both, the name of now stands, and a value under the old name must fit" '[ "$(named mizan_every)$(named diwan_every)" = 51 ] && [ "$($K config diwan_every)" = 1 ] && $K config max_agents --unset >/dev/null && cmp -s "$KFK_HOME/settings.json" "$T/settings.good" && bad "{\"mizan_every\": \"often\"}" "diwan_every must be a number, and \"often\" is not (mizan_every is called diwan_every now)"'
+cp "$T/settings.good" "$KFK_HOME/settings.json"
+# The data home of an earlier kfk kept its settings in the database. The first kfk that opens it carries what was
+# set there into the file, once: flags that were taken away stay away, what is no setting of this kfk is left
+# behind and said, and a setting that is taken out of the file afterwards does not come back from the database.
+# A row without a value (NULL), or with one that is no text, set nothing: the kfk of before read it as the default.
+# It is left behind too, and there is nothing to say of it. (An empty text is a value: flags that were taken away.)
+mkdir "$T/before" && sqlite3 "$T/before/kfk.db" "create table config(k text primary key, v text); insert into config values('max_agents','$((WAS + 3))'),('agent_flags',''),('orch_effort',NULL),('cos_effort',x'6c6f77'),('no_such_key','x')"
+ok "what an earlier kfk kept in its database is carried into the file, once" '( KFK_HOME="$T/before"; [ "$($K config max_agents)" = $((WAS + 3)) ] && [ "$(named)" = "agent_flags max_agents" ] && [ "$(named max_agents)" = $((WAS + 3)) ] && [ "$(named agent_flags)" = "\"\"" ] && [ -z "$($K config agent_flags)" ] && sqlite3 "$KFK_HOME/kfk.db" "select data from events where kind=\"settings\"" | grep -qF "not carried over from the database: unknown setting \"no_such_key\"" && $K config max_agents --unset >/dev/null && [ "$($K config max_agents)" = "$WAS" ] )'
+ok "a row of it that has no value, or one that is no text, is left behind without a word, and its setting is at the default" '[ "$(KFK_HOME="$T/before" $K config orch_effort)" = "$($K config orch_effort)" ] && [ -n "$($K config orch_effort)" ] && [ "$(KFK_HOME="$T/before" $K config cos_effort)" = "$($K config cos_effort)" ] && [ "$(KFK_HOME="$T/before" named orch_effort)$(KFK_HOME="$T/before" named cos_effort)" = nullnull ] && [ "$(sqlite3 "$T/before/kfk.db" "select count(*) from events where kind=\"settings\"")" = 1 ]'
+
+# The first start. No directory to start in is saved yet, and kfk asks for one: it never answers for the owner.
+# With nothing to read an answer from, it starts nothing and says how to name the directory.
+$K up > "$T/up-first.out" 2>&1 < /dev/null; FIRST=$?
+ok "the first up asks where to start, and offers the directory it is called in" '[ $FIRST != 0 ] && grep -q "^kfk: no directory to start in is set yet" "$T/up-first.out" && grep -qxF "  1  start here: $REPO" "$T/up-first.out" && [ "$(grep -c "^  [0-9]  " "$T/up-first.out")" = 1 ] && grep -qx "a number, or the path of another directory: " "$T/up-first.out"'
+ok "without an answer it starts nothing, and says how to name the directory" 'grep -qxF "kfk: no answer: there is nothing to read one from. Say where to start: kfk up --dir <path>" "$T/up-first.out" && ! tmux -L $KFK_TMUX_SOCKET has-session -t "=kfk" 2>/dev/null && $K status | grep -q "^fleet: down | diwan: off | project:  | " && [ "$(named project_dir)" = null ]'
+echo 1 | $K up > "$T/up-answered.out" 2>&1
+ok "answered, it starts there, and the directory is the default from now on" 'grep -qF "kfk: $REPO is the default directory from now on ($KFK_HOME/settings.json)" "$T/up-answered.out" && [ "$(named project_dir)" = "\"$REPO\"" ] && [ "$(node_dir)" = "$REPO" ]'
 ok "up starts cos and diwan" '$K status | grep -qE "^cos +up" && $K diwan | grep -q running'
 O=$($K orch start --model sonnet --effort medium)
 ok "orch start names o1" '[ "$O" = o1 ]'
@@ -33,6 +124,13 @@ CS=$($K status --json | python3 -c "import json,sys; print([s['slot'] for s in j
 ok "label names the nodes that run on the account" '$K label $CS t@x | grep -q "cos runs on this account and was given the old label when it started" && $K label $CS $([ "$CS" = 0 ] && echo a@x || echo b@x) | grep -q "was t@x"'
 ok "cos and o1 are on different accounts" '[ "$($K status --json | python3 -c "import json,sys; print(len({s[\"slot\"] for s in json.load(sys.stdin)[\"seats\"]}))")" = 2 ]'
 ok "node got its token and role" 'got=; for i in $(seq 40); do tmux -L $KFK_TMUX_SOCKET capture-pane -p -S - -t "=kfk:=o1" | grep -q "fake node: o1 slot=[01] token=set" && { got=1; break; }; sleep 0.25; done; [ "$got" ]'
+# A node that is up is not moved: it stays in the directory it was started in. `kfk up` says so of every node that
+# stands in another directory than the one this start is in, also when the default was changed with `kfk config`
+# before (it is put back at once: new tasks take it as their repository).
+mkdir "$T/other"; $K config project_dir "$TP/other" >/dev/null
+($K up > "$T/up-stay.out" 2>&1 < /dev/null) & drawn $!
+ok "up names the nodes that are up and stay in the directory they were started in" 'grep -qxF "kfk: note - cos, o1 are up and stay in the directory they were started in; a node starts in $TP/other when it is next started (cos: kfk down, then kfk up)" "$T/up-stay.out" && ! grep -q "from now on" "$T/up-stay.out" && grep -qxF "project dir: $TP/other" "$T/up-stay.out" && [ "$(node_dir)" = "$REPO" ] && [ "$(node_dir o1)" = "$REPO" ] && [ "$(named project_dir)" = "\"$TP/other\"" ]'
+$K config project_dir "$REPO" >/dev/null
 
 # four levels: a goal, a milestone under it, tasks under that, and later sub tasks under a task
 ok "a goal, a milestone and a task are labelled by kind" '[ "$($K task add "ship it" --kind goal)" = G-1 ] && [ "$($K task add "milestone one" --parent G-1 --owner o1 --spec s --dod d --check true)" = M-1 ] && [ "$($K task add "easy" --parent M-1 --class mech --spec "write good" --dod "out.txt is good" --check "grep -q good out.txt")" = T-1 ]'
@@ -190,6 +288,98 @@ ok "logs sync is incremental" '$K logs sync | grep -q "archived 1 new lines .* f
 ok "an archived file reads back after it is gone from disk" 'rm "$T/claude/p/sess-1.jsonl" && $K logs cat "$T/claude/p/sess-1.jsonl" | grep -q "\"partial\": *\"x\"" && ! $K logs cat /no/such/file 2>/dev/null'
 $K diwan start >/dev/null
 else echo "skip the log archive checks: no PostgreSQL (set KFK_PG_BIN)"; fi
+# A change of the settings file reaches a kfk that is already running: a runner reads the ladder again for every
+# attempt. Here the check of a task writes another ladder between its first attempt and its second. (The file is
+# put in place whole, as kfk does it: the keeper reads it every round, and must never find half of one.)
+cp "$KFK_HOME/settings.json" "$T/settings.before"
+python3 -c 'import json, sys; m = json.load(open(sys.argv[1])); m["ladder_mech"] = "haiku:low opus:max"; json.dump(m, open(sys.argv[2], "w"))' "$KFK_HOME/settings.json" "$T/settings.ladder"
+$K task add "its settings change" --kind milestone --owner o1 --spec s --dod d --check true >/dev/null
+MS=$(sqlite3 "$KFK_HOME/kfk.db" "select label from tasks order by id desc limit 1")
+SEEN=$($K task add "climbs the ladder that is written meanwhile" --parent $MS --class mech --spec "FLAKY write good" --dod d --check "grep -q good out.txt || { cp $T/settings.ladder $KFK_HOME/settings.json.e2e && mv $KFK_HOME/settings.json.e2e $KFK_HOME/settings.json; exit 1; }" | cut -d' ' -f1)
+ok "a change of the settings file reaches a runner that is at work" '$K run $SEEN >/dev/null 2>&1 && $K task show $SEEN | grep -q "try 1: FAIL | haiku/low" && $K task show $SEEN | grep -q "try 2: PASS | opus/max" && [ "$(named ladder_mech)" = "\"haiku:low opus:max\"" ]'
+ok "and --unset leaves the file as it was before" '$K config ladder_mech --unset >/dev/null && cmp -s "$KFK_HOME/settings.json" "$T/settings.before"'
+$K task done $MS >/dev/null
+# A file that is broken under a fleet that is running. A kfk that starts then stops, and the process of an attempt
+# is such a kfk, as is the runner of a task: so while the file cannot be read a runner begins no attempt, and an exec
+# loop starts no runner. The runner waits, its task says what it waits for, and it goes on by itself when the file
+# is right: a file that is broken for a moment (an editor that writes in place, a slip of the hand) leaves no task
+# set aside for the owner to find. The runner's own process goes on with the settings as it last read them, and
+# says so once. Here the check of a task breaks the file when the first attempt has failed (it is put in place
+# whole, as above), and `kfk run` waits for that task in the background.
+# The keeper is stopped for this: every round of it would fail, after which it waits a minute; and one that was in
+# the middle of a round at that moment would say what the runner says, a second time.
+# From here until the good file is back it is $RIGHT, for cleanup; and the runner is $RUNNER.
+cp "$KFK_HOME/settings.json" "$T/settings.right"; RIGHT=$T/settings.right
+python3 -c 'import json, sys; m = json.load(open(sys.argv[1])); m["nope"] = 1; json.dump(m, open(sys.argv[2], "w"))' "$KFK_HOME/settings.json" "$T/settings.nope"
+BREAK="cp $T/settings.nope $KFK_HOME/settings.json.e2e && mv $KFK_HOME/settings.json.e2e $KFK_HOME/settings.json"
+NOPE="$KFK_HOME/settings.json: unknown setting \"nope\" (kfk config lists them). Put it right, or move it away to start from the defaults"
+RUNG1=$($K config ladder_mech | cut -d' ' -f1 | tr : /); RUNG2=$($K config ladder_mech | cut -d' ' -f2 | tr : /)   # as a run names them
+$K diwan stop >/dev/null
+$K task add "its settings file is broken" --kind milestone --owner o1 --spec s --dod d --check true >/dev/null
+MS=$(sqlite3 "$KFK_HOME/kfk.db" "select label from tasks order by id desc limit 1")
+WAITS=$($K task add "its check breaks the settings file" --parent $MS --class mech --spec "FLAKY write good" --dod d --check "grep -q good out.txt || { $BREAK; exit 1; }" | cut -d' ' -f1)
+$K run $WAITS > "$T/waits.out" 2>&1 &
+RUN=$!
+# (until the task says that it waits; a kfk run that ends first, as one of before did that set the task aside, ends this)
+for i in $(seq 240); do [ "$(sqlite3 -cmd ".timeout 5000" "$KFK_HOME/kfk.db" "select substr(result, 1, 9) from tasks where label=\"$WAITS\"" 2>/dev/null)" = "waiting: " ] && break; kill -0 $RUN 2>/dev/null || break; sleep 0.25; done
+RUNNER=$(sqlite3 "$KFK_HOME/kfk.db" "select runner from tasks where label=\"$WAITS\"")
+# Caught here: a runner that begins the attempt all the same (its process stops on the file, and the task is set
+# aside with what it said), and a wait that does not say what it is for.
+ok "a runner that cannot begin an attempt because the settings file is broken waits, and its task names the file and what is wrong in it" '[ "$(sqlite3 "$KFK_HOME/kfk.db" "select status||\" \"||result from tasks where label=\"$WAITS\"")" = "running waiting: $NOPE" ] && kill -0 $RUN && kill -0 $RUNNER'
+# Caught here: a second attempt begun or counted before the file is right, and a runner that says more than once
+# (or never) that it goes on with the settings it read last. (Before the file is broken again below: a waiting
+# runner says it again of every new state of the file.)
+ok "the failed attempt is counted and no second one is begun, and the runner has said once that it goes on with the settings as it last read them" '[ "$(sqlite3 "$KFK_HOME/kfk.db" "select attempts from tasks where label=\"$WAITS\"")" = 1 ] && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select group_concat(attempt||status) from runs where task=(select id from tasks where label=\"$WAITS\")")" = 1fail ] && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select count(*) from events where kind=\"settings\"")" = 1 ] && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select data from events where kind=\"settings\"")" = "$NOPE; until then the settings are as they were last read" ]'
+# A node whose session ends meanwhile cannot put that on record: it is a kfk too. It does not end over it: its
+# window would go with it, and with the last window the tmux session, in which the keeper restarts nothing. It says
+# so in its window, once, and tries again every five seconds. (The file is broken once more, whole: the check stands
+# by itself.)
+eval "$BREAK"; ENDED=$(sqlite3 "$KFK_HOME/kfk.db" "select pid from seats where seat='cos'"); kill "$ENDED"
+for i in $(seq 80); do pane | grep -q "That cannot be put on record yet" && break; sleep 0.25; done
+pane | grep -F "[kfk] node cos exited (" > "$T/exit-said.out"; AT=$(sed -n 's/.*) at \([0-9:]*\)\. That cannot be put on record yet: .*/\1/p' "$T/exit-said.out")
+ok "a node whose session ends while the settings file is broken keeps its window, and says there why that is not on record yet" 'tmux -L $KFK_TMUX_SOCKET list-windows -t "=kfk" -F "#{window_name}" | grep -qx cos && [ "$(wc -l < "$T/exit-said.out" | tr -d " ")" = 1 ] && [ -n "$AT" ] && grep -qF " at $AT. That cannot be put on record yet: $NOPE. kfk tries again every 5s, and this window stays." "$T/exit-said.out" && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select pid from seats where seat=\"cos\"")" = "$ENDED" ] && ! $K status >/dev/null 2>&1'
+cp "$RIGHT" "$KFK_HOME/settings.json.e2e" && mv "$KFK_HOME/settings.json.e2e" "$KFK_HOME/settings.json" && RIGHT=
+# With the file put right, nobody runs the task again: the runner looks again within a second and a half, and the
+# same `kfk run` goes on to the second attempt, on the second rung of the ladder, which passes. Caught here: a task
+# that is left blocked for the owner, and a try or a rung spent on the wait. That nothing of the wait is left in the
+# task's result is what the owner sees, but it catches nothing: an attempt takes the wait off as it begins, and a pass
+# writes its own result. A runner that does not take its wait off is caught by the unit test whose task is paused
+# while its runner waits (no attempt begins there when the file is right).
+for i in $(seq 240); do kill -0 $RUN 2>/dev/null || break; sleep 0.25; done
+ok "with the file put right, the same kfk run goes on by itself, and passes at try 2 on the second rung of the ladder" '! kill -0 $RUN 2>/dev/null && wait $RUN && grep -q "try 1: FAIL | $RUNG1 " "$T/waits.out" && grep -q "try 2: PASS | $RUNG2 " "$T/waits.out" && ! grep -q "try 3" "$T/waits.out" && grep -q "^$WAITS DONE | " "$T/waits.out"'
+ok "and the task is done, with nothing of the wait left in its result" '$K task ls --parent $MS | grep -qE "^$WAITS +$MS +done +[^ ]+ +mech +2/3 " && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select count(*) from runs where task=(select id from tasks where label=\"$WAITS\")")" = 2 ] && ! sqlite3 "$KFK_HOME/kfk.db" "select result from tasks where label=\"$WAITS\"" | grep -q waiting'
+$K task done $MS >/dev/null
+for i in $(seq 120); do pane | grep -qF " at $AT. diwan restarts it" && break; sleep 0.25; done
+ok "and the node puts its exit on record, and says in its window what it always says" 'pane | grep -F "[kfk] node cos exited (" | grep -qF " at $AT. diwan restarts it; by hand: kfk up" && [ -z "$(sqlite3 "$KFK_HOME/kfk.db" "select pid from seats where seat=\"cos\"")" ] && $K status | grep -qE "^cos +dead"'
+# An exec loop starts no runner while the file cannot be read: the runner would stop on the file at once, and the
+# loop would take it for dead, start it again, and after three deaths set its task aside (within about a second).
+# The second task of a ticket depends on the first, whose agent is at work (SLOW) when the file is broken; that agent
+# is then let finish (its sleep is ended: no kfk command can end it while the file is broken), so that the second is
+# ready while the file is broken. The keeper is still stopped; the loop is $LOOP for cleanup.
+cp "$KFK_HOME/settings.json" "$T/settings.right"; RIGHT=$T/settings.right
+$K task add "exec meets a broken settings file" --kind milestone --owner o1 --spec s --dod d --check true >/dev/null
+MS=$(sqlite3 "$KFK_HOME/kfk.db" "select label from tasks order by id desc limit 1")
+AT_WORK=$($K task add "at work when the file breaks" --parent $MS --class mech --spec "SLOW write good" --dod d --check "grep -q good out.txt" | cut -d' ' -f1)
+READY=$($K task add "ready while the file is broken" --parent $MS --class mech --spec "write good" --dod d --check "grep -q good out.txt" --dep $AT_WORK | cut -d' ' -f1)
+$K exec $MS > "$T/exec-broken.out" 2>&1 &
+EXEC=$!
+for i in $(seq 120); do AGENT=$(sqlite3 "$KFK_HOME/kfk.db" "select pid from runs where status=\"running\" and pid is not null"); [ -n "$AGENT" ] && break; sleep 0.5; done
+SLEEP=; for i in $(seq 600); do CLAUDE=$(pgrep -P $AGENT | head -1); [ -n "$CLAUDE" ] && SLEEP=$(pgrep -P $CLAUDE -x sleep); [ -n "$SLEEP" ] && break; sleep 0.1; done
+LOOP=$(ps -o ppid= -p "$(sqlite3 "$KFK_HOME/kfk.db" "select runner from tasks where label=\"$AT_WORK\"")" | tr -d " ")
+eval "$BREAK"; kill $SLEEP
+for i in $(seq 240); do [ "$(sqlite3 -cmd ".timeout 5000" "$KFK_HOME/kfk.db" "select status from tasks where label=\"$AT_WORK\"" 2>/dev/null)" = done ] && break; sleep 0.25; done; sleep 3
+# Caught here: a runner started for the task that is ready (it dies, a death is counted, the task goes back to
+# todo and is started again, and after three it is blocked and the loop ends).
+ok "while the settings file is broken, kfk exec starts no runner for a task that is ready, and counts no death against it" '[ "$(sqlite3 "$KFK_HOME/kfk.db" "select status from tasks where label=\"$AT_WORK\"")" = done ] && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select status||deaths||coalesce(runner,\"-\") from tasks where label=\"$READY\"")" = todo0- ] && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select count(*) from runs where task=(select id from tasks where label=\"$READY\")")" = 0 ] && kill -0 $LOOP && kill -0 $EXEC'
+cp "$RIGHT" "$KFK_HOME/settings.json.e2e" && mv "$KFK_HOME/settings.json.e2e" "$KFK_HOME/settings.json" && RIGHT=
+for i in $(seq 240); do kill -0 $EXEC 2>/dev/null || break; sleep 0.25; done
+# Caught here: a loop that ends while the task waits, or does not start it once the file is right.
+ok "with the file put right, the same kfk exec starts it, and the ticket is done" '! kill -0 $EXEC 2>/dev/null && wait $EXEC && grep -q "^$MS: 2/2 done, 0 failed, 0 blocked" "$T/exec-broken.out" && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select status||deaths from tasks where label=\"$READY\"")" = done0 ]'
+$K task done $MS >/dev/null
+# The keeper restarts cos, whose exit is on record (above), at its next round. It is not running here, and after a
+# round that failed it would wait a minute: the node is started by hand, which starts the keeper again as well.
+($K up > "$T/up-again.out" 2>&1 < /dev/null) & drawn $!
+ok "kfk up starts the node again in the window it kept, and the keeper" '$K status | grep -qE "^cos +up" && [ "$(tmux -L $KFK_TMUX_SOCKET list-windows -t "=kfk" -F "#{window_name}" | grep -cx cos)" = 1 ] && grep -q "^diwan started" "$T/up-again.out" && $K diwan | grep -q running && ! grep -q "a number, or" "$T/up-again.out"'
 $K diwan once >/dev/null; $K status >/dev/null; $K status --json >/dev/null; $K report >/dev/null; $K seat ls >/dev/null; $K task ls >/dev/null; $K config >/dev/null
 ok "web starts and serves the overview" '$K web start | grep -qE "web (started|already running)" && sleep 1 && curl -sf http://127.0.0.1:$PORT/ | grep -q "Needs you" && curl -sf http://127.0.0.1:$PORT/goals | grep -q "ship it" && curl -sf "http://127.0.0.1:$PORT/goals?open=*" | grep -q "milestone one" && curl -sf http://127.0.0.1:$PORT/node/cos | grep -q "data-term=\"cos\""'
 ok "a web terminal types into the node, both ways" '[ "$("$(dirname "$KFK_CLAUDE")/ws-type" $PORT cos "cos.settings.json" typed-in-the-web)" = typed ] && tmux -L $KFK_TMUX_SOCKET capture-pane -p -t "=kfk:=cos" | grep -q typed-in-the-web'
@@ -204,12 +394,71 @@ ok "a ticket is paused and resumed from a page" 'curl -sf -X POST -H "Origin: $W
 ok "and from nowhere else" '[ "$(curl -s -o /dev/null -w "%{http_code}" -X POST -H "HX-Request: true" $W/item/M-1/pause)" = 403 ] && [ "$(curl -s -o /dev/null -w "%{http_code}" -X POST -H "Origin: https://evil.example" -H "HX-Request: true" $W/item/M-1/pause)" = 403 ] && $K config web_actions off >/dev/null && [ "$(curl -s -o /dev/null -w "%{http_code}" -X POST -H "Origin: $W" -H "HX-Request: true" $W/item/M-1/pause)" = 403 ] && $K config web_actions on >/dev/null && ! $K task show M-1 | grep -q "paused"'
 ok "web stops" '$K web stop | grep -q "web stopped" && sleep 1 && ! curl -sf -m 2 http://127.0.0.1:$PORT/healthz >/dev/null'
 ok "down" '$K down | grep -q "^down" && ! tmux -L $KFK_TMUX_SOCKET has-session -t "=kfk" 2>/dev/null'
+# Where the fleet starts: with --dir in the directory that is named, which is the default from then on; without
+# it in the default. Where that cannot be (it is not there, or is no directory), kfk asks, and what it offers
+# depends on what there is. What it asks is checked without an answer: it then starts nothing, which is fast.
+# The default is the repository, since the first start.
+mkdir -p "$T/side/app" "$T/two"; : > "$T/afile"
+ok "up --dir with a directory that is not there offers the default, the directory it is called in, and to make it" '! (cd "$T/side" && $K up --dir "$TP/gone" > "$T/up-gone.out" 2>&1 < /dev/null) && grep -qxF "kfk: $TP/gone is not there." "$T/up-gone.out" && grep -qxF "  1  start in the default: $REPO" "$T/up-gone.out" && grep -qxF "  2  start here: $TP/side" "$T/up-gone.out" && grep -qxF "  3  make $TP/gone and start there" "$T/up-gone.out" && grep -q "^kfk: no answer: " "$T/up-gone.out" && [ ! -e "$T/gone" ]'
+ok "a file is said to be no directory, and making it is not offered" '! (cd "$T/side" && $K up --dir "$TP/afile" > "$T/up-file.out" 2>&1 < /dev/null) && grep -qxF "kfk: $TP/afile is not a directory." "$T/up-file.out" && grep -qxF "  1  start in the default: $REPO" "$T/up-file.out" && grep -qxF "  2  start here: $TP/side" "$T/up-file.out" && [ "$(grep -c "^  [0-9]  " "$T/up-file.out")" = 2 ] && ! grep -q "make" "$T/up-file.out"'
+ok "the default is offered once where kfk is called in it, and a path from here is read from here" '! $K up --dir ../gone > "$T/up-here.out" 2>&1 < /dev/null && grep -qxF "  1  start in the default, which is here: $REPO" "$T/up-here.out" && grep -qxF "  2  make $TP/gone and start there" "$T/up-here.out" && ! grep -q "start here" "$T/up-here.out"'
+# An answer is a number or a path. No shell reads the path, so kfk reads it as one would: ~ is the home directory,
+# quotes and a backslash keep a space. None of these paths is there, so kfk asks on, and gives up after five answers.
+ok "at the question Enter asks again, a number that is not offered is said, and a path is read as a shell would" '! (cd "$T/side" && printf "%s\n" "" 7 "~/not-made" "\"$TP/a b\"" "$TP/c\\ d" | HOME="$TP/owner" $K up --dir "$TP/gone" > "$T/up-typed.out" 2>&1) && grep -qF "kfk: there is no 7 to choose" "$T/up-typed.out" && grep -qxF "  3  make $TP/owner/not-made and start there" "$T/up-typed.out" && grep -qxF "  3  make $TP/a b and start there" "$T/up-typed.out" && grep -qxF "  3  make $TP/c d and start there" "$T/up-typed.out" && [ "$(grep -o "a number, or the path of another directory: " "$T/up-typed.out" | wc -l | tr -d " ")" = 5 ] && grep -qxF "kfk: no directory was named in 5 answers. Say where to start: kfk up --dir <path>" "$T/up-typed.out" && [ ! -e "$T/owner" ]'
+# To make the directory is offered where one can be made: the nearest thing that is there, at the path or above
+# it, has to be a directory. Under a file nothing can be made, nor at or under a link that leads nowhere; such a
+# link is there, and is no directory (also when it is named with a / at its end).
+ln -s "$TP/nowhere" "$T/dangling"
+asked() { (cd "$T/side" && $K up --dir "$1" > "$T/up-asked.out" 2>&1 < /dev/null); [ $? = 1 ] && [ "$(sed -n 1p "$T/up-asked.out")" = "kfk: $2" ] && grep -q "^kfk: no answer: " "$T/up-asked.out"; }   # what kfk up --dir $1 says first, asked without an answer
+offered() { grep "^  [0-9]  " "$T/up-asked.out" | tr "\n" "|"; }   # and what it offers
+ok "making it is not offered under a file" 'asked "$TP/afile/x/y" "$TP/afile/x/y is not there." && [ "$(offered)" = "  1  start in the default: $REPO|  2  start here: $TP/side|" ]'
+ok "nor at a link that leads nowhere, which is said to be no directory, nor under one" 'asked "$TP/dangling" "$TP/dangling is not a directory." && [ "$(offered)" = "  1  start in the default: $REPO|  2  start here: $TP/side|" ] && asked "$TP/dangling/" "$TP/dangling is not a directory." && [ "$(offered)" = "  1  start in the default: $REPO|  2  start here: $TP/side|" ] && asked "$TP/dangling/x" "$TP/dangling/x is not there." && [ "$(offered)" = "  1  start in the default: $REPO|  2  start here: $TP/side|" ] && [ -L "$T/dangling" ] && [ ! -e "$T/nowhere" ]'
+ok "and it is offered where a directory is the nearest thing above, however far" 'asked "$TP/side/new/deep" "$TP/side/new/deep is not there." && [ "$(offered)" = "  1  start in the default: $REPO|  2  start here: $TP/side|  3  make $TP/side/new/deep and start there|" ] && [ ! -e "$T/side/new" ]'
+# kfk may be called in a directory that has been removed since (the shell is still in it). Which directory that was
+# cannot be told then, so a path that counts from it is refused: read from the root instead, "." would start the
+# fleet in / and save that. A path from the root, or from the home directory, is taken as anywhere else.
+CANNOT='is a path from the current directory, which cannot be told (it was removed, or a directory above it cannot be read). Give a full path (/... or ~/...)'
+mkdir "$T/removed"; (cd "$T/removed" && rmdir "$T/removed" && $K up --dir . > "$T/up-removed.out" 2>&1 < /dev/null); REMOVED=$?
+ok "called in a directory that is gone, up refuses a path from there, and saves and starts nothing" '[ $REMOVED = 1 ] && [ "$(cat "$T/up-removed.out")" = "kfk: \".\" $CANNOT" ] && [ "$(named project_dir)" = "\"$REPO\"" ] && ! tmux -L $KFK_TMUX_SOCKET has-session -t "=kfk" 2>/dev/null && $K status | grep -q "^fleet: down "'
+mkdir "$T/removed"; (cd "$T/removed" && rmdir "$T/removed" && { $K config project_dir ./app > "$T/cfg-removed.out" 2>&1; echo $? > "$T/cfg-removed.code"; $K config project_dir "$TP/two" > "$T/cfg-removed-full.out" 2>&1; HOME="$TP/side" $K config project_dir "~/app" > "$T/cfg-removed-home.out" 2>&1; })
+ok "so does kfk config project_dir, which takes a path from the root or from the home directory there" '[ "$(cat "$T/cfg-removed.code")" = 1 ] && [ "$(cat "$T/cfg-removed.out")" = "kfk: \"./app\" $CANNOT" ] && [ "$(cat "$T/cfg-removed-full.out")" = "project_dir = $TP/two" ] && [ "$(cat "$T/cfg-removed-home.out")" = "project_dir = $TP/side/app" ] && [ "$(named project_dir)" = "\"$TP/side/app\"" ]'
+$K config project_dir "$REPO" >/dev/null
+# At the question such a path is said and asked for again, and to start here is not offered: there is no here.
+mkdir "$T/removed"; (cd "$T/removed" && rmdir "$T/removed" && printf "%s\n" ./x "~/not-made" | HOME="$TP/owner" $K up --dir "$TP/gone" > "$T/up-removed-typed.out" 2>&1); TYPED=$?
+ok "at the question a path from there is said and asked for again, and to start here is not offered" '[ $TYPED = 1 ] && grep -qxF "kfk: $TP/gone is not there." "$T/up-removed-typed.out" && grep -qF "kfk: \"./x\" $CANNOT" "$T/up-removed-typed.out" && grep -qF "kfk: $TP/owner/not-made is not there." "$T/up-removed-typed.out" && [ "$(grep "^  [0-9]  " "$T/up-removed-typed.out" | tr "\n" "|")" = "  1  start in the default: $REPO|  2  make $TP/gone and start there|  1  start in the default: $REPO|  2  make $TP/owner/not-made and start there|" ] && [ "$(grep -o "a number, or the path of another directory: " "$T/up-removed-typed.out" | wc -l | tr -d " ")" = 3 ] && grep -q "^kfk: no answer: " "$T/up-removed-typed.out" && [ ! -e "$T/gone" ] && [ ! -e "$T/owner" ] && [ "$(named project_dir)" = "\"$REPO\"" ]'
 LAST=$(sqlite3 "$KFK_HOME/kfk.db" "select max(id) from events")
-$K up >/dev/null; sleep 3
+(cd "$T/side" && $K up > "$T/up-default.out" 2>&1 < /dev/null); sleep 3
 ok "up after down resumes the conversation of cos" 'tmux -L $KFK_TMUX_SOCKET capture-pane -p -J -t "=kfk:=cos" | tr -d "\n" | grep -q -- "--resume"'
 ok "and starts it once, not twice" '[ "$(sqlite3 "$KFK_HOME/kfk.db" "select count(*) from events where kind=\"node-start\" and id > $LAST")" = 1 ]'
-$K down >/dev/null; $K up --fresh >/dev/null; sleep 2
+ok "up takes the default without a question, wherever it is called" '! grep -q "a number, or" "$T/up-default.out" && grep -qxF "project dir: $REPO" "$T/up-default.out" && [ "$(node_dir)" = "$REPO" ] && [ "$(named project_dir)" = "\"$REPO\"" ]'
+$K down >/dev/null; (cd "$T/two" && $K up --fresh --dir . > "$T/up-dot.out" 2>&1 < /dev/null); sleep 2
 ok "up --fresh gives cos a new conversation" '! tmux -L $KFK_TMUX_SOCKET capture-pane -p -J -t "=kfk:=cos" | tr -d "\n" | grep -q -- "--resume"'
+ok "up --dir takes a path from here, and the directory is the default from then on" 'grep -qxF "kfk: $TP/two is the default directory from now on ($KFK_HOME/settings.json)" "$T/up-dot.out" && [ "$(named project_dir)" = "\"$TP/two\"" ] && [ "$(node_dir)" = "$TP/two" ]'
+# The default is written when it leads to another directory than the one this start is in: a link to that directory
+# is left as the owner wrote it. And a node that is up is said to stay only when it stands somewhere else than this
+# start is in: cos stands where the link leads.
+ln -s "$TP/two" "$T/two-link"; $K config project_dir "$TP/two-link" >/dev/null
+(cd "$T/side" && $K up --dir "$TP/two-link" > "$T/up-link.out" 2>&1 < /dev/null) & drawn $!
+ok "a default that is a link to the directory of this start is left as it was written, and nothing is said of cos" '! grep -q "from now on" "$T/up-link.out" && ! grep -q "note - " "$T/up-link.out" && grep -qxF "project dir: $TP/two" "$T/up-link.out" && [ "$(named project_dir)" = "\"$TP/two-link\"" ] && [ "$(node_dir)" = "$TP/two" ]'
+# With another directory, that one is the default from now on. cos is up and is not moved there: kfk says so, and
+# says when a node starts there.
+(cd "$T/side" && $K up --dir "$REPO" > "$T/up-moved.out" 2>&1 < /dev/null) & drawn $!
+ok "up --dir with another directory while cos is up says that cos stays where it was started, and it does" 'grep -qxF "kfk: $REPO is the default directory from now on ($KFK_HOME/settings.json)" "$T/up-moved.out" && grep -qxF "kfk: note - cos is up and stays in the directory it was started in; a node starts in $REPO when it is next started (cos: kfk down, then kfk up)" "$T/up-moved.out" && [ "$(node_dir)" = "$TP/two" ] && [ "$(named project_dir)" = "\"$REPO\"" ]'
+# After `kfk down`, `kfk up` starts cos there. It is called in a directory that is gone here: the default is a path
+# from the root, so the fleet starts, and in that directory (kfk goes there first: a tmux server that is started
+# in a directory that is not there puts every window there).
+$K down >/dev/null
+mkdir "$T/removed"; (cd "$T/removed" && rmdir "$T/removed" && $K up > "$T/up-next.out" 2>&1 < /dev/null) & drawn $!; NEXT=$?
+ok "after down, up starts cos in the new default, also where it is called in a directory that is gone" '[ $NEXT = 0 ] && [ "$(node_dir)" = "$REPO" ] && grep -qxF "project dir: $REPO" "$T/up-next.out" && ! grep -q "note - " "$T/up-next.out" && ! grep -q "from now on" "$T/up-next.out" && ! grep -q "a number, or" "$T/up-next.out" && [ "$(named project_dir)" = "\"$REPO\"" ]'
+$K down >/dev/null
+# asked about a directory that is not there, the owner types another instead: a path from where kfk was called
+(cd "$T/side" && echo ./app | $K up --dir "$TP/gone" > "$T/up-other.out" 2>&1)
+ok "a path that is typed at the question is where it starts, and is the default from then on" 'grep -qF "kfk: $TP/side/app is the default directory from now on" "$T/up-other.out" && [ "$(named project_dir)" = "\"$TP/side/app\"" ] && [ "$(node_dir)" = "$TP/side/app" ] && [ ! -e "$T/gone" ]'
+$K down >/dev/null
+# the default has been removed since: kfk says so, and makes it again when that is what is chosen
+rm -rf "$T/side/app"
+(cd "$T/side" && echo 2 | $K up > "$T/up-made.out" 2>&1)
+ok "a default that is not there any more is said, and is made again when that is chosen" 'grep -qxF "kfk: the default directory $TP/side/app is not there any more." "$T/up-made.out" && grep -qxF "  1  start here: $TP/side" "$T/up-made.out" && grep -qxF "  2  make $TP/side/app and start there" "$T/up-made.out" && ! grep -q "start in the default" "$T/up-made.out" && [ -d "$T/side/app" ] && [ "$(node_dir)" = "$TP/side/app" ] && [ "$(named project_dir)" = "\"$TP/side/app\"" ]'
 $K down >/dev/null
 
 # accounts are added with kfk auth: with no slot named into the next free one (0, 1 and 2 hold accounts by now);

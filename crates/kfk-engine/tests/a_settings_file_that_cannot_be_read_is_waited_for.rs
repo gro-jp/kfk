@@ -1,0 +1,125 @@
+mod common;
+use common::*;
+use kfk_store::How;
+use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+use std::sync::Arc;
+use std::thread::JoinHandle;
+use std::time::Duration;
+
+fn settings(s: &Store) -> String {
+    format!("{}/settings.json", s.kh)
+}
+
+/// what a task says whose runner waits for a settings file that names a key kfk does not have
+fn waits_for_the_file(s: &Store) -> String {
+    format!("waiting: {}/settings.json: unknown setting \"nope\" (kfk config lists them). Put it right, or move it away to start from the defaults", s.kh)
+}
+
+/// Claims the task for this process, breaks the settings file and starts the task's runner in a thread, which meets
+/// the broken file before it would begin an attempt. The runner's store is opened before the file is broken: a store
+/// does not open while it is (one that is open goes on with the settings as it last read them).
+fn runner_on_a_broken_file(s: &Store, t: &Task) -> JoinHandle<()> {
+    assert!(s.claim(t.id, me()).unwrap());
+    let (store, id) = (Store::open(&s.kh).unwrap(), t.id);
+    fs::write(settings(s), "{\"nope\": 1}\n").unwrap();
+    std::thread::spawn(move || run_task(&store, id).unwrap())
+}
+
+fn done(runner: JoinHandle<()>) {
+    until("the runner is done", || runner.is_finished());
+    runner.join().unwrap();
+}
+
+/// While the settings file cannot be read, a runner begins no attempt (the kfk that would be its process stops on the
+/// file): it waits, and the task says what it waits for. Put right, the runner goes on by itself.
+#[test]
+fn a_runner_waits_while_the_settings_file_cannot_be_read_and_goes_on_by_itself_when_it_is_right() {
+    let _g = env_lock();
+    let s = Store::temp();
+    let t = task(&s, "its settings file is broken before its first attempt", "x", "grep -q good out.txt", "");
+    // the agent writes down what the task says while it is at work
+    let seen = format!("{}/seen.txt", s.kh);
+    std::env::set_var("KFK_CLAUDE", fake(&s.kh, &format!("sqlite3 -cmd '.timeout 60000' '{}/kfk.db' \"select 'said: ' || result from tasks where id={}\" > '{seen}'\n{DONE}", s.kh, t.id)));
+    let it = runner_on_a_broken_file(&s, &t);
+    until("the task says what it waits for", || s.task(t.id).unwrap().result.starts_with("waiting: "));
+    let x = s.task(t.id).unwrap();
+    assert_eq!((x.status.as_str(), x.attempts, x.result, s.runs_of(t.id).unwrap().len()), ("running", 0, waits_for_the_file(&s), 0));
+    fs::write(settings(&s), "{}\n").unwrap();
+    done(it);
+    let (x, runs) = (s.task(t.id).unwrap(), s.runs_of(t.id).unwrap());
+    assert_eq!((x.status.as_str(), x.attempts, runs.len(), runs[0].status.as_str()), ("done", 1, 1, "pass"));
+    // (What the owner sees. Neither of the two shows that the runner takes its wait off: an attempt takes it off as it
+    // begins, and a pass writes its own result. The next test, where no attempt begins when the file is right, does.)
+    assert!(!x.result.contains("waiting"), "{}", x.result);
+    assert_eq!(fs::read_to_string(&seen).unwrap(), "said: \n", "its agent found nothing of the wait on the task");
+}
+
+/// What the runner waited for is taken off the task as soon as the file is right, also where no attempt begins then:
+/// here the task was paused while its runner waited. Resumed, it is run.
+#[test]
+fn what_a_runner_waited_for_is_taken_off_its_task_when_the_file_is_right_also_while_the_task_is_paused() {
+    let _g = env_lock();
+    let s = Store::temp();
+    std::env::set_var("KFK_CLAUDE", fake(&s.kh, DONE));
+    let t = task(&s, "paused while its runner waits for the settings file", "x", "grep -q good out.txt", "");
+    let it = runner_on_a_broken_file(&s, &t);
+    until("the task says what it waits for", || s.task(t.id).unwrap().result == waits_for_the_file(&s));
+    assert!(pause(&s, t.id, How::Finish).unwrap().paused);
+    fs::write(settings(&s), "{}\n").unwrap();
+    until("what it waited for is taken off the task", || s.task(t.id).unwrap().result.is_empty());
+    assert_eq!((s.task(t.id).unwrap().status.as_str(), s.runs_of(t.id).unwrap().len()), ("running", 0), "it is held: no attempt has begun");
+    resume(&s, t.id).unwrap();
+    done(it);
+    let x = s.task(t.id).unwrap();
+    assert_eq!((x.status.as_str(), x.attempts), ("done", 1));
+}
+
+/// A runner that waits for the settings file leaves when its task is taken away meanwhile, and has no word on it. Nor
+/// does what it was waiting for stay on the task.
+#[test]
+fn a_runner_that_waits_for_the_settings_file_leaves_a_task_that_was_taken_away() {
+    let _g = env_lock();
+    let s = Store::temp();
+    std::env::set_var("KFK_CLAUDE", fake(&s.kh, DONE));
+    let t = task(&s, "dropped while its runner waits for the settings file", "x", "true", "");
+    let it = runner_on_a_broken_file(&s, &t);
+    until("the task says what it waits for", || s.task(t.id).unwrap().result == waits_for_the_file(&s));
+    s.set_status(t.id, "cancelled", None).unwrap();
+    // (the file stays broken until the runner has left: it is that wait the runner leaves from)
+    done(it);
+    let x = s.task(t.id).unwrap();
+    assert_eq!((x.status.as_str(), x.result.as_str(), s.runs_of(t.id).unwrap().len(), s.events(Some(t.id), &["late-verdict", "blocked"], 9).unwrap().len()), ("cancelled", "", 0, 0));
+}
+
+/// exec starts no runner while the settings file cannot be read: it would stop on the file at once, be taken for dead
+/// and, after three such deaths, its task set aside. The task waits as it is, todo and nobody's, with no death
+/// counted; once the file is right it is started, and run to done.
+#[test]
+fn exec_starts_no_runner_while_the_settings_file_cannot_be_read() {
+    let s = Store::temp();
+    let m = task(&s, "milestone", "x", "true", "");
+    let kid = s.add_task(&Task { title: "waits for the settings file".into(), parent: Some(m.id), spec: "s".into(), dod: "d".into(), chk: "true".into(), class: "impl".into(), ..Default::default() }).unwrap();
+    // (the loop's store is opened before the file is broken, as the runner's is above)
+    let (store, kh, root) = (Store::open(&s.kh).unwrap(), s.kh.clone(), m.id);
+    let starts = Arc::new(AtomicUsize::new(0));
+    let counted = starts.clone();
+    fs::write(settings(&s), "{\"nope\": 1}\n").unwrap();
+    let it = std::thread::spawn(move || {
+        exec_stream(&store, root, 0, &mut |id| {
+            counted.fetch_add(1, SeqCst);
+            stand_in(&kh, id, "done")
+        })
+        .unwrap()
+    });
+    // The loop has come to where it starts runners when it has met the broken file: it reads max_agents just before,
+    // and says once, in the event log, that it goes on with the settings as it last read them. It would have started
+    // the runner right after; it is given a moment more to show that it does not.
+    until("the loop has met the broken file", || !s.events(None, &["settings"], 9).unwrap().is_empty());
+    std::thread::sleep(Duration::from_millis(500));
+    let x = s.task(kid).unwrap();
+    assert_eq!((starts.load(SeqCst), x.status.as_str(), x.deaths, x.runner, it.is_finished()), (0, "todo", 0, None, false));
+    fs::write(settings(&s), "{}\n").unwrap();
+    until("the loop is done", || it.is_finished());
+    it.join().unwrap();
+    assert_eq!((starts.load(SeqCst), s.task(kid).unwrap().status.as_str()), (1, "done"));
+}

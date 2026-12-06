@@ -1,17 +1,34 @@
 //! the fleet: cos, orchestrators on demand, diwan
 use crate::cli::OrchCmd;
 use crate::ctx::Ctx;
-use anyhow::{bail, Result};
+use super::start_dir::start_dir;
+use anyhow::{anyhow, bail, Result};
 use kfk_diwan as dw;
 use std::os::unix::process::CommandExt;
 
 pub fn up(c: &Ctx, dir: Option<String>, fresh: bool) -> Result<i32> {
-    let dir = match dir {
-        Some(d) => std::fs::canonicalize(&d)?.to_string_lossy().into_owned(),
-        None if c.s.cfg("project_dir").is_empty() => std::env::current_dir()?.to_string_lossy().into_owned(),
-        None => c.s.cfg("project_dir"),
-    };
-    c.s.set_cfg("project_dir", &dir)?;
+    let dir = start_dir(c, dir)?;
+    // Called in a directory that is gone, kfk goes to the one it starts in before it starts anything. What it
+    // starts is started where kfk is, and a tmux server that is started in a directory that is not there puts
+    // every window there, whatever directory the window is given (seen with tmux 3.7 on macOS).
+    if std::env::current_dir().is_err() {
+        std::env::set_current_dir(&dir).map_err(|e| anyhow!("{dir} could not be entered: {e}"))?;
+    }
+    // The default is written when it leads somewhere else than where this start is: a link to that directory, or
+    // another spelling of it, is left as the owner wrote it.
+    let real = |p: &str| std::fs::canonicalize(p).ok().map(|p| p.to_string_lossy().into_owned());
+    if real(&c.s.cfg("project_dir")).as_deref() != Some(dir.as_str()) {
+        c.s.set_cfg("project_dir", &dir)?;
+        println!("kfk: {dir} is the default directory from now on ({})", kfk_store::settings::settings_path(&c.s.kh));
+    }
+    // A node that is up is not moved: it stays where it was started. Said of every node that stands somewhere else
+    // than this start is in, whether the default was changed just now or by `kfk config` before; asked before
+    // this command starts anything, because what it starts is started there.
+    let stay: Vec<String> = c.s.seats()?.into_iter().filter(|s| dw::node_state(&c.s, s) == "up" && real(&dw::pane_dir(&c.s, &s.seat)).as_deref() != Some(dir.as_str())).map(|s| s.seat).collect();
+    if !stay.is_empty() {
+        let (is, it) = if stay.len() == 1 { ("is up and stays", "it was") } else { ("are up and stay", "they were") };
+        println!("kfk: note - {} {is} in the directory {it} started in; a node starts in {dir} when it is next started{}", stay.join(", "), if stay.iter().any(|s| s == "cos") { " (cos: kfk down, then kfk up)" } else { "" });
+    }
     c.s.put_seat("cos", "cos", &c.s.cfg("cos_model"), &c.s.cfg("cos_effort"))?;
     let cos = c.s.seat("cos")?.unwrap();
     dw::ensure_slot(&c.s, c.v.as_ref(), &cos)?;
@@ -109,7 +126,7 @@ pub fn diwan(c: &Ctx, action: &str) -> Result<i32> {
         }
         "status" => {
             println!("diwan: {}", dw::diwan_pid(&c.s.kh).map(|p| format!("running, pid {p}")).unwrap_or_else(|| "not running".into()));
-            for (ts, _, kind, data) in c.s.events(None, &["rotate", "requeued", "node-start", "node-stop", "swap"], 10)? {
+            for (ts, _, kind, data) in c.s.events(None, &["rotate", "requeued", "node-start", "node-stop", "swap", "settings"], 10)? {
                 println!("  {} {kind} {data}", kfk_util::stamp(ts, "%m-%d %H:%M"));
             }
         }

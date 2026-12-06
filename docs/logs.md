@@ -152,7 +152,8 @@ The archive makes Claude Code's own clean-up harmless, but you can also turn tha
 - **Size.** Expect roughly 4 MB per thousand lines. Put the data home on a disk with room.
 - **Socket path length.** Unix socket paths are limited to about 100 characters. Keep the data home path short.
 - **Backups.** `pg_dump -h ~/.kfk -p 54329 -U kfk kfk | gzip > kfk-logs.sql.gz`. The SQLite store is one file,
-  `<data home>/kfk.db`; copy it with `sqlite3 ~/.kfk/kfk.db ".backup kfk-backup.db"`.
+  `<data home>/kfk.db`; copy it with `sqlite3 ~/.kfk/kfk.db ".backup kfk-backup.db"`. Your settings are not in it:
+  copy `<data home>/settings.json` as well.
 - **Access.** The cluster uses trust authentication on its socket: any process running as you can read it. That is
   the same exposure as the transcript files themselves.
 - **Port.** `pg_port` (54329) only names the socket file; change it if it collides.

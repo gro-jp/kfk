@@ -31,6 +31,13 @@ pub fn node_state(s: &Store, seat: &Seat) -> &'static str {
 }
 
 /// the visible text of a node's pane
+/// The directory a node's window stands in now. Asked only of a node that is up: for a window that is not there
+/// tmux answers with another one.
+pub fn pane_dir(s: &Store, seat: &str) -> String {
+    let o = tmux(&["display-message", "-p", "-t", &format!("={}:={}", s.cfg("tmux_session"), seat), "#{pane_current_path}"]);
+    String::from_utf8_lossy(&o.stdout).trim().to_string()
+}
+
 pub fn capture(s: &Store, seat: &str) -> String {
     let o = tmux(&["capture-pane", "-p", "-t", &format!("={}:={}", s.cfg("tmux_session"), seat)]);
     String::from_utf8_lossy(&o.stdout).into_owned()

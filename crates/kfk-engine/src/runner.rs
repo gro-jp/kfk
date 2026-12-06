@@ -15,6 +15,7 @@ pub fn run_task(s: &Store, tid: i64) -> Result<()> {
     let mut bad: Vec<i64> = vec![];
     let mut dry: Option<f64> = None; // since when no account has had headroom
     let mut unmade: Option<Instant> = None; // since when the task's worktree has been there and not finished
+    let mut unread = false; // the task says that it waits for the settings file to be put right
     loop {
         let t = s.task(tid)?;
         let attempt_no = t.attempts + 1;
@@ -53,6 +54,23 @@ pub fn run_task(s: &Store, tid: i64) -> Result<()> {
         }
         // (the wait is over: what the task was waiting for is not left on it)
         if unmade.take().is_some() {
+            s.runs_again(tid, me)?;
+        }
+        // No attempt begins while the settings file cannot be read: the kfk that would be its process stops on the
+        // file, as every kfk does that starts then, and the task would be set aside over a file that is broken for a
+        // moment (an editor that writes in place, a slip of the hand). The runner waits for it to be put right, and
+        // the task says what it waits for; then it goes on by itself. A task that was taken away meanwhile is left.
+        if let Err(e) = kfk_store::settings::read(&s.kh) {
+            if !s.mine(tid, me)? {
+                return Ok(());
+            }
+            unread = true;
+            s.waiting(tid, me, &format!("waiting: {e}"))?;
+            std::thread::sleep(Duration::from_millis(1500));
+            continue;
+        }
+        // (that wait is over too: also where no attempt begins yet, because the task is paused or no place is free)
+        if std::mem::take(&mut unread) {
             s.runs_again(tid, me)?;
         }
         // (asked again after every wait below, with the task and its worktree looked at anew: a wait can be long)
@@ -123,6 +141,16 @@ pub fn run_task(s: &Store, tid: i64) -> Result<()> {
             // taken for dead. This runner has no word of its own on it. What the agent had spent is put on record
             // (once more, if the attempt's own process got to it before it was made to stop).
             (_, "paused" | "lost") => return account_late(s, &run),
+            // Its process ended and never put itself on record: the kfk that was started for it could not begin (one
+            // that starts while the settings file cannot be read stops there, with the reason: the file broke in the
+            // moment after this runner looked at it, above). No agent was started, so nothing is left at work and
+            // nothing was spent. It is not counted, like one that never had a process: the rung of the ladder it was
+            // on is the next attempt's. The task is set aside with what that process said.
+            (Ok(_), "running") if run.pid.is_none() => {
+                let why = said_before_it_began(s, rid);
+                s.never_ran(rid, tid, me, &why)?;
+                return last("blocked", &format!("kfk could not run it: {why}"));
+            }
             // It could not do its work, or ended without a verdict (it was killed). What it may have left at work
             // is stopped: this runner started it a moment ago and vouches for it.
             _ => {
@@ -133,6 +161,19 @@ pub fn run_task(s: &Store, tid: i64) -> Result<()> {
                 return account_late(s, &run);
             }
         }
+    }
+}
+
+/// Why an attempt's process ended before it was the attempt, as that process said it: the last lines of its log
+/// that are not blank (kfk's own word on why it stops is its last line; another program's may be several), no
+/// more of them than a result can carry, and where the log is.
+fn said_before_it_began(s: &Store, rid: i64) -> String {
+    let log = format!("{}/runs/{rid}/kfk.log", s.kh);
+    let all = String::from_utf8_lossy(&fs::read(&log).unwrap_or_default()).into_owned();
+    let said = tail_lines(&all.lines().map(str::trim).filter(|l| !l.is_empty()).collect::<Vec<_>>().join("\n"), 5, 600);
+    match said.is_empty() {
+        false => format!("its process ended before it started an agent, and said: {} (all it said is in {log})", said.strip_prefix("kfk: ").unwrap_or(&said)),
+        true => format!("its process ended before it started an agent, and said nothing (its log is {log})"),
     }
 }
 
