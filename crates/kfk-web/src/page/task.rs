@@ -45,8 +45,8 @@ pub(super) fn status(v: &TaskView) -> Markup {
     html! {
         p.strip data-watch=(t.label) data-value=(format!("{}:{}:{}", t.updated, v.card.lane.slug(), t.status)) {
             (lane_badge(v.card.lane)) " · "
-            span.muted { (tr("Status")) " " (tr(&t.status)) } " · "
-            span { (tr("Updated")) " " (when(Some(t.updated))) }
+            span.muted { (msg("Status: {status}", &[("status", tr(&t.status))])) } " · "
+            span { (with_markup("Updated {when}", "{when}", when(Some(t.updated)))) }
         }
     }
 }
@@ -96,7 +96,7 @@ pub fn task_part(v: &TaskView) -> Markup {
         @if !v.events.is_empty() {
             section aria-labelledby="h-ev" {
                 h2 #h-ev { (tr("History")) }
-                ol.events { @for (ts, actor, kind, data) in &v.events { li { (clock(Some(*ts))) " " span.badge.st-off { (kind) } " " span.muted { (actor) } " " (data) } } }
+                ol.events { @for (ts, actor, kind, data) in &v.events { li { (clock(Some(*ts))) " " span.badge.st-off { (tr(kind)) } " " span.muted { (by(actor)) } " " (data) } } }
             }
         }
     }

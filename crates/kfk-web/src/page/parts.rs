@@ -69,6 +69,11 @@ pub fn with_markup(message: &str, placeholder: &str, value: Markup) -> Markup {
     html! { (before) (value) (after) }
 }
 
+/// Who wrote an event: a node by its name, or the owner at the command line, said in the page's language.
+pub fn by(actor: &str) -> &str {
+    if actor == "owner" { tr("owner") } else { actor }
+}
+
 pub fn completed(done: usize, total: usize) -> String {
     msg("{done} of {total} done", &[("done", &number(done as i64)), ("total", &number(total as i64))])
 }

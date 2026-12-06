@@ -537,3 +537,141 @@ async fn the_language_follows_the_request_through_pages_fragments_and_actions() 
     assert!(body.contains("Bu adreste bu istek yöntemi kullanılamaz.") && !body.contains("<html"));
 }
 
+/// What a reader sees or hears of a page: its text, and the attributes that a screen reader says or that hand
+/// words to the page script. Scripts, styles and preformatted blocks (transcripts, briefs, terminal lines) are
+/// data or code, and are left out.
+fn said(html: &str) -> String {
+    let mut html = html.to_string();
+    for tag in ["script", "style", "pre"] {
+        while let Some(at) = html.find(&format!("<{tag}")) {
+            let end = html[at..].find(&format!("</{tag}>")).map_or(html.len(), |e| at + e + tag.len() + 3);
+            html.replace_range(at..end, " ");
+        }
+    }
+    const SPOKEN: [&str; 21] = ["aria-label", "title", "placeholder", "alt", "aria-valuetext", "data-pause", "data-play", "data-name", "data-named", "data-updated", "data-copied", "data-copy",
+        "data-failed", "data-connected", "data-connecting", "data-disconnected", "data-refused", "data-unreachable", "data-input", "data-too-fast", "data-count"];
+    let mut out = String::new();
+    let mut rest = html.as_str();
+    while let Some((text, after)) = rest.split_once('<') {
+        out.push_str(text);
+        out.push('\n');
+        let (tag, after) = after.split_once('>').unwrap_or((after, ""));
+        for name in SPOKEN {
+            if let Some((_, value)) = tag.split_once(&format!(" {name}=\"")) {
+                out.push_str(value.split('"').next().unwrap_or_default());
+                out.push('\n');
+            }
+        }
+        rest = after;
+    }
+    out.push_str(rest);
+    out.replace("&quot;", "\"").replace("&lt;", "<").replace("&gt;", ">").replace("&#39;", "'").replace("&amp;", "&")
+}
+
+/// Every page, part, answer and error in Japanese and in Turkish holds no English word of kfk's own: only the data
+/// of the store (ticket titles, briefs, notes, names, models, paths), and the words that stay as they are in every
+/// language on purpose (kfk, cos, diwan, token, the commands to type, the keys to press).
+#[tokio::test]
+async fn japanese_and_turkish_pages_have_no_english_left_in_them() {
+    // The data of the store as whole phrases, read again at each page (an action writes events and notes): free
+    // text, names with an @ or a /, and what an event says. A single word is data only where it is named below, so
+    // that "running" or "paused" left in English is still found.
+    let data = |store: &str| -> Vec<String> {
+        let s = kfk_store::Store::open(store).unwrap();
+        let mut data: Vec<String> = s.c.prepare("select data from events").unwrap().query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect();
+        let tables: Vec<String> = s.c.prepare("select name from sqlite_master where type='table'").unwrap().query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect();
+        for table in tables {
+            let mut q = s.c.prepare(&format!("select * from \"{table}\"")).unwrap();
+            let n = q.column_count();
+            let mut rows = q.query([]).unwrap();
+            while let Some(row) = rows.next().unwrap() {
+                data.extend((0..n).filter_map(|i| row.get::<_, String>(i).ok()).filter(|v| v.contains([' ', '@', '/', '_'])));
+            }
+        }
+        // the fixture's models, efforts, class, check and session ids; the probe's screen and the transcripts'
+        // tool and system lines; what the requests below ask for
+        data.extend(["sonnet", "opus", "fable", "high", "medium", "impl", "true", "sid-", "Bash", "init", "working on T1", "cos | Fable | ctx 10k", "I did <it>", "make test", "rate_limit_event",
+            "nothing-is-called-this", "zzz", "nine", "nobody", "none", "the disk is full"].map(String::from));
+        // kept as they are in every language: each language named in itself, kfk's name and the command it gives
+        data.extend(["English", "Türkçe", "kun fayakoon", "kfk attach"].map(String::from));
+        let mut data: Vec<String> = data.iter().flat_map(|v| v.lines()).filter(|l| !l.trim().is_empty()).map(str::to_string).collect();
+        data.sort_by_key(|p| std::cmp::Reverse(p.len()));
+        data
+    };
+    // Latin words: in Japanese any run of them, in Turkish a whole word that is written in them alone
+    let words = |language: &str, text: &str| -> Vec<String> {
+        text.split(|c: char| if language == "ja" { !c.is_ascii_alphabetic() } else { !c.is_alphabetic() }).filter(|w| w.len() > 1 && w.chars().all(|c| c.is_ascii_alphabetic())).map(str::to_string).collect()
+    };
+    // what a translation keeps in Latin letters is kept on purpose (kfk, cos, JSON, Ctrl, and Turkish itself)
+    let catalog = [include_str!("../src/i18n/routes.tsv"), include_str!("../src/i18n/layout.tsv"), include_str!("../src/i18n/tickets.tsv"), include_str!("../src/i18n/fleet.tsv")].concat();
+    let kept = |language: &str| -> std::collections::BTreeSet<String> {
+        let column = if language == "ja" { 1 } else { 2 };
+        catalog.lines().filter_map(|row| row.split('\t').nth(column)).flat_map(|t| words(language, t)).collect()
+    };
+    // and Turkish words that the formats write: "12 bin" (thousand), "1,5 Mn" (million)
+    let kept = [("ja", kept("ja")), ("tr", kept("tr").into_iter().chain(["bin", "Mn"].map(String::from)).collect())];
+    let mut found = std::collections::BTreeMap::<String, std::collections::BTreeSet<String>>::new();
+    let mut look = |language: &str, store: &str, what: &str, html: &str| {
+        let mut text = said(html);
+        for phrase in data(store) {
+            text = text.replace(phrase.as_str(), " ");
+        }
+        let kept = &kept.iter().find(|k| k.0 == language).unwrap().1;
+        for word in words(language, &text).into_iter().filter(|w| !kept.contains(w)) {
+            found.entry(word).or_default().insert(format!("{language} {what}"));
+        }
+    };
+    // each language from the same start: a fleet with an agent at work, which the actions below pause and stop
+    for language in ["ja", "tr"] {
+        let w = world();
+        let app = App { kh: w.s.kh.clone(), probe: Arc::new(Fake::default()), local: true };
+        let mut look = |what: &str, html: &str| look(language, &w.s.kh, what, html);
+        let run = format!("/run/{}", w.run);
+        let pages = ["/", "/goals", "/goals?open=*", "/board", "/board?levels=4", "/grid", "/grid?q=nothing-is-called-this", "/grid?lane=flight&sort=3&dir=desc", "/agents", "/nodes", "/node/cos", "/node/o2", "/shell/o1", "/shell/o2",
+            "/accounts", "/history", "/history?days=7", "/session/sid-cos", "/session/sid-o1", &run, &format!("{run}?all=1"), "/task/T-2", "/task/M-1", "/task/G-1", "/task/M-6", "/missing", "/task/nine", "/task/T-99", "/run/x", "/node/nobody", "/session/none", "/task/%FF",
+            "/part/overview", "/part/goals", "/part/kids/G-1", "/part/kids/X-1", "/part/board", "/part/grid?q=zzz", "/part/agents", "/part/nodes", "/part/node/cos", "/part/task/T-2", "/part/item/T-2", "/part/item/M-1", "/part/item/G-1", "/part/item/T-99"];
+        let cookie = format!("kfk_lang={language}");
+        let with = [("cookie", cookie.as_str())];
+        for path in pages {
+            look(path, &get_with(&app, path, &with).await.1);
+        }
+        look("GET /item/M-3/pause", &get_with(&app, "/item/M-3/pause", &with).await.1);
+        let mut ours = OURS.to_vec();
+        ours.push(("cookie", cookie.as_str()));
+        for (path, what) in [("/item/M-3/pause", "pause"), ("/item/M-3/resume?to=page", "resume"), ("/item/M-1/pause", "pause, agents at work"), ("/item/M-1/pause-finish", "pause-finish"), ("/part/item/M-1", "paused with an agent at work")] {
+            let html = if what.starts_with("paused") { get_with(&app, path, &with).await.1 } else { post(&app, path, &ours).await.1 };
+            look(what, &html);
+        }
+        look("/task/M-1 paused", &get_with(&app, "/task/M-1", &with).await.1);
+        look("resume M-1", &post(&app, "/item/M-1/resume", &ours).await.1);
+        look("pause-stop", &post(&app, "/item/M-1/pause-stop", &ours).await.1);
+        look("resume under a paused one", &post(&app, "/item/T-1/resume", &ours).await.1);
+        post(&app, "/item/M-1/resume", &ours).await;
+        look("refused: no origin", &post(&app, "/item/M-3/pause", &[("host", "127.0.0.1:7878"), ("hx-request", "true"), ("cookie", cookie.as_str())]).await.1);
+        look("refused: host", &post(&app, "/item/M-3/pause", &[("host", "kfk.example.com"), ("origin", "http://kfk.example.com"), ("hx-request", "true"), ("cookie", cookie.as_str())]).await.1);
+        let net = App { local: false, ..app.clone() };
+        for path in ["/task/T-2", "/part/item/T-2", "/node/cos", "/shell/o1"] {
+            look(&format!("network {path}"), &get_with(&net, path, &with).await.1);
+        }
+        look("network pause", &post(&net, "/item/M-3/pause", &ours).await.1);
+        w.s.set_cfg("web_actions", "off").unwrap();
+        w.s.set_cfg("web_shell", "off").unwrap();
+        for path in ["/task/T-2", "/part/item/T-2", "/node/cos", "/shell/o1"] {
+            look(&format!("off {path}"), &get_with(&app, path, &with).await.1);
+        }
+        look("off pause", &post(&app, "/item/M-3/pause", &ours).await.1);
+        w.s.set_cfg("web_actions", "on").unwrap();
+        w.s.set_cfg("web_shell", "on").unwrap();
+        w.s.c.execute_batch("create trigger full before update on tasks begin select raise(fail, 'the disk is full'); end").unwrap();
+        look("failed pause", &post(&app, "/item/M-3/pause", &ours).await.1);
+        w.s.c.execute_batch("drop trigger full").unwrap();
+        let empty = kfk_store::Store::temp();
+        let bare = App { kh: empty.kh.clone(), probe: Arc::new(Fake { up: false, ..Default::default() }), local: true };
+        for path in ["/", "/goals", "/board", "/grid", "/agents", "/nodes", "/accounts", "/history"] {
+            look(&format!("empty {path}"), &get_with(&bare, path, &with).await.1);
+        }
+        look("broken home", &get_with(&App { kh: "/dev/null/nope".into(), ..app.clone() }, "/", &with).await.1);
+    }
+    let left: Vec<String> = found.iter().map(|(word, places)| format!("{word}: {}", places.iter().cloned().collect::<Vec<_>>().join(" | "))).collect();
+    assert!(left.is_empty(), "English words in Japanese or Turkish pages:\n{}", left.join("\n"));
+}

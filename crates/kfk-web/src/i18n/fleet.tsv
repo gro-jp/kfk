@@ -1,4 +1,4 @@
-{active} of {limit} agent slots in use.	同時実行枠は {limit} 件で、現在 {active} 件を使用中です。	{limit} ajan yuvasının {active} tanesi kullanımda.
+{active} of {limit} agent slots in use.	同時実行枠は{limit}件で、現在{active}件を使用中です。	{limit} ajan yuvasının {active} tanesi kullanımda.
 No agent is running.	実行中のエージェントはありません。	Çalışan ajan yok.
 Agents at work	実行中のエージェント	Çalışan ajanlar
 Running for	経過時間	Geçen süre
@@ -13,33 +13,33 @@ Last seen	最終報告	Son bildirim
 not seen yet	未報告	henüz bildirim yok
 Resets at {when}	{when} にリセット	Yenilenme zamanı {when}
 Reset time unknown	リセット時刻は不明	Yenilenme zamanı bilinmiyor
-{count} agent	エージェント {count} 件	{count} ajan
-{count} agents	エージェント {count} 件	{count} ajan
+{count} agent	エージェント{count}件	{count} ajan
+{count} agents	エージェント{count}件	{count} ajan
 week	1週間	haftalık
 5 hours	5時間	5 saatlik
 Period	集計期間	Dönem
-{count} day	{count} 日	{count} gün
-{count} days	{count} 日	{count} gün
+{count} day	{count}日	{count} gün
+{count} days	{count}日	{count} gün
 Node spend	ノードのトークン使用量	Düğümlerin token kullanımı
 Input + cache write	入力・キャッシュ書き込み	Girdi ve önbelleğe yazma
 Cache read	キャッシュ読み込み	Önbellekten okuma
 Output	出力	Çıktı
 Agent runs by class and model	クラス・モデル別の実行状況	Sınıfa ve modele göre ajan çalıştırmaları
-Model/effort	モデル・思考量	Model / efor
+Model/effort	モデル / 推論レベル	Model / çaba düzeyi
 Runs	実行回数	Çalıştırmalar
-Pass	成功	Başarılı
+Pass	合格	Başarılı
 Fail	失敗	Başarısız
 Set aside	集計対象外	Değerlendirme dışı
 Limit	上限到達	Sınıra ulaştı
-Pass rate	成功率	Başarı oranı
+Pass rate	合格率	Başarı oranı
 Weighted per run	実行あたりの重み付きトークン	Çalıştırma başına ağırlıklı token
 Average time	平均所要時間	Ortalama süre
 Milestones touched in this period	期間中に更新されたマイルストーン	Bu dönemde işlem gören kilometre taşları
 Tasks done	完了タスク	Tamamlanan görevler
 Events, newest first	イベント（新しい順）	Olaylar (yeniden eskiye)
-Events {from} to {to} of {total}.	全 {total} 件中 {from}〜{to} 件を表示中。	{total} olaydan {from}–{to} arası gösteriliyor.
+Events {from} to {to} of {total}.	全{total}件中{from}〜{to}件を表示中。	{total} olaydan {from}–{to} arası gösteriliyor.
 Event pages	イベントのページ	Olay sayfaları
-Page {page} of {pages}	{page} / {pages} ページ	{page} / {pages}. sayfa
+Page {page} of {pages}	{page} / {pages} ページ	Sayfa {page} / {pages}
 « Newest	« 最新	« En yeni
 ‹ Newer	‹ 新しいページ	‹ Daha yeni
 Older ›	古いページ ›	Daha eski ›
@@ -49,7 +49,7 @@ Oldest »	最古 »	En eski »
 Newer ›	新しいページ ›	Daha yeni ›
 Newest »	最新 »	En yeni »
 Nothing has happened yet.	イベントはまだありません。	Henüz olay yok.
-diwan assigns accounts, restarts failed nodes and stops idle orchestrators.	diwan はアカウントを割り当て、停止したノードを再起動します。待機が続くオーケストレーターは停止します。	diwan hesapları atar, çöken düğümleri yeniden başlatır ve boşta kalan orkestratörleri durdurur.
+diwan assigns accounts, restarts failed nodes and stops idle orchestrators.	diwan はアカウントを割り当て、ダウンしたノードや異常終了したノードを再起動し、待機が続くオーケストレーターを停止します。	diwan hesapları atar, çöken düğümleri yeniden başlatır ve boşta kalan orkestratörleri durdurur.
 All time	累計	Tüm zamanlar
 Role	役割	Rol
 Since	開始時刻	Başlangıç
@@ -69,30 +69,30 @@ Hourly values	時間ごとの内訳	Saatlik değerler
 Hour	時刻	Saat
 Weighted tokens	重み付きトークン	Ağırlıklı token
 Total weighted tokens {total}. Peak hourly usage {peak}.	重み付きトークンの合計は {total}、1時間あたりの最大値は {peak} です。	Toplam {total} ağırlıklı token kullanıldı. Bir saatteki en yüksek kullanım {peak}.
-Attempt {attempt}	{attempt} 回目	{attempt}. deneme
-Attempt {attempt} of {ticket}	{ticket} の {attempt} 回目	{ticket} için {attempt}. deneme
-Check exit	チェックの終了コード	Kontrol çıkış kodu
+Attempt {attempt}	{attempt}回目	{attempt}. deneme
+Attempt {attempt} of {ticket}	{ticket} の{attempt}回目	{ticket} için {attempt}. deneme
+Check exit	チェックの終了コード	Denetim çıkış kodu
 Work tree	作業ツリー	Çalışma ağacı
 Tokens	トークン	Token
 Input {input} · Cache write {write} · Cache read {read} · Output {output}	入力 {input}・キャッシュ書き込み {write}・キャッシュ読み込み {read}・出力 {output}	Girdi {input} · Önbelleğe yazma {write} · Önbellekten okuma {read} · Çıktı {output}
 Verdict	判定	Sonuç
 Prompt the agent started from	エージェントに渡したプロンプト	Ajana verilen ilk istem
-Check output	チェックの出力	Kontrol çıktısı
+Check output	チェックの出力	Denetim çıktısı
 Session of {seat}	{seat} のセッション	{seat} oturumu
 File	ファイル	Dosya
 Duration	所要時間	Süre
 Transcript	トランスクリプト	Oturum dökümü
 Transcript pages	トランスクリプトのページ	Döküm sayfaları
-Hide bookkeeping lines	管理用の行を隠す	Dahili kayıtları gizle
-Show bookkeeping lines too	管理用の行も表示する	Dahili kayıtları da göster
-Nothing to show on this page.	このページには表示する内容がありません。	Bu sayfada gösterilecek kayıt yok.
-{count} lines, read from disk.	ディスクから {count} 行を読み込みました。	Diskten {count} satır okundu.
-{count} line, read from disk.	ディスクから {count} 行を読み込みました。	Diskten {count} satır okundu.
-{count} lines, read from the archive.	アーカイブから {count} 行を読み込みました。	Arşivden {count} satır okundu.
-{count} line, read from the archive.	アーカイブから {count} 行を読み込みました。	Arşivden {count} satır okundu.
+Hide bookkeeping lines	管理用の行を隠す	Dahili satırları gizle
+Show bookkeeping lines too	管理用の行も表示する	Dahili satırları da göster
+Nothing to show on this page.	このページには表示する内容がありません。	Bu sayfada gösterilecek satır yok.
+{count} lines, read from disk.	ディスクから{count}行を読み込みました。	Diskten {count} satır okundu.
+{count} line, read from disk.	ディスクから{count}行を読み込みました。	Diskten {count} satır okundu.
+{count} lines, read from the archive.	アーカイブから{count}行を読み込みました。	Arşivden {count} satır okundu.
+{count} line, read from the archive.	アーカイブから{count}行を読み込みました。	Arşivden {count} satır okundu.
 The transcript could not be read: {reason}	トランスクリプトを読み込めませんでした：{reason}	Döküm okunamadı: {reason}
-{count} line	{count} 行	{count} satır
-{count} lines	{count} 行	{count} satır
+{count} line	{count}行	{count} satır
+{count} lines	{count}行	{count} satır
 prompt	プロンプト	istem
 claude	Claude	Claude
 thinking	思考	düşünme
@@ -104,7 +104,7 @@ other	その他	diğer
 ! error	! エラー	! hata
 not JSON	JSON 形式ではありません	JSON biçiminde değil
 block	ブロック	blok
-… ({count} more bytes not shown)	…（残り {count} バイトを省略）	… ({count} bayt daha var)
+… ({count} more bytes not shown)	…（残り{count}バイトを省略）	… ({count} bayt daha var)
 {seat} terminal	{seat} のターミナル	{seat} terminali
 Terminal input for {seat}	{seat} のターミナル入力	{seat} için terminal girdisi
 Output is too fast to announce. Review the rows above.	出力が速いため読み上げを省略しました。前の行を確認してください。	Çıktı seslendirilemeyecek kadar hızlı. Önceki satırları gözden geçirin.

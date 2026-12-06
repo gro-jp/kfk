@@ -221,7 +221,8 @@ period applies to the numbers above it, not to the event log.
 
 Transcripts are shown as a conversation: prompts, Claude's text, tool calls, results. Long or noisy entries
 (thinking, tool results, system lines) are folded; click to open. They are paged, 150 lines per page, newest page
-first. "Show bookkeeping lines too" adds the lines Claude Code writes for its own use.
+first. "Show bookkeeping lines too" adds the lines Claude Code writes for its own use. Times are in this machine's
+time zone, like every other time in the web view.
 
 A transcript is read from disk while its file exists and from the [log archive](logs.md) after that, so history
 outlives Claude Code's own clean-up.

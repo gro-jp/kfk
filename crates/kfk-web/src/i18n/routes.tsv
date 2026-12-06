@@ -10,19 +10,19 @@ no run {id}	実行 {id} が見つかりません。	{id} numaralı çalıştırm
 no node {id}	ノード {id} が見つかりません。	{id} düğümü bulunamadı.
 no session {id}	セッション {id} が見つかりません。	{id} oturumu bulunamadı.
 no such action {id}	操作 {id} が見つかりません。	{id} işlemi bulunamadı.
-Changing tickets from the web view is turned off (kfk config web_actions on).	チケットの操作は無効です。kfk config web_actions on で有効にできます。	Web arayüzünde kayıt işlemleri kapalı. Açmak için kfk config web_actions on komutunu kullanın.
+Changing tickets from the web view is turned off (kfk config web_actions on).	チケットの操作は無効です。kfk config web_actions on で有効にできます。	Kayıtların web arayüzünden değiştirilmesi kapalı. Açmak için kfk config web_actions on komutunu kullanın.
 Tickets can be paused and resumed only when the web view listens on this machine (web_addr 127.0.0.1); it listens on a network address, so the pages only show.	ネットワーク経由では閲覧のみできます。一時停止や再開には web_addr を 127.0.0.1 に設定してください。	Web arayüzü bir ağ adresinde çalışırken kayıtlar salt okunurdur. Duraklatmak veya devam ettirmek için web_addr değerini 127.0.0.1 olarak ayarlayın.
-Tickets are changed only through this machine's own address (127.0.0.1 or localhost).	チケットの操作には、この端末のアドレス（127.0.0.1 または localhost）を使用してください。	Kayıtları değiştirmek için bu makinenin yerel adresini (127.0.0.1 veya localhost) kullanın.
+Tickets are changed only through this machine's own address (127.0.0.1 or localhost).	チケットの操作には、このマシンのアドレス（127.0.0.1 または localhost）を使用してください。	Kayıtları değiştirmek için bu makinenin yerel adresini (127.0.0.1 veya localhost) kullanın.
 Tickets are changed only from kfk's own pages.	チケットは kfk のページからのみ操作できます。	Kayıtlar yalnızca kfk sayfalarından değiştirilebilir.
 {label} paused	{label} を一時停止しました。	{label} duraklatıldı.
 {label} resumed	{label} を再開しました。	{label} devam ettirildi.
-{label} resumed, but {above} above it is still paused (kfk task resume {above})	{label} を再開しました。親の {above} は一時停止中です。kfk task resume {above} で再開できます。	{label} devam ettirildi. Üst kayıt {above} hâlâ duraklatılmış durumda. Devam ettirmek için kfk task resume {above} komutunu kullanın.
+{label} resumed, but {above} above it is still paused (kfk task resume {above})	{label} を再開しました。上位の {above} は一時停止中です。kfk task resume {above} で再開できます。	{label} devam ettirildi. Üst kayıt {above} hâlâ duraklatılmış durumda. Devam ettirmek için kfk task resume {above} komutunu kullanın.
 Agents are working under {label}. Choose whether to stop them now or let them finish.	{label} の配下でエージェントが実行中です。今すぐ停止するか、完了を待つか選んでください。	{label} altında çalışan ajanlar var. Hemen durdurmayı veya bitirmelerini beklemeyi seçin.
-{label} paused. {count} agents will finish their current attempts.	{label} を一時停止しました。実行中のエージェント {count} 件は現在の試行を完了します。新しい試行は開始しません。	{label} duraklatıldı. Çalışan {count} ajan mevcut denemesini tamamlayacak. Yeni deneme başlatılmayacak.
-{label} paused. {count} agents stopped. Their attempts do not count.	{label} を一時停止し、エージェント {count} 件を停止しました。停止した試行は回数に含みません。	{label} duraklatıldı. {count} ajan durduruldu. Bu denemeler sayılmayacak.
-Pending attempts will wait ({count}).	開始前のエージェント {count} 件は待機します。	Başlamak üzere olan {count} ajan bekleyecek.
+{label} paused. {count} agents will finish their current attempts.	{label} を一時停止しました。実行中のエージェント{count}件は現在の試行を完了します。新しい試行は開始しません。	{label} duraklatıldı. Çalışan {count} ajan mevcut denemesini tamamlayacak. Yeni deneme başlatılmayacak.
+{label} paused. {count} agents stopped. Their attempts do not count.	{label} を一時停止し、エージェント{count}件を停止しました。停止した試行は回数に含みません。	{label} duraklatıldı. {count} ajan durduruldu. Bu denemeler sayılmayacak.
+Pending attempts will wait ({count}).	開始前のエージェント{count}件は待機します。	Başlamak üzere olan {count} ajan bekleyecek.
 These processes are still running after the stop request: {pids}.	停止要求後もプロセス {pids} が実行中です。	Durdurma isteğinden sonra şu işlemler hâlâ çalışıyor: {pids}.
 {label} paused. One agent stopped. Its attempt does not count.	{label} を一時停止し、エージェントを1件停止しました。この試行は回数に含みません。	{label} duraklatıldı. Bir ajan durduruldu. Bu deneme sayılmayacak.
 {label} paused. One agent will finish its current attempt.	{label} を一時停止しました。実行中のエージェント1件は現在の試行を完了します。	{label} duraklatıldı. Çalışan ajan mevcut denemesini tamamlayacak.
 This address is invalid.	アドレスが正しくありません。	Bu adres geçersiz.
-This request method is unavailable here.	このアドレスでは、このリクエスト方式を使用できません。	Bu adreste bu istek yöntemi kullanılamaz.
+This request method is unavailable here.	このアドレスでは、このリクエストメソッドは使用できません。	Bu adreste bu istek yöntemi kullanılamaz.

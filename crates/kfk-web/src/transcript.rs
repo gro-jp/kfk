@@ -118,7 +118,8 @@ pub fn entries(line: &str) -> Vec<Entry> {
     }
 }
 
-/// HH:MM:SS of an ISO timestamp, or nothing
-pub fn clock(ts: &str) -> &str {
-    ts.get(11..19).unwrap_or("")
+/// The time of day of a transcript's timestamp, HH:MM:SS in local time like every other time on the pages (the
+/// transcript writes UTC); nothing when it is not a timestamp.
+pub fn clock(ts: &str) -> String {
+    kfk_util::epoch(ts).map(|t| kfk_util::stamp(t, "%H:%M:%S")).unwrap_or_default()
 }

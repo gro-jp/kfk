@@ -33,6 +33,12 @@ pub fn stamp(ts: f64, f: &str) -> String {
     chrono::Local.timestamp_opt(ts as i64, 0).single().map(|d| d.format(f).to_string()).unwrap_or_else(|| "-".into())
 }
 
+/// The moment an RFC 3339 timestamp names (`2026-11-22T10:00:00.123Z`, as Claude's transcripts write them), in
+/// seconds since the epoch; `None` when it is not one.
+pub fn epoch(ts: &str) -> Option<f64> {
+    chrono::DateTime::parse_from_rfc3339(ts).ok().map(|d| d.timestamp_millis() as f64 / 1000.0)
+}
+
 pub fn until(ts: Option<f64>) -> String {
     ts.map(|t| stamp(t, "%a %H:%M")).unwrap_or_else(|| "-".into())
 }

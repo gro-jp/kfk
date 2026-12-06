@@ -10,7 +10,9 @@ fn one(line: &str) -> Entry {
 #[test]
 fn lines_become_readable_entries() {
     let e = one(r#"{"type":"user","timestamp":"2026-11-22T10:11:12.000Z","message":{"content":"do it"}}"#);
-    assert_eq!((e.kind, e.body.as_str(), clock(&e.ts)), (Kind::User, "do it", "10:11:12"));
+    // the time in the zone of this machine, as every time on the pages is said
+    let local = kfk_util::stamp(kfk_util::epoch("2026-11-22T10:11:12Z").unwrap(), "%H:%M:%S");
+    assert_eq!((e.kind, e.body.as_str(), clock(&e.ts)), (Kind::User, "do it", local));
     assert_eq!(one(r#"{"type":"assistant","message":{"content":"plain"}}"#).kind, Kind::Assistant);
     let v = entries(r#"{"type":"assistant","message":{"content":[{"type":"thinking","thinking":"hm"},{"type":"thinking","thinking":" "},{"type":"text","text":"  "},{"type":"text","text":"Done."},{"type":"tool_use","name":"Bash","input":{"command":"ls -la"}},{"type":"tool_use","name":"Read","input":{"file_path":"/a/b.rs"}},{"type":"tool_use","name":"Grep","input":{"pattern":"x"}},{"type":"image"}]}}"#);
     assert_eq!(v.iter().map(|e| (e.kind, e.title.as_str())).collect::<Vec<_>>(), [(Kind::Thinking, ""), (Kind::Assistant, ""), (Kind::Tool, "Bash"), (Kind::Tool, "Read"), (Kind::Tool, "Grep"), (Kind::Other, "image")]);

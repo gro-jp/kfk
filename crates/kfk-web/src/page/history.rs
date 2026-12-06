@@ -75,7 +75,7 @@ pub fn history_page(h: &History) -> Markup {
             }
             @if h.events.is_empty() { (empty(tr("Nothing has happened yet."))) }
             @else { ol.events { @for (ts, task, actor, kind, data) in &h.events { li {
-                (clock(Some(*ts))) " " span.badge.st-off { (kind) } " " span.muted { (actor) } " " @if let Some(t) = task { (task_link(t)) " " } (data)
+                (clock(Some(*ts))) " " span.badge.st-off { (tr(kind)) } " " span.muted { (by(actor)) } " " @if let Some(t) = task { (task_link(t)) " " } (data)
             } } } }
         }
     }

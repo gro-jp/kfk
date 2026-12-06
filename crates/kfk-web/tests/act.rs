@@ -65,4 +65,8 @@ fn the_pause_notice_accounts_for_each_attempt_and_any_remaining_processes() {
     did.still_running.clear();
     let finishing = pause_notice("T-1", kfk_store::How::Finish, &did);
     assert_eq!(finishing, "T-1 paused. 3 agents will finish their current attempts.");
+    // Japanese sentences are not joined with a space
+    did.still_running = "123".into();
+    let ja = kfk_web::i18n::Lang::Ja.with(|| pause_notice("T-1", kfk_store::How::Stop, &did));
+    assert_eq!(ja, "T-1 を一時停止し、エージェント2件を停止しました。停止した試行は回数に含みません。開始前のエージェント1件は待機します。停止要求後もプロセス 123 が実行中です。");
 }

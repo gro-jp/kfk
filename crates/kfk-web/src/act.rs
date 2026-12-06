@@ -1,6 +1,6 @@
 //! changing something from a page (pausing and resuming a ticket): only from this machine, and only from kfk's
 //! own pages
-use crate::i18n::{msg, number, tr};
+use crate::i18n::{lang, msg, number, tr, Lang};
 use anyhow::{anyhow, Result};
 use kfk_store::{How, Store};
 use kfk_term::guard::loopback_host;
@@ -100,5 +100,6 @@ pub fn pause_notice(label: &str, how: How, did: &kfk_engine::Did) -> String {
     if !did.still_running.is_empty() {
         sentences.push(msg("These processes are still running after the stop request: {pids}.", &[("pids", &did.still_running)]));
     }
-    sentences.join(" ")
+    // Japanese sentences follow one another without a space after their 。
+    sentences.join(if lang() == Lang::Ja { "" } else { " " })
 }
