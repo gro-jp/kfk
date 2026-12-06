@@ -10,6 +10,7 @@ mod runs;
 pub mod schema;
 mod seats;
 mod sessions;
+pub mod settings;
 mod tasks;
 pub mod ticket;
 
@@ -24,6 +25,8 @@ use rusqlite::{Connection, Row};
 pub struct Store {
     pub c: Connection,
     pub kh: String,
+    /// the settings as the file last said them (see `config`)
+    pub(crate) set: std::cell::RefCell<config::Read>,
 }
 
 /// The result of a task that nobody runs any more, where nothing else is said of it: what it was, except for kfk's
@@ -50,8 +53,12 @@ impl Store {
             }
         }
         c.execute("insert or ignore into accounts(slot,label) values(?1,'saved-login')", [kfk_usage::LOGIN])?;
-        let s = Store { c, kh: kh.to_string() };
+        let s = Store { c, kh: kh.to_string(), set: Default::default() };
         s.adopt()?;
+        s.carry_over()?;
+        // a settings file that cannot be understood stops this kfk here, with the reason: see `settings`
+        let read = config::Read { stamp: settings::stamp(kh), vals: settings::read(kh)? };
+        s.set.replace(read);
         Ok(s)
     }
 

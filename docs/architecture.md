@@ -1,7 +1,7 @@
 # Architecture
 
-kfk is one binary built from a workspace of small crates. Each crate does one thing; no source file is longer than
-about 160 lines.
+kfk is one binary built from a workspace of small crates. Each crate does one thing, in small source files (the
+rule for their size is in [Development](development.md#conventions)).
 
 ## Processes
 
@@ -36,7 +36,8 @@ then watches the process instead of waiting for a child. An orchestrator that is
 
 All of them share state through one SQLite file in WAL mode. There is no server between them. The concurrency gate
 and the account choice run inside a single `begin immediate` transaction, which is what makes parallel runners
-safe.
+safe. Settings are not in that file: each process reads them from `settings.json` in the data home
+([the settings file](#the-settings-file)).
 
 ## Crates
 
@@ -49,7 +50,7 @@ safe.
 | `kfk-roles` | The role prompts in `roles/`, compiled in | – |
 | `kfk-stream` | Parsing what a `claude -p --output-format stream-json` run left behind | usage, util |
 | `kfk-token` | Reading a token back from a sign-in transcript; the vault (Keychain) | – |
-| `kfk-store` | The SQLite store: config, accounts, seats, tasks, runs, sessions, events | usage, util, stream |
+| `kfk-store` | The SQLite store: accounts, seats, tasks, runs, sessions, events; and the settings file | usage, util, stream |
 | `kfk-report` | Delivery and token numbers over a period | store, util |
 | `kfk-engine` | One attempt: worktree, prompt, launch, timeout, check; the task runner; the executor of everything under a ticket | store, stream, route, roles, token, usage, util |
 | `kfk-logs` | The PostgreSQL archive: find files, sync incrementally, read back | store, util |
@@ -70,6 +71,7 @@ in a test without any of them.
 ```
 <data home>/                    default ~/.kfk
 ├── kfk.db  kfk.db-wal  kfk.db-shm    the store
+├── settings.json               kfk's settings: what was set; every other key is at its default
 ├── runs/<run id>/              one directory per agent attempt
 │   ├── prompt.md                 exactly what the agent was given
 │   ├── stream.jsonl              everything it printed (stream-json)
@@ -79,7 +81,7 @@ in a test without any of them.
 ├── wt/T<n>/                    the git worktree of task T-<n> (branch kfk/T<n>); a sub task's is T<n>.<m>; one that
 │                               `kfk task new-worktree` gave it is T<n>-2 (branch kfk/T<n>-2), T<n>-3, ...
 ├── work/T<n>/                  the working directory of a task that has no repository
-├── nodes/<seat>.settings.json  the Claude Code settings a node is started with
+├── nodes/<seat>.settings.json  the Claude Code settings a node is started with (Claude Code's, not kfk's)
 ├── log/                        diwan.log, web.log, pg.log, exec-M<n>.log, T<n>.log, T<n>.worktree.log (git's last)
 ├── done-M<n>.log               the check output from `kfk task done`
 ├── pg/                         the PostgreSQL cluster of the log archive
@@ -96,20 +98,64 @@ git -C <repo> worktree remove ~/.kfk/wt/T12 && git -C <repo> branch -D kfk/T12  
 Outside the data home, kfk writes two things: the pointer `~/.config/kfk/home`, and Keychain entries (service
 `kfk`). Claude Code keeps its own transcripts in `~/.claude/projects/`.
 
+## The settings file
+
+`<data home>/settings.json` is one JSON object that names the settings that were set. The defaults are in the
+binary (`crates/kfk-store/src/defaults.rs`), and a key the file does not name is at its default: so a default that
+a later version changes reaches a data home that never set it. What a user sees of the file is in
+[Configuration](configuration.md).
+
+The store reads it. Opening the store reads the file, and fails when the file cannot be understood, one with
+nothing in it included: that is what stops a command. A file that is not there, or cannot be understood, is looked
+at again for about a tenth of a second before that is taken as so: an editor that saves by renaming the old file
+away (vim) leaves no file for a moment, and then an empty one, and a kfk that read either would run on the
+defaults, or write a file that names only its own change. A link is followed; one that leads nowhere is an error. After that, every read of a setting first looks at the file
+(which file it is, when it was written, how long it is) and reads it again when that has changed, so a process
+that runs for days sees a change without a restart. If the file has changed into something that cannot be
+understood, such a process goes on with the settings as it last read them and writes one `settings` event; one
+that would start another kfk does not start it meanwhile, since it would stop on the file at once: a runner begins
+no attempt and the exec loop starts no runner until the file can be read (step 3 of an attempt, below). diwan
+and the web view open the store anew for each round and each request, so they stop on such a file like a command
+does, and take it up again when it is right. So does the process in a node's window when its session has ended:
+it tries every five seconds until it can put the exit on record, and keeps the window meanwhile.
+
+A write (`kfk config`, `kfk up` saving the directory) reads the file as it is at that moment, changes the one key,
+writes the whole file under another name, through to the disk, and only then renames it into place (where the
+file is a link, beside the file it leads to and onto that file, so the link stays), all inside one write
+transaction of the store. Two kfk that write at once take turns, and a reader sees the old file or the
+new one, never half of one and never an empty one; after a power cut the file is one of the two as well. A value
+is checked against the kind of its setting before it is written, by the same rule the file is read with, and a
+number is brought to its one spelling (`settings::value_of`).
+
+Before there was a file, settings were rows of the table `config`. The first open of such a data home carries
+them into the file, in a write transaction, and puts a mark in the table (the row `_carried_to_settings_json`).
+The mark, not the file being there, says that it was done: an installer or a hand may have made the file first.
+Whether the mark is there is looked at once, inside that transaction, which is the store's turn to write: of two
+kfk that start at once, the one that waited finds it done. What the file already names stands, and the rows fill
+in the rest. A row that is no setting, or does not fit its kind, is not carried and is named in a `settings`
+event; a row whose value is NULL, or whose name or value is no text, set nothing and is left without one. The old
+rows stay, for a kfk of before that is still running, and this kfk does not read them again. They stay as they
+were but for one kind: a row under a name that a setting had before is renamed in the table, at every open
+(`schema::RENAMED`), unless a row under the name of now is there already. A new data home goes the same way with
+no rows: its first open makes the file, `{}`, and sets the mark.
+
+A setting that was renamed is read under the name it has now, from the file (`schema::RENAMES`) and from the old
+rows (`schema::RENAMED`); see [Development](development.md#conventions).
+
 ## The store
 
 `<data home>/kfk.db`, created and migrated on open. Open it read-only with `sqlite3` at any time.
 
 | Table | Rows | Notes |
 | --- | --- | --- |
-| `config` | `k`, `v` | Only keys you changed; defaults live in the binary. |
+| `config` | `k`, `v` | Not where settings are any more: those are in [the settings file](#the-settings-file). The table holds the rows an earlier version wrote (the keys that were changed then), kept as they were but for a row under a name that a setting had before, which is renamed (`schema::RENAMED`), and the row `_carried_to_settings_json`, the mark that they were carried into the file (its value is the file's path). A data home that this kfk made has the mark alone. |
 | `accounts` | `slot`, `label`, `minted`, `off`, `windows` (JSON), `asof` | Slot `-1` is the saved login. No tokens. |
 | `seats` | `seat`, `role`, `slot`, `sid`, `pid`, `since`, `ctx`, `model`, `effort`, `state`, `restarts`, `idle_since`, `note` | One per node name ever used. |
 | `tasks` | `id`, `parent`, `owner`, `title`, `spec`, `dod`, `chk`, `repo`, `base`, `class`, `model`, `effort`, `timeout_s`, `max_attempts`, `deps`, `status`, `attempts`, `runner`, `result`, `said`, `created`, `updated`, `kind`, `num`, `label`, `old`, `tests`, `eval`, `paused`, `tree` | One row per ticket of any kind. `id` is the store's own key and is never shown; `label` (`G-1`, `M-2`, `T-3`, `T-3.1`) is what people and nodes use, and `old` is the label a v0.0.1 stream had. `deps` holds keys. `tree` counts which worktree of its own the task is on (0: `T3`, 1: `T3-2`). |
 | `runs` | `id`, `task`, `attempt`, `slot`, `model`, `effort`, `pid`, `pid_start`, `work`, `runner`, `runner_start`, `mark`, `status`, `started`, `ended`, `dir`, `wd`, `check_rc`, `pending_since`, token counts, `cost`, `turns`, `note` | One per attempt. `pid` is the attempt's own process (`kfk _attempt`) and `work` what it has at work, its agent and then its check; each with when it started. Status: `running`, `pass`, `fail`, `limit`, `error`, `lost`, `paused` (stopped when its ticket was paused). |
 | `sessions` | `sid`, `seat`, `role`, `slot`, `model`, `effort`, `started`, `ended`, `path`, `bytes_done`, `last` | Every Claude session a node has had. |
 | `spend` | `sid`, `hour`, token counts, `turns` | Node tokens by hour. |
-| `events` | `id`, `ts`, `task`, `actor`, `kind`, `data` | The append-only log: adds, notes, results, starts, stops, swaps, rotations. |
+| `events` | `id`, `ts`, `task`, `actor`, `kind`, `data` | The append-only log: adds, notes, results, starts, stops, swaps, rotations, and a settings file that could not be read (`settings`). |
 
 Times are Unix seconds. Rows in `tasks`, `runs` and `events` are never deleted.
 
@@ -159,7 +205,17 @@ sqlite3 -readonly ~/.kfk/kfk.db \
    decided while the task is paused or an earlier attempt of it is at work, and the time starts again afterwards;
    it does not run while the machine sleeps. A worktree that turns up unfinished only when the attempt's place is
    decided is waited for in the same way. An attempt that never had a process (no place for it, or kfk could not be
-   started) is on record as `error` and is not counted.
+   started) is on record as `error` and is not counted. Neither is one whose process was started and ended before
+   it had put itself on record (step 4): the kfk that was started for it could not begin, for example because the
+   settings file broke in the moment between the runner's look at it (below) and that start.
+
+   Nor does a runner ask for a slot while it cannot read the settings file: the attempt's process would stop on
+   it, as every kfk does that starts then. It waits, and the task says what it waits for (`waiting: ` and the
+   error); it looks again every second and a half, after the wait for the worktree and after every other wait,
+   and once the file can be read, what it waited for is taken off the task and it goes on, on the rung of the
+   ladder the attempt was to have. A task that is taken away meanwhile is left. The exec loop, likewise, starts no
+   runner while it cannot read the file: what is ready stays `todo` and nobody's, no death is counted against it,
+   and the loop does not end over it.
 
    What cannot be worked in is left as it is, and the task is given another: `kfk task new-worktree` counts up which
    worktree of its own the task is on (`tasks.tree`); the next attempt makes that one (`T<n>-2`), on a branch of its
@@ -222,7 +278,10 @@ sqlite3 -readonly ~/.kfk/kfk.db \
 
 The attempt's process gives the verdict itself, and the runner reads from the store what became of it. One that
 ends without a verdict (it was killed, or could not start the agent) is cleared up by its runner: what it left at
-work is stopped, the run is marked `error` with the reason, and the task is set `blocked`.
+work is stopped, the run is marked `error` with the reason, and the task is set `blocked`. One that ended before
+it had put itself on record started no agent and left nothing at work. Its run is marked `error` with the last
+lines of what it said (five at most, from `runs/<id>/kfk.log`, which the reason names), the attempt is not
+counted, so that the next one is on the same rung of the ladder, and the task is set `blocked` with those lines.
 
 Asked to stop (a pause with `--stop`, a recovery), the attempt's process does not end at once. The request goes to
 its whole group, so the agent or the check has it too; the attempt's process stays until that one has gone, so that

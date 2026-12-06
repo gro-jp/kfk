@@ -1,23 +1,102 @@
-//! config values and the event log
-use crate::{defaults::DEFAULTS, Store};
-use anyhow::{bail, Result};
+//! settings (the file `settings.json` of the data home) and the event log
+use crate::{defaults::DEFAULTS, settings, Store};
+use anyhow::Result;
 use kfk_util::now;
-use rusqlite::{params, OptionalExtension};
+use rusqlite::params;
+use serde_json::Value;
+use std::collections::BTreeMap;
+
+/// the settings as the file said them when it was last read, and which state of the file that was
+#[derive(Default)]
+pub struct Read {
+    pub(crate) stamp: Option<(u64, i64, i64, u64)>,
+    pub(crate) vals: BTreeMap<String, String>,
+}
+
+/// The mark in the old `config` table that says: what was set here has been carried into the settings file.
+const CARRIED: &str = "_carried_to_settings_json";
 
 impl Store {
+    /// A setting: what the file names, else its default. The file is looked at every time, and read again when
+    /// it has changed, so a change reaches a kfk that has been running for days (diwan, a runner). If it has
+    /// changed into something that cannot be understood, such a kfk goes on with the settings as it last read
+    /// them and says so once, in the event log; a kfk that starts then stops with the reason (`Store::open`).
     pub fn cfg(&self, k: &str) -> String {
-        let v: Option<String> = self.c.query_row("select v from config where k=?1", [k], |r| r.get(0)).optional().ok().flatten();
-        v.unwrap_or_else(|| DEFAULTS.iter().find(|d| d.0 == k).map(|d| d.1).unwrap_or("").to_string())
+        let stamp = settings::stamp(&self.kh);
+        if stamp != self.set.borrow().stamp {
+            match settings::read(&self.kh) {
+                Ok(vals) => drop(self.set.replace(Read { stamp, vals })),
+                Err(e) => {
+                    self.set.borrow_mut().stamp = stamp;
+                    self.event(None, "settings", &format!("{e}; until then the settings are as they were last read"));
+                }
+            }
+        }
+        let set = self.set.borrow().vals.get(k).cloned();
+        set.unwrap_or_else(|| DEFAULTS.iter().find(|d| d.0 == k).map(|d| d.1).unwrap_or("").to_string())
     }
     pub fn cfgi(&self, k: &str) -> i64 {
         self.cfg(k).parse::<f64>().unwrap_or(0.0) as i64
     }
+    /// Set a value: the file then names the setting. The value must fit the setting (`settings::value_of`), so
+    /// that kfk never writes a file it would refuse to read.
     pub fn set_cfg(&self, k: &str, v: &str) -> Result<()> {
-        if !DEFAULTS.iter().any(|d| d.0 == k) {
-            bail!("unknown config key {k:?}");
-        }
-        self.c.execute("insert or replace into config(k,v) values(?1,?2)", [k, v])?;
-        Ok(())
+        let v = settings::value_of(k, &Value::String(v.to_string()))?;
+        self.settings_file(&|vals| drop(vals.insert(k.to_string(), v.clone())))
+    }
+    /// Take a setting out of the file: it is at its default again, also when a later kfk has another default.
+    pub fn unset_cfg(&self, k: &str) -> Result<()> {
+        settings::default_of(k)?;
+        self.settings_file(&|vals| drop(vals.remove(k)))
+    }
+    /// Change the file: read as it is now (another kfk, or a hand, may have written it since), changed, and
+    /// written whole. One write transaction of the store around it makes concurrent kfk processes take turns.
+    /// A file that cannot be understood is left as it is, with the error. (`&dyn`: one function whoever calls,
+    /// so that the coverage gate counts its lines together.)
+    fn settings_file(&self, change: &dyn Fn(&mut BTreeMap<String, String>)) -> Result<()> {
+        self.tx(|| {
+            let mut vals = settings::read(&self.kh)?;
+            change(&mut vals);
+            settings::write(&self.kh, &vals)?;
+            self.set.replace(Read { stamp: settings::stamp(&self.kh), vals });
+            Ok(())
+        })
+    }
+    /// Settings were rows of the `config` table before they were a file. What was set there is carried into
+    /// the file, once, and the table says that it was (the rows stay, for a kfk of before that still runs).
+    /// It is not told from the file being there: an installer or a hand may have made the file first, and the
+    /// rows, the flags that sessions are started with among them, would then be dropped without a word. What
+    /// such a file already names stands; the rows fill in the rest. A row that is no setting of this kfk, or
+    /// whose value does not fit, is left behind and named in the event log. A row whose value is NULL, or
+    /// whose name or value is no text at all, set nothing (the kfk of before read it as the default): it is left
+    /// behind too, and there is nothing to say.
+    pub(crate) fn carry_over(&self) -> Result<()> {
+        // Whether it was done is looked at where no other kfk writes, and only there: of two that start at once,
+        // the one that waited finds it done. (Opening the store has waited for its turn to write before this.)
+        self.tx(|| {
+            if self.c.query_row("select count(*) from config where k=?1", [CARRIED], |r| r.get::<_, i64>(0))? == 0 {
+                let mut vals = BTreeMap::new();
+                for (k, v) in self.list("select k, v from config where typeof(k)='text' and typeof(v)='text'", [], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))? {
+                    match settings::value_of(&k, &Value::String(v)) {
+                        Ok(v) => drop(vals.insert(k, v)),
+                        Err(e) => self.event(None, "settings", &format!("not carried over from the database: {e}")),
+                    }
+                }
+                // One look: here there is no file as a rule, and looking again for it (`settings::read`) would make
+                // the first open of every data home a tenth of a second slower. From here on the file is there.
+                let file = settings::look(&self.kh)?;
+                let named = file.clone().unwrap_or_default();
+                vals.extend(named.clone());
+                // Written where there is something to write: no file yet, or values to carry into it. A file that
+                // names all there is stays as it is: it may be a link into a directory where nobody may write (a
+                // home manager keeps dotfiles so), and it is read all the same.
+                if file.is_none() || vals != named {
+                    settings::write(&self.kh, &vals)?;
+                }
+                self.c.execute("insert into config(k,v) values(?1,?2)", [CARRIED, &settings::settings_path(&self.kh)])?;
+            }
+            Ok(())
+        })
     }
     pub fn event(&self, task: Option<i64>, kind: &str, data: &str) {
         let actor = std::env::var("KFK_SEAT").unwrap_or_else(|_| "owner".into());

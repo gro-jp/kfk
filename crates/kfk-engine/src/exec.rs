@@ -50,7 +50,8 @@ pub const RUNNER_DEATHS: usize = 3;
 /// A runner that is gone while its task still runs under its name died without a verdict. The task goes back to
 /// the queue at once, the agent it left is asked to stop, and the task is started again; after `RUNNER_DEATHS`
 /// such deaths it is set to blocked with the reason, so a runner that cannot live does not keep this loop busy for
-/// ever.
+/// ever. While the settings file cannot be read no runner is started, since it would stop on the file at once: what
+/// is ready waits until the file is right, and is then started as ever.
 ///
 /// Work under the ticket that a runner of someone else's is on (another loop for the same ticket, which outlived
 /// the node that started it; a `kfk run`) is waited for like a runner of this loop's own: the loop does not end,
@@ -107,6 +108,14 @@ pub fn exec_stream(s: &Store, root: i64, jobs: usize, start: &mut dyn FnMut(i64)
         // whose check turns red goes on to its next attempt without asking.
         let pending = if jobs == 0 { s.pending_tasks()? } else { vec![] };
         let (cap, busy) = (if jobs == 0 { s.cfgi("max_agents").max(1) as usize } else { jobs }, procs.iter().filter(|p| !pending.contains(&p.0)).count());
+        // No runner is started while the settings file cannot be read: it would stop on the file at once, as every
+        // kfk does that starts then, be taken for dead, and after RUNNER_DEATHS its task set aside, over a file that
+        // is broken for a moment. What is ready waits as it is (todo, and nobody's) until the file is right; the
+        // runners at work go on, and are collected above as ever. The loop does not end meanwhile: something is ready.
+        if !ready.is_empty() && busy < cap && kfk_store::settings::read(&s.kh).is_err() {
+            std::thread::sleep(Duration::from_millis(800));
+            continue;
+        }
         for k in ready.into_iter().take(cap.saturating_sub(busy)) {
             let mut p = start(k.id)?;
             let won = s.claim_queued(k.id, p.id() as i64);

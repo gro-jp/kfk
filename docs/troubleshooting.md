@@ -16,6 +16,70 @@ Logs are in `<data home>/log/`: `diwan.log`, `web.log`, `pg.log`, `T<n>.log` (th
 **`kfk: command not found`**
 The installer put the binary in `~/.local/bin`. Add it to your `PATH`.
 
+**`kfk up` asks where to start**
+It has no directory it can start the fleet in, and the first line says why: none is saved yet (a first start), what
+`--dir` names is not there or is not a directory, or the saved default is not there any more (the repository was
+moved or removed). Type the number of one of the offers, or the path of another directory. The directory is saved
+as the default, and the next `kfk up` does not ask. `kfk config project_dir` prints the default;
+[Getting started](getting-started.md#3-start-the-fleet) shows the question.
+
+**`kfk up`: `no answer: there is nothing to read one from. Say where to start: kfk up --dir <path>`**
+`kfk up` had that question to ask and nothing on its standard input to read an answer from: it was run by a
+scheduled job, with `</dev/null`, or behind a pipe that had ended. It started nothing, and its exit status is 1.
+Name the directory: `kfk up --dir <path>`, with a full path, `~/...`, or a path from the current directory such as
+`.`. Earlier versions took the current directory on a first start without a word.
+
+A script should always pass `--dir`, so that where it starts does not hang on the default that is saved. `--dir`
+does not keep the question away: if the directory it names is gone, kfk asks all the same. And kfk reads the
+answer from standard input whatever that is: behind a pipe, or inside `while read ...; done < file`, it takes the
+next line for the answer (`echo 1 | kfk up` starts in the first directory that is offered), and it asks again
+after every line that names no directory, for as long as lines come. So give the `kfk up` of a script
+`</dev/null` as well: where it would have to ask, it then starts nothing and ends with this message and status 1.
+
+**`kfk up`: `<path> could not be made: ...`**
+You chose `make <path> and start there` and the directory could not be made; the reason follows, mostly
+`Permission denied` or a volume that cannot be written. Run `kfk up` again and give another directory. Where
+nothing could be made at all, the offer is not there: under a file, and at or under a link that leads nowhere
+(kfk says of such a link that it is not a directory).
+
+**`"." is a path from the current directory, which cannot be told`**
+The whole line, from `kfk up --dir .` or `kfk config project_dir .`:
+
+```
+kfk: "." is a path from the current directory, which cannot be told (it was removed, or a directory above it cannot be read). Give a full path (/... or ~/...)
+```
+
+The shell you called kfk from stands in a directory that has been removed since, or under one it may not read,
+so kfk cannot tell where `.`, `./app` or `app` would be. Nothing was started or saved. `cd` to a directory that
+is there, or name the directory by a full path or a `~/...` one: those work from anywhere. Typed at the question
+of `kfk up`, such a path gets the same line and the question again; `start here` is not among the offers then.
+
+**`kfk up`: `note - cos is up and stays in the directory it was started in; ...`**
+The whole line:
+
+```
+kfk: note - cos is up and stays in the directory it was started in; a node starts in /Users/you/code/other when it is next started (cos: kfk down, then kfk up)
+```
+
+The fleet was up already, in another directory than this `kfk up` starts in: `--dir` named another one, or the
+default was changed before (`kfk config project_dir`, or in the file). `kfk up` does not move a node that is up.
+The note names every such node (`cos, o1 are up and stay ...`) and comes with each `kfk up` for as long as one
+stands elsewhere.
+
+A node stays where it is until it is next started, whoever starts it:
+
+- you: `kfk down`, then `kfk up` (cos), or `kfk swap <seat>`;
+- diwan, unasked: when it moves the node to another account (at `node_max_util`), and when it restarts a node
+  whose session ended or whose window is gone.
+
+Each of these starts the node in the default directory as it is at that moment
+([diwan](diwan.md#starting-a-node)), and asks Claude Code for the session the node had (`--resume`), where a
+restart keeps the session. Nothing more is said then. So after the default was changed under a fleet that is
+running, a node can turn up in the new directory hours later. To have the fleet there at once: `kfk down`, then
+`kfk up`. `kfk down` stops the orchestrators too, and `kfk up` does not start those again; one that is started
+after that is started in the new directory. If a node does not come back with its conversation, see **cos keeps
+restarting** below.
+
 **`kfk up` says cos is waiting for the owner**
 Claude Code is showing a dialog: folder trust, or the first-use warning for bypass-permissions mode. Run
 `kfk attach`, answer it, detach with `Ctrl-b d`. This happens once per folder.
@@ -34,6 +98,143 @@ no longer be resumed (`kfk down && kfk up --fresh`).
 **kfk uses the wrong data home**
 `kfk status` prints `data: <path>` on its first line. The order is `$KFK_HOME`, then `~/.config/kfk/home`, then
 `~/.kfk`. Run `./install.sh --home <path>` to change what is recorded.
+
+## Settings
+
+**`<data home>/settings.json: ... Put it right, or move it away to start from the defaults`**
+kfk read its settings file and could not understand it, so it did nothing. Every command stops with this until
+the file is right; `kfk --version` and `kfk -h` still answer. kfk never writes a file it would refuse to read, so
+the file was changed by hand or by another version of kfk, or kfk met it in the moment something else was writing
+it. What is wrong with it stands between the path and "Put it right":
+
+| The error says | What is wrong |
+| --- | --- |
+| `it is not JSON (trailing comma at line 3 column 1)` | A comma too many or one missing, a quote that is not closed, a comment. The line and column are where kfk stopped reading: the slip is there or just before. |
+| `it must be one JSON object: { "key": value, ... }` | The file holds something else than `{ ... }`: a list, a single value. |
+| `unknown setting "max_agent" (kfk config lists them)` | A key that kfk does not have: a slip of the hand, or a key of another version. |
+| `max_agents must be a number, and "four" is not` | The value is not of the setting's kind. The same with `must be "on" or "off"` and `must be text in quotes`. |
+| `it is a link to <path> that leads nowhere` | `settings.json` is a link, and the file it leads to was moved or deleted. Point the link at the file again, or move the link away to start from the defaults. |
+| `it has nothing in it (a file that sets nothing is {})` | The file is empty, or holds only blank lines. An editor or a `>` in a shell was writing it in place just then (run the command again), or a write was cut short (a full disk). A file that sets nothing holds `{}`. |
+
+`cat -n ~/.kfk/settings.json` shows the file with its line numbers. Put it right in an editor: `kfk config` then
+works again, and nothing needs a restart. What a value may be is in
+[Configuration](configuration.md#what-a-value-may-be).
+
+To start over instead, move the file away: `mv ~/.kfk/settings.json ~/.kfk/settings.json.broken`. kfk then runs on
+its defaults, and `kfk config <key> <value>` makes a new file. The defaults include the flags sessions are started
+with: if you had narrowed `node_flags` or `agent_flags`, set them again before anything starts, or sessions run
+with `--dangerously-skip-permissions`. They include the name of the tmux session too: if you had set
+`tmux_session` and the fleet is up, set it again first, or kfk does not find the fleet (see **`kfk status` says
+`fleet: down` ...** below).
+
+**`<data home>/settings.json cannot be read: Permission denied`**
+The file is there and kfk may not read it. Give it back to your user (`chmod u+rw ~/.kfk/settings.json`).
+
+**`kfk status` says `fleet: down` and shows every node as `down`, and the nodes are running**
+`tmux_session` has another value than the fleet was started with: it was changed under the running fleet, or the
+settings file that named it was moved away or deleted. kfk looks for its nodes in the session this setting names
+now, and they are in the one it named then (`tmux ls` shows it). Until that is put right, diwan looks after none
+of them, `kfk down` stops none of them, and `kfk up` starts a second cos beside the first, and a second of every
+orchestrator that was up, each with `--resume` of the session the first one is still in.
+
+- If nothing was started or stopped since, give the setting the name it had (`kfk config tmux_session <old name>`):
+  `kfk status` shows the fleet again.
+- If `kfk down` or `kfk up` was run in between, kfk has let go of the nodes in the old session, and they are
+  still running. Leave the setting as it is now, and end them by hand: `tmux kill-session -t '=<old name>'`.
+  Keep the `=` and the quotes: without the `=`, tmux takes a session whose name only begins that way when none
+  has the name itself, and `kfk` begins `kfk-work`.
+
+To rename the session of a fleet, do it while the fleet is down: `kfk down`, then
+`kfk config tmux_session <name>`, then `kfk up`.
+
+**`kfk config`: `unknown setting "max_agent" (kfk config lists them)`**
+The key is not a setting: `kfk config` lists those there are. This is said when a key is read as well as when it
+is set or unset, with exit status 1; earlier versions printed an empty line for a key they did not know, so a
+script that reads a setting should check the status. `unknown setting "mizan_every": it is called diwan_every now`
+names a setting by a name it had before: use the one it has now.
+
+**The settings file was broken while the fleet was running**
+Nothing is stopped, and little goes on until the file is right:
+
+- Every command stops with the error above, `kfk status` and `kfk diwan` among them, and the pages of the web view
+  show it under "Something failed".
+- diwan does no round. `<data home>/log/diwan.log` says `round failed:` with the error, and diwan tries again a
+  minute later. Nodes that are up stay up; none is restarted or moved to another account meanwhile.
+- A node whose Claude session ends meanwhile keeps its window, and the tmux session stays. The window says so
+  once (in the brackets, how the session ended):
+
+  ```
+  [kfk] node cos exited (signal: 15 (SIGTERM)) at 00:12:25. That cannot be put on record yet: /Users/you/.kfk/settings.json: it has nothing in it (a file that sets nothing is {}). Put it right, or move it away to start from the defaults. kfk tries again every 5s, and this window stays.
+  ```
+
+- A kfk process that was already at work on a task goes on with the settings as it last read them.
+- No attempt begins meanwhile: the kfk that would be started for it would stop on the file like any command. The
+  runner waits instead, and the task is still `running` and says what it waits for. `kfk task show` cannot show it
+  while the file is broken (it stops on the file too); the store can:
+
+  ```
+  $ sqlite3 ~/.kfk/kfk.db "select label, status, attempts, result from tasks where result like 'waiting: %'"
+  T-1|running|1|waiting: /Users/you/.kfk/settings.json: unknown setting "max_agent" (kfk config lists them). Put it right, or move it away to start from the defaults
+  ```
+
+- `kfk exec` starts no runner meanwhile: one would stop on the file at once. What is ready to start stays `todo`,
+  and no death is counted against it; the runners already at work go on.
+
+Put the file right, as above. The rest follows by itself, within about a minute (after a round that failed, diwan
+waits 60 seconds whatever `diwan_every` says):
+
+- diwan takes up its rounds.
+- A runner that waited begins its attempt within a second and a half, on the rung of the ladder that attempt was
+  to have, and what it waited for is taken off the task. A `kfk run` that was waiting for the task goes on and
+  says how it went, as ever (`run 2 try 2: PASS | sonnet/medium ...`, then `T-1 DONE | ...`). `kfk exec` starts
+  what was ready.
+- The window of a node whose session had ended adds its usual line within five seconds
+  (`[kfk] node cos exited (signal: 15 (SIGTERM)) at 00:12:25. diwan restarts it; by hand: kfk up`), `kfk status`
+  shows the node as `dead`, and diwan starts it again at its next round, with its session kept, by its usual
+  rule: the third restart of a node within an hour begins a fresh session, and after three diwan leaves the node
+  alone ([diwan](diwan.md#what-a-round-does)). `kfk up` starts it at once, with its session.
+- `kfk diwan` lists what was recorded meanwhile, one event of kind `settings` for each kfk process that met the
+  file while it was at work (and one more each time the file was written again and still could not be read):
+
+  ```
+    12-06 00:16 settings /Users/you/.kfk/settings.json: unknown setting "max_agent" (kfk config lists them). Put it right, or move it away to start from the defaults; until then the settings are as they were last read
+  ```
+
+Nothing else is left to you: no task is set aside over the file while it is broken. An attempt can still meet it
+when the file breaks after its runner has looked at it and before the attempt's process has started. In between,
+the attempt is given its place, and its worktree is made if it is not there yet: in a large repository that can
+take some seconds. Its kfk stops on the file, and the attempt is not counted. Where the file still cannot be read
+when the runner sees that, the runner waits as above and begins the attempt again once the file is right, at the
+same try; `kfk run` shows both:
+
+```
+  run 1 try 1: ERROR | haiku/low slot 0 | 0m00s | 0 turns | out 0, weighted 0 | its process ended before it started an agent, and said: /Users/you/.kfk/settings.json: unknown setting "max_agent" (kfk config lists them). Put it right, or move it away to start from the defaults (all it said is in /Users/you/.kfk/runs/1/kfk.log)
+  run 2 try 1: PASS | haiku/low slot 0 | ...
+```
+
+Only where the file was right again by then, in the moment between, is the task set aside with what that process
+said:
+
+```
+T-1 BLOCKED | kfk could not run it: its process ended before it started an agent, and said: /Users/you/.kfk/settings.json: unknown setting "max_agent" (kfk config lists them). Put it right, or move it away to start from the defaults (all it said is in /Users/you/.kfk/runs/2/kfk.log)
+```
+
+`kfk run <id>` takes such a task up again, at the same try and with the model that try was to have
+(`run 3 try 2: PASS | sonnet/medium ...`). A `kfk exec` on the ticket above leaves a blocked task alone: there
+`kfk task reopen <id>` comes first, which also starts its tries from the first.
+
+**`kfk diwan` lists "settings not carried over from the database: ..."**
+The first start after an upgrade carried the settings of the earlier version from the database into
+`settings.json` ([Configuration](configuration.md#coming-from-an-earlier-version)), and left one behind: a key
+that this kfk does not have, or a value that does not fit the kind of its setting. The line names the key, and
+for a value that does not fit, the value. That setting is at its default now. If you still want it, set it with
+`kfk config <key> <value>`. (A row that held no value at all, NULL, is left behind without a line: it set
+nothing.)
+
+**A setting I changed does not reach diwan or the web view after an upgrade**
+A diwan or a web view that was started before the upgrade is still the earlier kfk and reads its settings from the
+database. Restart them: `kfk diwan stop && kfk diwan start`, and `kfk web stop && kfk web start`. The nodes stay
+up through both.
 
 ## Tasks
 
@@ -95,12 +296,25 @@ new runner waits for the earlier attempt to end. To end it now: `kfk task pause 
 `kfk task resume <id>`.
 
 **A task is `blocked` with "kfk could not run it: ..."**
-The attempt could not do its work: the worktree could not be made or the agent could not be started (the reason
-follows, for example the Claude Code binary is not found), or the attempt's own process ended without a verdict:
-it was killed or asked to stop from outside by something other than a pause, it could not write to the store, or
-the kfk that is installed is older than the one that was running the task. The message names the file with what
-that process had to say for itself, `<data home>/runs/<run>/kfk.log`; the run is marked `error`. When the cause
-is gone: `kfk task reopen <id>`.
+The attempt could not do its work, and the message says in which way. The run is marked `error`.
+
+- The worktree could not be made, or the agent could not be started: the reason follows (for example, the Claude
+  Code binary is not found).
+- `its process ended before it started an agent, and said: ...`: the kfk that was started for the attempt ended
+  before it had put itself on record as the attempt. It could not write to the store, the kfk that is installed
+  is older than the one that was running the task, or it was killed in its first moment; or the settings file
+  broke after its runner had looked at it and before that process started, while the attempt was given its place
+  and, if it was not there yet, its worktree made, and was right again by the time the runner saw that process
+  end (a runner begins no attempt while it cannot read the file, and waits instead; so it does after such an
+  attempt while the file is still broken: [Settings](#settings)). The message quotes the last lines of what
+  that process said, five at
+  most, and names the file with all of it, `<data home>/runs/<run>/kfk.log`; where it said nothing, the message ends
+  `and said nothing (its log is <path>)`. No agent was started, and the attempt is not counted.
+- `its process ended without a verdict; what it said is in <data home>/runs/<run>/kfk.log`: the attempt was at
+  work, and its process was killed or asked to stop from outside by something other than a pause.
+
+When the cause is gone: `kfk task reopen <id>`. After `ended before it started an agent`, `kfk run <id>` alone
+does it, and goes on at the try that could not begin.
 
 **A task is `blocked` with "its runner died 3 times without a verdict"**
 The process that runs the task could not stay alive (not the agent: the runner). `kfk exec` gave up starting it
@@ -250,6 +464,8 @@ about 90 characters), or a server from a previous run is still shutting down.
 kfk down --force && kfk web stop && kfk logs stop
 ```
 
-Your tasks, runs and history are the directory printed by `kfk status` as `data:`. Moving that directory away
-gives you an empty kfk; tokens stay in the Keychain (`kfk rm <slot>` removes them). Task branches (`kfk/T*`) and
-worktrees stay in your repositories until you delete them.
+Your tasks, runs, history and settings are the directory printed by `kfk status` as `data:`. Moving that directory
+away gives you an empty kfk with every setting at its default, the directory `kfk up` starts in among them: it
+asks again. To keep your settings, copy `settings.json` from the old directory into the new one. Tokens stay in
+the Keychain (`kfk rm <slot>` removes them). Task branches (`kfk/T*`) and worktrees stay in your repositories
+until you delete them.

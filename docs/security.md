@@ -15,7 +15,14 @@ This default exists because an unattended agent that stops to ask a question nob
 finish. It is a real trade. To reduce it:
 
 - **Narrow the flags.** `node_flags` and `agent_flags` are yours to set
-  ([Configuration](configuration.md#flags-passed-to-claude-code)).
+  ([Configuration](configuration.md#flags-passed-to-claude-code)). They are kept in the settings file,
+  `<data home>/settings.json`. kfk stops with an error on a settings file it cannot understand, an empty one
+  included, and does not fall back to the defaults, so a slip in the file, or a write of it that was cut short,
+  does not widen what sessions may do. A file that is moved away or deleted is not an error: that is the way to
+  start over, and both flags are then at their default again, `--dangerously-skip-permissions`. So deleting the
+  file widens what sessions may do if you had narrowed the flags: set them again before anything starts. The
+  file is an ordinary file of yours: a session that can run shell commands can change or remove it, as it can run
+  `kfk config`.
 - **Run kfk as a user that has little.** A separate macOS user, a virtual machine or a container limits what "any
   file your user can" means.
 - **Keep secrets out of reach.** Do not leave production credentials in the environment or the repository that

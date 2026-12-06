@@ -8,6 +8,7 @@ mod logs;
 mod report;
 mod run;
 mod seats;
+mod start_dir;
 mod status;
 mod task;
 mod task_show;
@@ -43,7 +44,7 @@ pub fn dispatch(c: &Ctx, cmd: Cmd) -> Result<i32> {
         Cmd::Logs { action, path } => logs::logs(c, &action, path.as_deref()),
         Cmd::Web { action } => web::web(c, &action),
         Cmd::WebLoop => web::web(c, "run"),
-        Cmd::Config { key, value } => config::config(c, key, value),
+        Cmd::Config { key, value, unset } => config::config(c, key, value, unset),
         Cmd::Node { seat, resume } => hidden::node(seat, resume),
         Cmd::Statusline => hidden::statusline(c),
         Cmd::DiwanLoop => hidden::diwan_loop(c),

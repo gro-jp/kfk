@@ -518,7 +518,7 @@ fn a_runner_whose_attempt_was_ended_as_lost_has_no_word_on_it() {
 }
 
 /// An attempt's process that cannot put itself on record says so in its log and starts nothing. Its runner sets the
-/// task aside, and says where that log is.
+/// task aside with what that process said, and says where that log is. The attempt is not counted: no agent worked.
 #[test]
 fn an_attempt_that_cannot_put_itself_on_record_says_so_in_its_log() {
     let _g = env_lock();
@@ -530,9 +530,63 @@ fn an_attempt_that_cannot_put_itself_on_record_says_so_in_its_log() {
     run_task(&s, t.id).unwrap();
     let (x, r) = (s.task(t.id).unwrap(), s.runs_of(t.id).unwrap().remove(0));
     let log = format!("{}/runs/{}/kfk.log", s.kh, r.id);
-    assert_eq!((x.status.as_str(), x.result.as_str(), r.status.as_str(), r.pid), ("blocked", format!("kfk could not run it: its process ended without a verdict; what it said is in {log}").as_str(), "error", None));
+    assert_eq!((x.status.as_str(), x.attempts, r.status.as_str(), r.pid, x.result.as_str()), ("blocked", 0, "error", None, format!("kfk could not run it: {}", r.note).as_str()));
+    // (what the process said last, and where all of it is; the words of the store's refusal are the store's)
+    assert!(r.note.starts_with("its process ended before it started an agent, and said: ") && r.note.contains(&format!("attempt {} could not put itself on record: ", r.id)), "{}", r.note);
+    assert!(r.note.contains("the store refuses") && r.note.ends_with(&format!(" (all it said is in {log})")), "{}", r.note);
     let said = fs::read_to_string(&log).unwrap();
     assert!(said.contains(&format!("kfk: attempt {} could not put itself on record: ", r.id)) && said.contains("the store refuses"), "{said}");
+    assert!(!std::path::Path::new(&format!("{}/work/{}/started.txt", s.kh, x.slug())).exists(), "and no agent started");
+}
+
+/// The kfk that is started as an attempt's process stops before it is the attempt: it says why in one line, as kfk
+/// does when it cannot read the settings file, and starts no agent. The attempt is not counted, and the task is set
+/// aside with that line and where the log is. Run again when kfk starts again, the task is on the rung of its ladder
+/// that the lost attempt had: no rung is spent where no agent worked.
+#[test]
+fn an_attempt_whose_kfk_could_not_start_is_not_counted_and_its_task_says_what_that_kfk_said() {
+    let _g = env_lock();
+    let s = Store::temp();
+    s.set_cfg("ladder_impl", "sonnet:low opus:high fable:max").unwrap();
+    std::env::set_var("KFK_CLAUDE", fake(&s.kh, DONE));
+    let said = format!("{}/settings.json: unknown setting \"nope\" (kfk config lists them). Put it right, or move it away to start from the defaults", s.kh);
+    // (a blank line after what it says: the last line that says something is the one that is quoted)
+    std::env::set_var("KFK_ATTEMPT_CMD", ["sh", "-c", &format!("echo 'kfk: {said}' >&2; echo; exit 1")].join("\x1f"));
+    let t = task(&s, "kfk cannot start for its second attempt", "x", "grep -q good out.txt", "");
+    s.c.execute("update tasks set attempts=1 where id=?1", [t.id]).unwrap(); // (one attempt of it has failed its check)
+    assert!(s.claim(t.id, me()).unwrap());
+    let ran = run_task(&s, t.id);
+    attempts_are_this_binary();
+    ran.unwrap();
+    let (x, lost) = (s.task(t.id).unwrap(), s.runs_of(t.id).unwrap().remove(0));
+    let why = format!("its process ended before it started an agent, and said: {said} (all it said is in {}/runs/{}/kfk.log)", s.kh, lost.id);
+    assert_eq!((x.status.as_str(), x.attempts, x.result.as_str()), ("blocked", 1, format!("kfk could not run it: {why}").as_str()));
+    assert_eq!((lost.status.as_str(), lost.pid, lost.note.as_str(), lost.attempt, lost.model.as_str(), lost.effort.as_str()), ("error", None, why.as_str(), 2, "opus", "high"));
+    assert_eq!(s.events(Some(t.id), &["blocked"], 9).unwrap().pop().unwrap().3, format!("kfk could not run it: {why}"));
+    // kfk starts again: the task is run again, and its attempt is the one that was lost
+    assert!(s.claim(t.id, me()).unwrap());
+    run_task(&s, t.id).unwrap();
+    let (x, again) = (s.task(t.id).unwrap(), s.runs_of(t.id).unwrap().remove(1));
+    assert_eq!((x.status.as_str(), x.attempts, again.status.as_str(), again.attempt, again.model.as_str(), again.effort.as_str()), ("done", 2, "pass", 2, "opus", "high"));
+}
+
+/// The same of a process that ends without a word, as one does that is killed before it is the attempt: the task
+/// says that it said nothing, and where its log is.
+#[test]
+fn an_attempt_whose_process_ends_at_once_without_a_word_is_not_counted_either() {
+    let _g = env_lock();
+    let s = Store::temp();
+    std::env::set_var("KFK_CLAUDE", fake(&s.kh, "echo started > started.txt"));
+    std::env::set_var("KFK_ATTEMPT_CMD", "false");
+    let t = task(&s, "its process says nothing", "x", "true", "");
+    assert!(s.claim(t.id, me()).unwrap());
+    let ran = run_task(&s, t.id);
+    attempts_are_this_binary();
+    ran.unwrap();
+    let (x, r) = (s.task(t.id).unwrap(), s.runs_of(t.id).unwrap().remove(0));
+    let why = format!("its process ended before it started an agent, and said nothing (its log is {}/runs/{}/kfk.log)", s.kh, r.id);
+    assert_eq!((x.status.as_str(), x.attempts, x.result.as_str()), ("blocked", 0, format!("kfk could not run it: {why}").as_str()));
+    assert_eq!((r.status.as_str(), r.pid, r.note.as_str(), fs::read_to_string(format!("{}/runs/{}/kfk.log", s.kh, r.id)).unwrap().as_str()), ("error", None, why.as_str(), ""));
     assert!(!std::path::Path::new(&format!("{}/work/{}/started.txt", s.kh, x.slug())).exists(), "and no agent started");
 }
 

@@ -11,7 +11,7 @@ fn finds_jsonl_recursively_and_lists_sources() {
         std::fs::write(format!("{root}/{f}"), "{}\n").unwrap();
     }
     std::fs::write(format!("{}/runs/1/stream.jsonl", s.kh), "{}\n").unwrap();
-    s.c.execute("insert or replace into config(k,v) values('claude_projects',?1)", [&root]).unwrap();
+    s.set_cfg("claude_projects", &root).unwrap();
     assert!(projects_root(&kfk_store::Store::temp()).ends_with(".claude/projects"));
     assert_eq!(projects_root(&s), Path::new(&root));
     let v = sources(&s);

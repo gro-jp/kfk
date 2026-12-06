@@ -1,15 +1,220 @@
 # Configuration
 
-Settings live in the kfk database, not in a file.
+Settings live in one file, `settings.json` in the data home: `~/.kfk/settings.json`, unless the installer was given
+another `--home` or `KFK_HOME` names another. `kfk config` reads and writes it, and it can be edited by hand.
 
-```sh
-kfk config                       # every key, its value, and "(default ...)" where you changed it
-kfk config max_agents            # one value
-kfk config max_agents 4          # set it
+The file names only what you set. Every key it does not name is at the default that is built into kfk, so a default
+that a later release improves reaches an install that never set that key. With nothing set the file is `{}`.
+
+```json
+{
+  "project_dir": "/Users/you/code/app",
+  "max_agents": 4
+}
 ```
 
+```sh
+kfk config                       # every key and its value, the default beside one you changed; then the file
+kfk config max_agents            # one value
+kfk config max_agents 4          # set it: the file then names the key
+kfk config max_agents --unset    # take it out of the file: it is at its default again
+```
+
+```
+$ kfk config max_agents 4
+max_agents = 4
+$ kfk config max_agents --unset
+max_agents = 8 (the default)
+```
+
+The list of `kfk config` says the default beside each key you changed, in words where the default is no text at
+all, and ends with the path of the file:
+
+```
+key                value
+...
+project_dir        /Users/you/code/app                 (empty by default)
+...
+max_agents         4                                   (default 8)
+...
+
+settings file: /Users/you/.kfk/settings.json (it names what was set; everything else is at its default)
+```
+
+There is one settings file per data home and none anywhere else. Several settings are facts of one data home (the
+default directory, the tmux session, the web address), and a file under `~/.config` would be read and written by
+every data home on the machine, the throwaway ones included.
+
+## When a change applies
+
 Most settings are read when they are used, so a change applies to the next agent, the next diwan round or the next
-node start. `web_addr` needs `kfk web stop && kfk web start`; `tmux_session` needs `kfk down && kfk up`.
+node start, whether it was made with `kfk config` or in the file. Two settings ask for more:
+
+- `web_addr` is read when the web view starts, so the web view is restarted: `kfk web stop && kfk web start`.
+- `tmux_session` is changed while the fleet is down:
+
+  ```sh
+  kfk down
+  kfk config tmux_session kfk-work
+  kfk up
+  ```
+
+  kfk finds its nodes by the name this setting has at that moment. Changed under a fleet that is running, the
+  nodes go on in the session of the old name and kfk does not find them there: `kfk status` says `fleet: down`,
+  diwan looks after none of them, `kfk down` does not stop them, and `kfk up` starts a second cos, and a second
+  of every orchestrator that was up, in a session of the new name, each with `--resume` of the session the first
+  one is still in. If it has happened and nothing was started or stopped since, give the setting its old name
+  again: kfk finds the fleet again. If `kfk down` or `kfk up` was run in between, leave the setting as it is and
+  end what is left in the old session by hand: `tmux kill-session -t '=<old name>'`
+  ([Troubleshooting](troubleshooting.md#settings)).
+
+## What a value may be
+
+What a setting takes is told from its default: a number, `on` or `off`, or text.
+
+| Kind | Which settings | With `kfk config` | In the file |
+| --- | --- | --- | --- |
+| A number | Those whose default is a number: `max_agents`, `timeout_s`, `pg_port`, ... | `4` | `4`, or `"4"` |
+| On or off | `agent_background`, `web_shell`, `web_actions` | `on`, `off` | `"on"`, `"off"`, or `true`, `false` |
+| Text | All others: models, ladders, flags, paths, `web_addr`, `tmux_session` | any text | text in quotes |
+
+A value of another kind is refused, and the file stays as it was:
+
+```
+$ kfk config max_agents four
+kfk: max_agents must be a number, and "four" is not
+```
+
+So is a key that kfk does not have, whether it is set, unset or only read: `kfk config max_agent` answers
+`kfk: unknown setting "max_agent" (kfk config lists them)` and exits with status 1. A setting that was renamed
+since is refused under its old name, with the name it has now
+(`kfk: unknown setting "mizan_every": it is called diwan_every now`); a settings file that still names it the old
+way is read, and the next write of the file names it the new way. kfk never writes a file that it would refuse to
+read. A value that begins with a dash goes after `--`, as in the `agent_flags` example
+[below](#flags-passed-to-claude-code).
+
+A number has one spelling, however it is given: `kfk config timeout_s 1e3` answers `timeout_s = 1000`, `92.50` is
+kept as `92.5` and `-0` as `0`, never with an exponent, and every later read gives that same text. Whole numbers
+are exact up to 2^53 (9007199254740992); a larger one is kept as the nearest number kfk can hold and written as
+the shortest digits that read back as that number, filled up with zeros (`18446744073709551615` becomes
+`18446744073709552000`, in quotes as well). A number of more than about fifteen digits that you write bare into
+the file may be read as its neighbour (`0.9590883267870819` as `0.959088326787082`); in quotes it is read as the
+nearest number kfk can hold, which keeps every digit of that one. kfk itself writes in quotes a number that would
+not come back as it was written.
+
+## Editing the file by hand
+
+Any editor will do. The file is one JSON object: every key in double quotes, a comma between two entries and none
+after the last, no comments. kfk looks at the file each time it reads a setting, so there is nothing to reload, and
+a fleet that is running sees the change as described [above](#when-a-change-applies).
+
+`kfk config <key> <value>` and `kfk config <key> --unset` write the file whole: one key per line, in the order
+`kfk config` lists them, a number as a number (the rare long one in quotes, as above) and on or off as `"on"` or
+`"off"`. The layout you gave the file is not kept.
+
+An editor that writes the file in place, and a `>` in a shell, leave it empty or half written for a moment. An
+editor that saves by renaming (vim and nvim do, as they come) takes the file away and writes a new one, so for a
+moment there is no file, and then one with nothing in it. Both are fine: a kfk that finds no file, or one it cannot
+understand, looks again for a moment (a tenth of a second in all) before it believes that, and so reads the file
+as you saved it, and `kfk config` writes your change into it rather than into a file of its own. A file that is
+still not whole after that is not taken for one that sets nothing: a command stops with the error
+[below](#when-kfk-cannot-understand-the-file) and can be run again, and a fleet that is running goes on as
+described there until the file is whole. To stay out of that moment altogether, write a copy and move it into
+place (`mv settings.json.new settings.json`), which is what kfk does. Where `settings.json` is a link (below), kfk
+does that beside the file the link leads to, and so should you: a copy moved onto the link takes the link's place,
+and what you write into the file it led to no longer reaches kfk.
+
+The file may be a link, to a copy you keep with your other dotfiles for example. kfk reads the file the link leads
+to, and writes into that file (`kfk config`, and `kfk up` when it saves the directory it starts in): the link stays
+as it is, so an edit made through either name reaches the other. kfk writes that file as it writes its own, by
+making a new one in the same directory, so the directory must be one kfk may write in. Where it is not (a
+directory that is read only), what is set is read as usual, and `kfk config` fails. So does the first open of a
+data home that an earlier version of kfk used and in which something was set, which writes that into the file once.
+The error names the file the link leads to and its directory:
+
+```
+kfk: /Users/you/.kfk/settings.json cannot be written: it is a link to /Users/you/dotfiles/kfk/settings.json, which is written by making a new file in /Users/you/dotfiles/kfk: Permission denied (os error 13)
+```
+
+A link that leads nowhere, because the file it led to was moved or deleted, is an error like a file kfk cannot
+understand, and is never taken for no file. The error names the link's own target, which may be a link that leads
+nowhere in its turn:
+
+```
+kfk: /Users/you/.kfk/settings.json: it is a link to /Users/you/dotfiles/kfk/settings.json that leads nowhere. Put it right, or move it away to start from the defaults
+```
+
+## When kfk cannot understand the file
+
+The file is read strictly. Text that is not JSON, JSON that is not one object, a key kfk does not have, a value
+of the wrong kind, a file with nothing in it and a link that leads nowhere ([above](#editing-the-file-by-hand))
+are errors, and the error names the file and what is wrong with it:
+
+```
+kfk: /Users/you/.kfk/settings.json: it is not JSON (trailing comma at line 3 column 1). Put it right, or move it away to start from the defaults
+kfk: /Users/you/.kfk/settings.json: unknown setting "max_agent" (kfk config lists them). Put it right, or move it away to start from the defaults
+kfk: /Users/you/.kfk/settings.json: max_agents must be a number, and "four" is not. Put it right, or move it away to start from the defaults
+kfk: /Users/you/.kfk/settings.json: it has nothing in it (a file that sets nothing is {}). Put it right, or move it away to start from the defaults
+```
+
+A file that sets nothing is `{}`, and no file at all sets nothing either. A file that is empty, or holds only
+blank lines, is neither: it is what a write that was cut short leaves behind.
+
+kfk does not carry on with the defaults instead. The flags that sessions are started with (`node_flags`,
+`agent_flags`) are settings, and a file that fell back to the defaults without a word would start sessions with
+rights you had taken away.
+
+- **A command** stops with that error and does nothing. That goes for every command that opens the data home,
+  `kfk config` among them: it changes nothing in a file it cannot read. `kfk --version` and `kfk -h` still answer.
+- **A fleet that is running** is not stopped, and little of it goes on. A kfk process that was already at work
+  (the runner of a task, an attempt whose check waits) keeps the settings as it last read them and records one
+  event of kind `settings`, which `kfk diwan` lists once the file is right again. diwan does no round: it writes
+  `round failed: ...` with the error to `<data home>/log/diwan.log` and tries again a minute later, so until then
+  no node is restarted or moved to another account. No attempt begins meanwhile, and `kfk exec` starts no
+  runner: the kfk that would be started for it would stop on the file like any command. A runner that is to begin
+  an attempt waits instead, and its task says what it waits for (`waiting: ` and the error, in its result); what
+  `kfk exec` would start stays `todo`. Both go on by themselves once the file is right, and nothing is set aside
+  over it while it is broken. A task is set aside over it only when the file breaks just after the task's runner
+  has looked at it, so that the attempt's own kfk stops on it, and is right again by the time the runner sees
+  that. The attempt is not counted, and `kfk run <id>` goes on at the same try
+  ([Troubleshooting](troubleshooting.md#settings)). A node whose Claude session ends meanwhile keeps its window,
+  says there that its exit cannot be put on
+  record yet, and is restarted by diwan once the file is right. The pages of the web view show the error instead
+  of the fleet. What to look at afterwards is in [Troubleshooting](troubleshooting.md#settings).
+- **To recover**, put the file right; for text that is not JSON the error gives the line and the column. Nothing
+  needs a restart, and nothing that waited is to be run again: it goes on by itself (a task that was set aside in
+  the moment the file was put right, above, goes on with `kfk run <id>`). Or move the file away
+  (`mv ~/.kfk/settings.json ~/.kfk/settings.json.broken`) and set again what you need. Without the file every
+  setting is at its default, **the flags included**: if you had narrowed `node_flags` or `agent_flags`, sessions
+  that start from then on run with `--dangerously-skip-permissions` again until you set them. The name of the tmux
+  session is at its default as well: if you had set `tmux_session` and the fleet is up, set it again before
+  anything else. Until then kfk looks for the fleet in a session named `kfk`, reports it as down, and a `kfk up`
+  would start a second cos ([When a change applies](#when-a-change-applies)). Deleting the file under a running
+  fleet does the same, and is no error.
+
+## Coming from an earlier version
+
+Earlier versions kept settings in the database (the table `config` of `kfk.db`), reachable only through
+`kfk config`. The first time this kfk opens such a data home, whatever the command (the installer runs one), it
+carries what was set there into `settings.json`. The settings need nothing from you. The one thing left to do is
+to restart a diwan or a web view that was running, as the last point says.
+
+- It happens once. The rows stay in the database, next to a mark that says they were carried over; this kfk does
+  not read them again.
+- If a `settings.json` is already there, what it names stands, and the rows fill in the rest.
+- A row that is no setting of this kfk, or whose value does not fit the kind of its setting, is left behind and
+  named in the event log, which `kfk diwan` shows:
+
+  ```
+  settings not carried over from the database: max_attempts must be a number, and "many" is not
+  ```
+
+- A row whose value is NULL, or whose name or value is not text, set nothing in the earlier kfk, which read the
+  default for it. It is left behind as well, and is not named: the setting is at its default, as it was.
+
+- A diwan or a web view that was started before the upgrade is still the earlier kfk, and keeps reading the
+  database. Restart them, so that what you set from now on reaches them: `kfk diwan stop && kfk diwan start`, and
+  `kfk web stop && kfk web start`. The nodes stay up through both.
 
 ## Keys
 
@@ -17,10 +222,10 @@ node start. `web_addr` needs `kfk web stop && kfk web start`; `tmux_session` nee
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `project_dir` | *(set by `kfk up --dir`)* | The repository nodes start in, and the default `repo` of new tasks. |
+| `project_dir` | *(empty: `kfk up` asks)* | The default directory: where `kfk up` starts the fleet when it is given no `--dir`, where nodes are started, and the default `repo` of new tasks. `kfk up` saves the directory it starts in here ([Getting started](getting-started.md#3-start-the-fleet)). `kfk config project_dir <path>` stores the path made absolute (`.` and `./app` count from where you are; `..` and a `/` at the end are taken out) and does not follow links: a link stays a link, and `kfk up` leaves it as written while it leads to the directory the fleet starts in. One written into the file by hand as `~/...` or as a path from here is written out in full by the next `kfk up`. A path that is not a directory is stored as well, with a note: `kfk: note - <path> is not a directory now; kfk up will ask where to start until it is`. A node that is up stays in the directory it was started in until it is next started, by you or by diwan; the next `kfk up` says so ([Troubleshooting](troubleshooting.md#starting)). `kfk status` shows it as `project:`. |
 | `max_orchestrators` | `7` | How many orchestrators may be up at once. |
 | `max_agents` | `8` | How many agents may run at once, across all streams. |
-| `tmux_session` | `kfk` | The name of the tmux session that holds the nodes. |
+| `tmux_session` | `kfk` | The name of the tmux session that holds the nodes. Change it only while the fleet is down ([When a change applies](#when-a-change-applies)). |
 
 ### Models
 
@@ -78,7 +283,7 @@ Sessions compact their context when it reaches this many tokens. Small windows k
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `diwan_every` | `30` | Seconds between rounds. |
+| `diwan_every` | `30` | Seconds between rounds. After a round that failed, diwan waits a minute whatever this says. |
 | `orch_idle_s` | `1800` | An orchestrator with no open task for this long is stopped. |
 
 ### Flags passed to Claude Code
@@ -98,6 +303,11 @@ kfk config agent_flags -- "--permission-mode acceptEdits --allowedTools Bash(car
 
 `claude --help` lists the flags your version has. An agent that stops to ask for a permission nobody can grant
 will run into its time limit, so make sure the flags allow what the task needs.
+
+These flags are why a settings file that kfk cannot understand, an empty one included, is an error and is never
+taken for one that sets nothing ([above](#when-kfk-cannot-understand-the-file)). A file that is moved away or
+deleted is another matter: the flags are then at their defaults, so removing the file widens what sessions may do
+if you had narrowed them.
 
 ### Services
 
@@ -150,6 +360,9 @@ kfk config web_addr 127.0.0.1:7879
 kfk up --dir ~/code/work-repo
 ```
 
-Tokens in the Keychain are shared between them (service `kfk`, account `slot<N>`); the account pools and usage
-figures are per data home. Running two fleets at once is untested: node names (`cos`, `o1`) are the same in both,
-and the messages between sessions are addressed by name.
+Each data home has its own `settings.json`: the session name, the address and the directory above land in
+`~/kfk-work/settings.json`, and the other fleet does not see them. The session is named before the first `kfk up`
+of that data home, as here: under a fleet that is running the name is not changed
+([When a change applies](#when-a-change-applies)). Tokens in the Keychain are shared between the fleets (service
+`kfk`, account `slot<N>`); the account pools and usage figures are per data home. Running two fleets at once is
+untested: node names (`cos`, `o1`) are the same in both, and the messages between sessions are addressed by name.

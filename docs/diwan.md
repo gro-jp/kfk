@@ -62,7 +62,8 @@ Whoever starts a node (`kfk up`, `kfk orch start`, a restart, a rotation), the s
 
 1. **Choose the account**, unless the node already has one it can use: the account with the most headroom
    ([how](accounts.md#how-an-account-is-chosen)).
-2. **Open a tmux window** named after the seat, in the project directory, running `kfk _node <seat>`.
+2. **Open a tmux window** named after the seat, in the default directory (`project_dir`), running
+   `kfk _node <seat>`.
 3. Inside it, kfk starts `claude` with:
    - the model and effort of the seat;
    - the role prompt (`roles/cos.md` or `roles/orch.md`) appended to the system prompt;

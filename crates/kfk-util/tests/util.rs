@@ -90,6 +90,9 @@ fn tails() {
 fn a_time_out_of_range_is_a_dash() {
     assert_eq!(kfk_util::stamp(1e18, "%F"), "-");
     assert_eq!(kfk_util::until(None), "-");
+    // one in range is said as it is asked for (September 2001, whatever the time zone): a day and a time
+    assert_eq!(kfk_util::stamp(1e9, "%Y"), "2001");
+    assert_eq!(kfk_util::until(Some(1e9)).len(), "Sun 10:46".len());
 }
 
 #[test]
@@ -196,4 +199,97 @@ fn a_program_that_is_asked_has_to_answer_well_and_in_time() {
     let began = std::time::Instant::now();
     assert_eq!(listed("/bin/sh", &["-c", "sleep 6 & echo said"], 5), None);
     assert!(began.elapsed() < std::time::Duration::from_secs(5), "{:?}", began.elapsed());
+}
+
+#[test]
+fn a_directory_that_is_named_is_a_path_from_the_root_however_it_is_written() {
+    let at = |named: &str| abs_dir(named, Some("/work/app"), "/Users/me").unwrap();
+    assert_eq!(at("/Volumes/data/x"), "/Volumes/data/x");
+    assert_eq!((at("~"), at("~/data/x")), ("/Users/me".to_string(), "/Users/me/data/x".to_string()));
+    assert_eq!((at("."), at("./"), at("sub"), at("./sub/x"), at("../other")), ("/work/app/.".into(), "/work/app/./".into(), "/work/app/sub".into(), "/work/app/./sub/x".into(), "/work/app/../other".into()));
+    assert_eq!(at("  ~/data  "), "/Users/me/data");
+    // only a tilde of its own is the home: `~name` is a directory of that name, as it is written
+    assert_eq!(at("~other/x"), "/work/app/~other/x");
+    // by its words alone, for a directory that is not there to ask
+    let tidy = |named: &str| tidy_path(&at(named));
+    assert_eq!((tidy("."), tidy("./"), tidy("./sub/x/"), tidy("../other"), tidy("a//b/./c/..")), ("/work/app".into(), "/work/app".into(), "/work/app/sub/x".into(), "/work/other".into(), "/work/app/a/b".into()));
+    assert_eq!((tidy_path("/"), tidy_path("/../.."), tidy_path("/a/../../b")), ("/".to_string(), "/".to_string(), "/b".to_string()));
+}
+
+/// `kfk up --dir ""`, or `""` typed at its question: no directory is named, wherever kfk is called. Read as a path
+/// from here, it was the directory kfk was called in, where the fleet started without a question.
+#[test]
+fn a_name_of_blanks_names_no_directory() {
+    let read = |named: &str, cwd: Option<&str>| abs_dir(named, cwd, "/Users/me").map_err(|e| e.to_string());
+    let none = Err::<String, String>("no directory was named (the path is empty)".into());
+    assert_eq!((read("", Some("/work/app")), read("  \t", Some("/work/app")), read("", None)), (none.clone(), none.clone(), none));
+}
+
+/// kfk was called in a directory that has been removed since (`mkdir d && cd d && rmdir ../d`): the system cannot
+/// say where that is. Read from the root instead, `.` would be `/`, and the fleet would start there.
+#[test]
+fn a_path_from_a_directory_that_is_gone_is_refused_and_a_full_path_is_not() {
+    let gone = |named: &str| abs_dir(named, None, "/Users/me").map_err(|e| e.to_string());
+    let refused = |named: &str| Err::<String, String>(format!("{named:?} is a path from the current directory, which cannot be told (it was removed, or a directory above it cannot be read). Give a full path (/... or ~/...)"));
+    assert_eq!((gone("."), gone("./x"), gone("sub/x"), gone("../other")), (refused("."), refused("./x"), refused("sub/x"), refused("../other")));
+    // as it is named, without the spaces around it; `~name` is a directory of that name, so it is one from here too
+    assert_eq!((gone("  ./x \n"), gone("~other/x")), (refused("./x"), refused("~other/x")));
+    // a path from the root and one from the home need no directory to start in
+    assert_eq!((gone("/Volumes/data/x"), gone("~"), gone(" ~/data/x ")), (Ok("/Volumes/data/x".into()), Ok("/Users/me".into()), Ok("/Users/me/data/x".into())));
+}
+
+#[test]
+fn a_path_that_is_typed_at_a_question_is_read_as_a_shell_would_have_read_it() {
+    assert_eq!(typed_path("  /Volumes/data/x \n"), "/Volumes/data/x");
+    assert_eq!(typed_path("/Volumes/my\\ data/a\\(1\\)"), "/Volumes/my data/a(1)");
+    assert_eq!((typed_path("\"/Volumes/my data\""), typed_path("'~/my data'")), ("/Volumes/my data".to_string(), "~/my data".to_string()));
+    // inside quotes a backslash is a backslash; one quote alone is part of the name; a last backslash stays
+    assert_eq!((typed_path("'/a\\ b'"), typed_path("/it's"), typed_path("/a\\")), ("/a\\ b".to_string(), "/it's".to_string(), "/a\\".to_string()));
+    assert_eq!(typed_path(""), "");
+}
+
+/// A directory is only offered to be made where one can be made: the nearest thing that is there decides.
+#[test]
+fn a_directory_can_be_made_where_the_nearest_thing_that_is_there_is_a_directory() {
+    // what there is: two directories, a file, and a link that leads nowhere
+    let at = |p: &str| match p {
+        "/" | "/work" | "/work/repos" => Some(true),
+        "/work/notes.txt" | "/work/dangling" => Some(false),
+        _ => None,
+    };
+    // in a directory, however deep the path goes on from it
+    assert!(can_be_made("/work/new", &at) && can_be_made("/work/repos/a/b/c", &at) && can_be_made("/fresh", &at));
+    // not under a file, and not at or under a link that leads nowhere
+    assert!(!can_be_made("/work/notes.txt/x", &at) && !can_be_made("/work/notes.txt/x/y", &at));
+    assert!(!can_be_made("/work/dangling", &at) && !can_be_made("/work/dangling/x", &at));
+    // nor where nothing is there at all (a path that does not start at the root has no root to be made from)
+    assert!(!can_be_made("x/y", &|_| None) && !can_be_made("", &at));
+}
+
+#[test]
+fn what_up_offers_when_it_has_no_directory_to_start_in() {
+    use DirOffer::*;
+    let offers = |wanted, default, here| dir_offers(wanted, default, here).into_iter().map(|(o, p)| (o, p.leak() as &str)).collect::<Vec<_>>();
+    // the first start: nothing is saved and nothing was asked for
+    assert_eq!(offers(None, None, Some("/here")), [(Here, "/here")]);
+    // --dir names a directory that is not there: the default, here, and making it
+    assert_eq!(offers(Some(("/x/y", false)), Some("/def"), Some("/here")), [(Default, "/def"), (Here, "/here"), (Create, "/x/y")]);
+    // the saved default is gone (so no default is given): here, and making it again
+    assert_eq!(offers(Some(("/def", false)), None, Some("/here")), [(Here, "/here"), (Create, "/def")]);
+    // a file is at the path: it cannot be made
+    assert_eq!(offers(Some(("/x/file", true)), Some("/def"), Some("/here")), [(Default, "/def"), (Here, "/here")]);
+    // a directory is offered once: the default that is also here
+    assert_eq!(offers(Some(("/x/y", false)), Some("/here"), Some("/here")), [(Default, "/here"), (Create, "/x/y")]);
+    // kfk was called in a directory that is gone, and a file is in the way: only a path can be typed
+    assert_eq!(offers(Some(("/x/file", true)), None, None), []);
+}
+
+#[test]
+fn the_answer_to_the_question_of_up_is_a_number_or_a_path() {
+    use DirAnswer::*;
+    assert_eq!((dir_answer("1\n", 3), dir_answer(" 3 ", 3)), (Offer(0), Offer(2)));
+    assert_eq!((dir_answer("0", 3), dir_answer("4", 3), dir_answer("1", 0)), (NoSuch("0".into()), NoSuch("4".into()), NoSuch("1".into())));
+    assert_eq!(dir_answer("99999999999999999999999999", 3), NoSuch("99999999999999999999999999".into()));
+    assert_eq!((dir_answer("\n", 3), dir_answer("   ", 3)), (Nothing, Nothing));
+    assert_eq!((dir_answer("~/code/app\n", 3), dir_answer("./7", 3), dir_answer("/my\\ data", 0)), (Path("~/code/app".into()), Path("./7".into()), Path("/my data".into())));
 }
