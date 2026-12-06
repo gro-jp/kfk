@@ -136,3 +136,8 @@ The terminal could not be opened.	ターミナルを開けませんでした。	
 For keyboard scrollback, press your tmux prefix and then [. Use the arrow keys to scroll and q to return.	キーボードで履歴を見るには、tmux のプレフィックスキーに続けて [ を押します。矢印キーで移動し、q で戻ります。	Geçmişi klavyeyle okumak için tmux önek tuşunuzun ardından [ tuşuna basın. Ok tuşlarıyla kaydırın, q ile yazmaya dönün.
 {path} is not on disk, and the archive is offline. Start the archive with kfk logs sync.	{path} はディスクになく、アーカイブも停止しています。kfk logs sync でアーカイブを起動できます。	{path} diskte yok ve arşiv çevrimdışı. Arşivi kfk logs sync ile başlatın.
 {path} is neither on disk nor in the archive.	{path} はディスクにもアーカイブにもありません。	{path} diskte de arşivde de yok.
+waiting for the owner: accept the folder trust dialog (kfk attach)	オーナー待ち：フォルダーの信頼確認ダイアログを承認してください（kfk attach）	sahibini bekliyor: klasör güven iletişim kutusunu onaylayın (kfk attach)
+waiting for the owner: accept bypass-permissions mode (kfk attach)	オーナー待ち：権限確認をスキップするモード（bypass permissions）を承認してください（kfk attach）	sahibini bekliyor: izinleri atlama (bypass permissions) modunu onaylayın (kfk attach)
+its account needs a new sign-in (kfk auth <slot>, then kfk swap)	アカウントの再ログインが必要です（kfk auth <slot> のあと kfk swap）	hesabı için yeniden oturum açılması gerekiyor (kfk auth <slot>, ardından kfk swap)
+its account hit a usage limit	アカウントが使用上限に達しました	hesabı kullanım sınırına ulaştı
+its account hit a usage limit; diwan restarted it 3 times in the last hour, and does not move it before {time}	アカウントが使用上限に達しました。diwan は直近1時間に3回再起動したため、{time}まではほかのアカウントへ移しません	hesabı kullanım sınırına ulaştı; diwan onu son bir saatte 3 kez yeniden başlattığı için {time} öncesinde başka hesaba taşımayacak

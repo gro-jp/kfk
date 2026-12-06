@@ -7,6 +7,7 @@ use kfk_report::Summary;
 use kfk_store::{Run, Seat, Store, Task};
 use kfk_usage::{util, LOGIN};
 use kfk_util::now;
+use crate::i18n::{msg, tr};
 
 pub struct NodeRow {
     pub seat: Seat,
@@ -99,11 +100,21 @@ pub fn agents(s: &Store) -> Result<Vec<AgentRow>> {
     Ok(agents)
 }
 
+/// What diwan noted on a node's seat (`kfk_diwan::Wait::note`, kept in English in the store), in the reader's
+/// language. A note this view does not know is shown as it is.
+pub fn node_note(note: &str) -> String {
+    const HELD: &str = "; diwan restarted it 3 times in the last hour, and does not move it before ";
+    match note.strip_prefix(kfk_diwan::Wait::Limit.note()).and_then(|rest| rest.strip_prefix(HELD)) {
+        Some(time) => msg("its account hit a usage limit; diwan restarted it 3 times in the last hour, and does not move it before {time}", &[("time", time)]),
+        None => tr(note).to_string(),
+    }
+}
+
 pub fn overview(s: &Store, p: &dyn Probe) -> Result<Overview> {
     let t = now();
     let nodes = s.seats()?.into_iter().map(|seat| node_row(s, p, seat)).collect::<Result<Vec<_>>>()?;
     let f = forest(s)?;
-    let mut needs: Vec<Need> = nodes.iter().filter(|n| n.state == "up" && !n.seat.note.is_empty()).map(|n| Need { who: n.seat.seat.clone(), what: n.seat.note.clone(), href: format!("/node/{}", n.seat.seat) }).collect();
+    let mut needs: Vec<Need> = nodes.iter().filter(|n| n.state == "up" && !n.seat.note.is_empty()).map(|n| Need { who: n.seat.seat.clone(), what: node_note(&n.seat.note), href: format!("/node/{}", n.seat.seat) }).collect();
     // a milestone, or a task that stands alone, that waits for the owner; the question is on it or on something beneath it
     for i in f.items.iter().rev().filter(|i| i.asks && i.lane != Lane::Done && i.lane != Lane::Dropped && (i.task.kind == "milestone" || (i.task.kind == "task" && i.parent.is_none()))) {
         let ask = std::iter::once(&i.task).chain(s.descendants(i.task.id)?.iter()).find(|k| k.status == "blocked").map(|k| k.result.clone()).unwrap_or_default();

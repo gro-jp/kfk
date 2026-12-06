@@ -171,3 +171,25 @@ fn history_shows_events_a_page_at_a_time_newest_first() {
     assert_eq!((last.paging.page, last.events.len()), (last.paging.pages, total - (last.paging.pages - 1) * EVENTS_PER_PAGE));
     assert_eq!(history(&w.s, 1.0, Some(0)).unwrap().paging.page, 1);
 }
+
+#[test]
+fn what_diwan_noted_on_a_node_is_said_in_the_readers_language() {
+    use kfk_diwan::Wait;
+    use kfk_web::i18n::Lang;
+    let held = format!("{}; diwan restarted it 3 times in the last hour, and does not move it before Wed 18:00", Wait::Limit.note());
+    // English is the note as diwan wrote it
+    assert_eq!(Lang::En.with(|| node_note(&held)), held);
+    assert_eq!(Lang::En.with(|| node_note(Wait::Trust.note())), Wait::Trust.note());
+    // every note diwan writes has its Japanese and Turkish
+    for w in [Wait::Trust, Wait::Bypass, Wait::Login, Wait::Limit] {
+        for l in [Lang::Ja, Lang::Tr] {
+            assert_ne!(l.with(|| node_note(w.note())), w.note(), "{w:?} in {l:?}");
+        }
+    }
+    assert_eq!(Lang::Ja.with(|| node_note(Wait::Limit.note())), "アカウントが使用上限に達しました");
+    // the time stays as it was written
+    assert!(Lang::Tr.with(|| node_note(&held)).contains("Wed 18:00 öncesinde"));
+    assert!(Lang::Ja.with(|| node_note(&held)).contains("Wed 18:00まで"));
+    // a note this view does not know is shown as it is
+    assert_eq!(Lang::Ja.with(|| node_note("something new")), "something new");
+}
