@@ -456,6 +456,22 @@ def motion(scheme):
             flag(name, "the pulse beside the agents at work runs with reduced motion requested")
         if pref == "no-preference" and not pulse:
             flag(name, "the pulse beside the agents at work does not run")
+        if pref == "no-preference":
+            # Pause updates is the page's own way to stop the one thing that moves by itself; Resume starts it again.
+            # (The pause is kept for the tab: it is taken off again whatever happened, or every later check would
+            # be held.)
+            running = "document.getAnimations().some(a => a.animationName === 'pulse' && a.playState === 'running')"
+            try:
+                click("header .refresh-toggle")
+                wait("the updates are held", "document.documentElement.classList.contains('updates-paused')", 4)
+                if js(running):
+                    flag(name, "the pulse beside the agents at work goes on while the updates are held")
+                click("header .refresh-toggle")
+                wait("the updates go on", "!document.documentElement.classList.contains('updates-paused')", 4)
+                if not js(running):
+                    flag(name, "the pulse beside the agents at work does not start again when the updates go on")
+            finally:
+                js("sessionStorage.removeItem('kfk-pause-updates'); 1")
     media(scheme)
 
 

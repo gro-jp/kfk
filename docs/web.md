@@ -49,7 +49,8 @@ between is announced then. The routine refresh of a node's page, its context and
 
 ### Overview `/`
 
-Refreshes itself every 4 seconds. While agents are at work, a dot beside their count pulses slowly.
+Refreshes itself every 4 seconds. While agents are at work, a dot beside their count pulses slowly. **Pause
+updates** stops it, together with the refreshes.
 
 - **Needs you.** Milestones blocked on a decision that only you can make, and nodes waiting on a dialog. When this is
   empty, nothing is waiting for you.
@@ -168,6 +169,9 @@ If agents are at work under the ticket, the drawer lists them and offers two but
 - **Pause when they finish** lets each agent finish the attempt it is on. Nothing new starts. Until they are done,
   the drawer lists the agents still at work.
 
+A task that a runner has taken but not yet begun an attempt on is listed too. Under a paused ticket it is not at
+work: its line says which paused ticket it waits for.
+
 A paused ticket, and what it holds, moves to the Paused lane. A ticket held by a paused ticket above it says which
 one. A ticket that was finished while paused keeps a **Resume** button, since it still holds what is under it.
 
@@ -247,7 +251,8 @@ outlives Claude Code's own clean-up.
   can be opened by keyboard.
 - Light and dark colors follow the system. Live updates are announced politely, and only what you need to hear
   (see [Pages](#pages)). With reduced motion, nothing moves: no transitions, no pulse, no ticking counts. A change
-  is still tinted for about two seconds, without fading in or out.
+  is still tinted for about two seconds, without fading in or out. The only thing that moves by itself, the pulse
+  beside the agents at work, stops when you press **Pause updates**.
 - The browser checks exercise names, headings, landmarks, table structure, the language menu, keyboard focus (also
   that nothing covers it), dialog behavior, text contrast, narrow layouts, what moves with and without reduced
   motion, and what a live update announces, in English, Japanese and Turkish. Automated checks cover only part of

@@ -14,8 +14,11 @@ pub struct TaskView {
     pub deps: Vec<String>,
     /// the label of the paused ticket that holds it: its own, or one above it
     pub held: Option<String>,
-    /// one line per agent at work at or under it
+    /// one line per agent at work at or under it: an attempt that has begun
     pub busy: Vec<String>,
+    /// one line per task at or under it that a runner has claimed and not begun an attempt on (yet, or again):
+    /// about to start, or waiting while a paused ticket holds it
+    pub waiting: Vec<String>,
     /// whether the page may offer to pause and resume it; the reason when not
     pub acts: Result<(), &'static str>,
     /// what the last button press did
@@ -48,11 +51,19 @@ pub fn task_view(s: &Store, typed: &str, local: bool) -> Result<TaskView> {
         Some(r) => tail_lines(std::fs::read_to_string(format!("{}/{file}", r.dir)).unwrap_or_default().trim(), 40, 4000),
         None => String::new(),
     };
-    let busy = s.at_work(id)?.iter().map(|(t, run)| match run {
-        Some(r) => msg("{ticket} run {id} · {model}/{effort} · {duration}", &[
-            ("ticket", &t.label), ("id", &r.id.to_string()), ("model", &r.model), ("effort", &r.effort), ("duration", &crate::i18n::format::dur(now() - r.started)),
-        ]),
-        None => msg("{ticket} about to start", &[("ticket", &t.label)]),
-    }).collect();
-    Ok(TaskView { check_tail: tail("check.log"), last_words: tail("result.md"), events: s.events(Some(id), &KINDS, 200)?, busy, card: card(s, task)?, parent, above, deps, held, acts, notice: String::new(), kids, runs })
+    let (mut busy, mut waiting) = (vec![], vec![]);
+    for (t, run) in s.at_work(id)? {
+        match run {
+            Some(r) => busy.push(msg("{ticket} run {id} · {model}/{effort} · {duration}", &[
+                ("ticket", &t.label), ("id", &r.id.to_string()), ("model", &r.model), ("effort", &r.effort), ("duration", &crate::i18n::format::dur(now() - r.started)),
+            ])),
+            // its runner begins no attempt while a paused ticket holds it: this one, or one above it
+            None => waiting.push(match s.held_by(t.id)?.map(|h| h.label) {
+                Some(h) if h == t.label => msg("{ticket} waits until it is resumed", &[("ticket", &t.label)]),
+                Some(h) => msg("{ticket} waits until {paused} is resumed", &[("ticket", &t.label), ("paused", &h)]),
+                None => msg("{ticket} about to start", &[("ticket", &t.label)]),
+            }),
+        }
+    }
+    Ok(TaskView { check_tail: tail("check.log"), last_words: tail("result.md"), events: s.events(Some(id), &KINDS, 200)?, busy, waiting, card: card(s, task)?, parent, above, deps, held, acts, notice: String::new(), kids, runs })
 }

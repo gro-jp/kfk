@@ -261,6 +261,9 @@ async fn goals_board_grid_agents_and_nodes_each_have_a_page() {
     }
     assert!(!g.contains("milestone in flight") && !g.contains("n-M-1") && !g.contains(" open ")); // nothing is open, so nothing beneath a goal is sent
     assert!(g.find("the goal").unwrap() < g.find("Not under a goal").unwrap());
+    // how to place it under a goal is one sentence, with the command in it where each language puts it
+    assert!(g.contains("To place a milestone under a goal, run <code>kfk task set M-3 parent=G-1</code>."), "{g}");
+    assert!(get_with(&app, "/goals?lang=tr", &[]).await.1.contains("almak için <code>kfk task set M-3 parent=G-1</code> komutunu çalıştırın."));
     // the tickets the address names are open, and what they hold is there; a link to open one more keeps the others
     let g = get(&app, "/goals?open=G-1,M-1,nonsense%3Cb%3E").await.1;
     for needle in ["<details data-keep open id=\"n-G-1\">", "<details data-keep open id=\"n-M-1\">", "milestone in flight", "a failed child", "kind-milestone", "kind-task", "hx-get=\"/part/item/T-2\"", "id=\"gl-T-2\"", "id=\"gt-T-2\"",

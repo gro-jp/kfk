@@ -68,7 +68,7 @@ pub fn goals_part(f: &Forest, open: &Open) -> Markup {
         @if !loose.is_empty() {
             section aria-labelledby="h-loose" {
                 h2 #h-loose { (tr("Not under a goal")) }
-                p.hint { (tr("To place a milestone under a goal, run")) " " code { "kfk task set M-3 parent=G-1" } }
+                p.hint { (with_markup("To place a milestone under a goal, run {command}.", "{command}", html! { code { "kfk task set M-3 parent=G-1" } })) }
                 ul.tree.top { @for l in loose { (branch(f, l, open)) } }
             }
         }

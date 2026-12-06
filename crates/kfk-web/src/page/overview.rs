@@ -87,12 +87,14 @@ pub fn nodes_table<'a>(nodes: impl Iterator<Item = &'a NodeRow>) -> Markup {
 
 pub fn numbers(r: &Summary) -> Markup {
     let per = |x: Option<i64>| x.map(qty).unwrap_or_else(|| "–".into());
+    let (passed, per_pass, share) = (number(r.passed), per(r.per_pass()), percent(r.coordination() as f64, 0));
     html! {
         div.stats {
-            (stat(tr("tasks passed"), html! { (number(r.passed)) }, &msg("First try: {first} · Agent runs: {runs}", &[("first", &number(r.first_try)), ("runs", &number(r.runs))])))
-            (stat(tr("weighted tokens"), tok(r.total()), &msg("Agents: {agents} · Nodes: {nodes}", &[("agents", &qty(r.agents)), ("nodes", &qty(r.nodes))])))
-            (stat(tr("per passed task"), html! { (per(r.per_pass())) }, &msg("{tokens} counting agents only", &[("tokens", &per(r.per_pass_agents()))])))
-            (stat(tr("coordination share"), html! { (percent(r.coordination() as f64, 0)) }, tr("of all tokens went to cos and orchestrators")))
+            (stat(tr("tasks passed"), &passed, html! { (passed) }, &msg("First try: {first} · Agent runs: {runs}", &[("first", &number(r.first_try)), ("runs", &number(r.runs))])))
+            // the card shows the total in short (55k): it is marked as changed when that changes, not on every token
+            (stat(tr("weighted tokens"), &qty(r.total()), tok(r.total()), &msg("Agents: {agents} · Nodes: {nodes}", &[("agents", &qty(r.agents)), ("nodes", &qty(r.nodes))])))
+            (stat(tr("per passed task"), &per_pass, html! { (per_pass) }, &msg("{tokens} counting agents only", &[("tokens", &per(r.per_pass_agents()))])))
+            (stat(tr("coordination share"), &share, html! { (share) }, tr("of all tokens went to cos and orchestrators")))
         }
         p.hint { (tr("Weighted tokens use input tokens as the unit. Cache writes count 1.25×, cache reads 0.1× and output 5×.")) }
     }

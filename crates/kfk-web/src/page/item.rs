@@ -26,16 +26,18 @@ pub fn actions(v: &TaskView, page: bool) -> Markup {
                     @if t.paused {
                         (button("resume", "Resume", "btn primary", "flight"))
                         // which agents are still at work beneath it, for as long as they are (the notice says how
-                        // many, and only for a while)
+                        // many, and only for a while); a task that was claimed and has no attempt under way is not
+                        // at work: it waits, and says so in its own line
                         @if !v.busy.is_empty() {
                             p.hint { (tr("These agents are still at work here. Nothing new starts until it is resumed.")) }
                             ul.plain { @for b in &v.busy { li.num { (b) } } }
                         }
-                    } @else if v.busy.is_empty() {
+                        @if !v.waiting.is_empty() { ul.plain { @for b in &v.waiting { li.num { (b) } } } }
+                    } @else if v.busy.is_empty() && v.waiting.is_empty() {
                         (button("pause", "Pause", "btn", "paused"))
                     } @else {
-                        p.busy { strong { (msg("Agents at work here: {count}", &[("count", &number(v.busy.len() as i64))])) } }
-                        ul.plain { @for b in &v.busy { li.num { (b) } } }
+                        p.busy { strong { (msg("Agents at work here: {count}", &[("count", &number((v.busy.len() + v.waiting.len()) as i64))])) } }
+                        ul.plain { @for b in v.busy.iter().chain(&v.waiting) { li.num { (b) } } }
                         (button("pause-stop", "Pause and stop them now", "btn danger", "paused")) " " (button("pause-finish", "Pause when they finish", "btn", "paused"))
                         p.hint { (tr("Stopping now discards the current attempts from the count. Waiting lets each agent finish. No new attempts start.")) }
                     }

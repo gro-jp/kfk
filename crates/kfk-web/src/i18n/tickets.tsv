@@ -142,7 +142,7 @@ Open a branch to see its tickets. Select a label or title for details.	枝を開
 Expand all	すべて展開	Tümünü genişlet
 Collapse all	すべて折りたたむ	Tümünü daralt
 Not under a goal	目標に属さないチケット	Hedefe bağlı olmayanlar
-To place a milestone under a goal, run	マイルストーンを目標に追加するコマンド	Kilometre taşını hedefe bağlama komutu
+To place a milestone under a goal, run {command}.	マイルストーンを目標の配下に置くには、{command} を実行してください。	Bir kilometre taşını bir hedefin altına almak için {command} komutunu çalıştırın.
 Show what is under {label} ({count})	{label}の配下を表示（{count}件）	{label} altındaki kayıtları göster ({count})
 + Milestones	＋ マイルストーン	+ Kilometre taşları
 + Tasks	＋ タスク	+ Görevler
@@ -182,5 +182,7 @@ Close	閉じる	Kapat
 Above it	上位のチケット	Üst kayıtlar
 Open ticket history	チケットの履歴を開く	Kayıt geçmişini aç
 {ticket} about to start	{ticket} 開始準備中	{ticket} başlamak üzere
+{ticket} waits until it is resumed	{ticket} は再開待ち	{ticket} devam ettirilene kadar bekliyor
+{ticket} waits until {paused} is resumed	{ticket} は {paused} の再開待ち	{ticket}, {paused} devam ettirilene kadar bekliyor
 {ticket} run {id} · {model}/{effort} · {duration}	{ticket} 実行 {id} · {model}/{effort} · {duration}	{ticket} çalıştırma {id} · {model}/{effort} · {duration}
 {relative} ({date})	{relative}（{date}）	{relative} ({date})

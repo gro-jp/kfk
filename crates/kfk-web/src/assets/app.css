@@ -280,7 +280,7 @@ tbody tr:hover { background: var(--subtle); }
    of the sticky headings and first column (scroll padding). A shadow at the right edge says there is more. */
 .gridwrap { max-height: max(12rem, calc(100dvh - 13.5rem)); scroll-padding: 2.6rem 0 0 6.5rem;
   background: linear-gradient(to left, var(--panel) 35%, transparent) right / 2.5rem 100% no-repeat local,
-              radial-gradient(farthest-side at 100% 50%, rgb(0 0 0 / .16), transparent) right / .9rem 100% no-repeat scroll, var(--panel); }
+              radial-gradient(farthest-side at 100% 50%, color-mix(in srgb, var(--ink) 25%, transparent), transparent) right / .9rem 100% no-repeat scroll, var(--panel); }
 .gridwrap > table.grid { background: transparent; }
 table.grid { width: max-content; min-width: 100%; font-size: var(--sm); }
 table.grid th, table.grid td { border-inline-end: 1px solid var(--line); white-space: nowrap; padding: .25rem .65rem; }
@@ -397,6 +397,8 @@ html.drawer-open { overflow: hidden; }
   .drawer.closing::backdrop { animation: fade-out 120ms ease-in forwards; }
   .changed::after { animation: changed-in 160ms ease-out, changed-out 200ms ease-in 1.8s forwards; }
   .pulse::after { animation: pulse 2.4s ease-out var(--beat, 0ms) infinite; }
+  /* Pause updates stops it: a page that is not refreshed does not look live, and the pulse has a way to be stopped */
+  html.updates-paused .pulse::after { animation: none; }
   @keyframes drawer-in { from { transform: translateX(1.4rem); opacity: 0; } }
   @keyframes drawer-out { to { transform: translateX(1.4rem); opacity: 0; } }
   @keyframes fade-in { from { opacity: 0; } }

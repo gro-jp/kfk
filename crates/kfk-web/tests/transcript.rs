@@ -99,4 +99,13 @@ fn a_missing_transcript_distinguishes_an_offline_archive_from_a_missing_file() {
         let page = Lang::Tr.with(|| log_part(&empty, "/session/test").into_string());
         assert!(page.contains(expected), "{page}");
     }
+    // In Japanese no space follows the 。 that ends a sentence before the link; after an error's own words, one does.
+    let read = Log { entries: vec![], origin: "disk".into(), all: false, paging: paging(120, 150, None) };
+    let page = Lang::Ja.with(|| log_part(&read, "/session/test").into_string());
+    assert!(page.contains("ディスクから120行を読み込みました。<a href="), "{page}");
+    let failed = Log { entries: vec![], origin: "database unavailable".into(), all: false, paging: paging(0, 150, None) };
+    let page = Lang::Ja.with(|| log_part(&failed, "/session/test").into_string());
+    assert!(page.contains("database unavailable <a href="), "{page}");
+    // and in English a space follows the full stop
+    assert!(log_part(&read, "/session/test").into_string().contains("120 lines, read from disk. <a href="));
 }

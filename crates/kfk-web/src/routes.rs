@@ -117,10 +117,14 @@ async fn item_act(State(a): State<App>, Path((t, verb)): Path<(String, String)>,
     let (local, host, origin, scripted, page) = (a.local, head("host"), head("origin"), head("hx-request").as_deref() == Some("true"), q.get("to").map(|x| x == "page").unwrap_or(false));
     let kh = a.kh.clone();
     let refused = blocking(move || Store::open(&kh).map(|s| crate::act::admitted(&crate::act::Asked { enabled: s.cfg("web_actions") != "off", local, host: host.as_deref(), origin: origin.as_deref(), scripted }).err())).await;
-    match refused {
-        Ok(Ok(None)) => {}
-        Ok(Ok(Some(why))) => return (StatusCode::FORBIDDEN, NO_FRAME, p::refusal(why.why(), page)).into_response(),
-        _ => return (StatusCode::INTERNAL_SERVER_ERROR, NO_FRAME, p::refusal(tr("The store could not be opened."), page)).into_response(),
+    // (the store that could not be opened, or the thread that asked it: either way the cause goes to log/web.log)
+    match refused.map_err(anyhow::Error::from).and_then(|r| r) {
+        Ok(None) => {}
+        Ok(Some(why)) => return (StatusCode::FORBIDDEN, NO_FRAME, p::refusal(why.why(), page)).into_response(),
+        Err(e) => {
+            eprintln!("kfk web: {e:#}");
+            return (StatusCode::INTERNAL_SERVER_ERROR, NO_FRAME, p::refusal(tr("The store could not be opened."), page)).into_response();
+        }
     }
     let shown = render_part(a, page, ACTION_FAILED, move |s| {
         let notice = crate::act::act(s, &t, &verb)?;

@@ -139,9 +139,10 @@ pub fn block_under(title: &str, text: &str) -> Markup {
     html! { @if !text.trim().is_empty() { section.block { h3 { (title) } pre { (text.trim()) } } } }
 }
 
-/// A number with its label. A live update marks the card only when the number changes, not its note.
-pub fn stat(label: &str, value: Markup, note: &str) -> Markup {
-    let shown = value.clone().into_string();
+/// A number with its label: `value` as it is set, `shown` the words it shows. A live update marks the card only when
+/// those words change: not its note, and not what only a tooltip in `value` says (the exact count behind 55k, which
+/// moves with every turn an agent records).
+pub fn stat(label: &str, shown: &str, value: Markup, note: &str) -> Markup {
     html! { div.stat data-watch=(label) data-value=(shown) { div.stat-v { (value) } div.stat-l { (label) } @if !note.is_empty() { div.stat-n { (note) } } } }
 }
 

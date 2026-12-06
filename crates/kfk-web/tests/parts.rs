@@ -37,9 +37,17 @@ fn small_pieces_say_what_they_mean() {
     assert!(tok(1500).into_string().contains("1,500 weighted tokens"));
     assert_eq!(block("Spec", "  ").into_string(), "");
     assert!(block("Spec", " a<b ").into_string().contains("<pre>a&lt;b</pre>"));
-    assert!(!stat("l", maud::html! { "v" }, "").into_string().contains("stat-n"));
-    assert!(stat("l", maud::html! { "v" }, "n").into_string().contains("stat-n"));
-    assert!(stat("l", maud::html! { "1,234" }, "n").into_string().contains("data-watch=\"l\" data-value=\"1,234\"")); // the number, not its note
+    assert!(!stat("l", "v", maud::html! { "v" }, "").into_string().contains("stat-n"));
+    assert!(stat("l", "v", maud::html! { "v" }, "n").into_string().contains("stat-n"));
+    assert!(stat("l", "1,234", maud::html! { "1,234" }, "n").into_string().contains("data-watch=\"l\" data-value=\"1,234\"")); // the number, not its note
+    // The day's weighted tokens: the card says 55k and keeps the exact count in its tooltip. A turn that adds a token
+    // leaves what it shows, and so what a live update compares, as it was.
+    let tokens = |nodes: i64| {
+        let h = kfk_web::page::numbers(&kfk_report::Summary { agents: 50_000, nodes, ..Default::default() }).into_string();
+        let value = h.split("data-watch=\"weighted tokens\" data-value=\"").nth(1).unwrap().split('"').next().unwrap().to_string();
+        (value, h.contains(&format!("{} weighted tokens", kfk_web::i18n::number(50_000 + nodes))))
+    };
+    assert_eq!((tokens(5_000), tokens(5_001)), (("55k".to_string(), true), ("55k".to_string(), true)));
     // the lanes as one bar: as wide as each lane's count, the empty ones left out, hidden from screen readers
     let bar = kfk_web::page::lane_bar(&[(Lane::Planned, 2), (Lane::Done, 0), (Lane::Stuck, 1)]).into_string();
     assert!(bar.starts_with("<div class=\"lanebar\" aria-hidden=\"true\">") && bar.contains("<span class=\"lb-planned\" style=\"flex-grow:2\">") && bar.contains("lb-stuck\" style=\"flex-grow:1\"") && bar.contains("#icon-stuck") && !bar.contains("lb-done"), "{bar}");
@@ -144,5 +152,42 @@ fn a_busy_ticket_without_a_run_says_it_is_about_to_start() {
     w.s.c.execute("UPDATE tasks SET status = 'running' WHERE id = ?1", [t]).unwrap();
     let label = w.s.task(t).unwrap().label;
     let view = kfk_web::i18n::Lang::Ja.with(|| kfk_web::model::task_view(&w.s, &label, true)).unwrap();
-    assert_eq!(view.busy, [format!("{label} 開始準備中")]);
+    assert_eq!((view.busy.len(), view.waiting.clone()), (0, vec![format!("{label} 開始準備中")]));
+    // unpaused, it is counted with the agents at work, and both ways to pause are offered
+    let shown = kfk_web::i18n::Lang::Ja.with(|| kfk_web::page::actions(&view, false).into_string());
+    assert!(shown.contains("作業中のエージェント：1") && shown.contains(&format!("<li class=\"num\">{label} 開始準備中</li>")) && shown.contains("pause-stop"), "{shown}");
+}
+
+/// A task a runner has claimed, with no attempt under way, while a paused ticket holds it: its runner begins nothing
+/// until that ticket is resumed. It is not listed with the agents still at work, and its line says what it waits for.
+#[test]
+fn a_claimed_task_under_a_paused_ticket_waits_and_says_for_what() {
+    use kfk_web::i18n::Lang;
+    use kfk_web::page::actions;
+    let w = world();
+    let t = task(&w.s, "A queued worker", Some(w.flight), "o1");
+    w.s.c.execute("UPDATE tasks SET status = 'running' WHERE id = ?1", [t]).unwrap();
+    let (label, above) = (w.s.task(t).unwrap().label, w.s.task(w.flight).unwrap().label);
+    let still = "These agents are still at work here. Nothing new starts until it is resumed.";
+    // the ticket above it is paused, and an agent is still at work on its other task: the agent is listed under the
+    // hint, the waiting task after it in its own words
+    w.s.c.execute("UPDATE tasks SET paused = 1 WHERE id = ?1", [w.flight]).unwrap();
+    let view = kfk_web::model::task_view(&w.s, &above, true).unwrap();
+    assert_eq!((view.busy.len(), view.waiting.clone()), (1, vec![format!("{label} waits until {above} is resumed")]));
+    let shown = actions(&view, false).into_string();
+    let (hint, agent, waits) = (shown.find(still).unwrap(), shown.find(" run ").unwrap(), shown.find(&format!("{label} waits until {above} is resumed")).unwrap());
+    assert!(hint < agent && agent < waits && shown.contains("d-resume"), "{shown}");
+    // its own drawer: held by the ticket above, so it waits for that one, and the page says what holds it
+    let own = Lang::Tr.with(|| kfk_web::model::task_view(&w.s, &label, true)).unwrap();
+    assert_eq!(own.waiting, [format!("{label}, {above} devam ettirilene kadar bekliyor")]);
+    let shown = Lang::Tr.with(|| actions(&own, false).into_string());
+    assert!(!shown.contains("başlamak üzere") && shown.contains("duraklatıldığı için bekliyor"), "{shown}");
+    // with nothing at work but the waiting task, the paused ticket says no agent is at work
+    w.s.c.execute("UPDATE runs SET status = 'pass' WHERE status = 'running'", []).unwrap();
+    let view = Lang::Ja.with(|| kfk_web::model::task_view(&w.s, &above, true)).unwrap();
+    let shown = Lang::Ja.with(|| actions(&view, false).into_string());
+    assert!(!shown.contains("以下のエージェントはまだ作業中です") && shown.contains(&format!("<li class=\"num\">{label} は {above} の再開待ち</li>")), "{shown}");
+    // paused itself: it waits until it is resumed
+    w.s.c.execute("UPDATE tasks SET paused = 1 WHERE id = ?1", [t]).unwrap();
+    assert_eq!(kfk_web::model::task_view(&w.s, &label, true).unwrap().waiting, [format!("{label} waits until it is resumed")]);
 }

@@ -37,11 +37,14 @@ pub fn log_part(l: &Log, base: &str) -> Markup {
             _ => ("The transcript could not be read: {reason}", ""),
         },
     };
+    let said = msg(source, &[("count", &number(p.total as i64)), ("path", path), ("reason", reason)]);
+    // a Japanese sentence ends in 。, after which no space is set; an error's own words end in anything
+    let gap = if said.ends_with('。') { "" } else { " " };
     html! {
         section.log aria-labelledby="h-log" {
             h2 #h-log { (tr("Transcript")) }
             p.hint {
-                (msg(source, &[("count", &number(p.total as i64)), ("path", path), ("reason", reason)])) " "
+                (said) (gap)
                 @if l.all { a href=(link(p.page, false)) { (tr("Hide bookkeeping lines")) } } @else { a href=(link(p.page, true)) { (tr("Show bookkeeping lines too")) } }
             }
             @if p.pages > 1 {
