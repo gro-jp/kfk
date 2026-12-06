@@ -568,6 +568,14 @@ fn said(html: &str) -> String {
     out.replace("&quot;", "\"").replace("&lt;", "<").replace("&gt;", ">").replace("&#39;", "'").replace("&amp;", "&")
 }
 
+/// a message without its placeholders (`{count}`): their names are not words a reader sees
+fn unslotted(t: &str) -> String {
+    t.split('{').enumerate().map(|(i, part)| if i == 0 { part } else { part.split_once('}').map_or(part, |p| p.1) }).collect::<Vec<_>>().join(" ")
+}
+
+/// the commands that pages and messages quote, which stay as they are typed in every language
+const COMMANDS: [&str; 10] = ["kfk config web_actions on", "kfk config web_shell on", "kfk task resume", "kfk task set", "parent=", "kfk logs sync", "kfk attach", "kfk auth", "kfk up", "web_addr"];
+
 /// Every page, part, answer and error in Japanese and in Turkish holds no English word of kfk's own: only the data
 /// of the store (ticket titles, briefs, notes, names, models, paths), and the words that stay as they are in every
 /// language on purpose (kfk, cos, diwan, token, the commands to type, the keys to press).
@@ -592,8 +600,9 @@ async fn japanese_and_turkish_pages_have_no_english_left_in_them() {
         // tool and system lines; what the requests below ask for
         data.extend(["sonnet", "opus", "fable", "high", "medium", "impl", "true", "sid-", "Bash", "init", "working on T1", "cos | Fable | ctx 10k", "I did <it>", "make test", "rate_limit_event",
             "nothing-is-called-this", "zzz", "nine", "nobody", "none", "the disk is full"].map(String::from));
-        // kept as they are in every language: each language named in itself, kfk's name and the command it gives
-        data.extend(["English", "Türkçe", "kun fayakoon", "kfk attach"].map(String::from));
+        // kept as they are in every language: each language named in itself, kfk's name, and the commands to type
+        data.extend(["English", "Türkçe", "kun fayakoon"].map(String::from));
+        data.extend(COMMANDS.map(String::from));
         let mut data: Vec<String> = data.iter().flat_map(|v| v.lines()).filter(|l| !l.trim().is_empty()).map(str::to_string).collect();
         data.sort_by_key(|p| std::cmp::Reverse(p.len()));
         data
@@ -602,17 +611,20 @@ async fn japanese_and_turkish_pages_have_no_english_left_in_them() {
     let words = |language: &str, text: &str| -> Vec<String> {
         text.split(|c: char| if language == "ja" { !c.is_ascii_alphabetic() } else { !c.is_alphabetic() }).filter(|w| w.len() > 1 && w.chars().all(|c| c.is_ascii_alphabetic())).map(str::to_string).collect()
     };
-    // what a translation keeps in Latin letters is kept on purpose (kfk, cos, JSON, Ctrl, and Turkish itself)
+    // What a translation keeps in Latin letters is kept on purpose (kfk, cos, JSON, Ctrl, and Turkish itself); not
+    // the names of its placeholders, nor the words of the commands it quotes, which are English words too.
     let catalog = [include_str!("../src/i18n/routes.tsv"), include_str!("../src/i18n/layout.tsv"), include_str!("../src/i18n/tickets.tsv"), include_str!("../src/i18n/fleet.tsv")].concat();
     let kept = |language: &str| -> std::collections::BTreeSet<String> {
         let column = if language == "ja" { 1 } else { 2 };
-        catalog.lines().filter_map(|row| row.split('\t').nth(column)).flat_map(|t| words(language, t)).collect()
+        let prose = |t: &str| COMMANDS.iter().fold(unslotted(t), |text, command| text.replace(command, " "));
+        catalog.lines().filter_map(|row| row.split('\t').nth(column)).flat_map(|t| words(language, &prose(t))).collect()
     };
     // and Turkish words that the formats write: "12 bin" (thousand), "1,5 Mn" (million)
     let kept = [("ja", kept("ja")), ("tr", kept("tr").into_iter().chain(["bin", "Mn"].map(String::from)).collect())];
     let mut found = std::collections::BTreeMap::<String, std::collections::BTreeSet<String>>::new();
     let mut look = |language: &str, store: &str, what: &str, html: &str| {
-        let mut text = said(html);
+        // (the templates handed to the page script keep their placeholders, which it fills)
+        let mut text = unslotted(&said(html));
         for phrase in data(store) {
             text = text.replace(phrase.as_str(), " ");
         }
