@@ -1,0 +1,138 @@
+{active} of {limit} agent slots in use.	同時実行枠は {limit} 件で、現在 {active} 件を使用中です。	{limit} ajan yuvasının {active} tanesi kullanımda.
+No agent is running.	実行中のエージェントはありません。	Çalışan ajan yok.
+Agents at work	実行中のエージェント	Çalışan ajanlar
+Running for	経過時間	Geçen süre
+Parent	親チケット	Üst kayıt
+Usage comes from reports by agents and nodes. When an account reaches its limit, kfk skips it until its window resets.	使用量はエージェントとノードの報告に基づきます。上限に達したアカウントは、利用枠がリセットされるまで使われません。	Kullanım verileri ajanlardan ve düğümlerden gelir. Bir hesap sınırına ulaştığında kfk, kullanım dönemi yenilenene kadar o hesabı kullanmaz.
+The pool is empty. All work uses the saved login. Add accounts with kfk auth.	プールにアカウントがありません。すべての処理に保存済みのログインを使います。kfk auth でアカウントを追加できます。	Havuz boş. Tüm işler kayıtlı oturumu kullanıyor. kfk auth ile hesap ekleyebilirsiniz.
+Slot	スロット	Yuva
+In the pool	プールでの利用	Havuzda kullanım
+Usage windows	期間別の使用量	Kullanım dönemleri
+Used by	使用中のノード・エージェント	Kullananlar
+Last seen	最終報告	Son bildirim
+not seen yet	未報告	henüz bildirim yok
+Resets at {when}	{when} にリセット	Yenilenme zamanı {when}
+Reset time unknown	リセット時刻は不明	Yenilenme zamanı bilinmiyor
+{count} agent	エージェント {count} 件	{count} ajan
+{count} agents	エージェント {count} 件	{count} ajan
+week	1週間	haftalık
+5 hours	5時間	5 saatlik
+Period	集計期間	Dönem
+{count} day	{count} 日	{count} gün
+{count} days	{count} 日	{count} gün
+Node spend	ノードのトークン使用量	Düğümlerin token kullanımı
+Input + cache write	入力・キャッシュ書き込み	Girdi ve önbelleğe yazma
+Cache read	キャッシュ読み込み	Önbellekten okuma
+Output	出力	Çıktı
+Agent runs by class and model	クラス・モデル別の実行状況	Sınıfa ve modele göre ajan çalıştırmaları
+Model/effort	モデル・思考量	Model / efor
+Runs	実行回数	Çalıştırmalar
+Pass	成功	Başarılı
+Fail	失敗	Başarısız
+Set aside	集計対象外	Değerlendirme dışı
+Limit	上限到達	Sınıra ulaştı
+Pass rate	成功率	Başarı oranı
+Weighted per run	実行あたりの重み付きトークン	Çalıştırma başına ağırlıklı token
+Average time	平均所要時間	Ortalama süre
+Milestones touched in this period	期間中に更新されたマイルストーン	Bu dönemde işlem gören kilometre taşları
+Tasks done	完了タスク	Tamamlanan görevler
+Events, newest first	イベント（新しい順）	Olaylar (yeniden eskiye)
+Events {from} to {to} of {total}.	全 {total} 件中 {from}〜{to} 件を表示中。	{total} olaydan {from}–{to} arası gösteriliyor.
+Event pages	イベントのページ	Olay sayfaları
+Page {page} of {pages}	{page} / {pages} ページ	{page} / {pages}. sayfa
+« Newest	« 最新	« En yeni
+‹ Newer	‹ 新しいページ	‹ Daha yeni
+Older ›	古いページ ›	Daha eski ›
+Oldest »	最古 »	En eski »
+« Oldest	« 最古	« En eski
+‹ Older	‹ 古いページ	‹ Daha eski
+Newer ›	新しいページ ›	Daha yeni ›
+Newest »	最新 »	En yeni »
+Nothing has happened yet.	イベントはまだありません。	Henüz olay yok.
+diwan assigns accounts, restarts failed nodes and stops idle orchestrators.	diwan はアカウントを割り当て、停止したノードを再起動します。待機が続くオーケストレーターは停止します。	diwan hesapları atar, çöken düğümleri yeniden başlatır ve boşta kalan orkestratörleri durdurur.
+All time	累計	Tüm zamanlar
+Role	役割	Rol
+Since	開始時刻	Başlangıç
+chief of staff	統括担当	koordinasyon sorumlusu
+orchestrator	オーケストレーター	orkestratör
+Sessions	セッション	Oturumlar
+No session recorded for this node yet.	このノードのセッションはまだ記録されていません。	Bu düğüm için kaydedilmiş oturum yok.
+Started	開始	Başlangıç
+Ended	終了	Bitiş
+What it is doing now	現在の画面	Güncel ekran
+The node is not up, so there is no screen to show.	ノードが停止しているため、画面を表示できません。	Düğüm çalışmadığı için görüntülenecek ekran yok.
+The last lines of the node's screen	ノード画面の末尾	Düğüm ekranının son satırları
+Open work it owns	担当している未完了のチケット	Üstlendiği açık işler
+Nothing open.	未完了のチケットはありません。	Açık iş yok.
+Tokens by hour, last 24 hours	直近24時間のトークン使用量	Son 24 saatte saatlik token kullanımı
+Hourly values	時間ごとの内訳	Saatlik değerler
+Hour	時刻	Saat
+Weighted tokens	重み付きトークン	Ağırlıklı token
+Total weighted tokens {total}. Peak hourly usage {peak}.	重み付きトークンの合計は {total}、1時間あたりの最大値は {peak} です。	Toplam {total} ağırlıklı token kullanıldı. Bir saatteki en yüksek kullanım {peak}.
+Attempt {attempt}	{attempt} 回目	{attempt}. deneme
+Attempt {attempt} of {ticket}	{ticket} の {attempt} 回目	{ticket} için {attempt}. deneme
+Check exit	チェックの終了コード	Kontrol çıkış kodu
+Work tree	作業ツリー	Çalışma ağacı
+Tokens	トークン	Token
+Input {input} · Cache write {write} · Cache read {read} · Output {output}	入力 {input}・キャッシュ書き込み {write}・キャッシュ読み込み {read}・出力 {output}	Girdi {input} · Önbelleğe yazma {write} · Önbellekten okuma {read} · Çıktı {output}
+Verdict	判定	Sonuç
+Prompt the agent started from	エージェントに渡したプロンプト	Ajana verilen ilk istem
+Check output	チェックの出力	Kontrol çıktısı
+Session of {seat}	{seat} のセッション	{seat} oturumu
+File	ファイル	Dosya
+Duration	所要時間	Süre
+Transcript	トランスクリプト	Oturum dökümü
+Transcript pages	トランスクリプトのページ	Döküm sayfaları
+Hide bookkeeping lines	管理用の行を隠す	Dahili kayıtları gizle
+Show bookkeeping lines too	管理用の行も表示する	Dahili kayıtları da göster
+Nothing to show on this page.	このページには表示する内容がありません。	Bu sayfada gösterilecek kayıt yok.
+{count} lines, read from disk.	ディスクから {count} 行を読み込みました。	Diskten {count} satır okundu.
+{count} line, read from disk.	ディスクから {count} 行を読み込みました。	Diskten {count} satır okundu.
+{count} lines, read from the archive.	アーカイブから {count} 行を読み込みました。	Arşivden {count} satır okundu.
+{count} line, read from the archive.	アーカイブから {count} 行を読み込みました。	Arşivden {count} satır okundu.
+The transcript could not be read from disk or the archive.	ディスクからもアーカイブからもトランスクリプトを読み込めませんでした。	Döküm diskten veya arşivden okunamadı.
+{count} line	{count} 行	{count} satır
+{count} lines	{count} 行	{count} satır
+prompt	プロンプト	istem
+claude	Claude	Claude
+thinking	思考	düşünme
+tool call	ツール呼び出し	araç çağrısı
+tool result	ツールの結果	araç sonucu
+system	システム	sistem
+result	結果	sonuç
+other	その他	diğer
+! error	! エラー	! hata
+not JSON	JSON 形式ではありません	JSON biçiminde değil
+block	ブロック	blok
+… ({count} more bytes not shown)	…（残り {count} バイトを省略）	… ({count} bayt daha var)
+{seat} terminal	{seat} のターミナル	{seat} terminali
+Terminal input for {seat}	{seat} のターミナル入力	{seat} için terminal girdisi
+Output is too fast to announce. Review the rows above.	出力が速いため読み上げを省略しました。前の行を確認してください。	Çıktı seslendirilemeyecek kadar hızlı. Önceki satırları gözden geçirin.
+Starting…	起動中…	Başlatılıyor…
+Connecting…	接続中…	Bağlanılıyor…
+Connected to {seat}.	{seat} に接続しました。	{seat} bağlantısı kuruldu.
+Disconnected.	切断されました。	Bağlantı kesildi.
+Not connected. {reason}	接続できませんでした。{reason}	Bağlantı kurulamadı. {reason}
+The web view is not answering.	Web 画面が応答しません。	Web arayüzü yanıt vermiyor.
+The node is not up.	ノードは停止しています。	Düğüm çalışmıyor.
+Connect	接続	Bağlan
+Back to {seat}	{seat} に戻る	{seat} düğümüne dön
+Full screen	全画面	Tam ekran
+Exit full screen	全画面を終了	Tam ekrandan çık
+Open alone	専用ページで開く	Ayrı sayfada aç
+Type in terminal	ターミナルに入力	Terminale yaz
+Terminal controls	ターミナルの操作	Terminal kontrolleri
+Type directly into the node. Press Ctrl+Shift+Enter to return to the terminal controls.	入力はノードに直接送られます。Ctrl+Shift+Enter でターミナルの操作ボタンに戻れます。	Yazdıklarınız doğrudan düğüme gönderilir. Terminal kontrollerine dönmek için Ctrl+Shift+Enter tuşlarına basın.
+The mouse wheel scrolls through history. Scroll to the bottom or press q to resume typing. To select text, hold Option (macOS) or Shift while dragging.	マウスホイールで履歴をスクロールできます。一番下まで戻るか q を押すと入力を再開します。テキストの選択は Option（macOS）または Shift を押しながらドラッグしてください。	Geçmişi fare tekerleğiyle kaydırabilirsiniz. Yazmaya devam etmek için en alta dönün veya q tuşuna basın. Metin seçerken sürükleme sırasında Option (macOS) veya Shift tuşunu basılı tutun.
+The terminal needs JavaScript.	ターミナルを使うには JavaScript を有効にしてください。	Terminal için JavaScript gereklidir.
+Terminals are turned off (kfk config web_shell on).	ターミナルは無効です。kfk config web_shell on で有効にできます。	Terminaller kapalı. Açmak için kfk config web_shell on komutunu kullanın.
+Terminals work only when the web view listens on this machine (web_addr 127.0.0.1); it listens on a network address, so this view is read-only.	Web 画面がネットワークアドレスで待ち受けているため、ここでは閲覧のみ可能です。ターミナルを使うには web_addr を 127.0.0.1 に設定してください。	Web arayüzü bir ağ adresinde dinlediği için bu sayfa salt okunur. Terminali kullanmak için web_addr ayarını 127.0.0.1 yapın.
+Terminals are served only to this machine's own address (127.0.0.1 or localhost).	ターミナルに接続できるのは、このマシンのアドレス（127.0.0.1 または localhost）からだけです。	Terminallere yalnızca bu makinenin kendi adresinden (127.0.0.1 veya localhost) erişilebilir.
+Terminals are served only to kfk's own pages.	ターミナルに接続できるのは kfk のページからだけです。	Terminallere yalnızca kfk sayfalarından erişilebilir.
+There is no node {seat}.	ノード {seat} が見つかりません。	{seat} adlı bir düğüm yok.
+{seat} is {state}, so it has no terminal. Start the fleet with kfk up. cos starts orchestrators.	{seat} の状態は「{state}」です。ターミナルを使うには kfk up でフリートを起動してください。オーケストレーターは cos が起動します。	{seat} düğümünün durumu “{state}” olduğu için terminali kullanılamıyor. Filoyu kfk up ile başlatın. Orkestratörleri cos başlatır.
+This address is a terminal. It requires a WebSocket connection.	このアドレスはターミナル用です。WebSocket で接続してください。	Bu adres bir terminale aittir. WebSocket bağlantısı gerektirir.
+The terminal could not be opened.	ターミナルを開けませんでした。	Terminal açılamadı.
+For keyboard scrollback, press your tmux prefix and then [. Use the arrow keys to scroll and q to return.	キーボードで履歴を見るには、tmux のプレフィックスキーに続けて [ を押します。矢印キーで移動し、q で戻ります。	Geçmişi klavyeyle okumak için tmux önek tuşunuzun ardından [ tuşuna basın. Ok tuşlarıyla kaydırın, q ile yazmaya dönün.
+The transcript file is missing and the archive is offline. Start the archive with kfk logs sync.	トランスクリプトのファイルがなく、アーカイブも停止しています。kfk logs sync でアーカイブを起動できます。	Döküm dosyası bulunamadı ve arşiv çevrimdışı. Arşivi kfk logs sync ile başlatın.
+The transcript is missing from disk and the archive.	トランスクリプトはディスクにもアーカイブにもありません。	Döküm diskte veya arşivde bulunamadı.

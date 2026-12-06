@@ -1,4 +1,5 @@
 //! one line of a Claude transcript (a session file or an agent's stream) as entries a person can read
+use crate::i18n::{msg, number, tr};
 use serde_json::Value;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -61,13 +62,13 @@ pub fn clip(s: &str) -> String {
         return s.to_string();
     }
     let cut = (0..=MAX_BODY).rev().find(|i| s.is_char_boundary(*i)).unwrap_or(0);
-    format!("{}\n… ({} more bytes not shown)", &s[..cut], s.len() - cut)
+    format!("{}\n{}", &s[..cut], msg("… ({count} more bytes not shown)", &[("count", &number((s.len() - cut) as i64))]))
 }
 
 fn text_of(v: &Value) -> String {
     match v {
         Value::String(s) => s.clone(),
-        Value::Array(a) => a.iter().map(|b| b.get("text").and_then(Value::as_str).map(String::from).unwrap_or_else(|| format!("[{}]", b.get("type").and_then(Value::as_str).unwrap_or("block")))).collect::<Vec<_>>().join("\n"),
+        Value::Array(a) => a.iter().map(|b| b.get("text").and_then(Value::as_str).map(String::from).unwrap_or_else(|| format!("[{}]", b.get("type").and_then(Value::as_str).unwrap_or_else(|| tr("block"))))).collect::<Vec<_>>().join("\n"),
         Value::Null => String::new(),
         other => other.to_string(),
     }
@@ -100,7 +101,7 @@ fn block(ts: &str, role: &str, b: &Value) -> Option<Entry> {
 /// the entries of one line; a line that is not JSON is shown as it is
 pub fn entries(line: &str) -> Vec<Entry> {
     let Ok(v) = serde_json::from_str::<Value>(line) else {
-        return vec![Entry { ts: String::new(), kind: Kind::Other, title: "not JSON".into(), body: clip(line), error: false }];
+        return vec![Entry { ts: String::new(), kind: Kind::Other, title: tr("not JSON").into(), body: clip(line), error: false }];
     };
     let ts = v.get("timestamp").and_then(Value::as_str).unwrap_or("").to_string();
     let one = |kind, title: &str, body: String, error| vec![Entry { ts: ts.clone(), kind, title: title.to_string(), body: clip(&body), error }];

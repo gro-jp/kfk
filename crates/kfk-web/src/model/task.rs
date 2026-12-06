@@ -2,7 +2,8 @@
 use super::{card, Card};
 use anyhow::Result;
 use kfk_store::{Run, Store, Task};
-use kfk_util::tail_lines;
+use crate::i18n::msg;
+use kfk_util::{now, tail_lines};
 
 pub struct TaskView {
     pub card: Card,
@@ -47,5 +48,11 @@ pub fn task_view(s: &Store, typed: &str, local: bool) -> Result<TaskView> {
         Some(r) => tail_lines(std::fs::read_to_string(format!("{}/{file}", r.dir)).unwrap_or_default().trim(), 40, 4000),
         None => String::new(),
     };
-    Ok(TaskView { check_tail: tail("check.log"), last_words: tail("result.md"), events: s.events(Some(id), &KINDS, 200)?, busy: kfk_engine::at_work(s, id)?, card: card(s, task)?, parent, above, deps, held, acts, notice: String::new(), kids, runs })
+    let busy = s.at_work(id)?.iter().map(|(t, run)| match run {
+        Some(r) => msg("{ticket} run {id} · {model}/{effort} · {duration}", &[
+            ("ticket", &t.label), ("id", &r.id.to_string()), ("model", &r.model), ("effort", &r.effort), ("duration", &crate::i18n::format::dur(now() - r.started)),
+        ]),
+        None => msg("{ticket} about to start", &[("ticket", &t.label)]),
+    }).collect();
+    Ok(TaskView { check_tail: tail("check.log"), last_words: tail("result.md"), events: s.events(Some(id), &KINDS, 200)?, busy, card: card(s, task)?, parent, above, deps, held, acts, notice: String::new(), kids, runs })
 }

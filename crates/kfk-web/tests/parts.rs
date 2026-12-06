@@ -14,7 +14,7 @@ fn small_pieces_say_what_they_mean() {
         let h = state_badge(state).into_string();
         assert!(h.contains(class) && h.contains(state), "{h}");
     }
-    assert!(state_badge("paused").into_string().contains("Ⅱ")); // an attempt stopped by a pause has its own mark
+    assert!(state_badge("paused").into_string().contains("#icon-paused")); // an attempt stopped by a pause has its own mark
     assert!(meter(None, "x").into_string().contains("unknown"));
     for (pct, class, shown) in [(12.4, "m-ok", "12%"), (85.0, "m-warn", "85%"), (99.0, "m-bad", "99%"), (250.0, "m-bad", "100%")] {
         let h = meter(Some(pct), "usage").into_string();
@@ -23,7 +23,7 @@ fn small_pieces_say_what_they_mean() {
     assert!(when(None).into_string().contains("–") && when(Some(0.0)).into_string().contains("–"));
     assert!(when(Some(kfk_util::now() - 120.0)).into_string().contains("2m ago"));
     assert!(clock(None).into_string().contains("–") && clock(Some(86400.0 * 400.0)).into_string().contains("<time datetime=\"1971-"));
-    assert!(tok(1500).into_string().contains("1500 weighted tokens"));
+    assert!(tok(1500).into_string().contains("1,500 weighted tokens"));
     assert_eq!(block("Spec", "  ").into_string(), "");
     assert!(block("Spec", " a<b ").into_string().contains("<pre>a&lt;b</pre>"));
     assert!(!stat("l", maud::html! { "v" }, "").into_string().contains("stat-n"));
@@ -33,7 +33,7 @@ fn small_pieces_say_what_they_mean() {
     assert!(opens("M-2", maud::html! { "the title" }, "t-title", Some("gt-M-2".into())).into_string().contains("<a id=\"gt-M-2\" class=\"t-title\" href=\"/task/M-2\""));
     assert_eq!(kind_tag("sub").into_string(), "<span class=\"kind kind-sub\">sub task</span>");
     assert_eq!(progress(0, 0).into_string(), "");
-    assert!(progress(1, 4).into_string().contains("width:25%") && progress(1, 4).into_string().contains("1/4"));
+    assert!(progress(1, 4).into_string().contains("scaleX(0.25)") && progress(1, 4).into_string().contains("1/4"));
     assert!(empty("nothing").into_string().contains("nothing"));
 }
 
@@ -85,7 +85,7 @@ fn the_terminal_component_says_what_it_is_and_how_to_use_it() {
     }
     assert!(!t.contains("term-max"));
     let alone = term_part("cos", false, true).into_string();
-    assert!(alone.contains("term-max") && alone.contains("data-auto=\"0\"") && alone.contains("Back to cos") && !alone.contains("Full screen"));
+    assert!(alone.contains("term-max") && alone.contains("data-auto=\"0\"") && alone.contains("Back to cos") && !alone.contains("data-term-full aria-pressed"));
 }
 
 #[test]
@@ -95,4 +95,37 @@ fn the_terminal_page_is_the_terminal_or_the_reason_there_is_none() {
     assert!(page("stopped", Ok(())).contains("data-auto=\"0\""));
     let off = page("up", Err("Terminals are turned off."));
     assert!(off.contains("Terminals are turned off.") && !off.contains("data-term") && off.contains("href=\"/node/o1\""));
+}
+
+#[test]
+fn quantities_times_and_linked_sentences_follow_the_language() {
+    use kfk_web::i18n::{format::relative, Lang};
+    let t = 400.0 * 86400.0;
+    assert_eq!((relative(0), relative(3600), relative(86400)), ("0s ago".into(), "1h ago".into(), "1d ago".into()));
+    Lang::Ja.with(|| {
+        assert_eq!(qty(100_000_000), "1.0億");
+        assert_eq!(qty(12_000), "1.2万");
+        assert_eq!(qty(1_234), "1,234");
+        assert!(date(t).contains("1971年"));
+        assert_eq!(relative(120), "2分前");
+        assert_eq!(dur(3725.0), "1時間02分");
+    });
+    Lang::Tr.with(|| {
+        assert_eq!(qty(1_200_000), "1,2 Mn");
+        assert_eq!(qty(9000), "9 bin");
+        assert!(date(t).contains(".1971"));
+        assert_eq!(dur(125.0), "2 dk 05 sn");
+        assert!(with_markup("in {parent}", "{parent}", task_link("<")).into_string().contains("Üst kayıt <a"));
+        assert!(meter(Some(95.0), "oran").into_string().contains("aria-valuetext=\"%95\""));
+    });
+}
+
+#[test]
+fn a_busy_ticket_without_a_run_says_it_is_about_to_start() {
+    let w = world();
+    let t = task(&w.s, "A queued worker", Some(w.flight), "o1");
+    w.s.c.execute("UPDATE tasks SET status = 'running' WHERE id = ?1", [t]).unwrap();
+    let label = w.s.task(t).unwrap().label;
+    let view = kfk_web::i18n::Lang::Ja.with(|| kfk_web::model::task_view(&w.s, &label, true)).unwrap();
+    assert_eq!(view.busy, [format!("{label} 開始準備中")]);
 }

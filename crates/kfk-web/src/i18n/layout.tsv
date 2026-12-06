@@ -1,0 +1,26 @@
+Overview	概要	Genel bakış
+Goals	目標	Hedefler
+Board	ボード	Pano
+Grid	グリッド	Tablo
+Agents	エージェント	Ajanlar
+Nodes	ノード	Düğümler
+Accounts	アカウント	Hesaplar
+History	履歴	Geçmiş
+kfk: {page}	kfk：{page}	kfk: {page}
+Skip to content	本文へ移動	İçeriğe geç
+Main	メインナビゲーション	Ana gezinme
+Language: {name}	表示言語：{name}	Dil: {name}
+Ticket detail	チケットの詳細	Kayıt ayrıntıları
+Ticket detail: {ticket} {title}	チケットの詳細：{ticket} {title}	Kayıt ayrıntıları: {ticket} {title}
+Talk to cos in your terminal.	ターミナルで cos と対話できます。	Terminalde cos ile konuşun.
+Copy	コピー	Kopyala
+Copy {field}	{field}をコピー	{field} alanını kopyala
+Copied	コピーしました	Kopyalandı
+Could not copy. Select the text to copy it.	コピーできませんでした。テキストを選択してコピーしてください。	Kopyalanamadı. Metni seçip kopyalayın.
+Updated: {items}	更新：{items}	Güncellendi: {items}
+Not here	ページを表示できません	Sayfa açılamadı
+Not found	見つかりませんでした	Bulunamadı
+Something failed	エラーが発生しました	Bir hata oluştu
+Back to the overview	概要に戻る	Genel bakışa dön
+Pause updates	自動更新を一時停止	Güncellemeleri duraklat
+Resume updates	自動更新を再開	Güncellemeleri sürdür

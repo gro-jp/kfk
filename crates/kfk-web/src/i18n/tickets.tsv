@@ -1,0 +1,167 @@
+Planned	計画中	Planlandı
+Queued	待機中	Sırada
+In flight	進行中	Devam ediyor
+Paused	一時停止	Duraklatıldı
+Stuck	要対応	Müdahale gerekli
+Needs you	判断待ち	Karar bekliyor
+Done	完了	Tamamlandı
+Dropped	取り消し	İptal edildi
+waiting for a decision only you can make	あなたの判断を待っています	Karar vermenizi bekliyor
+failed or blocked; an orchestrator or cos has to act	失敗またはブロックのため、オーケストレーターか cos の対応が必要です	Başarısız oldu veya engellendi. Orkestratörün ya da cos'un müdahalesi gerekiyor.
+agents are working on it now	エージェントが作業中です	Ajanlar üzerinde çalışıyor
+held by you until you resume it	再開するまで作業を停止します	Siz devam ettirene kadar bekler
+waiting for a free agent or a dependency	エージェントの空き、または依存する作業の完了を待っています	Boş bir ajanı veya bağımlı olduğu işin bitmesini bekliyor
+a goal or milestone not yet cut into tasks	まだタスクに分けていない目標やマイルストーンです	Henüz görevlere ayrılmamış hedef veya kilometre taşı
+its check passed	チェックに合格しました	Denetim başarılı
+cancelled	取り消し	iptal edildi
+up	稼働中	çalışıyor
+down	停止中	kapalı
+on	有効	açık
+off	無効	kapalı
+pass	合格	başarılı
+done	完了	tamamlandı
+running	実行中	çalışıyor
+fail	失敗	başarısız
+failed	失敗	başarısız
+dead	異常終了	çöktü
+error	エラー	hata
+lost	中断	bağlantı kesildi
+limit	上限到達	sınıra ulaşıldı
+blocked	ブロック中	engellendi
+paused	一時停止	duraklatıldı
+todo	未着手	başlamadı
+held	上位のチケットが停止中	üst kayıt duraklatıldı
+stopped	停止中	durduruldu
+ended	終了	sona erdi
+unknown	不明	bilinmiyor
+goal	目標	hedef
+milestone	マイルストーン	kilometre taşı
+task	タスク	görev
+sub task	サブタスク	alt görev
+saved login	保存済みのログイン	kayıtlı oturum
+login	ログイン	oturum
+{count} weighted tokens	重み付きトークン {count}	{count} ağırlıklı token
+{count}s ago	{count}秒前	{count} sn önce
+{count}m ago	{count}分前	{count} dk önce
+{count}h ago	{count}時間前	{count} sa önce
+{count}d ago	{count}日前	{count} gün önce
+{hours}h {minutes}m	{hours}時間{minutes}分	{hours} sa {minutes} dk
+{minutes}m {seconds}s	{minutes}分{seconds}秒	{minutes} dk {seconds} sn
+{done} of {total} done	{total}件中{done}件完了	{total} kaydın {done} tanesi tamamlandı
+{count} running	{count}件実行中	{count} kayıt çalışıyor
+Ticket	チケット	Kayıt
+Kind	種類	Tür
+Title	タイトル	Başlık
+State	状態	Durum
+Status	ステータス	İşlem durumu
+Owner	担当	Sorumlu
+In	親チケット	Üst kayıt
+Goal	目標	Hedef
+Milestone	マイルストーン	Kilometre taşı
+Class	クラス	Sınıf
+Model	モデル	Model
+Effort	推論レベル	Çaba düzeyi
+Tries	試行回数	Deneme sayısı
+Attempts	試行	Denemeler
+Weighted	重み付きトークン	Ağırlıklı token
+Holds	配下のチケット	Alt kayıtlar
+Depends on	依存先	Bağımlılıklar
+Created	作成日時	Oluşturulma
+Updated	更新日時	Güncellenme
+Spec	仕様	Tanım
+Done when	完了条件	Tamamlanma koşulu
+Test cases	テストケース	Test senaryoları
+Eval criteria	評価基準	Değerlendirme ölçütleri
+Check	チェック	Denetim
+Node	ノード	Düğüm
+Account	アカウント	Hesap
+Account usage	アカウント使用率	Hesap kullanımı
+account usage	アカウント使用率	hesap kullanımı
+Context	コンテキスト	Bağlam
+Running	実行中	Çalışıyor
+Blocked	ブロック中	Engellendi
+Terminal	ターミナル	Terminal
+Breadcrumb	パンくずリスト	Sayfa yolu
+Task	タスク	Görev
+Run	実行	Çalıştırma
+Try	試行	Deneme
+Outcome	結果	Sonuç
+Time	時間	Süre
+Turns	ターン	Tur
+Note	メモ	Not
+Repository	リポジトリ	Depo
+Result	結果	Sonuç
+Evaluation criteria	評価基準	Değerlendirme ölçütleri
+Check (exit status 0 = done)	チェック（終了コード0で完了）	Denetim (çıkış kodu 0 ise tamamlanır)
+Check output of the last attempt (tail)	直近の試行のチェック出力（末尾）	Son denemenin denetim çıktısı (son satırlar)
+The agent's last words	エージェントの最終メッセージ	Ajanın son mesajı
+run {id}	実行 {id}	çalıştırma {id}
+was {label}	旧ラベル {label}	eski etiketi {label}
+(was {label})	（旧ラベル {label}）	(eski etiketi {label})
+Fleet	フリート	Filo
+Project	プロジェクト	Proje
+{up} of {total} nodes up	ノード稼働数 {up}/{total}	{total} düğümden {up} tanesi çalışıyor
+{busy} of {total} agents at work	エージェント稼働数 {busy}/{total}	{total} ajandan {busy} tanesi çalışıyor
+Nothing is waiting for you.	今は判断を待っている作業はありません。	Kararınızı bekleyen iş yok.
+Goals and milestones	目標とマイルストーン	Hedefler ve kilometre taşları
+No goal yet. Give cos a goal.	まだ目標がありません。cos に目標を伝えてください。	Henüz hedef yok. cos'a bir hedef verin.
+Last 24 hours	過去24時間	Son 24 saat
+No node has been started yet. Start the fleet with kfk up.	まだノードを起動していません。kfk up でフリートを起動してください。	Henüz düğüm başlatılmadı. Filoyu kfk up ile başlatın.
+context used before compaction	圧縮までのコンテキスト使用率	sıkıştırma öncesi bağlam kullanımı
+Open the terminal of {node}	{node}のターミナルを開く	{node} terminalini aç
+Open	開く	Aç
+tasks passed	合格したタスク	başarılı görevler
+weighted tokens	重み付きトークン	ağırlıklı token
+per passed task	合格したタスクあたり	başarılı görev başına
+coordination share	調整に使った割合	koordinasyon payı
+First try: {first} · Agent runs: {runs}	初回合格 {first}件 · エージェント実行 {runs}回	İlk denemede başarılı: {first} · Ajan çalıştırmaları: {runs}
+Agents: {agents} · Nodes: {nodes}	エージェント {agents} · ノード {nodes}	Ajanlar: {agents} · Düğümler: {nodes}
+{tokens} counting agents only	エージェントのみで{tokens}	Yalnızca ajanlar sayıldığında {tokens}
+of all tokens went to cos and orchestrators	全トークンのうち cos とオーケストレーターが使用した割合	toplam token içinde cos ve orkestratörlerin payı
+Weighted tokens use input tokens as the unit. Cache writes count 1.25×, cache reads 0.1× and output 5×.	重み付きトークンは入力トークン換算です。キャッシュ書き込みは1.25倍、読み取りは0.1倍、出力は5倍で計算します。	Ağırlıklı token hesabında girdi tokenı birim alınır. Önbelleğe yazma 1,25 kat, önbellekten okuma 0,1 kat, çıktı ise 5 kat sayılır.
+Open a branch to see its tickets. Select a label or title for details.	枝を開くと配下のチケットが表示されます。ラベルかタイトルを選ぶと詳細が開きます。	Alt kayıtları görmek için dalı açın. Ayrıntılar için etiketi veya başlığı seçin.
+Expand all	すべて展開	Tümünü genişlet
+Collapse all	すべて折りたたむ	Tümünü daralt
+Not under a goal	目標に属さないチケット	Hedefe bağlı olmayanlar
+To place a milestone under a goal, run	マイルストーンを目標に追加するコマンド	Kilometre taşını hedefe bağlama komutu
+Show what is under {label} ({count})	{label}の配下を表示（{count}件）	{label} altındaki kayıtları göster ({count})
++ Milestones	＋ マイルストーン	+ Kilometre taşları
++ Tasks	＋ タスク	+ Görevler
++ Sub tasks	＋ サブタスク	+ Alt görevler
+Levels shown	表示する階層	Gösterilen düzeyler
+Nothing on the board yet. Give cos a goal.	ボードは空です。cos に目標を伝えてください。	Pano boş. cos'a bir hedef verin.
+held by a paused ticket above it	上位のチケットが一時停止中	üst kayıt duraklatıldığı için bekliyor
+{count} more in the grid	残り{count}件を一覧表で見る	Kalan {count} kaydı tabloda göster
+in {parent}	親 {parent}	Üst kayıt {parent}
+No ticket yet. Give cos a goal.	まだチケットがありません。cos に目標を伝えてください。	Henüz kayıt yok. cos'a bir hedef verin.
+No ticket stands in this lane.	このレーンにはチケットがありません。	Bu sütunda kayıt yok.
+No ticket has all of these words: {query}	「{query}」のすべての語を含むチケットはありません。	Şu sözcüklerin tümünü içeren kayıt yok: {query}
+{total} tickets	全{total}件	{total} kayıt
+One ticket	1件	1 kayıt
+{matching} of {total} tickets	全{total}件中{matching}件	{total} kayıttan {matching} tanesi
+The first {shown} of {total} tickets	全{total}件中、先頭の{shown}件	{total} kayıttan ilk {shown} tanesi
+The first {shown} of {matching} ({total} tickets in all)	全{total}件中{matching}件が一致（先頭の{shown}件を表示）	Toplam {total} kayıt. Eşleşen {matching} kayıttan ilk {shown} tanesi
+Reload	再読み込み	Yenile
+Tickets	チケット	Kayıtlar
+Show {count} more	さらに{count}件表示	{count} kayıt daha göster
+Show all {count}	全{count}件表示	{count} kaydın tümünü göster
+Filter	絞り込み	Filtrele
+any words: paused o3 M-2	検索語（例：一時停止 o3 M-2）	ör. duraklatıldı o3 M-2
+Show every ticket	すべてのチケットを表示	Tüm kayıtları göster
+Only what stands in {lane}.	表示中のレーン：{lane}	Yalnızca şu sütundaki kayıtlar: {lane}
+Select a heading to sort or reverse the order. Select a ticket for details. The grid shows {count} rows at a time and refreshes on request.	列見出しを選ぶと並べ替え、もう一度選ぶと逆順になります。チケットを選ぶと詳細が開きます。{count}行ずつ表示し、再読み込みで更新します。	Sıralamak veya sırayı tersine çevirmek için sütun başlığını seçin. Ayrıntılar için bir kayıt seçin. Tablo her seferinde {count} satır gösterir ve isteğiniz üzerine yenilenir.
+Resume	再開	Devam ettir
+Pause	一時停止	Duraklat
+Pause and stop them now	エージェントを今すぐ停止して一時停止	Duraklat ve ajanları hemen durdur
+Pause when they finish	今の試行が終わったら一時停止	İşleri bitince duraklat
+Finishing the current attempt: {count}	進行中の試行を終えるエージェント：{count}	Geçerli denemeyi tamamlayan ajan sayısı: {count}
+Agents at work here: {count}	作業中のエージェント：{count}	Bu kayıtta çalışan ajan sayısı: {count}
+Stopping now discards the current attempts from the count. Waiting lets each agent finish. No new attempts start.	今すぐ停止すると、実行中の試行は回数に含まれません。完了を待つと、各エージェントは今の試行を最後まで実行します。どちらの場合も新しい試行は始まりません。	Hemen durdurursanız süren denemeler sayılmaz. Beklerseniz her ajan denemesini tamamlar. Yeni deneme başlatılmaz.
+Held by {parent}, which is paused.	上位の{parent}が一時停止中です。	Üst kayıt {parent} duraklatıldığı için bekliyor.
+Not done	操作を完了できませんでした	İşlem tamamlanamadı
+Close	閉じる	Kapat
+Above it	上位のチケット	Üst kayıtlar
+Open ticket history	チケットの履歴を開く	Kayıt geçmişini aç
+{ticket} about to start	{ticket} 開始準備中	{ticket} başlamak üzere
+{ticket} run {id} · {model}/{effort} · {duration}	{ticket} 実行 {id} · {model}/{effort} · {duration}	{ticket} çalıştırma {id} · {model}/{effort} · {duration}
+{relative} ({date})	{relative}（{date}）	{relative} ({date})

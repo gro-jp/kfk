@@ -64,14 +64,14 @@ pub struct Overview {
 
 pub fn account_label(s: &Store, slot: Option<i64>) -> String {
     match slot {
-        None | Some(LOGIN) => "saved login".into(),
+        None | Some(LOGIN) => crate::i18n::tr("saved login").into(),
         Some(n) => s.account(n).ok().flatten().map(|a| format!("{n} · {}", a.label)).unwrap_or_else(|| n.to_string()),
     }
 }
 
 /// a slot as a short word
 pub fn account_label_short(slot: i64) -> String {
-    if slot == LOGIN { "login".into() } else { slot.to_string() }
+    if slot == LOGIN { crate::i18n::tr("login").into() } else { slot.to_string() }
 }
 
 pub fn node_row(s: &Store, p: &dyn Probe, seat: Seat) -> Result<NodeRow> {

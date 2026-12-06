@@ -92,3 +92,21 @@ fn the_grid_is_filtered_sorted_and_cut_by_the_server() {
     // numbers as numbers: what holds the most; and a ticket under no goal before those under one
     assert_eq!([first(16, "desc"), first(8, ""), first(18, "")], ["G-1", "G-1", "G-1"]);
 }
+
+#[test]
+fn the_grid_searches_the_words_and_dates_that_are_on_the_page() {
+    use kfk_web::i18n::Lang;
+    let w = world();
+    let t = task(&w.s, "İzin Işık", None, "o1");
+    w.s.pause(t, kfk_store::How::Finish).unwrap();
+    let f = forest(&w.s).unwrap();
+    let matches = |q: &str| grid(&f, &ask(&[("q", q)])).rows.iter().any(|i| i.task.id == t);
+    Lang::Tr.with(|| {
+        assert!(matches("izin ışık DURAKLATILDI"));
+        assert!(matches(&written(w.s.task(t).unwrap().updated)));
+    });
+    Lang::Ja.with(|| assert!(matches("一時停止 マイルストーン")));
+    let empty = kfk_store::Store::temp();
+    task(&empty, "Only one", None, "");
+    assert_eq!(kfk_web::page::count(&grid(&forest(&empty).unwrap(), &ask(&[]))), "One ticket");
+}

@@ -11,6 +11,25 @@
   // link and left the page. No wait: what is new works from the moment it is shown.
   htmx.config.defaultSettleDelay = 0;
 
+  // Hold automatic GETs for this tab. User requests, including pause/resume actions, still go through.
+  var paused = false, liveToggle = document.querySelector('.refresh-toggle');
+  try { paused = sessionStorage.getItem('kfk-pause-updates') === '1'; } catch (_) { /* private mode */ }
+  function updateToggle(button) {
+    button.querySelector('span').textContent = paused ? button.dataset.play : button.dataset.pause;
+    button.querySelector('use').setAttribute('href', paused ? '#icon-flight' : '#icon-paused');
+  }
+  if (document.querySelector('[hx-trigger*="every"]')) liveToggle.hidden = false;
+  updateToggle(liveToggle);
+  function automatic(cfg) {
+    return !cfg.triggeringEvent && cfg.elt && (cfg.elt.getAttribute('hx-trigger') || '').includes('every');
+  }
+  document.addEventListener('click', function (e) {
+    if (!e.target.closest('.refresh-toggle')) return;
+    paused = !paused;
+    try { sessionStorage.setItem('kfk-pause-updates', paused ? '1' : '0'); } catch (_) { /* private mode */ }
+    document.querySelectorAll('.refresh-toggle').forEach(updateToggle);
+  });
+
   // ---- a click with Command, Control, Shift or Option held belongs to the browser (a new tab, a new window, a
   // download): it must not reach the handler that would turn it into a request for the drawer
   document.addEventListener('click', function (e) {
@@ -21,24 +40,44 @@
   // ---- what a button did is said in a notice: the parts that refresh themselves hold off for a while, so that it
   // can be read, and never refresh under a selection. And a part that is costly to rebuild (a tree with everything
   // open and thousands of tickets) is refreshed less often: no sooner than twenty times what its last rebuild took.
-  var said = 0, calm = 0, began = 0;
+  var said = 0, calm = 0;
   window.kfkQuiet = function () { return Date.now() - said > 8000 && Date.now() >= calm && !window.getSelection().toString(); };
   // a tab in the background draws nothing, so the time until its next frame says nothing about the rebuild
-  document.addEventListener('visibilitychange', function () { calm = 0; began = 0; });
+  document.addEventListener('visibilitychange', function () { calm = 0; });
 
   // ---- the drawer: a click on a ticket fills it and gives it the focus; Escape or its × closes it and gives the
   // focus back to the link the ticket was opened from
-  function close() {
-    wanted = opening = false;
-    drawer.hidden = true;
-    body.innerHTML = '';
-    drawer.setAttribute('aria-label', 'Ticket detail');
-    document.documentElement.classList.remove('drawer-open');
-    // if the page has replaced that link since, the one that took its place
-    var back = from && (document.contains(from.link) ? from.link : (from.id && document.getElementById(from.id)) || document.querySelector('a[href="' + from.href + '"]'));
-    if (back) back.focus();
+  var motion = window.matchMedia('(prefers-reduced-motion: no-preference)');
+  function fill(template, values) {
+    return template.replace(/\{(\w+)\}/g, function (match, key) { return values[key] === undefined ? match : values[key]; });
   }
+  function close() {
+    if (drawer.hidden || drawer.classList.contains('closing')) return;
+    wanted = opening = false;
+    function finish() {
+      wanted = opening = false;
+      drawer.close();
+      drawer.hidden = true;
+      drawer.classList.remove('closing');
+      body.replaceChildren();
+      drawer.setAttribute('aria-label', drawer.dataset.name);
+      document.getElementById('drawer-status').textContent = '';
+      document.documentElement.classList.remove('drawer-open');
+      // If the opener was replaced during a refresh, focus the replacement.
+      var back = from && (from.link.isConnected ? from.link : (from.id && document.getElementById(from.id)) || document.querySelector('a[href="' + CSS.escape(from.href) + '"]'));
+      (back || document.getElementById('main')).focus();
+    }
+    if (motion.matches) {
+      drawer.classList.add('closing');
+      setTimeout(finish, 120);
+    } else {
+      finish();
+    }
+  }
+  drawer.addEventListener('cancel', function (e) { e.preventDefault(); close(); });
+  var languages = document.querySelector('.languages');
   document.addEventListener('click', function (e) {
+    if (languages.open && !languages.contains(e.target)) languages.open = false;
     var link = e.target.closest('a[hx-target="#drawer-body"]');
     if (link && !e.metaKey && !e.ctrlKey && !e.shiftKey) {
       wanted = opening = true;
@@ -52,14 +91,123 @@
     }
   });
   document.addEventListener('keydown', function (e) {
-    if (e.key === 'Escape' && !drawer.hidden) close();
+    if (e.key === 'Escape' && !drawer.hidden) { e.preventDefault(); close(); return; }
+    if (e.key === 'Escape' && languages.open) {
+      languages.open = false;
+      languages.querySelector('summary').focus();
+    }
+    if (e.key === 'Tab' && drawer.open) {
+      var links = stops(drawer).filter(function (el) { return !el.disabled && el.tabIndex >= 0 && el.checkVisibility(); });
+      var first = links[0] || drawer, end = links[links.length - 1] || drawer;
+      if (e.shiftKey && (document.activeElement === first || document.activeElement === drawer)) {
+        e.preventDefault(); end.focus();
+      } else if (!e.shiftKey && document.activeElement === end) {
+        e.preventDefault(); first.focus();
+      }
+    }
   });
 
-  var focused = null, spot = -1, inDrawer = false, last = {}, place = null;
+  // Enhance plain text blocks only when the browser can write to the clipboard.
+  function copyControls(part) {
+    if (!navigator.clipboard) return;
+    var template = document.getElementById('copy-control');
+    part.querySelectorAll('section.block > pre').forEach(function (pre) {
+      var heading = pre.previousElementSibling;
+      if (!heading || heading.matches('.copy')) return;
+      var button = template.content.firstElementChild.cloneNode(true);
+      button.setAttribute('aria-label', fill(button.dataset.copy, {field: heading.textContent}));
+      pre.before(button);
+    });
+  }
+  copyControls(document);
+  document.addEventListener('click', async function (e) {
+    var button = e.target.closest('button.copy');
+    if (!button) return;
+    var label = button.querySelector('span');
+    var region = document.getElementById(drawer.contains(button) ? 'drawer-status' : 'live-status');
+    try {
+      await navigator.clipboard.writeText(button.nextElementSibling.textContent);
+      var original = document.querySelector('#copy-control').content.querySelector('span').textContent;
+      label.textContent = region.textContent = button.dataset.copied;
+      button.setAttribute('data-success', '');
+      button.querySelector('use').setAttribute('href', '#icon-done');
+      setTimeout(function () {
+        label.textContent = original;
+        button.removeAttribute('data-success');
+        button.querySelector('use').setAttribute('href', '#icon-copy');
+      }, 1600);
+    } catch (_) {
+      label.textContent = region.textContent = button.dataset.failed;
+    }
+  });
+
+  // Polling replaces nodes. Compare small summaries, never a second copy of the expanded tree.
+  var snapshots = new WeakMap();
+  // On long trees, sample the rows around the viewport. A reader at ticket 4,000 gets the same
+  // update feedback as a reader at the top, without reading the content of every expanded row.
+  function watched(part) {
+    var items = part.querySelectorAll('[data-watch]');
+    if (items.length <= 256) return items;
+    var box = part.getBoundingClientRect();
+    var x = Math.max(0, Math.min(innerWidth - 1, box.left + box.width / 2));
+    var y = Math.max(0, Math.min(innerHeight - 1, box.top + 1));
+    var at = document.elementFromPoint(x, y);
+    var row = at && at.closest('.row, .leaf, summary');
+    var watch = row && (row.matches('[data-watch]') ? row : row.querySelector('[data-watch]'));
+    var index = Array.prototype.indexOf.call(items, watch);
+    var start = Math.max(0, index - 40);
+    return Array.prototype.slice.call(items, start, start + 256);
+  }
+  function changeLabel(el) {
+    var name = el.querySelector('.stat-l, .strip-label, th[scope=row], a.id') || (el.classList.contains('count') && el.closest('h2')) || el;
+    return name.textContent.trim();
+  }
+  function remember(part) {
+    var values = new Map(), disclosures = [];
+    watched(part).forEach(function (el) {
+      values.set(el.dataset.watch, { text: el.dataset.value || el.textContent, label: changeLabel(el), bars: Array.from(el.querySelectorAll('.bar'), function (bar) { return bar.style.transform; }) });
+    });
+    part.querySelectorAll('details[id][open]:not([data-keep])').forEach(function (el) { disclosures.push(el.id); });
+    snapshots.set(part, {values: values, disclosures: disclosures});
+  }
+  function changes(part) {
+    var before = snapshots.get(part);
+    if (!before) return;
+    snapshots.delete(part);
+    before.disclosures.forEach(function (id) {
+      var el = document.getElementById(id);
+      if (el && part.contains(el)) el.open = true;
+    });
+    var changed = [];
+    watched(part).forEach(function (el) {
+      var key = el.dataset.watch, old = before.values.get(key);
+      before.values.delete(key);
+      if (old && old.text === (el.dataset.value || el.textContent)) return;
+      changed.push(changeLabel(el));
+      if (!motion.matches) return;
+      el.classList.add('changed');
+      if (old) el.querySelectorAll('.bar').forEach(function (bar, index) {
+        if (old.bars[index] && old.bars[index] !== bar.style.transform) {
+          bar.animate([{transform: old.bars[index]}, {transform: bar.style.transform}], {duration: 160, easing: 'ease-out'});
+        }
+      });
+    });
+    before.values.forEach(function (old) { changed.push(old.label); });
+    if (changed.length && (!drawer.open || part === body)) {
+      var region = document.getElementById('live-status');
+      var output = part === body ? document.getElementById('drawer-status') : region;
+      // A short sample of the affected labels identifies a change without reading a whole table.
+      output.textContent = fill(region.dataset.updated, {items: new Intl.ListFormat(document.documentElement.lang).format(changed.slice(0, 3))});
+    }
+  }
+
+  var swaps = new WeakMap(), last = {};
   // what the keyboard can be on, in the order of the page
-  function stops(part) { return [].slice.call(part.querySelectorAll('a[href], button, summary, input, select, textarea')); }
+  function stops(part) { return [].slice.call(part.querySelectorAll('a[href], button, summary, input, select, textarea, [tabindex]:not([tabindex="-1"])')); }
   document.body.addEventListener('htmx:beforeSwap', function (e) {
     var into = e.detail.target, status = e.detail.xhr.status, cfg = e.detail.requestConfig || {};
+    if (paused && automatic(cfg)) { e.detail.shouldSwap = false; return; }
+    var began = 0;
     var polled = into.id && (into.getAttribute('hx-trigger') || '').indexOf('every') >= 0;
     // An answer for the tree as it was before a ticket was opened or closed is not shown: it would undo what the
     // reader just did. The tree is asked for again, as it is now.
@@ -74,6 +222,9 @@
       if (last[into.id] === e.detail.serverResponse) { e.detail.shouldSwap = false; return; }
       last[into.id] = e.detail.serverResponse;
       began = document.hidden ? 0 : performance.now();
+      remember(into);
+    } else if (into === body && !opening && wanted) {
+      remember(into);
     } else if (polled) {
       delete last[into.id]; // whatever is shown there after this (a refusal, say), the next refresh is to replace it
     }
@@ -81,11 +232,13 @@
     // by its name where it has one; else by its place among what can be operated there (a link in a table that is
     // rebuilt every few seconds has no name of its own)
     var on = document.activeElement, inside = on && into.contains(on);
-    focused = inside && on.id ? on.id : null;
-    spot = inside && !on.id ? stops(into).indexOf(on) : -1;
-    inDrawer = into === body && body.contains(on);
+
     var wrap = into.id === 'grid-part' && into.querySelector('.gridwrap');
-    place = wrap ? { left: wrap.scrollLeft, top: wrap.scrollTop, rows: wrap.querySelectorAll('tbody tr').length } : null;
+    swaps.set(e.detail.xhr, {
+      began: began, focused: inside && on.id ? on.id : null,
+      spot: inside && !on.id ? stops(into).indexOf(on) : -1, inDrawer: into === body && inside,
+      place: wrap ? { left: wrap.scrollLeft, top: wrap.scrollTop, rows: wrap.querySelectorAll('tbody tr').length } : null
+    });
     // a refusal (403) or a ticket that is gone (404) is said where the button or the link was. A refresh that
     // failed is not: the page keeps what it showed
     if (status >= 400 && (cfg.verb === 'post' || (into === body && wanted))) { e.detail.shouldSwap = true; e.detail.isError = false; }
@@ -93,33 +246,41 @@
     if (into === body && !wanted) e.detail.shouldSwap = false;
   });
   document.body.addEventListener('htmx:afterSwap', function (e) {
-    var into = e.detail.target;
-    if (began) {
-      var since = began;
-      began = 0;
+    var into = e.detail.target, previous = swaps.get(e.detail.xhr) || {};
+    swaps.delete(e.detail.xhr);
+    changes(into);
+    copyControls(into);
+    if (previous.began) {
+      var since = previous.began;
       requestAnimationFrame(function () { if (!document.hidden) calm = Date.now() + Math.min(60000, 20 * (performance.now() - since)); });
     }
     if (into.querySelector && into.querySelector('.notice')) said = Date.now();
     if (into === body) {
       var item = body.querySelector('.item'), title = item && item.querySelector('h2');
+      var bar = body.querySelector('.item[data-label] .item-head');
+      if (bar) {
+        var toggle = liveToggle.cloneNode(true);
+        toggle.id = 'drawer-refresh';
+        toggle.hidden = false;
+        bar.querySelector('[data-drawer-close]').before(toggle);
+      }
       drawer.hidden = false;
+      if (!drawer.open) drawer.showModal();
       document.documentElement.classList.add('drawer-open');
       // the drawer is named after the ticket in it, and a ticket that was asked for gives it the focus: a screen
       // reader says what opened, and the next Tab is inside it. Not when the drawer only refreshed itself.
-      drawer.setAttribute('aria-label', 'Ticket detail' + (item && item.getAttribute('data-label') ? ': ' + item.getAttribute('data-label') + (title ? ' ' + title.textContent : '') : ''));
-      if (opening) { opening = false; focused = null; spot = -1; inDrawer = false; drawer.focus({ preventScroll: true }); }
+      drawer.setAttribute('aria-label', item && item.dataset.label ? fill(drawer.dataset.named, {ticket: item.dataset.label, title: title ? title.textContent : ''}) : drawer.dataset.name);
+      if (opening) { opening = false; previous.focused = null; previous.spot = -1; previous.inDrawer = false; drawer.focus({ preventScroll: true }); }
     } else {
       settle(into);
     }
-    if (into.id === 'grid-part') grid(into, e.detail.xhr);
+    if (into.id === 'grid-part') grid(into, e.detail.xhr, previous);
     // put the keyboard back where it was: only now, since a row inside a ticket that had not been opened again yet
     // could not take the focus. Something in the drawer that has no name to be found by again: the drawer itself.
-    var back = (focused && document.getElementById(focused)) || (spot >= 0 && stops(into)[spot]) || null;
+    var back = (previous.focused && document.getElementById(previous.focused)) || (previous.spot >= 0 && stops(into)[previous.spot]) || null;
+    if (drawer.open && into !== body) return;
     if (back && document.activeElement !== back) back.focus({ preventScroll: true });
-    else if (!back && inDrawer && !drawer.contains(document.activeElement)) drawer.focus({ preventScroll: true });
-    focused = null;
-    spot = -1;
-    inDrawer = false;
+    else if (!back && previous.inDrawer && !drawer.contains(document.activeElement)) drawer.focus({ preventScroll: true });
   });
   // a request that failed: a ticket that was asked for is no longer on its way, and a fetch for the tree can be
   // tried again by closing and opening
@@ -132,24 +293,36 @@
   });
 
   // ---- the grid: the server sorts, filters and cuts; here the reader keeps their place
-  function grid(part, xhr) {
+  function updateAddress(url) {
+    var current = new URL(location.href);
+    if (current.searchParams.has('lang')) url.searchParams.set('lang', document.documentElement.lang);
+    history.replaceState(history.state, '', url);
+    languages.querySelectorAll('a[hreflang]').forEach(function (link) {
+      var target = new URL(url);
+      target.searchParams.set('lang', link.hreflang);
+      link.href = target.href;
+    });
+  }
+  function grid(part, xhr, previous) {
+    var place = previous.place;
     // the address follows the view, as the server says it; not through htmx's own history, which would keep a copy
     // of the whole page for every step
     var at = xhr && xhr.getResponseHeader('X-Kfk-Address'), count = part.querySelector('[data-count]'), status = document.getElementById('grid-count');
-    if (at) history.replaceState(history.state, '', at);
+    var current = new URL(location.href), nextAddress = new URL(at || current.href, current);
+    var sameFilter = ['q', 'lane'].every(function (key) { return current.searchParams.get(key) === nextAddress.searchParams.get(key); });
+    if (at) updateAddress(nextAddress);
     // how many there are is said in a place that stays, so that a screen reader hears it change
     if (count && status) status.textContent = count.getAttribute('data-count');
     var wrap = part.querySelector('.gridwrap'), rows = wrap && wrap.querySelectorAll('tbody tr');
     if (wrap && place) {
       wrap.scrollLeft = place.left;
-      if (rows.length > place.rows) {
-        // more rows in the same order: the table stays where it was, and the keyboard goes on with the first new row
-        wrap.scrollTop = place.top;
+      if (sameFilter) wrap.scrollTop = place.top;
+      if (sameFilter && rows.length > place.rows) {
+        // More rows in the same order: the keyboard can continue at the first new row.
         var next = rows[place.rows].querySelector('a');
-        if (next && (focused === 'grid-more' || focused === 'grid-all')) { focused = null; next.focus({ preventScroll: true }); }
+        if (next && (previous.focused === 'grid-more' || previous.focused === 'grid-all')) { previous.focused = null; previous.spot = -1; next.focus({ preventScroll: true }); }
       }
     }
-    place = null;
   }
 
   // ---- the tree: which tickets are open is remembered for this tab and said with every request for the tree, so
@@ -166,7 +339,7 @@
   function asks() { var ids = Object.keys(tree.ids).join(','); return tree.all ? { open: '*', shut: ids } : { open: ids, shut: '' }; }
   function now() { var a = asks(); return a.open + '|' + a.shut; }
   // each request for the tree is its own element's, so that one does not push another out of htmx's queue
-  function refresh() { delete last[root.id]; htmx.ajax('GET', root.getAttribute('hx-get'), { source: root, target: root, swap: 'innerHTML' }); }
+  function refresh() { delete last[root.id]; htmx.ajax('GET', root.getAttribute('hx-get'), { source: root, target: root, event: new Event('kfk-tree'), swap: 'innerHTML' }); }
   function fold(wide) { tree = { all: wide, ids: {} }; save(); refresh(); }
   // after a part of the tree was replaced: a ticket opened or closed while the answer was on its way stays as it
   // was left
@@ -176,6 +349,8 @@
     part.querySelectorAll('details[data-keep]').forEach(function (d) { var want = isOpen(d.id.slice(2)); if (d.open !== want) d.open = want; });
   }
   document.body.addEventListener('htmx:configRequest', function (e) {
+    if (paused && automatic(e.detail)) { e.preventDefault(); return; }
+    e.detail.headers['X-Kfk-Language'] = document.documentElement.lang;
     var path = e.detail.path || '', a = asks();
     if (path.indexOf('/part/goals') !== 0 && path.indexOf('/part/kids/') !== 0) return;
     if (a.open) e.detail.parameters.open = a.open;
@@ -205,7 +380,10 @@
       tree = { all: asked.get('open') === '*', ids: {} };
       (asked.get(tree.all ? 'shut' : 'open') || '').split(',').forEach(function (l) { if (l && l !== '*') tree.ids[l] = 1; });
       save();
-      history.replaceState(null, '', location.pathname + location.hash);
+      var url = new URL(location.href);
+      url.searchParams.delete('open');
+      url.searchParams.delete('shut');
+      updateAddress(url);
     } else if (tree.all || Object.keys(tree.ids).length) {
       // The tab remembers what was open, and the page came with everything closed. The tree is shown when it is as
       // it was left, so that it does not appear closed and then jump open under the reader's hand; in any case after

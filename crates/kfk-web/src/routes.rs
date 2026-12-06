@@ -1,9 +1,11 @@
 //! the routes: each one opens the store, builds a view model and renders it
+use crate::i18n::{blocking, msg, tr};
 use crate::model as m;
 use crate::page as p;
 use crate::probe::Probe;
 use anyhow::{anyhow, Result};
-use axum::extract::{Path, Query, State};
+use axum::extract::{Path, Query, Request, State};
+use axum::middleware::{from_fn, Next};
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::{routing::get, routing::post, Router};
@@ -27,11 +29,11 @@ async fn render<F>(app: App, f: F) -> Response
 where
     F: FnOnce(&Store, &dyn Probe) -> Result<Markup> + Send + 'static,
 {
-    let out = tokio::task::spawn_blocking(move || Store::open(&app.kh).and_then(|s| f(&s, app.probe.as_ref()))).await;
+    let out = blocking(move || Store::open(&app.kh).and_then(|s| f(&s, app.probe.as_ref()))).await;
     match out.ok().unwrap_or(Err(anyhow!("the page could not be built"))) {
         Ok(page) => (NO_FRAME, page).into_response(),
         Err(e) => {
-            let (msg, code) = (e.to_string(), if e.to_string().starts_with("no ") { StatusCode::NOT_FOUND } else { StatusCode::INTERNAL_SERVER_ERROR });
+            let (code, msg) = error_message(&e.to_string());
             (code, NO_FRAME, p::error_page(code.as_u16(), &msg)).into_response()
         }
     }
@@ -39,6 +41,17 @@ where
 
 /// no other site may show these pages inside its own, where a click could be steered onto a button
 const NO_FRAME: [(header::HeaderName, &str); 2] = [(header::X_FRAME_OPTIONS, "DENY"), (header::CONTENT_SECURITY_POLICY, "frame-ancestors 'none'")];
+
+fn error_message(error: &str) -> (StatusCode, String) {
+    for (prefix, key) in [("no ticket ", "no ticket {id}"), ("no run ", "no run {id}"), ("no node ", "no node {id}"), ("no session ", "no session {id}"), ("no such action ", "no such action {id}")] {
+        if let Some(id) = error.strip_prefix(prefix) {
+            let id = id.strip_suffix(": a ticket is written G-1, M-2, T-3 or T-3.1").unwrap_or(id);
+            return (StatusCode::NOT_FOUND, msg(key, &[("id", id)]));
+        }
+    }
+    eprintln!("kfk web: {error}");
+    (StatusCode::INTERNAL_SERVER_ERROR, tr("The page could not be built.").into())
+}
 
 fn id(s: &str) -> Result<i64> {
     s.parse().map_err(|_| anyhow!("no run {s:?}"))
@@ -49,7 +62,7 @@ fn page_of(q: &HashMap<String, String>) -> (Option<usize>, bool) {
 }
 
 async fn overview(State(a): State<App>) -> Response {
-    render(a, |s, pr| Ok(p::layout("Overview", "/", p::overview_page(&m::overview(s, pr)?)))).await
+    render(a, |s, pr| Ok(p::layout(tr("Overview"), "/", p::overview_page(&m::overview(s, pr)?)))).await
 }
 async fn overview_part(State(a): State<App>) -> Response {
     render(a, |s, pr| Ok(p::overview_part(&m::overview(s, pr)?))).await
@@ -72,12 +85,12 @@ async fn render_part<F>(app: App, page: bool, f: F) -> Response
 where
     F: FnOnce(&Store) -> Result<Markup> + Send + 'static,
 {
-    let out = tokio::task::spawn_blocking(move || Store::open(&app.kh).and_then(|s| f(&s))).await;
+    let out = blocking(move || Store::open(&app.kh).and_then(|s| f(&s))).await;
     match out.ok().unwrap_or(Err(anyhow!("the answer could not be built"))) {
         Ok(part) => (NO_FRAME, part).into_response(),
         Err(e) => {
-            let code = if e.to_string().starts_with("no ") { StatusCode::NOT_FOUND } else { StatusCode::INTERNAL_SERVER_ERROR };
-            (code, NO_FRAME, p::refusal(&e.to_string(), page)).into_response()
+            let (code, msg) = error_message(&e.to_string());
+            (code, NO_FRAME, p::refusal(&msg, page)).into_response()
         }
     }
 }
@@ -92,11 +105,11 @@ async fn item_act(State(a): State<App>, Path((t, verb)): Path<(String, String)>,
     let head = |name: &str| h.get(name).and_then(|v| v.to_str().ok()).map(str::to_string);
     let (local, host, origin, scripted, page) = (a.local, head("host"), head("origin"), head("hx-request").as_deref() == Some("true"), q.get("to").map(|x| x == "page").unwrap_or(false));
     let kh = a.kh.clone();
-    let refused = tokio::task::spawn_blocking(move || Store::open(&kh).map(|s| crate::act::admitted(&crate::act::Asked { enabled: s.cfg("web_actions") != "off", local, host: host.as_deref(), origin: origin.as_deref(), scripted }).err())).await;
+    let refused = blocking(move || Store::open(&kh).map(|s| crate::act::admitted(&crate::act::Asked { enabled: s.cfg("web_actions") != "off", local, host: host.as_deref(), origin: origin.as_deref(), scripted }).err())).await;
     match refused {
         Ok(Ok(None)) => {}
         Ok(Ok(Some(why))) => return (StatusCode::FORBIDDEN, NO_FRAME, p::refusal(why.why(), page)).into_response(),
-        _ => return (StatusCode::INTERNAL_SERVER_ERROR, NO_FRAME, p::refusal("The store could not be opened.", page)).into_response(),
+        _ => return (StatusCode::INTERNAL_SERVER_ERROR, NO_FRAME, p::refusal(tr("The store could not be opened."), page)).into_response(),
     }
     let shown = render_part(a, page, move |s| {
         let notice = crate::act::act(s, &t, &verb)?;
@@ -111,7 +124,7 @@ fn open(q: &HashMap<String, String>) -> m::Open {
     m::Open::read(q.get("open").map(String::as_str), q.get("shut").map(String::as_str))
 }
 async fn goals(State(a): State<App>, Query(q): Q) -> Response {
-    render(a, move |s, _| Ok(p::layout("Goals", "/goals", p::goals_page(&m::forest(s)?, &open(&q))))).await
+    render(a, move |s, _| Ok(p::layout(tr("Goals"), "/goals", p::goals_page(&m::forest(s)?, &open(&q))))).await
 }
 async fn goals_part(State(a): State<App>, Query(q): Q) -> Response {
     render(a, move |s, _| Ok(p::goals_part(&m::forest(s)?, &open(&q)))).await
@@ -127,7 +140,7 @@ fn levels(q: &HashMap<String, String>) -> usize {
 async fn board(State(a): State<App>, Query(q): Q) -> Response {
     render(a, move |s, _| {
         let (f, n) = (m::forest(s)?, levels(&q));
-        Ok(p::layout("Board", "/board", p::board_page(&m::board(&f, n), n)))
+        Ok(p::layout(tr("Board"), "/board", p::board_page(&m::board(&f, n), n)))
     })
     .await
 }
@@ -136,7 +149,7 @@ async fn board_part(State(a): State<App>, Query(q): Q) -> Response {
 }
 /// `?q=words&lane=<slug>&sort=<column>&dir=desc&n=<rows>`: see `model::Ask`
 async fn grid(State(a): State<App>, Query(q): Q) -> Response {
-    render(a, move |s, _| Ok(p::layout("Grid", "/grid", p::grid_page(&m::grid(&m::forest(s)?, &m::Ask::read(&q)))))).await
+    render(a, move |s, _| Ok(p::layout(tr("Grid"), "/grid", p::grid_page(&m::grid(&m::forest(s)?, &m::Ask::read(&q)))))).await
 }
 /// The grid's part of its page, after a filter, a sort or "show more". The address the page then has is said in a
 /// header of kfk's own, which the page script puts in the address bar. htmx's `HX-Replace-Url` would do that too,
@@ -148,7 +161,7 @@ async fn grid_part(State(a): State<App>, Query(q): Q) -> Response {
     ([("X-Kfk-Address", at)], part).into_response()
 }
 async fn agents(State(a): State<App>) -> Response {
-    render(a, |s, _| Ok(p::layout("Agents", "/agents", p::agents_page(&m::agents(s)?, s.cfgi("max_agents"))))).await
+    render(a, |s, _| Ok(p::layout(tr("Agents"), "/agents", p::agents_page(&m::agents(s)?, s.cfgi("max_agents"))))).await
 }
 async fn agents_part(State(a): State<App>) -> Response {
     render(a, |s, _| Ok(p::agents_part(&m::agents(s)?, s.cfgi("max_agents")))).await
@@ -156,12 +169,12 @@ async fn agents_part(State(a): State<App>) -> Response {
 async fn run(State(a): State<App>, Path(r): Path<String>, Query(q): Q) -> Response {
     render(a, move |s, pr| {
         let (page, all) = page_of(&q);
-        Ok(p::layout(&format!("Run {r}"), "/agents", p::run_page(&m::run_view(s, pr, id(&r)?, page, all)?)))
+        Ok(p::layout(&msg("Run {id}", &[("id", &r)]), "/agents", p::run_page(&m::run_view(s, pr, id(&r)?, page, all)?)))
     })
     .await
 }
 async fn nodes(State(a): State<App>) -> Response {
-    render(a, |s, pr| Ok(p::layout("Nodes", "/nodes", p::nodes_page(&m::nodes(s, pr)?)))).await
+    render(a, |s, pr| Ok(p::layout(tr("Nodes"), "/nodes", p::nodes_page(&m::nodes(s, pr)?)))).await
 }
 async fn nodes_part(State(a): State<App>) -> Response {
     render(a, |s, pr| Ok(p::nodes_part(&m::nodes(s, pr)?))).await
@@ -181,15 +194,15 @@ async fn node_part(State(a): State<App>, Path(n): Path<String>) -> Response {
 async fn session(State(a): State<App>, Path(sid): Path<String>, Query(q): Q) -> Response {
     render(a, move |s, pr| {
         let (page, all) = page_of(&q);
-        Ok(p::layout("Session", "/nodes", p::session_page(&m::session_view(s, pr, &sid, page, all)?)))
+        Ok(p::layout(tr("Session"), "/nodes", p::session_page(&m::session_view(s, pr, &sid, page, all)?)))
     })
     .await
 }
 async fn accounts(State(a): State<App>) -> Response {
-    render(a, |s, _| Ok(p::layout("Accounts", "/accounts", p::accounts_page(&m::accounts(s)?)))).await
+    render(a, |s, _| Ok(p::layout(tr("Accounts"), "/accounts", p::accounts_page(&m::accounts(s)?)))).await
 }
 async fn history(State(a): State<App>, Query(q): Q) -> Response {
-    render(a, move |s, _| Ok(p::layout("History", "/history", p::history_page(&m::history(s, q.get("days").and_then(|d| d.parse().ok()).unwrap_or(1.0), q.get("page").and_then(|n| n.parse().ok()))?)))).await
+    render(a, move |s, _| Ok(p::layout(tr("History"), "/history", p::history_page(&m::history(s, q.get("days").and_then(|d| d.parse().ok()).unwrap_or(1.0), q.get("page").and_then(|n| n.parse().ok()))?)))).await
 }
 async fn css() -> Response {
     ([(header::CONTENT_TYPE, "text/css; charset=utf-8"), (header::CACHE_CONTROL, "no-cache")], include_str!("assets/app.css")).into_response()
@@ -218,7 +231,29 @@ async fn xterm_css() -> Response {
     asset("text/css; charset=utf-8", true, include_str!("assets/xterm.css"))
 }
 async fn missing() -> Response {
-    (StatusCode::NOT_FOUND, p::error_page(404, "There is no such page.")).into_response()
+    (StatusCode::NOT_FOUND, p::error_page(404, tr("There is no such page."))).into_response()
+}
+
+/// Path extraction and method matching can reject a request before a view is called.
+async fn request_errors(req: Request, next: Next) -> Response {
+    let path = req.uri().path();
+    let inside = path.starts_with("/part/") || path.starts_with("/item/");
+    let page = path.starts_with("/part/task/") || req.uri().query().unwrap_or_default().split('&').any(|q| q == "to=page");
+    let mut response = next.run(req).await;
+    let reason = match response.status() {
+        StatusCode::BAD_REQUEST => tr("This address is invalid."),
+        StatusCode::METHOD_NOT_ALLOWED => tr("This request method is unavailable here."),
+        _ => return response,
+    };
+    let markup = if inside { p::refusal(reason, page) } else { p::error_page(response.status().as_u16(), reason) };
+    *response.body_mut() = axum::body::Body::from(markup.into_string());
+    let headers = response.headers_mut();
+    headers.remove(header::CONTENT_LENGTH);
+    headers.insert(header::CONTENT_TYPE, "text/html; charset=utf-8".parse().unwrap());
+    for (name, value) in NO_FRAME {
+        headers.insert(name, value.parse().unwrap());
+    }
+    response
 }
 
 pub fn router(app: App) -> Router {
@@ -259,5 +294,7 @@ pub fn router(app: App) -> Router {
         // there is no icon; saying so once a day keeps a failed request out of every page's console
         .route("/favicon.ico", get(|| async { (StatusCode::NO_CONTENT, [(header::CACHE_CONTROL, "max-age=86400")]) }))
         .fallback(missing)
+        .layer(from_fn(request_errors))
+        .layer(from_fn(crate::i18n::negotiate))
         .with_state(app)
 }

@@ -1,4 +1,5 @@
 //! a terminal on a node: whether a page may show one, and whether a request may open one
+use crate::i18n::{msg, tr};
 use crate::probe::Probe;
 use anyhow::{anyhow, Result};
 use kfk_store::Store;
@@ -35,10 +36,10 @@ pub struct Open<'a> {
 
 /// the tmux command for a terminal request, or the HTTP status and the reason it is refused
 pub fn shell_open(s: &Store, p: &dyn Probe, o: &Open) -> Result<Vec<String>, (u16, String)> {
-    admit(&Ask { enabled: s.cfg("web_shell") != "off", local: o.local, host: o.host, origin: o.origin }).map_err(|d| (403, d.why().to_string()))?;
-    let seat = Some(o.seat).filter(|n| seat_ok(n)).and_then(|n| s.seat(n).ok().flatten()).ok_or_else(|| (404, format!("There is no node {}.", o.seat)))?;
+    admit(&Ask { enabled: s.cfg("web_shell") != "off", local: o.local, host: o.host, origin: o.origin }).map_err(|d| (403, tr(d.why()).to_string()))?;
+    let seat = Some(o.seat).filter(|n| seat_ok(n)).and_then(|n| s.seat(n).ok().flatten()).ok_or_else(|| (404, msg("There is no node {seat}.", &[("seat", o.seat)])))?;
     match p.node_state(s, &seat).as_str() {
         "up" | "dead" => Ok(attach_args(o.socket, &s.cfg("tmux_session"), &seat.seat, o.id)),
-        state => Err((409, format!("{} is {state}, so it has no terminal. Start the fleet with kfk up; cos starts orchestrators.", seat.seat))),
+        state => Err((409, msg("{seat} is {state}, so it has no terminal. Start the fleet with kfk up. cos starts orchestrators.", &[("seat", &seat.seat), ("state", tr(state))]))),
     }
 }

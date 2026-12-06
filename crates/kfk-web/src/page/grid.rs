@@ -1,7 +1,8 @@
 //! every ticket and every field in one table, like a spreadsheet: filtered, sorted and cut to a page by the server
 use super::parts::*;
 use crate::model::{written, Ask, GridView, Item, COLUMNS, STEP};
-use kfk_util::ktok;
+use crate::i18n::{msg, number, tr};
+use super::icon;
 use maud::{html, Markup};
 use std::collections::HashMap;
 
@@ -23,17 +24,17 @@ fn line(labels: &HashMap<i64, &str>, i: &Item) -> Markup {
     html! {
         tr data-label=(t.label) {
             th scope="row" { (task_link(&t.label)) }
-            td { (kfk_store::kind_name(&t.kind)) }
+            td { (tr(kfk_store::kind_name(&t.kind))) }
             td.title { (opens(&t.label, html! { (t.title) }, "", None)) }
             td { (lane_badge(i.lane)) }
-            td { (t.status) }
-            td { @if t.paused { "paused" } @else if i.held { "held" } }
+            td { (tr(&t.status)) }
+            td { @if t.paused { (tr("paused")) } @else if i.held { (tr("held")) } }
             td { (t.owner) }
             (opt(&i.parent)) (opt(&i.goal)) (opt(&i.milestone))
             td { (t.class) } td { (t.model) } td { (t.effort) }
-            td.num { (t.attempts) } td.num { (i.runs) }
-            td.num title=(format!("{} weighted tokens", i.weighted)) { @if i.weighted > 0 { (ktok(i.weighted)) } }
-            td.num { @if i.total > 0 { (i.done) "/" (i.total) } }
+            td.num { (number(t.attempts)) } td.num { (number(i.runs)) }
+            td.num title=(msg("{count} weighted tokens", &[("count", &number(i.weighted))])) { @if i.weighted > 0 { (qty(i.weighted)) } }
+            td.num { @if i.total > 0 { (number(i.done as i64)) "/" (number(i.total as i64)) } }
             td { @for d in t.dep_ids() { (task_link(label(d))) " " } }
             (time(t.created)) (time(t.updated))
             (text(&t.spec)) (text(&t.dod)) (text(&t.tests)) (text(&t.eval)) (text(&t.chk))
@@ -52,15 +53,17 @@ fn to(id: &str, ask: &Ask, class: &str, text: Markup) -> Markup {
 /// how many tickets are shown, in words; when none is, why
 pub fn count(v: &GridView) -> String {
     let (shown, filtered) = (v.rows.len(), v.matching < v.total);
-    match (shown, shown < v.matching, filtered) {
-        (0, ..) if v.total == 0 => "No ticket yet. Give cos a goal.".into(),
-        (0, ..) if v.ask.q.is_empty() => "No ticket stands in this lane.".into(),
-        (0, ..) => format!("No ticket has all of these words: {}", v.ask.q),
-        (_, false, false) => format!("{} tickets", v.total),
-        (_, false, true) => format!("{} of {} tickets", v.matching, v.total),
-        (_, true, false) => format!("The first {shown} of {} tickets", v.total),
-        (_, true, true) => format!("The first {shown} of {} ({} tickets in all)", v.matching, v.total),
-    }
+    let key = match (shown, shown < v.matching, filtered) {
+        (0, ..) if v.total == 0 => "No ticket yet. Give cos a goal.",
+        (0, ..) if v.ask.q.is_empty() => "No ticket stands in this lane.",
+        (0, ..) => "No ticket has all of these words: {query}",
+        (1, false, false) => "One ticket",
+        (_, false, false) => "{total} tickets",
+        (_, false, true) => "{matching} of {total} tickets",
+        (_, true, false) => "The first {shown} of {total} tickets",
+        (_, true, true) => "The first {shown} of {matching} ({total} tickets in all)",
+    };
+    msg(key, &[("query", &v.ask.q), ("shown", &number(shown as i64)), ("matching", &number(v.matching as i64)), ("total", &number(v.total as i64))])
 }
 
 /// The part of the grid's page that a filter, a sort or "show more" replaces. How many tickets there are is said
@@ -76,19 +79,20 @@ pub fn grid_part(v: &GridView) -> Markup {
         @if a.down { input type="hidden" form="gridform" name="dir" value="desc"; }
         span hidden data-count=(count(v)) {}
         @if !v.rows.is_empty() {
-            p.toolbar { (to("grid-reload", a, "btn", html! { "Reload" })) }
+            p.toolbar { (to("grid-reload", a, "btn", html! { (icon("refresh")) " " (tr("Reload")) })) }
             div.gridwrap {
-                table.grid aria-label="Tickets" {
+                table.grid aria-label=(tr("Tickets")) {
+                    caption.sr-only { (tr("Tickets")) }
                     thead { tr { @for (c, (name, num)) in COLUMNS.iter().enumerate() {
-                        th scope="col" class=[num.then_some("num")] aria-sort=(if a.sort != Some(c) { "none" } else if a.down { "descending" } else { "ascending" }) { (to(&format!("gh-{c}"), &a.by(c), "", html! { (name) })) }
+                        th scope="col" class=[num.then_some("num")] aria-sort=[(a.sort == Some(c)).then_some(if a.down { "descending" } else { "ascending" })] { (to(&format!("gh-{c}"), &a.by(c), "", html! { (tr(name)) })) }
                     } } }
                     tbody { @for i in &v.rows { (line(&v.labels, i)) } }
                 }
             }
             @if left > 0 {
                 p.toolbar {
-                    (to("grid-more", &a.show(v.rows.len() + STEP), "btn", html! { "Show " (left.min(STEP)) " more" }))
-                    @if left > STEP { " " (to("grid-all", &a.show(usize::MAX), "btn", html! { "Show all " (v.matching) })) }
+                    (to("grid-more", &a.show(v.rows.len() + STEP), "btn", html! { (msg("Show {count} more", &[("count", &number(left.min(STEP) as i64))])) }))
+                    @if left > STEP { " " (to("grid-all", &a.show(usize::MAX), "btn", html! { (msg("Show all {count}", &[("count", &number(v.matching as i64))])) })) }
                 }
             }
         }
@@ -99,16 +103,16 @@ pub fn grid_page(v: &GridView) -> Markup {
     let a = &v.ask;
     // the filter: as it is typed with the page script (the box asks for the grid's part again), on Enter without it
     html! {
-        h1 { "Grid" }
+        h1 { (tr("Grid")) }
         form #gridform.toolbar method="get" action="/grid" role="search" hx-get="/part/grid" hx-target="#grid-part" hx-swap="innerHTML" hx-include="#grid-part input[type=hidden]" hx-sync="#grid-part:replace" {
-            label { "Filter " input #grid-q type="search" name="q" value=(a.q) placeholder="any words: paused o3 M-2" autocomplete="off"
+            label { (tr("Filter")) " " input #grid-q type="search" name="q" value=(a.q) placeholder=(tr("any words: paused o3 M-2")) autocomplete="off"
                 hx-get="/part/grid" hx-trigger="input changed delay:250ms, search" hx-target="#grid-part" hx-swap="innerHTML" hx-include="#grid-part input[type=hidden]" hx-sync="#grid-part:replace"; }
-            " " button.btn type="submit" { "Filter" }
-            @if a.only.is_some() || !a.q.is_empty() || a.sort.is_some() { " " a.btn href="/grid" { "Show every ticket" } }
+            " " button.btn type="submit" { (icon("filter")) " " (tr("Filter")) }
+            @if a.only.is_some() || !a.q.is_empty() || a.sort.is_some() { " " a.btn href="/grid" { (tr("Show every ticket")) } }
             " " span.count #grid-count role="status" { (count(v)) }
         }
-        @if let Some(l) = a.only { p.strip { "Only what stands in " (lane_badge(l)) "." } }
-        p.hint { "Every ticket, one per row, " (STEP) " rows at a time. Click a heading to sort, again to reverse. Click a ticket for its detail. The table does not refresh by itself, so that it can be read and copied in peace." }
+        @if let Some(l) = a.only { p.strip { (with_markup("Only what stands in {lane}.", "{lane}", lane_badge(l))) } }
+        p.hint { (msg("Select a heading to sort or reverse the order. Select a ticket for details. The grid shows {count} rows at a time and refreshes on request.", &[("count", &number(STEP as i64))])) }
         div #grid-part hx-target="#grid-part" hx-swap="innerHTML" hx-sync="#grid-part:replace" { (grid_part(v)) }
     }
 }

@@ -57,3 +57,43 @@ fn the_newest_page_is_the_default() {
     assert_eq!(paging(250, 100, Some(0)).page, 1);
     assert_eq!(paging(5, 0, None), Paging { page: 5, pages: 5, from: 4, to: 5, total: 5 });
 }
+
+#[test]
+fn transcript_sources_labels_and_counts_follow_the_page_language() {
+    use kfk_web::i18n::Lang;
+    use kfk_web::page::log_part;
+    use kfk_web::source::Log;
+
+    for (lang, word, from_disk, from_archive) in [(Lang::En, "prompt", "disk", "archive"), (Lang::Ja, "プロンプト", "ディスク", "アーカイブ"), (Lang::Tr, "istem", "Diskten", "Arşivden")] {
+        lang.with(|| {
+            for total in [1, 2] {
+                for (origin, expected) in [("disk", from_disk), ("archive", from_archive)] {
+                    let entries = entries(r#"{"type":"user","message":{"content":"原文 {count} Türkçe"}}"#);
+                    let view = Log { entries, origin: origin.into(), all: false, paging: paging(total, 150, None) };
+                    let page = log_part(&view, "/session/test").into_string();
+                    assert!(page.contains(word) && page.contains(expected) && page.contains("原文 {count} Türkçe"), "{page}");
+                }
+            }
+        });
+    }
+    Lang::Tr.with(|| {
+        assert_eq!(one("bozuk JSON").title, "JSON biçiminde değil");
+        assert_eq!(one(r#"{"type":"user","message":{"content":[{"type":"tool_result","content":[{}]}]}}"#).body, "[blok]");
+        assert!(clip(&"é".repeat(MAX_BODY)).ends_with("(20.000 bayt daha var)"));
+    });
+}
+
+#[test]
+fn a_missing_transcript_distinguishes_an_offline_archive_from_a_missing_file() {
+    use kfk_web::i18n::Lang;
+    use kfk_web::page::log_part;
+    use kfk_web::source::Log;
+
+    for (reason, expected) in [("demo is not on disk and the log archive is not running (kfk logs sync)", "kfk logs sync"),
+                               ("demo is neither on disk nor in the log archive", "diskte veya arşivde bulunamadı"),
+                               ("database unavailable", "okunamadı")] {
+        let empty = Log { entries: vec![], origin: reason.into(), all: false, paging: paging(0, 150, None) };
+        let page = Lang::Tr.with(|| log_part(&empty, "/session/test").into_string());
+        assert!(page.contains(expected));
+    }
+}

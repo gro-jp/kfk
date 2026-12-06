@@ -2,12 +2,13 @@
 use super::parts::*;
 use crate::model::{NodeRow, Overview};
 use kfk_report::Summary;
-use kfk_util::ktok;
+use crate::i18n::{msg, number, percent, tr};
+use super::icon;
 use maud::{html, Markup};
 
 pub fn overview_page(o: &Overview) -> Markup {
     html! {
-        h1 { "Overview" }
+        h1 { (tr("Overview")) }
         div #live hx-get="/part/overview" hx-trigger="every 4s, kfk-changed from:body" hx-swap="innerHTML" { (overview_part(o)) }
     }
 }
@@ -15,61 +16,62 @@ pub fn overview_page(o: &Overview) -> Markup {
 pub fn overview_part(o: &Overview) -> Markup {
     let up = o.nodes.iter().filter(|n| n.state == "up").count();
     html! {
-        p.strip {
-            "Fleet " (state_badge(if o.fleet_up { "up" } else { "down" }))
-            " · diwan " (state_badge(if o.diwan { "on" } else { "off" }))
-            " · " a href="/nodes" { span.num { (up) " of " (o.nodes.len()) } " nodes up" }
-            " · " a href="/agents" { span.num { (o.agents.len()) " of " (o.max_agents) } " agents at work" }
-            " · project " code { (dash(&o.project)) }
+        div.fleet-strip {
+            span data-watch="fleet" { span.strip-label { (tr("Fleet")) } " " (state_badge(if o.fleet_up { "up" } else { "down" })) }
+            span data-watch="diwan" { span.strip-label { "diwan" } " " (state_badge(if o.diwan { "on" } else { "off" })) }
+            a href="/nodes" data-watch="nodes" { (msg("{up} of {total} nodes up", &[("up", &number(up as i64)), ("total", &number(o.nodes.len() as i64))])) }
+            a href="/agents" data-watch="agents" { (msg("{busy} of {total} agents at work", &[("busy", &number(o.agents.len() as i64)), ("total", &number(o.max_agents))])) }
+            span { span.strip-label { (tr("Project")) } " " code { (dash(&o.project)) } }
         }
-        section.needs aria-live="polite" aria-labelledby="h-needs" {
-            h2 #h-needs { "Needs you" }
-            @if o.needs.is_empty() { (empty("Nothing is waiting for you.")) }
-            @else { ul.needlist { @for n in &o.needs { li { a.id href=(n.href) { (n.who) } " " (n.what) } } } }
+        section.needs data-watch="attention" aria-labelledby="h-needs" {
+            h2 #h-needs { (icon("needs")) " " (tr("Needs you")) }
+            @if o.needs.is_empty() { (empty(tr("Nothing is waiting for you."))) }
+            @else { ul.needlist { @for n in &o.needs { li { @if n.href.starts_with("/task/") { (task_link(&n.who)) } @else { a.id href=(n.href) { (n.who) } } " " (n.what) } } } }
         }
         section aria-labelledby="h-lanes" {
-            h2 #h-lanes { "Goals and milestones" }
-            @if o.lanes.iter().all(|l| l.1 == 0) { (empty("No goal yet. Give cos a goal.")) }
+            h2 #h-lanes { (tr("Goals and milestones")) }
+            @if o.lanes.iter().all(|l| l.1 == 0) { (empty(tr("No goal yet. Give cos a goal."))) }
             @else {
-                div.stats.lanes { @for (lane, n) in &o.lanes { a.stat href="/board" { div.stat-v { (n) } div.stat-l { (lane_badge(*lane)) } } } }
-                p.hint { "The " a href="/goals" { "goals" } " open level by level, the " a href="/board" { "board" } " shows them by lane, and the " a href="/grid" { "grid" } " lists every ticket." }
+                div.stats.lanes { @for (lane, n) in &o.lanes { a.stat href=(format!("/board#lane-{}", lane.slug())) data-watch=(lane.slug()) { div.stat-v { (number(*n as i64)) } div.stat-l { (lane_badge(*lane)) } } } }
+                p.toolbar { a href="/goals" { (tr("Goals")) } " · " a href="/board" { (tr("Board")) } " · " a href="/grid" { (tr("Grid")) } }
             }
         }
-        section aria-labelledby="h-day" { h2 #h-day { "Last 24 hours" } (numbers(&o.day)) }
+        section aria-labelledby="h-day" { h2 #h-day { (tr("Last 24 hours")) } (numbers(&o.day)) }
     }
 }
 
 pub fn nodes_table<'a>(nodes: impl Iterator<Item = &'a NodeRow>) -> Markup {
     let nodes: Vec<&NodeRow> = nodes.collect();
     html! {
-        @if nodes.is_empty() { (empty("No node has been started yet. Start the fleet with kfk up.")) }
+        @if nodes.is_empty() { (empty(tr("No node has been started yet. Start the fleet with kfk up."))) }
         @else {
-            table aria-label="Nodes" {
-                thead { tr { th scope="col" { "Node" } th scope="col" { "State" } th scope="col" { "Model" } th scope="col" { "Account" } th scope="col" { "Account usage" } th scope="col" { "Context" } th scope="col" { "Running" } th scope="col" { "Queued" } th scope="col" { "Blocked" } th scope="col" { "Terminal" } } }
-                tbody { @for n in nodes { tr {
+            div.tablewrap { table aria-label=(tr("Nodes")) {
+                caption.sr-only { (tr("Nodes")) }
+                thead { tr { th scope="col" { (tr("Node")) } th scope="col" { (tr("State")) } th scope="col" { (tr("Model")) } th scope="col" { (tr("Account")) } th scope="col" { (tr("Account usage")) } th scope="col" { (tr("Context")) } th scope="col" { (tr("Running")) } th scope="col" { (tr("Queued")) } th scope="col" { (tr("Blocked")) } th scope="col" { (tr("Terminal")) } } }
+                tbody { @for n in nodes { tr data-watch=(n.seat.seat) {
                     th scope="row" { a.id href=(format!("/node/{}", n.seat.seat)) { (n.seat.seat) } }
                     td { (state_badge(&n.state)) @if !n.seat.note.is_empty() && n.state == "up" { " " span.note { (n.seat.note) } } }
                     td { (n.seat.model) "/" (n.seat.effort) }
                     td { (n.account) }
-                    td { (meter(n.util, "account usage")) }
-                    td { @match n.seat.ctx { Some(c) => { (meter(Some(100.0 * c as f64 / n.window.max(1) as f64), "context used before compaction")) " " span.muted { (ktok(c)) } }, None => { span.muted { "–" } } } }
-                    td.num { (n.running) } td.num { (n.todo) } td.num { (n.blocked) }
-                    td { @if n.state == "up" { a href=(format!("/shell/{}", n.seat.seat)) aria-label=(format!("Open the terminal of {}", n.seat.seat)) { "Open" } } @else { span.muted { "–" } } }
+                    td { (meter(n.util, tr("account usage"))) }
+                    td { @match n.seat.ctx { Some(c) => { (meter(Some(100.0 * c as f64 / n.window.max(1) as f64), tr("context used before compaction"))) " " span.muted { (qty(c)) } }, None => { span.muted { "–" } } } }
+                    td.num { (number(n.running)) } td.num { (number(n.todo)) } td.num { (number(n.blocked)) }
+                    td { @if n.state == "up" { a href=(format!("/shell/{}", n.seat.seat)) aria-label=(msg("Open the terminal of {node}", &[("node", &n.seat.seat)])) { (icon("terminal")) " " (tr("Open")) } } @else { span.muted { "–" } } }
                 } } }
             }
-        }
+        } }
     }
 }
 
 pub fn numbers(r: &Summary) -> Markup {
-    let per = |x: Option<i64>| x.map(ktok).unwrap_or_else(|| "–".into());
+    let per = |x: Option<i64>| x.map(qty).unwrap_or_else(|| "–".into());
     html! {
         div.stats {
-            (stat("tasks passed", html! { (r.passed) }, &format!("{} on the first attempt, {} agent runs", r.first_try, r.runs)))
-            (stat("weighted tokens", tok(r.total()), &format!("agents {}, nodes {}", ktok(r.agents), ktok(r.nodes))))
-            (stat("per passed task", html! { (per(r.per_pass())) }, &format!("{} counting agents only", per(r.per_pass_agents()))))
-            (stat("coordination share", html! { (r.coordination()) "%" }, "of all tokens went to cos and orchestrators"))
+            (stat(tr("tasks passed"), html! { (number(r.passed)) }, &msg("First try: {first} · Agent runs: {runs}", &[("first", &number(r.first_try)), ("runs", &number(r.runs))])))
+            (stat(tr("weighted tokens"), tok(r.total()), &msg("Agents: {agents} · Nodes: {nodes}", &[("agents", &qty(r.agents)), ("nodes", &qty(r.nodes))])))
+            (stat(tr("per passed task"), html! { (per(r.per_pass())) }, &msg("{tokens} counting agents only", &[("tokens", &per(r.per_pass_agents()))])))
+            (stat(tr("coordination share"), html! { (percent(r.coordination() as f64, 0)) }, tr("of all tokens went to cos and orchestrators")))
         }
-        p.hint { "Weighted tokens are input-token equivalents: cache write 1.25×, cache read 0.1×, output 5×." }
+        p.hint { (tr("Weighted tokens use input tokens as the unit. Cache writes count 1.25×, cache reads 0.1× and output 5×.")) }
     }
 }
