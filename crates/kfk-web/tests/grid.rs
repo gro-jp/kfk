@@ -106,6 +106,24 @@ fn the_grid_searches_the_words_and_dates_that_are_on_the_page() {
         assert!(matches(&written(w.s.task(t).unwrap().updated)));
     });
     Lang::Ja.with(|| assert!(matches("一時停止 マイルストーン")));
+    // Titles are mostly English. In the Turkish view an I is still found by i and by ı, a Turkish word by its
+    // letters in either alphabet, and "Implement" sorts with the other i words, before "Zebra".
+    let ci = task(&w.s, "Fix CI pipeline", None, "o1");
+    let api = task(&w.s, "Add API rate limit", None, "o1");
+    let (zebra, implement) = (task(&w.s, "Zebra crossing", None, "o1"), task(&w.s, "Implement login", None, "o1"));
+    let f = forest(&w.s).unwrap();
+    let found = |q: &str| grid(&f, &ask(&[("q", q)])).rows.iter().map(|i| i.task.id).collect::<Vec<_>>();
+    for lang in [Lang::En, Lang::Ja, Lang::Tr] {
+        lang.with(|| {
+            for q in ["ci", "CI", "PIPELINE", "cı pıpelıne"] {
+                assert_eq!(found(q), [ci], "{lang:?} {q}");
+            }
+            assert_eq!((found("api"), found("implement"), found("İMPLEMENT")), (vec![api], vec![implement], vec![implement]), "{lang:?}");
+            assert!(["IZIN işik", "izin IŞIK", "İZİN ışık"].iter().all(|q| found(q).contains(&t)) && !found("isik").contains(&t), "{lang:?}");
+            let order = grid(&f, &ask(&[("sort", "2")])).rows.iter().map(|i| i.task.id).filter(|id| [zebra, implement].contains(id)).collect::<Vec<_>>();
+            assert_eq!(order, [implement, zebra], "{lang:?}");
+        });
+    }
     let empty = kfk_store::Store::temp();
     task(&empty, "Only one", None, "");
     assert_eq!(kfk_web::page::count(&grid(&forest(&empty).unwrap(), &ask(&[]))), "One ticket");

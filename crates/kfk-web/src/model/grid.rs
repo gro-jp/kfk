@@ -1,7 +1,7 @@
 //! the grid: every ticket and every field, filtered, sorted and cut to a page by the server
 use super::{label_key, level, Forest, Item};
 use crate::lane::Lane;
-use crate::i18n::{lang, number, tr, Lang};
+use crate::i18n::{number, tr};
 use crate::i18n::format::{date, qty};
 use std::collections::HashMap;
 
@@ -135,13 +135,11 @@ pub fn written(ts: f64) -> String {
     if ts > 0.0 { date(ts) } else { String::new() }
 }
 
-/// Turkish has separate dotted and dotless I pairs.
+/// Text as the filter and the sort compare it: in lower case, with the four letters I, İ, ı and i as one, whatever
+/// the language of the page. Turkish pairs I with ı and İ with i, English pairs I with i, and ticket titles come in
+/// either: so `ci` finds "Fix CI", and `işik` and `IŞIK` find "Işık".
 fn fold(value: &str) -> String {
-    if lang() == Lang::Tr {
-        value.replace('I', "ı").replace('İ', "i").to_lowercase()
-    } else {
-        value.to_lowercase()
-    }
+    value.chars().flat_map(|c| match c { 'I' | 'İ' | 'ı' => 'i'.to_lowercase(), c => c.to_lowercase() }).filter(|c| *c != '\u{307}').collect()
 }
 
 /// Everything a row says, as the grid shows it, in lower case: what the filter looks in. Every column is in it:
