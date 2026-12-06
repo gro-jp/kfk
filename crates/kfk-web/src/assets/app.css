@@ -278,7 +278,7 @@ tbody tr:hover { background: var(--subtle); }
 .grid-head .hint { margin: 0; }
 /* The table scrolls inside the page, its bottom edge and its scroll bar in view. The keyboard's focus is kept clear
    of the sticky headings and first column (scroll padding). A shadow at the right edge says there is more. */
-.gridwrap { max-height: max(12rem, calc(100dvh - 13.5rem)); scroll-padding: 2.6rem 0 0 5.5rem;
+.gridwrap { max-height: max(12rem, calc(100dvh - 13.5rem)); scroll-padding: 2.6rem 0 0 6.5rem;
   background: linear-gradient(to left, var(--panel) 35%, transparent) right / 2.5rem 100% no-repeat local,
               radial-gradient(farthest-side at 100% 50%, rgb(0 0 0 / .16), transparent) right / .9rem 100% no-repeat scroll, var(--panel); }
 .gridwrap > table.grid { background: transparent; }

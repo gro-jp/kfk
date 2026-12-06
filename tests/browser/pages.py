@@ -57,6 +57,8 @@ try:
     click("[data-tree=open]")
     wait("everything is open", "document.getElementById('n-M-3') && [...document.querySelectorAll('details[data-keep]')].every(d => d.open)")
     check("goals: expand all", js("document.querySelectorAll('details[data-keep]').length") >= 6 and js("location.pathname + location.search") == "/goals")
+    # what the reader brought into view is new to the page, not changed: it is not marked as changed
+    check("goals: the rows Expand all brings into view are not marked as changed", js("document.querySelectorAll('#live .changed').length") == 0)
     click("[data-tree=close]")
     wait("everything is closed", "document.getElementById('n-M-3') === null && [...document.querySelectorAll('details[data-keep]')].every(d => !d.open)")
     check("goals: collapse all", js("document.querySelectorAll('details[data-keep]').length") == 2)
@@ -216,6 +218,7 @@ try:
     first = js("sessionStorage.getItem('first-look')")
     check(f"goals: a tab that remembers what was open does not show the tree closed first (at first: {first})", first in ("hidden, G-1 closed", "hidden, G-1 open", "visible, G-1 open"))
     wait("the tree is shown as it was left", "getComputedStyle(document.getElementById('live')).visibility === 'visible' && document.getElementById('n-G-1').open")
+    check("goals: the tree shown again as it was left is not marked as changed", js("document.querySelectorAll('#live .changed').length") == 0)
     # The tree is replaced (something changed on the server) and the reader clicks in the very next moment: the
     # links of the new tree work as the old ones did. They did not, for a moment: the click left the page.
     js("""document.body.addEventListener('htmx:afterSwap', e => { if (e.detail.target.id === 'live' && !window.__did) { window.__did = true; setTimeout(() => { sessionStorage.setItem('clicked-at', location.pathname); document.querySelector("a.id[href='/task/T-8']").click(); }, 0); } }); 1""")

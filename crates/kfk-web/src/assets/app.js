@@ -180,7 +180,9 @@
   }
   // the number a watched element shows in large, if it has one: a lane's count, a card's figure
   function figure(el) { return el.matches('.count') ? el : el.querySelector(':scope > .stat-v'); }
-  function remember(part) {
+  // `polled`: the part refreshed itself. What a refresh the reader asked for brings into view (a branch opened, the
+  // whole tree expanded) is new to the page, not changed: it is not marked.
+  function remember(part, polled) {
     var values = new Map(), disclosures = [], items = watched(part);
     Array.prototype.forEach.call(items, function (el) {
       var n = figure(el);
@@ -189,7 +191,7 @@
     });
     part.querySelectorAll('details[id][open]:not([data-keep])').forEach(function (el) { disclosures.push(el.id); });
     // `whole`: every watched element was looked at, so one that is gone now is really gone
-    snapshots.set(part, {values: values, disclosures: disclosures, whole: items.length === part.querySelectorAll('[data-watch]').length});
+    snapshots.set(part, {values: values, disclosures: disclosures, polled: polled, whole: items.length === part.querySelectorAll('[data-watch]').length});
   }
   function mark(el) {
     var parts = el.matches('tr') ? Array.from(el.children) : [el];
@@ -241,7 +243,7 @@
       var key = el.dataset.watch, old = before.values.get(key);
       before.values.delete(key);
       if (old && old.text === (el.dataset.value || el.textContent)) return;
-      mark(el);
+      if (old || before.polled) mark(el);
       if (old && el.dataset.lane && el.dataset.lane !== old.lane && SAID[el.dataset.lane]) tell(key, el.dataset.lane);
       if (!old && el.dataset.need) tell(el.dataset.need, 'needs');
       if (!old || !motion.matches) return;
@@ -280,9 +282,9 @@
       if (last[into.id] === e.detail.serverResponse) { e.detail.shouldSwap = false; return; }
       last[into.id] = e.detail.serverResponse;
       began = document.hidden ? 0 : performance.now();
-      remember(into);
+      remember(into, automatic(cfg));
     } else if (into === body && !opening && wanted) {
-      remember(into);
+      remember(into, automatic(cfg));
     } else if (polled) {
       delete last[into.id]; // whatever is shown there after this (a refusal, say), the next refresh is to replace it
     }
