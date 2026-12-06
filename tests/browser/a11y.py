@@ -422,10 +422,16 @@ def motion(scheme):
         media(scheme, pref)
         goto("/board?levels=4&lang=en")
         js(RECORD)
-        click("[id='bt-T-5.2']")
-        wait("the drawer opens", "document.getElementById('drawer').open && document.querySelector('#drawer .item')")
-        key("Escape", "Escape", 27)
-        wait("the drawer closes", "document.getElementById('drawer').hidden")
+        # (A slower machine misses the start of an animation now and then: CI once saw the drawer close but not
+        # open. With motion allowed the drawer is opened again, three times at most, until its opening was seen; one
+        # that never moves is still flagged below.)
+        for _ in range(3 if pref == "no-preference" else 1):
+            click("[id='bt-T-5.2']")
+            wait("the drawer opens", "document.getElementById('drawer').open && document.querySelector('#drawer .item')")
+            key("Escape", "Escape", 27)
+            wait("the drawer closes", "document.getElementById('drawer').hidden")
+            if "drawer-in" in {m["name"] for m in js("window.__motion")}:
+                break
         box = js("(() => { const r = document.querySelector(\"[data-watch='T-7']\").getBoundingClientRect(); return [r.x + r.width / 2, r.y + 8]; })()")
         call("Input.dispatchMouseEvent", type="mouseMoved", x=box[0], y=box[1])
         sql("update tasks set title = title || ' (renamed)', updated = strftime('%s','now') + 1 where label = 'T-5.2'")
