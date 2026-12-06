@@ -27,6 +27,7 @@ cargo test                   # everything, including the end-to-end test (about 
 cargo test -p kfk-store      # one crate
 tests/coverage.sh            # everything, under coverage, with the gate
 tests/browser.sh             # the web pages in headless Chrome (about five minutes); needs a built kfk
+tests/screenshots.sh         # the pictures of the web view in docs/images, from the demo data; needs a built kfk
 ```
 
 The tests need `git`, `tmux`, `sqlite3`, `curl` and `python3` on `PATH`. None of them talks to Claude or uses a
@@ -67,8 +68,10 @@ real account.
    - `a11y`: for each page the demo data shows (overview, goals, board, grid, agents, nodes, accounts, history, a
      ticket's page, the not-found page; not the pages of one attempt, one node or one session): the accessibility
      tree (a name for everything that can be operated), headings, tables, duplicate ids, text contrast in the
-     light and the dark scheme; the keyboard through the page, the tree and the drawer; and that a part which
-     refreshes itself leaves the keyboard where it was. It checks its own contrast check first.
+     light and the dark scheme; the language menu; the keyboard through the page, the tree and the drawer, with
+     nothing covering what has the focus; and that a part which refreshes itself leaves the keyboard where it was.
+     It checks its own contrast check first. At the end it changes the data home under the pages: what moves, with
+     and without reduced motion, and what a live update announces, and when.
    - `pages`: the goals tree, the drawer, pause and resume, the board, the grid and a ticket's page, on a small
      data home with tickets at every level and in every lane.
    - `scale`: the tree and the grid with 5,000 tickets.
