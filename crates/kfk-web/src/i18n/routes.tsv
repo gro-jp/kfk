@@ -3,7 +3,9 @@ Run {id}	実行 {id}	Çalıştırma {id}
 There is no such page.	このページは見つかりませんでした。	Bu sayfa bulunamadı.
 The store could not be opened.	データベースを開けませんでした。	Veritabanı açılamadı.
 The page could not be built.	ページを表示できませんでした。	Sayfa yüklenemedi.
+An error stopped the action: {reason}. Reload to see whether the ticket changed.	操作中にエラーが発生しました：{reason}。チケットが変更されたかどうかは、再読み込みして確認してください。	İşlem bir hata nedeniyle durdu: {reason}. Kaydın değişip değişmediğini görmek için sayfayı yenileyin.
 no ticket {id}	チケット {id} が見つかりません。	{id} kaydı bulunamadı.
+no ticket {id}: a ticket is written G-1, M-2, T-3 or T-3.1	チケット {id} が見つかりません。チケットは G-1、M-2、T-3、T-3.1 の形式で指定します。	{id} kaydı bulunamadı. Kayıtlar G-1, M-2, T-3 veya T-3.1 biçiminde yazılır.
 no run {id}	実行 {id} が見つかりません。	{id} numaralı çalıştırma bulunamadı.
 no node {id}	ノード {id} が見つかりません。	{id} düğümü bulunamadı.
 no session {id}	セッション {id} が見つかりません。	{id} oturumu bulunamadı.

@@ -154,7 +154,7 @@ Resume	再開	Devam ettir
 Pause	一時停止	Duraklat
 Pause and stop them now	エージェントを今すぐ停止して一時停止	Duraklat ve ajanları hemen durdur
 Pause when they finish	今の試行が終わったら一時停止	İşleri bitince duraklat
-Finishing the current attempt: {count}	進行中の試行を終えるエージェント：{count}	Geçerli denemeyi tamamlayan ajan sayısı: {count}
+These agents are still at work here. Nothing new starts until it is resumed.	以下のエージェントはまだ作業中です。再開するまで新しい試行は始まりません。	Aşağıdaki ajanlar hâlâ çalışıyor. Devam ettirilene kadar yeni deneme başlamaz.
 Agents at work here: {count}	作業中のエージェント：{count}	Bu kayıtta çalışan ajan sayısı: {count}
 Stopping now discards the current attempts from the count. Waiting lets each agent finish. No new attempts start.	今すぐ停止すると、実行中の試行は回数に含まれません。完了を待つと、各エージェントは今の試行を最後まで実行します。どちらの場合も新しい試行は始まりません。	Hemen durdurursanız süren denemeler sayılmaz. Beklerseniz her ajan denemesini tamamlar. Yeni deneme başlatılmaz.
 Held by {parent}, which is paused.	上位の{parent}が一時停止中です。	Üst kayıt {parent} duraklatıldığı için bekliyor.

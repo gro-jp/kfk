@@ -446,6 +446,12 @@ async fn a_ticket_is_paused_and_resumed_from_a_page_and_from_nowhere_else() {
     // with an agent at work a plain pause asks; the two ways do what they say
     let (st, body) = post(&app, "/item/M-1/pause", &OURS).await;
     assert!(st == StatusCode::OK && body.contains("Choose whether") && body.contains("pause-stop") && !paused("M-1"));
+    // let them finish: it says so once, and then, for as long as they are at work, which agents they are
+    let body = post(&app, "/item/M-1/pause-finish", &OURS).await.1;
+    let still = "These agents are still at work here. Nothing new starts until it is resumed.";
+    assert!(body.contains("M-1 paused. One agent will finish its current attempt.") && body.contains(still) && body.contains("<li class=\"num\">T-1 run ") && body.contains("hx-post=\"/item/M-1/resume\""), "{body}");
+    assert!(get(&app, "/part/item/M-1").await.1.contains(still) && get_with(&app, "/part/item/M-1?lang=ja", &[]).await.1.contains("以下のエージェントはまだ作業中です。"));
+    assert!(post(&app, "/item/M-1/resume", &OURS).await.1.contains("M-1 resumed"));
     assert!(post(&app, "/item/M-1/pause-stop", &OURS).await.1.contains("One agent stopped"));
     assert_eq!((paused("M-1"), w.s.task(w.kid).unwrap().status.as_str()), (true, "todo"));
     assert!(post(&app, "/item/M-1/resume", &OURS).await.1.contains("M-1 resumed"));
@@ -469,6 +475,15 @@ async fn a_ticket_is_paused_and_resumed_from_a_page_and_from_nowhere_else() {
     w.s.set_cfg("web_actions", "off").unwrap();
     let (st, body) = post(&app, "/item/M-3/pause", &OURS).await;
     assert!(st == StatusCode::FORBIDDEN && body.contains("turned off") && !paused("M-3"));
+    // an action that runs into an error says so with the error, and says to look at the ticket: it may be done in part
+    w.s.set_cfg("web_actions", "on").unwrap();
+    w.s.c.execute_batch("create trigger full before update on tasks begin select raise(fail, 'the disk is full'); end").unwrap();
+    let (st, body) = post(&app, "/item/M-3/pause", &OURS).await;
+    assert!(st == StatusCode::INTERNAL_SERVER_ERROR && body.contains("An error stopped the action: the disk is full. Reload to see whether the ticket changed.") && body.contains("data-drawer-close"), "{body}");
+    let mut ja = OURS.to_vec();
+    ja.push(("x-kfk-language", "ja"));
+    assert!(post(&app, "/item/M-3/pause?to=page", &ja).await.1.contains("操作中にエラーが発生しました：the disk is full。"));
+    w.s.c.execute_batch("drop trigger full").unwrap();
     // reading the address of a button does nothing
     assert_eq!(get_with(&app, "/item/M-3/pause", &OURS).await.0, StatusCode::METHOD_NOT_ALLOWED);
     // a home that cannot be opened is an error, not a pause
@@ -509,6 +524,11 @@ async fn the_language_follows_the_request_through_pages_fragments_and_actions() 
     let (_, body) = post(&app, "/item/M-3/pause", &headers).await;
     assert!(body.contains("M-3 を一時停止しました。"));
     assert!(get_with(&app, "/task/T-9999?lang=tr", &[]).await.1.contains("T-9999 kaydı bulunamadı."));
+    // a label that is not written as one is answered with how a label is written
+    for (language, hint) in [("en", ": a ticket is written G-1, M-2, T-3 or T-3.1"), ("ja", "チケットは G-1、M-2、T-3、T-3.1 の形式で指定します。"), ("tr", "Kayıtlar G-1, M-2, T-3 veya T-3.1 biçiminde yazılır.")] {
+        let (status, body) = get(&app, &format!("/task/nine?lang={language}")).await;
+        assert!(status == StatusCode::NOT_FOUND && body.contains("nine") && body.contains(hint), "{language}: {body}");
+    }
     let (status, body) = get(&app, "/task/%FF?lang=ja").await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert!(body.contains("<html lang=\"ja\">") && body.contains("アドレスが正しくありません。"));
@@ -516,3 +536,4 @@ async fn the_language_follows_the_request_through_pages_fragments_and_actions() 
     assert_eq!(status, StatusCode::METHOD_NOT_ALLOWED);
     assert!(body.contains("Bu adreste bu istek yöntemi kullanılamaz.") && !body.contains("<html"));
 }
+

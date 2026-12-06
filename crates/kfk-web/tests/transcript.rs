@@ -89,11 +89,12 @@ fn a_missing_transcript_distinguishes_an_offline_archive_from_a_missing_file() {
     use kfk_web::page::log_part;
     use kfk_web::source::Log;
 
-    for (reason, expected) in [("demo is not on disk and the log archive is not running (kfk logs sync)", "kfk logs sync"),
-                               ("demo is neither on disk nor in the log archive", "diskte veya arşivde bulunamadı"),
-                               ("database unavailable", "okunamadı")] {
+    // each says which file, or why it could not be read
+    for (reason, expected) in [("/Users/you/demo.jsonl is not on disk and the log archive is not running (kfk logs sync)", "/Users/you/demo.jsonl diskte yok ve arşiv çevrimdışı. Arşivi kfk logs sync ile başlatın."),
+                               ("/Users/you/demo.jsonl is neither on disk nor in the log archive", "/Users/you/demo.jsonl diskte de arşivde de yok."),
+                               ("database unavailable", "Döküm okunamadı: database unavailable")] {
         let empty = Log { entries: vec![], origin: reason.into(), all: false, paging: paging(0, 150, None) };
         let page = Lang::Tr.with(|| log_part(&empty, "/session/test").into_string());
-        assert!(page.contains(expected));
+        assert!(page.contains(expected), "{page}");
     }
 }

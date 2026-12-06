@@ -25,7 +25,12 @@ pub fn actions(v: &TaskView, page: bool) -> Markup {
                 (Ok(()), _) => {
                     @if t.paused {
                         (button("resume", "Resume", "btn primary", "flight"))
-                        @if !v.busy.is_empty() { p.hint { (msg("Finishing the current attempt: {count}", &[("count", &number(v.busy.len() as i64))])) } }
+                        // which agents are still at work beneath it, for as long as they are (the notice says how
+                        // many, and only for a while)
+                        @if !v.busy.is_empty() {
+                            p.hint { (tr("These agents are still at work here. Nothing new starts until it is resumed.")) }
+                            ul.plain { @for b in &v.busy { li.num { (b) } } }
+                        }
                     } @else if v.busy.is_empty() {
                         (button("pause", "Pause", "btn", "paused"))
                     } @else {

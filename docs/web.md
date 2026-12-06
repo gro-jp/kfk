@@ -157,7 +157,8 @@ If agents are at work under the ticket, the drawer lists them and offers two but
 
 - **Pause and stop them now** ends those agents immediately. Their attempts are not counted, and their tasks wait,
   paused, with whatever the agents had written still in their worktrees.
-- **Pause when they finish** lets each agent finish the attempt it is on. Nothing new starts.
+- **Pause when they finish** lets each agent finish the attempt it is on. Nothing new starts. Until they are done,
+  the drawer lists the agents still at work.
 
 A paused ticket, and what it holds, moves to the Paused lane. A ticket held by a paused ticket above it says which
 one. A ticket that was finished while paused keeps a **Resume** button, since it still holds what is under it.

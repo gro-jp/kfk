@@ -90,7 +90,7 @@ Nothing to show on this page.	このページには表示する内容があり�
 {count} line, read from disk.	ディスクから {count} 行を読み込みました。	Diskten {count} satır okundu.
 {count} lines, read from the archive.	アーカイブから {count} 行を読み込みました。	Arşivden {count} satır okundu.
 {count} line, read from the archive.	アーカイブから {count} 行を読み込みました。	Arşivden {count} satır okundu.
-The transcript could not be read from disk or the archive.	ディスクからもアーカイブからもトランスクリプトを読み込めませんでした。	Döküm diskten veya arşivden okunamadı.
+The transcript could not be read: {reason}	トランスクリプトを読み込めませんでした：{reason}	Döküm okunamadı: {reason}
 {count} line	{count} 行	{count} satır
 {count} lines	{count} 行	{count} satır
 prompt	プロンプト	istem
@@ -134,5 +134,5 @@ There is no node {seat}.	ノード {seat} が見つかりません。	{seat} adl
 This address is a terminal. It requires a WebSocket connection.	このアドレスはターミナル用です。WebSocket で接続してください。	Bu adres bir terminale aittir. WebSocket bağlantısı gerektirir.
 The terminal could not be opened.	ターミナルを開けませんでした。	Terminal açılamadı.
 For keyboard scrollback, press your tmux prefix and then [. Use the arrow keys to scroll and q to return.	キーボードで履歴を見るには、tmux のプレフィックスキーに続けて [ を押します。矢印キーで移動し、q で戻ります。	Geçmişi klavyeyle okumak için tmux önek tuşunuzun ardından [ tuşuna basın. Ok tuşlarıyla kaydırın, q ile yazmaya dönün.
-The transcript file is missing and the archive is offline. Start the archive with kfk logs sync.	トランスクリプトのファイルがなく、アーカイブも停止しています。kfk logs sync でアーカイブを起動できます。	Döküm dosyası bulunamadı ve arşiv çevrimdışı. Arşivi kfk logs sync ile başlatın.
-The transcript is missing from disk and the archive.	トランスクリプトはディスクにもアーカイブにもありません。	Döküm diskte veya arşivde bulunamadı.
+{path} is not on disk, and the archive is offline. Start the archive with kfk logs sync.	{path} はディスクになく、アーカイブも停止しています。kfk logs sync でアーカイブを起動できます。	{path} diskte yok ve arşiv çevrimdışı. Arşivi kfk logs sync ile başlatın.
+{path} is neither on disk nor in the archive.	{path} はディスクにもアーカイブにもありません。	{path} diskte de arşivde de yok.

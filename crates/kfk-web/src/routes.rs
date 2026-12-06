@@ -33,7 +33,7 @@ where
     match out.ok().unwrap_or(Err(anyhow!("the page could not be built"))) {
         Ok(page) => (NO_FRAME, page).into_response(),
         Err(e) => {
-            let (code, msg) = error_message(&e.to_string());
+            let (code, msg) = error_message(&e.to_string(), PAGE_FAILED);
             (code, NO_FRAME, p::error_page(code.as_u16(), &msg)).into_response()
         }
     }
@@ -42,15 +42,26 @@ where
 /// no other site may show these pages inside its own, where a click could be steered onto a button
 const NO_FRAME: [(header::HeaderName, &str); 2] = [(header::X_FRAME_OPTIONS, "DENY"), (header::CONTENT_SECURITY_POLICY, "frame-ancestors 'none'")];
 
-fn error_message(error: &str) -> (StatusCode, String) {
+/// what a page or a part says when it cannot be shown
+const PAGE_FAILED: &str = "The page could not be built.";
+/// what a button's answer says when its action ran into an error: the action may have been done in part (a pause is
+/// written before the ticket is read again), so the reader is told to look
+const ACTION_FAILED: &str = "An error stopped the action: {reason}. Reload to see whether the ticket changed.";
+
+/// What the reader is told of an error, in the page's language. A ticket, run, node, session or action that does
+/// not exist is a 404 that names it. Anything else is written to the web view's log (log/web.log) and said with
+/// `failed`, which carries the error itself where it has a `{reason}`.
+fn error_message(error: &str, failed: &str) -> (StatusCode, String) {
+    const HINT: &str = ": a ticket is written G-1, M-2, T-3 or T-3.1";
     for (prefix, key) in [("no ticket ", "no ticket {id}"), ("no run ", "no run {id}"), ("no node ", "no node {id}"), ("no session ", "no session {id}"), ("no such action ", "no such action {id}")] {
         if let Some(id) = error.strip_prefix(prefix) {
-            let id = id.strip_suffix(": a ticket is written G-1, M-2, T-3 or T-3.1").unwrap_or(id);
+            // a label that is not written as one is said with how it is written
+            let (id, key) = id.strip_suffix(HINT).map_or((id, key), |id| (id, "no ticket {id}: a ticket is written G-1, M-2, T-3 or T-3.1"));
             return (StatusCode::NOT_FOUND, msg(key, &[("id", id)]));
         }
     }
     eprintln!("kfk web: {error}");
-    (StatusCode::INTERNAL_SERVER_ERROR, tr("The page could not be built.").into())
+    (StatusCode::INTERNAL_SERVER_ERROR, msg(failed, &[("reason", error)]))
 }
 
 fn id(s: &str) -> Result<i64> {
@@ -81,7 +92,7 @@ async fn task_part(State(a): State<App>, Path(t): Path<String>) -> Response {
 }
 /// like `render`, for what is shown inside a page (the drawer, a ticket's live part): an error is a few words in
 /// that place, not a page of its own
-async fn render_part<F>(app: App, page: bool, f: F) -> Response
+async fn render_part<F>(app: App, page: bool, failed: &'static str, f: F) -> Response
 where
     F: FnOnce(&Store) -> Result<Markup> + Send + 'static,
 {
@@ -89,7 +100,7 @@ where
     match out.ok().unwrap_or(Err(anyhow!("the answer could not be built"))) {
         Ok(part) => (NO_FRAME, part).into_response(),
         Err(e) => {
-            let (code, msg) = error_message(&e.to_string());
+            let (code, msg) = error_message(&e.to_string(), failed);
             (code, NO_FRAME, p::refusal(&msg, page)).into_response()
         }
     }
@@ -97,7 +108,7 @@ where
 /// the ticket in the drawer
 async fn item_part(State(a): State<App>, Path(t): Path<String>) -> Response {
     let local = a.local;
-    render_part(a, false, move |s| Ok(p::item_part(&m::task_view(s, &t, local)?))).await
+    render_part(a, false, PAGE_FAILED, move |s| Ok(p::item_part(&m::task_view(s, &t, local)?))).await
 }
 /// A button was pressed: pause or resume a ticket, then show it again. Refused unless the request comes from one
 /// of kfk's own pages on this machine. On success the page is told (`kfk-changed`) so that it refreshes at once.
@@ -111,7 +122,7 @@ async fn item_act(State(a): State<App>, Path((t, verb)): Path<(String, String)>,
         Ok(Ok(Some(why))) => return (StatusCode::FORBIDDEN, NO_FRAME, p::refusal(why.why(), page)).into_response(),
         _ => return (StatusCode::INTERNAL_SERVER_ERROR, NO_FRAME, p::refusal(tr("The store could not be opened."), page)).into_response(),
     }
-    let shown = render_part(a, page, move |s| {
+    let shown = render_part(a, page, ACTION_FAILED, move |s| {
         let notice = crate::act::act(s, &t, &verb)?;
         let v = m::TaskView { notice, ..m::task_view(s, &t, local)? };
         Ok(if page { p::task_part(&v) } else { p::item_part(&v) })
@@ -131,7 +142,7 @@ async fn goals_part(State(a): State<App>, Query(q): Q) -> Response {
 }
 /// what one ticket of the tree holds, fetched when it is opened
 async fn kids_part(State(a): State<App>, Path(t): Path<String>, Query(q): Q) -> Response {
-    render_part(a, false, move |s| p::kids_part(&m::forest(s)?, &t, &open(&q)).ok_or_else(|| anyhow!("no ticket {t}"))).await
+    render_part(a, false, PAGE_FAILED, move |s| p::kids_part(&m::forest(s)?, &t, &open(&q)).ok_or_else(|| anyhow!("no ticket {t}"))).await
 }
 /// `?levels=1..4`: goals only, with milestones (the default), with tasks, with sub tasks
 fn levels(q: &HashMap<String, String>) -> usize {

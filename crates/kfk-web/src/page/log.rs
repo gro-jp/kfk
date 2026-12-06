@@ -23,22 +23,25 @@ fn entry(e: &Entry) -> Markup {
 pub fn log_part(l: &Log, base: &str) -> Markup {
     let p = l.paging;
     let link = |page: usize, all: bool| format!("{base}?page={page}{}", if all { "&all=1" } else { "" });
-    let source = match (l.origin.as_str(), p.total) {
-        ("disk", 1) => "{count} line, read from disk.",
-        ("disk", _) => "{count} lines, read from disk.",
-        ("archive", 1) => "{count} line, read from the archive.",
-        ("archive", _) => "{count} lines, read from the archive.",
-        (reason, _) if reason.ends_with("is not on disk and the log archive is not running (kfk logs sync)") =>
-            "The transcript file is missing and the archive is offline. Start the archive with kfk logs sync.",
-        (reason, _) if reason.ends_with("is neither on disk nor in the log archive") =>
-            "The transcript is missing from disk and the archive.",
-        _ => "The transcript could not be read from disk or the archive.",
+    // why there is nothing, from what `kfk_logs::read` says: the two usual cases with the file they name, anything
+    // else with the error itself
+    let reason = l.origin.as_str();
+    let (source, path) = match (reason, p.total) {
+        ("disk", 1) => ("{count} line, read from disk.", ""),
+        ("disk", _) => ("{count} lines, read from disk.", ""),
+        ("archive", 1) => ("{count} line, read from the archive.", ""),
+        ("archive", _) => ("{count} lines, read from the archive.", ""),
+        _ => match (reason.strip_suffix(" is not on disk and the log archive is not running (kfk logs sync)"), reason.strip_suffix(" is neither on disk nor in the log archive")) {
+            (Some(path), _) => ("{path} is not on disk, and the archive is offline. Start the archive with kfk logs sync.", path),
+            (_, Some(path)) => ("{path} is neither on disk nor in the archive.", path),
+            _ => ("The transcript could not be read: {reason}", ""),
+        },
     };
     html! {
         section.log aria-labelledby="h-log" {
             h2 #h-log { (tr("Transcript")) }
             p.hint {
-                (msg(source, &[("count", &number(p.total as i64))])) " "
+                (msg(source, &[("count", &number(p.total as i64)), ("path", path), ("reason", reason)])) " "
                 @if l.all { a href=(link(p.page, false)) { (tr("Hide bookkeeping lines")) } } @else { a href=(link(p.page, true)) { (tr("Show bookkeeping lines too")) } }
             }
             @if p.pages > 1 {
