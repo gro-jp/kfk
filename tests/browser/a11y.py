@@ -398,6 +398,11 @@ RECORD = r"""(() => {
   const note = () => { for (const a of document.getAnimations()) { const t = a.effect.getTiming(); window.__motion.push({name: a.animationName || a.transitionProperty || 'script', duration: t.duration, delay: t.delay}); } };
   document.addEventListener('animationstart', note, true);
   document.addEventListener('transitionrun', note, true);
+  // What started is also taken from the event itself: on a busy machine a short animation can be over before
+  // note() asks for the animations that run, and would not be seen at all (CI missed the drawer's opening once, its
+  // closing once). These entries carry no duration: the check of what lasts too long reads the ones above.
+  document.addEventListener('animationstart', e => window.__motion.push({name: e.animationName, duration: 0, delay: 0}), true);
+  document.addEventListener('transitionrun', e => window.__motion.push({name: e.propertyName, duration: 0, delay: 0}), true);
   // and when the page first shows a change as changed, and when nothing is shown so any more (in the page's own clock)
   window.__tint = []; let was = false;
   new MutationObserver(() => { const on = !!document.querySelector('.changed'); if (on !== was) { window.__tint.push([performance.now(), on]); was = on; } })
@@ -422,15 +427,14 @@ def motion(scheme):
         media(scheme, pref)
         goto("/board?levels=4&lang=en")
         js(RECORD)
-        # (A slower machine misses the start of an animation now and then: CI once saw the drawer close but not
-        # open. With motion allowed the drawer is opened again, three times at most, until its opening was seen; one
-        # that never moves is still flagged below.)
+        # (With motion allowed the drawer is opened and closed again, three times at most, until both were seen: a
+        # busy machine has missed one now and then. One that never moves is still flagged below.)
         for _ in range(3 if pref == "no-preference" else 1):
             click("[id='bt-T-5.2']")
             wait("the drawer opens", "document.getElementById('drawer').open && document.querySelector('#drawer .item')")
             key("Escape", "Escape", 27)
             wait("the drawer closes", "document.getElementById('drawer').hidden")
-            if "drawer-in" in {m["name"] for m in js("window.__motion")}:
+            if {"drawer-in", "drawer-out"} <= {m["name"] for m in js("window.__motion")}:
                 break
         box = js("(() => { const r = document.querySelector(\"[data-watch='T-7']\").getBoundingClientRect(); return [r.x + r.width / 2, r.y + 8]; })()")
         call("Input.dispatchMouseEvent", type="mouseMoved", x=box[0], y=box[1])
