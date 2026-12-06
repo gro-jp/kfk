@@ -334,7 +334,9 @@ details.block > summary, .hourly-values > summary { font-weight: 600; }
 .bars { display: flex; align-items: end; gap: 3px; height: 7rem; padding: .6rem; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); }
 .hbar { flex: 1; border-radius: 2px 2px 0 0; min-width: 0; background: var(--go); }
 figcaption, .hourly-values { color: var(--muted); margin-block-start: .5rem; font-size: var(--sm); }
-.wname { display: inline-block; min-width: 7rem; }
+/* a usage window: name, meter, reset time, each in its own column, so a long reset time never runs under the name */
+.win { display: grid; grid-template-columns: minmax(7rem, max-content) max-content max-content; align-items: center; column-gap: .6rem; min-height: 24px; }
+.wreset, td.acct { white-space: nowrap; }
 
 .term { min-width: 0; margin-block: 1rem; }
 .term-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem .75rem; padding-block: .4rem .6rem; }

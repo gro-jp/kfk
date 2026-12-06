@@ -29,6 +29,14 @@ fn the_overview_sorts_work_into_lanes_and_lists_what_needs_the_owner() {
     assert_eq!(later.needs.iter().map(|n| n.who.as_str()).collect::<Vec<_>>(), ["cos", "T-5", "M-5"]);
     assert_eq!(later.lanes.iter().find(|l| l.0 == Lane::NeedsYou).unwrap().1, 3);
     w.s.set_status(lone, "cancelled", None).unwrap();
+    // a goal that asks the owner itself is listed too, as the lane counts it
+    let goal = w.s.add_task(&kfk_store::Task { title: "a goal that asks".into(), kind: "goal".into(), class: "impl".into(), ..Default::default() }).unwrap();
+    w.s.set_status(goal, "blocked", Some("needs owner: may the disk be chowned?")).unwrap();
+    let asked = overview(&w.s, &Fake::default()).unwrap();
+    let g = asked.needs.iter().find(|n| n.href.starts_with("/task/G-")).expect("the goal is listed");
+    assert_eq!(g.what, "needs owner: may the disk be chowned?");
+    assert_eq!(asked.needs.len(), 3, "cos, the goal and M-5: the goal under which M-5 asks is not listed again");
+    w.s.set_status(goal, "cancelled", None).unwrap();
     assert_eq!(o.needs[1].what, "needs owner: which region?");
     assert!(o.day.nodes > 0);
     assert_eq!(account_label(&w.s, None), "saved login");
