@@ -101,6 +101,41 @@ kfk down                        # stop the fleet; tasks and history stay
 The web view follows your browser language. Its menu offers English, 日本語 and Türkçe. The pages target WCAG
 2.2 AA in both light and dark themes. See the [web interface guide](docs/web.md).
 
+### The web view
+
+The overview: what needs you, where every goal and milestone stands, and the last 24 hours.
+
+![The overview: the fleet's state, a question waiting for the owner, the goals and milestones in seven lanes, and
+the last 24 hours](docs/images/overview.png)
+
+The board puts every goal, milestone and task in its lane. A click on a card opens the ticket beside the page.
+
+![The board: seven lanes from planned to done, with a card for each ticket](docs/images/board.png)
+
+![The goals tree with a ticket open in the drawer: its state, the Pause button, its spec, its definition of done
+and its test cases](docs/images/goals-drawer.png)
+
+The grid has every ticket in one table, filtered and sorted on the server. The accounts page shows each account's
+usage windows and who is on it.
+
+![The grid in the dark theme: one row per ticket, with its state, owner, parents and attempts](docs/images/grid-dark.png)
+
+![The accounts page: three example accounts with their five-hour and weekly usage, one at its limit](docs/images/accounts.png)
+
+<details>
+<summary>In Japanese, in Turkish, and on a phone</summary>
+
+![The overview in Japanese](docs/images/overview-ja.png)
+
+![The board in Turkish, in the dark theme](docs/images/board-tr-dark.png)
+
+<img src="docs/images/overview-phone.png" alt="The overview on a phone: the navigation wraps above the page" width="390">
+
+</details>
+
+The pictures come from the demo data that the browser checks use, with example accounts; `tests/screenshots.sh`
+takes them again.
+
 You do not need cos to use the engine. A single task can be run directly:
 
 ```sh
