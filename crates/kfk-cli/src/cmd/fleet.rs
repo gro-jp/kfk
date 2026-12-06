@@ -91,7 +91,12 @@ pub fn attach(c: &Ctx) -> Result<i32> {
     }
     let sess = format!("={}", c.s.cfg("tmux_session"));
     let verb = if std::env::var("TMUX").is_ok() { "switch-client" } else { "attach-session" };
-    let e = std::process::Command::new("tmux").args([verb, "-t", &format!("{sess}:=cos")]).exec();
+    // on the tmux server the fleet is on: the one KFK_TMUX_SOCKET names, as for every other tmux call of kfk
+    let mut tmux = std::process::Command::new("tmux");
+    if let Ok(socket) = std::env::var("KFK_TMUX_SOCKET") {
+        tmux.args(["-L", &socket]);
+    }
+    let e = tmux.args([verb, "-t", &format!("{sess}:=cos")]).exec();
     bail!("cannot run tmux: {e}")
 }
 

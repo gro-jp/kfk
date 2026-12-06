@@ -155,13 +155,59 @@ routes in core: the handlers take a `Probe`.
   that reads past the old key).
 - `cargo fmt` is not enforced; match the file you are in. `cargo clippy` should be quiet.
 
+## The command line
+
+What people type is defined in `crates/kfk-cli/src/cli/`: the list of commands in `mod.rs`, and the arguments,
+options and help of each command in the file of its group (`fleet.rs`, `accounts.rs`, `seats.rs`, `task.rs`,
+`task_add.rs`, `run.rs`, `services.rs`, `config.rs`). It keeps to these rules:
+
+- **Every option has a short form and a long form**: one letter after one dash beside the long name, as on other
+  Linux tools. The letter is the usual one where there is one (`-f --force`, `-y --yes`, `-j --jobs`, `-n` for a
+  count as in `head -n`, `-d --detach`), and an option has the same letter in every command that has it
+  (`-j --json`, `-r --result`). The letter is a capital where the small one is taken in that command, or would be
+  read as another option: `-E --eval` beside `-e --effort`, `-C --class` beside `-c --check`, `-T --timeout` beside
+  `-t --tests`, `-D --dep` beside `-d --dod`, `-O --open` beside `-o --owner`, and `-F` for `--fresh` and
+  `--finish`, since `-f` is `--force` (in `kfk auth` it is `--from-log`).
+- **The version is `-V` and `--version`.** `-v` is left free, for a `--verbose` should kfk get one.
+- **Every command, argument and option has a description, written from what the code does.** Its first line is
+  short: `-h` shows it, one line each. What `--help` adds goes under it: what a value may be, its unit, its default
+  and what happens without it. A command whose form is not obvious ends its help with examples, in an `EX_...`
+  constant of its group's file, and each of them is a command line that kfk accepts. No line of a help is wider than
+  80 columns, but for the first line of `kfk -h`, which says what kfk is.
+- **What kfk starts for itself** (`_node`, `_runner`, `_launch`, ...) is hidden and has no short form.
+
+The unit tests in `crates/kfk-cli/src/cli/tests/` (`cargo test -p kfk-cli cli::tests`) fail when one of these is
+not kept:
+
+- `forms.rs` holds `AGREED`, the table of the agreed letters: every option that people see, by command, as
+  `letter:name`. A new option goes into it with its letter. Its tests check clap's own consistency of the tree (two
+  options of one command with one letter stop there); a short form beside every long one that people see; the
+  letters against the table, `-h --help` on every command and `-V --version` on kfk alone; the same letter for the
+  same option in every command; no short form on the hidden commands, which still parse as before; that a short
+  form parses to what its long form does, also written together (`-Ojn5`); that `-V` gives the version and `-v` is
+  refused; that `kfk as` hands on what follows the command untouched; and both kinds of value that begin with a
+  dash: an argument goes after `--`, an option's value is joined to it (`--spec=-x`, `-s-x`).
+- `help.rs` checks that everything people see has a description of one line; that `kfk` alone prints the help and
+  every command answers `-h`, `--help` and `kfk help <command>`; that every example in a help parses; that
+  `kfk up`, `kfk auth`, `kfk config`, `kfk exec`, `kfk swap`, `kfk as`, `kfk logs`, `kfk task add`, `kfk task ls`
+  and `kfk task set` end both helps with the same examples of themselves, and that `kfk --help` says where the data
+  home is and what each exit status means; that a default a help names (`the setting max_agents (8)`) is the one in
+  `DEFAULTS`; and that no line is wider than 80 columns.
+- `mod.rs` has their helpers: the walk over the tree as clap builds it, and a splitter of example lines into words
+  as a shell splits them.
+
+The README's list of commands and [`docs/commands.md`](commands.md) show every command and every option in both
+forms; a change to the command line changes them too.
+
 ## Adding a command
 
-1. The argument shape goes in `crates/kfk-cli/src/cli.rs`.
+1. The argument shape goes in `crates/kfk-cli/src/cli/`: a line in the list of `cli/mod.rs`, and, for a command
+   that takes arguments, a struct with its help in the file of its group. Its options get letters and descriptions
+   as [The command line](#the-command-line) says, and go into `AGREED`.
 2. The behaviour goes in a function in the crate that owns the concern, with tests there.
 3. A thin function in `crates/kfk-cli/src/cmd/<group>.rs` calls it and prints; one line in `cmd/mod.rs` dispatches.
 4. Add a check to `tests/e2e.sh` if it touches a process.
-5. Document it in [`docs/commands.md`](commands.md).
+5. Document it in [`docs/commands.md`](commands.md), and in the list of commands in the README.
 
 ## Adding a config key
 

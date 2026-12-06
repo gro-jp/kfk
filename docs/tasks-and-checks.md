@@ -19,6 +19,10 @@ kfk task add "<title>" \
 It prints the new ticket's label, for example `T-12`. Labels are accepted everywhere, however they are typed:
 `T-12`, `T12` or `12`.
 
+Every option has a letter as well, as `kfk task add -h` shows: `-s, --spec`, `-d, --dod`, `-c, --check`,
+`-t, --tests`, `-E, --eval`, `-C, --class`, `-r, --repo`, `-b, --base`, `-p, --parent`, `-k, --kind`, `-o, --owner`,
+`-D, --dep`, `-m, --model`, `-e, --effort`, `-T, --timeout` and `-a, --max-attempts`.
+
 What kind of ticket it is follows from where it goes. Under a goal (`--parent G-1`) it is a milestone, under a
 milestone a task, under a task a sub task (`T-12.1`). On its own it is a task; `--kind goal` makes a goal.
 
@@ -144,10 +148,14 @@ agent is running right now cannot be split; a failed or blocked one goes back to
 ```sh
 kfk run 12            # one task, in the foreground, until it settles
 kfk run 12 --detach   # in the background; then: kfk wait 12
-kfk exec M-3          # every open task under milestone M-3, in dependency order, in parallel
+kfk exec M-3          # every todo task under milestone M-3, in dependency order, in parallel
 kfk exec M-3 --jobs 2 # at most two runners at once for this milestone, a check that waits included
 kfk exec M-3 --detach
 ```
+
+`-d` is `--detach`, and `-j` is `--jobs`. `kfk exec` runs the tasks that are `todo`. One that is `blocked` or
+`failed` is left as it is: `kfk run <id>` runs it, or `kfk task reopen <id>` makes it `todo` again for the next
+`kfk exec`.
 
 `kfk exec` prints one summary when everything has settled:
 
@@ -183,9 +191,9 @@ kfk task resume M-3           # let it go on
 ```
 
 Nothing under a paused ticket starts. If agents are already at work there, `kfk task pause` lists them and asks
-which you want: `--stop` ends them now and does not count their attempts, `--finish` lets them finish the attempts
-they are on. A `kfk exec` in progress waits for paused work and carries on when it is resumed, so there is nothing
-to restart. `kfk run` on a paused task is refused and says which ticket holds it.
+which you want: `--stop` (`-s`) ends them now and does not count their attempts, `--finish` (`-F`) lets them finish
+the attempts they are on. A `kfk exec` in progress waits for paused work and carries on when it is resumed, so there
+is nothing to restart. `kfk run` on a paused task is refused and says which ticket holds it.
 
 ## When a task fails
 
@@ -205,7 +213,7 @@ kfk task cancel 6 && kfk task add ...        # split it
 and then run it again:
 
 ```sh
-kfk task reopen 6 && kfk exec 3              # exec runs the children that are todo; done ones are left alone
+kfk task reopen 6 && kfk exec M-3            # exec runs what is todo under M-3; done, failed and blocked are left
 kfk run 6                                    # or just this one
 ```
 
@@ -218,8 +226,9 @@ from what the last one left.
 kfk task done M-3 --result "branch feat/currency: invoices in any currency"
 ```
 
-kfk first runs M-3's own check, in its repository. If the check fails, the stream stays open and the command
-exits 3 with the tail of the output. `--force` only overrides the guard against open children; it does not skip the
+`--result` (`-r`) is kept on the ticket as what was delivered. kfk first runs M-3's own check, in its repository. If
+the check fails, the stream stays open and the command exits 3 with the tail of the output. `--force` (`-f`) only
+overrides the guard against open children; it does not skip the
 check. What is still open beneath a ticket closed this way stays as it is, and is nobody's work any more:
 `kfk exec` on a ticket above no longer runs it, and it no longer counts. Not in the summary of `kfk exec`, not
 when a ticket above is closed with `kfk task done`, not for the lane of the tickets above it in the web view, and
@@ -239,11 +248,14 @@ kfk task note 3 "decided: store amounts in minor units"                # a decis
 ## Listing
 
 ```sh
-kfk task                        # open tasks
-kfk task ls --streams           # streams only
-kfk task ls --parent 3          # one stream's children
+kfk task                        # the open tickets
+kfk task ls --kind milestone    # milestones only (what a stream was)
+kfk task ls --parent M-3        # what is directly under M-3
 kfk task ls --owner o1 --open
 kfk task ls --status failed
 kfk task ls --json | jq '.[] | select(.attempts > 1) | .title'
 kfk task show 6 --json
 ```
+
+The letters of these options: `-k, --kind`, `-p, --parent`, `-o, --owner`, `-O, --open`, `-s, --status`,
+`-j, --json` and `-n, --limit` (`kfk task ls -Oo o1` is the fourth line).

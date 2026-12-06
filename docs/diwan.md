@@ -12,7 +12,7 @@ It has two parts:
 kfk diwan           # is it running, and what it did recently
 kfk diwan start
 kfk diwan stop
-kfk diwan once      # run one round now, in the foreground, and print what it did
+kfk diwan once      # one round now, in the foreground, and what it did; no copy into the log archive
 ```
 
 `kfk up` starts it and `kfk down` stops it. Its log is `<data home>/log/diwan.log`.
@@ -52,7 +52,9 @@ kfk diwan once      # run one round now, in the foreground, and print what it di
    round, and adds input, cache-write, cache-read and output tokens into hourly totals. This is what `kfk report`
    shows as "nodes".
 
-4. **Archive logs.** If the log archive is set up, it copies new transcript lines into PostgreSQL.
+4. **Archive logs.** After each round, if the log archive is set up, the process copies new transcript lines into
+   PostgreSQL. That is the background process's step, not the round's: `kfk diwan once` does not do it, and
+   `kfk logs sync` does it by hand.
 
 A round with nothing to do costs a few SQLite reads and one `tmux capture-pane` per live node.
 
@@ -88,15 +90,16 @@ This is how kfk knows usage and context size without spending a token.
 There is no standing pool of orchestrators. cos runs:
 
 ```sh
-kfk orch start --model sonnet --effort high
+kfk orch start --model sonnet --effort high    # or: kfk orch start -m sonnet -e high
 ```
 
-kfk takes the lowest free name (`o1`..`o7`), gives it a fresh session and an account, starts it, and prints the
-name. The limit is `max_orchestrators` (7). An orchestrator that finishes its work is stopped by diwan after the
-idle time, or by hand:
+kfk takes the lowest name from `o1` on that no orchestrator has had and, once every name up to the limit has been
+used, the lowest that is stopped. It gives it a fresh session and the account with the most headroom, starts it, and
+prints the name. The limit is `max_orchestrators` (7): no more are up at once, and the names are `o1` to `o7`. An
+orchestrator that finishes its work is stopped by diwan after the idle time, or by hand:
 
 ```sh
-kfk orch ls
+kfk orch ls           # every seat and its account, cos included, as kfk seat ls
 kfk orch stop o2      # refused while it still owns open tasks
 ```
 

@@ -1,7 +1,8 @@
 # Accounts
 
-kfk can run on a single Claude login or on a pool of accounts. With a pool, every session and every agent is put on
-the account with the most headroom, and long-lived sessions are moved before they hit a limit.
+kfk can run on a single Claude login or on a pool of accounts. With a pool, every agent, and every session that has
+no account it can use, is put on the account with the most headroom. A long-lived session keeps its account, and is
+moved to another before it hits a limit.
 
 Make sure the way you use several accounts is allowed by the terms that apply to them. kfk does not decide that
 for you.
@@ -58,7 +59,8 @@ kfk auth 4,5                             # the same account in two slots (rarely
 kfk auth --from-log <file>               # retry from a kept sign-in transcript (kfk prints this when needed)
 ```
 
-Each of these takes a slot as well (`kfk auth 3 --paste`), and without one the next free slot.
+Each of these takes a slot as well (`kfk auth 3 --paste`), and without one the next free slot. Each option has a
+letter too: `-p` is `--paste`, `-l` is `--label`, `-f` is `--from-log` (`kfk auth 3 -p`).
 
 A slot is free only if it holds nothing at all. One that has no account here and a token in the Keychain all the
 same (another data home's, or what a data home you deleted left there) is passed over, and kfk says which; name it
@@ -113,7 +115,9 @@ It exits 1 if any slot is not ok.
 
 ## How an account is chosen
 
-For every new agent and every node start, kfk scores each account that is on and has a token:
+For every new agent, every orchestrator that `kfk orch start` starts, and a node that starts without an account it
+can use (none yet, one that is off or holds no token, or the saved login while the pool holds an account), kfk
+scores each account that is on and has a token:
 
 ```
 score = worst live window utilisation (in %; 30 if nothing is known yet)
@@ -124,6 +128,12 @@ score = worst live window utilisation (in %; 30 if nothing is known yet)
 The lowest score wins. Accounts at or above the limit are skipped: `agent_max_util` (97%) for agents,
 `node_max_util` (95%) for nodes. Windows that only bind one model family (for example a weekly limit on one model)
 count only for requests on that family.
+
+A node that starts again (`kfk up`, or a restart by diwan) keeps the account it is on while that holds a token and
+is not off, whatever another account's score; diwan moves it when the account reaches `node_max_util`
+([below](#limits-in-mid-flight)). The saved login counts only while the pool is empty: a node on it is put on an
+account of the pool at its next start once there is one, and stays on the saved login only while every account in
+the pool is off.
 
 The choice and the concurrency gate happen in one database transaction, so parallel runners never over-commit an
 account.
@@ -142,13 +152,13 @@ account.
 ## Managing
 
 ```sh
-kfk off 1                 # never choose slot 1 for anything new (a node already on it stays)
+kfk off 1                 # never choose slot 1 for anything new; a node on it leaves it at its next start
 kfk on 1
 kfk label 1 you@example.com   # another label for slot 1 (a mistyped email); no new sign-in
-kfk rm 1                  # remove from the pool and the Keychain; asks for "yes" (--yes to skip)
+kfk rm 1                  # remove from the pool and the Keychain; asks for "yes" (-y or --yes to skip)
 kfk swap o1               # move orchestrator o1 to the best other account now; its session is kept
 kfk swap cos 4            # move cos to slot 4
-kfk swap o1 --no-restart  # only record it; takes effect at the node's next start
+kfk swap o1 --no-restart  # or -n: only record it; takes effect at the node's next start
 kfk seat ls               # which node is on which account
 kfk seat set o2 3         # the same as swap --no-restart
 ```
@@ -176,5 +186,9 @@ kfk as cos claude -p "hello"    # on whatever account cos is on
 kfk as 0 claude --version
 ```
 
-The first argument is a slot number or a seat name. The command gets the account's token in its environment
-(`CLAUDE_CODE_OAUTH_TOKEN`) and nothing else from kfk, so treat anything you run this way as holding that account.
+The first argument is a slot number or a seat name. The command gets the account's token (`CLAUDE_CODE_OAUTH_TOKEN`)
+and its slot (`KFK_SLOT`) in its environment and nothing else from kfk, so treat anything you run this way as
+holding that account. The Claude Code settings and keys of the shell you call it from (`CLAUDE_CODE_*`,
+`ANTHROPIC_API_KEY`) are not passed on. A seat on the saved login gives the command no token: it runs on that login.
+Everything after the name of the command is the command's own, options included, and its exit status is that of
+`kfk as`.

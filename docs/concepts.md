@@ -59,7 +59,8 @@ todo ──▶ running ──▶ done
             ├──▶ failed     the check still fails after every attempt
             └──▶ blocked    kfk could not run it (no account with headroom, no binary), or someone marked
                             it as waiting on something outside kfk
-cancelled                   dropped; everything still open beneath it is cancelled with it
+cancelled                   dropped; what is todo or blocked beneath it is cancelled with it (a task that is
+                            running is not stopped)
 ```
 
 ### Paused
@@ -81,7 +82,7 @@ If agents are at work beneath the ticket when you pause it, kfk tells you which,
 
 The web view sorts tickets into lanes derived from all this, left to right: **Planned** (a goal or milestone not
 yet cut into tasks), **Queued**, **In flight**, **Paused**, **Stuck** (failed or blocked), **Needs you** (blocked
-with a result that starts `needs owner:`) and **Done**. A ticket that holds others takes the most urgent lane found
+with a result that says `needs owner`) and **Done**. A ticket that holds others takes the most urgent lane found
 beneath it; a paused ticket, and everything under it that is not finished, stands in Paused.
 
 ### Tickets from v0.0.1

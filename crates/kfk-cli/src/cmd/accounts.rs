@@ -55,7 +55,7 @@ pub fn onoff(c: &Ctx, slot: i64, off: bool) -> Result<i32> {
         bail!("slot {slot} holds no account");
     }
     c.s.event(None, if off { "off" } else { "on" }, &format!("slot {slot}"));
-    println!("slot {slot} is {}", if off { "OFF: never chosen for a new agent or seat; a seat already on it keeps it" } else { "ON: back in the pool" });
+    println!("slot {slot} is {}", if off { "OFF: never chosen for a new agent or seat; a node on it stays there until its next start" } else { "ON: back in the pool" });
     Ok(0)
 }
 

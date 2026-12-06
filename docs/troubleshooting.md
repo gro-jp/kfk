@@ -33,8 +33,9 @@ A script should always pass `--dir`, so that where it starts does not hang on th
 does not keep the question away: if the directory it names is gone, kfk asks all the same. And kfk reads the
 answer from standard input whatever that is: behind a pipe, or inside `while read ...; done < file`, it takes the
 next line for the answer (`echo 1 | kfk up` starts in the first directory that is offered), and it asks again
-after every line that names no directory, for as long as lines come. So give the `kfk up` of a script
-`</dev/null` as well: where it would have to ask, it then starts nothing and ends with this message and status 1.
+after a line that names no directory, up to five answers (then `no directory was named in 5 answers`, status 1).
+So give the `kfk up` of a script `</dev/null` as well: where it would have to ask, it then starts nothing and ends
+with `no answer: ...`, the message above, and status 1.
 
 **`kfk up`: `<path> could not be made: ...`**
 You chose `make <path> and start there` and the directory could not be made; the reason follows, mostly

@@ -1,0 +1,95 @@
+//! the services, which run in the background and are named by an action: kfk diwan, kfk logs, kfk web
+use clap::Args;
+
+const EX_LOGS: &str = "\
+Examples:
+  kfk logs init    # once; it needs PostgreSQL (kfk config pg_bin <dir>)
+  kfk logs         # how much the archive holds
+  kfk logs cat ~/.kfk/runs/12/stream.jsonl";
+
+/// the process that keeps the nodes up: start | stop | status | once
+///
+/// The process in the background that looks after the nodes; it calls no
+/// model. In every round it puts tasks whose runner died back in the queue,
+/// starts a node again that is gone (at most three times an hour), stops an
+/// orchestrator that has owned no open task for the seconds of the setting
+/// orch_idle_s (1800), moves a node off an account at its limit and adds up
+/// what the nodes spent. After each round the process copies new transcript
+/// lines into the log archive and waits as many seconds as the setting
+/// diwan_every (30).
+#[cfg_attr(test, derive(Debug, PartialEq))]
+#[derive(Args)]
+#[command(verbatim_doc_comment)]
+pub struct DiwanArgs {
+    /// start | stop | status | once
+    ///
+    /// start   start it in the background, as kfk up does; it writes
+    ///         to <data home>/log/diwan.log
+    /// stop    stop it
+    /// status  whether it runs, and the last ten events: nodes started,
+    ///         stopped or moved, tasks put back in the queue, settings
+    ///         that could not be read
+    /// once    do one round now, in this command, and say what was done;
+    ///         the log archive is not synced (kfk logs sync does that)
+    #[arg(default_value = "status", verbatim_doc_comment)]
+    pub action: String,
+}
+
+/// the PostgreSQL log archive: init | sync | status | stop | cat
+///
+/// Every transcript that Claude Code keeps under ~/.claude/projects (or under
+/// the directory of the setting claude_projects), of kfk's sessions or not,
+/// and every stream of an agent, copied into a PostgreSQL that kfk keeps in
+/// its data home, and never deleted. Its cluster is <data home>/pg; it
+/// listens on a socket in the data home and on no network port.
+#[cfg_attr(test, derive(Debug, PartialEq))]
+#[derive(Args)]
+#[command(after_help = EX_LOGS, verbatim_doc_comment)]
+pub struct LogsArgs {
+    /// init | sync | status | stop | cat
+    ///
+    /// init    make the archive, once, and start its PostgreSQL
+    /// sync    copy what is new into it, starting its PostgreSQL if need
+    ///         be; diwan does so after every round once the archive is
+    ///         made
+    /// status  how much it holds and when it was last synced
+    /// stop    stop its PostgreSQL; while diwan runs, it starts it again
+    ///         after its next round
+    /// cat     an archived file, back on standard output, each line as
+    ///         PostgreSQL keeps it (the same JSON, not the same bytes):
+    ///         kfk logs cat <path>
+    #[arg(default_value = "status", verbatim_doc_comment)]
+    pub action: String,
+    /// for cat: the file, by the path it was archived under
+    ///
+    /// The full path, exactly as kfk logs sync read it: the .jsonl of a
+    /// session (where Claude Code keeps them) or the stream.jsonl of a
+    /// run (<data home>/runs/<run>/stream.jsonl). The PostgreSQL of the
+    /// archive has to be running (kfk logs sync starts it). The other
+    /// actions do not look at it.
+    #[arg(verbatim_doc_comment)]
+    pub path: Option<String>,
+}
+
+/// the web view: start | stop | status | run
+///
+/// Pages on the fleet, with buttons to pause and resume a ticket and a live
+/// terminal on each node, at the address of the setting web_addr
+/// (127.0.0.1:7878). There is no login. On an address that is not this
+/// machine's own (127.0.0.1) the pages only show: no buttons, no terminals.
+/// Set to off, the setting web_actions (on) takes the buttons away and the
+/// setting web_shell (on) the terminals. A changed web_addr holds after kfk
+/// web stop and kfk web start.
+#[cfg_attr(test, derive(Debug, PartialEq))]
+#[derive(Args)]
+#[command(verbatim_doc_comment)]
+pub struct WebArgs {
+    /// start | stop | status | run
+    ///
+    /// start   start it in the background, as kfk up does
+    /// stop    stop it
+    /// status  whether it runs, and its address
+    /// run     serve from this command until it is stopped
+    #[arg(default_value = "status", verbatim_doc_comment)]
+    pub action: String,
+}
