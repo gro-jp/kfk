@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """An automated accessibility pass over kfk's pages in headless Chrome: the accessibility tree (names of everything
-that can be operated), headings, landmarks, tables, duplicate ids, text and control contrast in light and dark, and the keyboard
-(order, visible focus, the drawer).   a11y.py <base url> <out dir> [<ticket label>]"""
-import json, os, sys, time
+that can be operated), headings, landmarks, tables, duplicate ids, text and control contrast in light and dark, the
+language menu, and the keyboard (order, visible focus that nothing covers, the drawer). At the end, with the data home
+changed under the pages: what a live update says and how it moves, with and without reduced motion.
+a11y.py <base url> <out dir> [<ticket label>]     (needs KFK_HOME: the end changes its database)"""
+import json, os, subprocess, sys, time
 TICKET = sys.argv[3] if len(sys.argv) > 3 else "T-5"
 sys.argv = sys.argv[:3]
 exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "cdp.py")).read())
@@ -73,7 +75,7 @@ STRUCTURE = r"""(() => {
   return out;
 })()"""
 
-CONTRAST = r"""((focus = false) => {
+CONTRAST = r"""((focus = false, scope = null) => {
   const parse = c => {
     let m = c.match(/^rgba?\(([^)]+)\)$/);
     if (m) { const p = m[1].split(/[,\s\/]+/).filter(Boolean).map(parseFloat); return [p[0], p[1], p[2], p.length > 3 ? p[3] : 1]; }
@@ -86,7 +88,11 @@ CONTRAST = r"""((focus = false) => {
   const ratio = (a, b) => (Math.max(lum(a), lum(b)) + .05) / (Math.min(lum(a), lum(b)) + .05);
   const backdrop = e => {
     const layers = [];
-    for (let n = e; n && n.nodeType === 1; n = n.parentElement) { const c = parse(getComputedStyle(n).backgroundColor); if (c && c[3] > 0) { layers.push(c); if (c[3] >= 1) break; } }
+    for (let n = e; n && n.nodeType === 1; n = n.parentElement) {
+      // the tint of what a live update just changed lies over the background of the part, under its words
+      if (n.classList.contains('changed')) { const t = parse(getComputedStyle(n, '::after').backgroundColor); if (t && t[3] > 0) layers.push(t); }
+      const c = parse(getComputedStyle(n).backgroundColor); if (c && c[3] > 0) { layers.push(c); if (c[3] >= 1) break; }
+    }
     let bg = [255, 255, 255, 1];
     const root = parse(getComputedStyle(document.documentElement).backgroundColor);
     if (root && root[3] > 0) bg = root;
@@ -103,7 +109,8 @@ CONTRAST = r"""((focus = false) => {
   const visible = e => e.checkVisibility({opacityProperty: true, visibilityProperty: true}) && e.getBoundingClientRect().width > 0;
   // A bordered control can be identified by its border or by a solid silhouette against its surroundings.
   const controls = 'button, .btn, input:not([type=hidden]), textarea:not(.xterm-helper-textarea), select, .languages > summary, .seg a[aria-current], .term-screen, [role=meter]';
-  for (const e of [...document.querySelectorAll(controls)].filter(visible)) {
+  const root = scope || document.body;
+  for (const e of [...root.querySelectorAll(controls)].filter(visible)) {
     const s = getComputedStyle(e), outside = backdrop(e.parentElement), surface = backdrop(e);
     const edge = parse(s.borderTopColor);
     const hasEdge = edge && parseFloat(s.borderTopWidth) > 0 && s.borderTopStyle !== 'none';
@@ -111,15 +118,16 @@ CONTRAST = r"""((focus = false) => {
     const name = e.getAttribute('aria-label') || e.textContent.trim() || e.id || e.tagName;
     if (boundary < 3) out.push(boundary.toFixed(2) + ':1 control boundary "' + name.slice(0, 45) + '"');
   }
-  for (const fill of [...document.querySelectorAll('.meter > .bar, .bars > .hbar')].filter(visible)) {
+  for (const fill of [...root.querySelectorAll('.meter > .bar, .bars > .hbar')].filter(visible)) {
     const amount = ratio(backdrop(fill), backdrop(fill.parentElement));
     if (amount < 3) out.push(amount.toFixed(2) + ':1 meter fill against track: ' + (fill.parentElement.getAttribute('aria-label') || fill.className));
   }
-  const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   for (let t = walk.nextNode(); t; t = walk.nextNode()) {
     if (!t.textContent.trim()) continue;
     const e = t.parentElement, s = getComputedStyle(e), r = e.getBoundingClientRect();
-    if (!r.width || !r.height || s.visibility === 'hidden' || e.closest('[hidden]') || e.closest('.skip')) continue;
+    // (the skip link is off screen until it has the focus: it is measured then, by itself)
+    if (!r.width || !r.height || s.visibility === 'hidden' || e.closest('[hidden]') || (e.closest('.skip') && !scope)) continue;
     let fg = parse(s.color);
     if (!fg) { out.push('cannot read the colour ' + s.color); continue; }
     const bg = backdrop(e);
@@ -134,8 +142,35 @@ CONTRAST = r"""((focus = false) => {
   return out;
 })()"""
 
-# Run the same color calculations for a focus outline against its surroundings.
+# Run the same color calculations for a focus outline against its surroundings, or for one part of the page.
 FOCUS_CONTRAST = CONTRAST.removesuffix("()") + "(true)"
+def contrast_in(selector):
+    return js(CONTRAST.removesuffix("()") + f"(false, document.querySelector({json.dumps(selector)}))")
+
+# The language menu: the button names the language of the page, each language is named in itself and marked as
+# such (lang, hreflang), and exactly one, the page's, is the current one.
+LANGUAGES = r"""(() => {
+  const out = [], names = {en: 'English', ja: '日本語', tr: 'Türkçe'}, here = document.documentElement.lang;
+  const menu = document.querySelector('.languages'), summary = menu && menu.querySelector('summary');
+  if (!summary) return ['no language menu'];
+  if (!(summary.getAttribute('aria-label') || '').includes(names[here]) || !summary.textContent.includes(names[here])) out.push('the language button does not name the language of the page: ' + summary.getAttribute('aria-label'));
+  const links = [...menu.querySelectorAll('a')];
+  if (links.map(a => a.textContent.trim()).join('|') !== 'English|日本語|Türkçe') out.push('the languages are not each named in itself: ' + links.map(a => a.textContent.trim()).join('|'));
+  for (const a of links) if (names[a.hreflang] !== a.textContent.trim() || a.lang !== a.hreflang) out.push('a language link without its own lang and hreflang: ' + a.outerHTML.slice(0, 90));
+  const current = links.filter(a => a.hasAttribute('aria-current'));
+  if (current.length !== 1 || current[0].hreflang !== here) out.push('not exactly one current language, the one of the page');
+  return out;
+})()"""
+
+# What has the focus is not under something else (a sticky heading, the first column of a table, a menu): the
+# middle of it is it, or something inside it. Not what lies outside the window: that is looked at by itself. (What
+# holds it, found there instead, is a scroll bar drawn over the edge of a scrolling box for a moment, not a cover.)
+COVERED = r"""(() => {
+  const e = document.activeElement, r = e.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+  if (e.matches('.xterm-helper-textarea') || x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) return null;
+  const hit = document.elementFromPoint(x, y);
+  return hit && (hit === e || e.contains(hit) || hit.contains(e)) ? null : (hit ? hit.tagName.toLowerCase() + (hit.className ? '.' + String(hit.className).split(' ').join('.') : '') + ' "' + hit.textContent.trim().slice(0, 20) + '"' : 'nothing');
+})()"""
 
 # What the Tab key should reach. What is inside a closed <details> has a size when it is asked for one, but is not
 # rendered and cannot take the focus: `checkVisibility` says so.
@@ -167,6 +202,10 @@ def keyboard(page, limit=45):
             flag(page, f"focus outline contrast below 3:1 on {at['what']}")
         if not at["inview"]:
             flag(page, f"the focus went to something out of view: {at['what']}")
+        else:
+            over = js(COVERED)
+            if over:
+                flag(page, f"the focus is under something else: {at['what']} under {over}")
     if bare:
         flag(page, f"{len(bare)} stop(s) show no focus ring, first: {bare[0]}")
     if stops != sorted(stops):
@@ -238,6 +277,9 @@ def drawer(language, scheme):
             key("Tab", "Tab", 9, shift=reverse)
             at = js(FOCUSABLE + ".filter(e => e.closest('#drawer')).indexOf(document.activeElement)")
             seen.add(at)
+            over = js(COVERED)   # (the drawer's heading stays at its top while the rest scrolls under it)
+            if over:
+                flag(name, f"the focus is under {over} (reverse={reverse})")
         if -1 in seen or len(seen) != stops:
             flag(name, f"Tab (reverse={reverse}) reached {seen} across {stops} dialog controls")
     key("Escape", "Escape", 27)
@@ -282,6 +324,195 @@ def reflow(name):
         call("Emulation.clearDeviceMetricsOverride")
 
 
+def language_menu_closes(language):
+    """the open language menu closes when the keyboard leaves it, either way: open, it would cover what the focus
+    went to (in the rail of a wide window, the toggle for updates just above it)"""
+    name = f"language menu {language}"
+    goto("/?lang=" + language)
+    for leave, shift, start in (("Shift+Tab from its button", True, ".languages summary"), ("Tab from its last language", False, ".languages li:last-child a")):
+        js("document.querySelector('.languages summary').focus(); 1")
+        key("Enter", "Enter", 13)
+        if not js("document.querySelector('.languages').open"):
+            flag(name, "Enter on the language button did not open the menu")
+        js(f"document.querySelector({json.dumps(start)}).focus(); 1")
+        key("Tab", "Tab", 9, shift=shift)
+        state = js("({open: document.querySelector('.languages').open, inside: !!document.activeElement.closest('.languages')})")
+        if state["open"] or state["inside"]:
+            flag(name, f"{leave}: the menu stays open over the page {state}")
+        else:
+            over = js(COVERED)
+            if over:
+                flag(name, f"{leave}: the focus is under {over}")
+
+
+def paused_view(language, scheme):
+    """with the updates held, the page says so above its title, and the notice and the toggle that reads as on are
+    as readable as the rest"""
+    name = f"updates paused {language} {scheme}"
+    media(scheme)
+    goto("/?lang=" + language)
+    js("sessionStorage.setItem('kfk-pause-updates', '1'); 1")
+    goto("/?lang=" + language)
+    if not js("!document.querySelector('.paused-note').hidden && document.documentElement.classList.contains('updates-paused')"):
+        flag(name, "the page does not say that its updates are held")
+    for finding in js(STRUCTURE) + contrast_in(".paused-note") + contrast_in("header .preferences"):
+        flag(name, finding)
+    js("sessionStorage.removeItem('kfk-pause-updates'); 1")
+    media("light")
+
+
+def grid_under_its_headings(language, scheme):
+    """Shift+Tab back through a grid scrolled to its far corner: each link that takes the focus is brought into
+    view clear of the sticky heading row and the sticky first column, not under them"""
+    name = f"grid, backwards under its sticky headings {language} {scheme}"
+    goto("/grid?lang=" + language)
+    still(True)
+    js("""(() => { const short = document.createElement('style'); short.textContent = '.gridwrap { max-height: 13rem }'; document.head.append(short);
+        const w = document.querySelector('.gridwrap'); w.scrollTop = w.scrollHeight; w.scrollLeft = w.scrollWidth;
+        const links = [...w.querySelectorAll('tbody a')]; links[links.length - 1].focus({preventScroll: true}); })(); 1""")
+    seen, moved = 0, js("document.querySelector('.gridwrap').scrollTop")
+    for _ in range(45):
+        key("Tab", "Tab", 9, shift=True)
+        if not js("!!document.activeElement.closest('.gridwrap tbody')"):
+            break
+        seen += 1
+        over = js(COVERED)
+        if over:
+            flag(name, f"a link with the focus is under {over}: " + js("document.activeElement.textContent.trim().slice(0, 30)"))
+            break
+    if seen < 30 or js("document.querySelector('.gridwrap').scrollTop") >= moved:
+        flag(name, f"the walk did not go up through the table ({seen} links)")
+    still(False)
+
+
+def sql(statement):
+    subprocess.run(["sqlite3", os.path.join(os.environ["KFK_HOME"], "kfk.db"), statement], check=True)
+
+
+# Every animation and transition that starts from now on, and every one the page script asks for, with its length.
+RECORD = r"""(() => {
+  window.__motion = [];
+  const note = () => { for (const a of document.getAnimations()) { const t = a.effect.getTiming(); window.__motion.push({name: a.animationName || a.transitionProperty || 'script', duration: t.duration, delay: t.delay}); } };
+  document.addEventListener('animationstart', note, true);
+  document.addEventListener('transitionrun', note, true);
+  const animate = Element.prototype.animate;
+  Element.prototype.animate = function (frames, options) {
+    window.__motion.push({name: 'script', duration: typeof options === 'number' ? options : (options && options.duration) || 0, delay: 0});
+    return animate.call(this, frames, options);
+  };
+  return 1;
+})()"""
+
+
+def motion(scheme):
+    """What moves, and for how long, while a person uses the board: the drawer opened and closed, a card under the
+    pointer, a card that a live update changed. With reduced motion nothing moves at all: the change is tinted, still,
+    and the tint is gone after about two seconds. Without, nothing takes longer than 200 ms but the pulse beside the
+    agents at work, which runs only then."""
+    for pref in ("reduce", "no-preference"):
+        name = f"motion ({pref}) {scheme}"
+        print("== " + name)
+        media(scheme, pref)
+        goto("/board?levels=4&lang=en")
+        js(RECORD)
+        click("[id='bt-T-5.2']")
+        wait("the drawer opens", "document.getElementById('drawer').open && document.querySelector('#drawer .item')")
+        key("Escape", "Escape", 27)
+        wait("the drawer closes", "document.getElementById('drawer').hidden")
+        box = js("(() => { const r = document.querySelector(\"[data-watch='T-7']\").getBoundingClientRect(); return [r.x + r.width / 2, r.y + 8]; })()")
+        call("Input.dispatchMouseEvent", type="mouseMoved", x=box[0], y=box[1])
+        sql("update tasks set title = title || ' (renamed)', updated = strftime('%s','now') + 1 where label = 'T-5.2'")
+        wait("the board refreshed and marked the changed card", "document.querySelector(\"[data-watch='T-5.2'].changed\")", 15)
+        marked = time.time()
+        if pref == "reduce":
+            tint = js("(() => { const a = getComputedStyle(document.querySelector(\"[data-watch='T-5.2']\"), '::after'); return {animation: a.animationName, transition: a.transitionDuration, colour: a.backgroundColor}; })()")
+            if tint["animation"] != "none" or tint["transition"] not in ("0s", "") or tint["colour"] in ("rgba(0, 0, 0, 0)", "transparent"):
+                flag(name, f"a change is not shown as a still tint: {tint}")
+            for finding in contrast_in("[data-watch='T-5.2']"):
+                flag(name, "under the tint of a change: " + finding)
+        wait("the tint of the change goes", "!document.querySelector('.changed')", 4)
+        if time.time() - marked < 1.5:
+            flag(name, f"the tint of a change went after {time.time() - marked:.1f} s")
+        moved = js("window.__motion")
+        names = sorted({m["name"] for m in moved})
+        if pref == "reduce" and moved:
+            flag(name, f"{len(moved)} animation(s) or transition(s) ran with reduced motion requested: {names}")
+        if pref == "no-preference":
+            if not {"drawer-in", "drawer-out", "changed-in", "changed-out", "transform"} <= set(names):
+                flag(name, f"what should move did not, or was not seen: {names}")
+            long = sorted({f"{m['name']} {m['duration']:.0f} ms" for m in moved if m["duration"] > 200 and m["name"] != "pulse"})
+            if long:
+                flag(name, "longer than 200 ms: " + ", ".join(long))
+        goto("/?lang=en")
+        pulse = js("document.getAnimations().filter(a => a.animationName === 'pulse').map(a => a.effect.getTiming().duration)")
+        if pref == "reduce" and pulse:
+            flag(name, "the pulse beside the agents at work runs with reduced motion requested")
+        if pref == "no-preference" and not pulse:
+            flag(name, "the pulse beside the agents at work does not run")
+    media(scheme)
+
+
+def said():
+    return js("document.getElementById('live-status').textContent")
+
+
+def live():
+    """What a live update says, in its polite live region: only what the reader needs to hear (a question that now
+    waits for them, or no longer does; a ticket that is now stuck or done), at most once in ten seconds, the rest
+    kept for then; nothing for a routine change, nothing for the refresh of a node's page; and with the drawer open,
+    in the drawer."""
+    name = "live updates"
+    print("== " + name)
+    media("light")
+    goto("/?lang=en")
+    sql("update tasks set status='blocked', result='needs owner: which domain name?', updated=strftime('%s','now') where label='T-8'")
+    wait("the overview says that T-8 waits for the owner", "document.getElementById('live-status').textContent.includes('T-8')", 15)
+    first = time.time()
+    if said() != "Needs you now: T-8":
+        flag(name, f"a new question is said as {said()!r}")
+    sql("update tasks set status='blocked', result='needs owner: which cloud region?', updated=strftime('%s','now') where label='T-7'")
+    wait("M-3, which holds T-7, is under Needs you", "document.querySelector('[data-need=\"M-3\"]')", 15)
+    if time.time() - first < 9 and said() != "Needs you now: T-8":
+        flag(name, f"a second question was said {time.time() - first:.1f} s after the first: {said()!r}")
+    wait("the second question is said once ten seconds have passed", "document.getElementById('live-status').textContent.includes('M-3')", 15)
+    if time.time() - first < 9.5:
+        flag(name, f"the second question was said {time.time() - first:.1f} s after the first")
+    if said() != "Needs you now: M-3":
+        flag(name, f"the second question is said as {said()!r}")
+    sql("update tasks set status='todo', result='', updated=strftime('%s','now') where label='T-8'")
+    wait("an answered question is said", "document.getElementById('live-status').textContent.includes('T-8')", 25)
+    if said() != "No longer waiting for you: T-8":
+        flag(name, f"an answered question is said as {said()!r}")
+    # the board: a ticket that is now stuck is named; a new title, past the ten seconds, is shown and not said
+    goto("/board?levels=4&lang=en")
+    sql("update tasks set status='failed', result='check failed', updated=strftime('%s','now') + 2 where label='T-5.2'")
+    wait("the board says that T-5.2 is stuck", "document.getElementById('live-status').textContent.includes('T-5.2')", 15)
+    if said() != "Stuck now: T-5.2":
+        flag(name, f"a stuck ticket is said as {said()!r}")
+    time.sleep(10.5)
+    sql("update tasks set title='Terraform for Cloud Run, renamed', updated=strftime('%s','now') + 3 where label='T-7'")
+    wait("the board shows the new title", "document.getElementById('bt-T-7').textContent.includes('renamed')", 15)
+    time.sleep(0.5)
+    if said() != "Stuck now: T-5.2":
+        flag(name, f"a routine change was said: {said()!r}")
+    # a node's page: what changes is shown, never said
+    goto("/node/cos?lang=en")
+    sql("update seats set model='opus' where seat='cos'")
+    wait("the node's row is marked as changed", "document.querySelector('tr[data-watch=\"cos\"] > .changed')", 12)
+    time.sleep(0.5)
+    if said():
+        flag(name, f"the refresh of a node's page was said: {said()!r}")
+    # the drawer: what happens to the ticket in it is said in the drawer, where the reader is
+    goto("/board?levels=4&lang=en")
+    click("[id='bt-T-2']")
+    wait("the drawer shows T-2", "document.querySelector('#drawer .item')?.dataset.label === 'T-2'")
+    sql("update tasks set status='done', updated=strftime('%s','now') + 4 where label='T-2'")
+    wait("the drawer says that T-2 is done", "document.getElementById('drawer-status').textContent.includes('T-2')", 15)
+    if js("document.getElementById('drawer-status').textContent") != "Done now: T-2":
+        flag(name, "a finished ticket in the drawer is said as " + repr(js("document.getElementById('drawer-status').textContent")))
+    key("Escape", "Escape", 27)
+
+
 def check_page(path, name, language, scheme):
     goto(path + ("&" if "?" in path else "?") + "lang=" + language)
     if js("document.documentElement.lang") != language:
@@ -293,8 +524,19 @@ def check_page(path, name, language, scheme):
     if js("!!document.querySelector('[data-term]')"):
         scrollbar_motion(name, scheme)
     ax(name)
+    # the language menu: what it says of itself, and its words measured while it is open
+    for finding in js(LANGUAGES):
+        flag(name, finding)
+    js("document.querySelector('.languages').open = true; 1")
+    if not js("[...document.querySelectorAll('.languages a')].every(a => a.checkVisibility())"):
+        flag(name, "the open language menu does not show every language")
+    for finding in contrast_in(".languages"):
+        flag(name, "language menu: " + finding)
+    js("document.querySelector('.languages').open = false; 1")
     keyboard(name)
     js("document.querySelector('.skip').focus(); 1")
+    for finding in contrast_in(".skip"):
+        flag(name, "skip link: " + finding)
     key("Enter", "Enter", 13)
     if js("document.activeElement.id") != "main":
         flag(name, "activating the skip link did not focus main")
@@ -350,6 +592,16 @@ try:
     print("  after its refresh:", kept)
     if not (kept["inside"] and kept["same"]):
         flag("agents", f"the page refreshed itself and took the keyboard's place away: {kept}")
+    for language in ("en", "ja", "tr"):
+        language_menu_closes(language)
+        for scheme in ("light", "dark"):
+            paused_view(language, scheme)
+    grid_under_its_headings("en", "light")
+    grid_under_its_headings("tr", "dark")
+    # what follows changes the data home under the pages: it comes last
+    motion("light")
+    motion("dark")
+    live()
     errors = [e for e in events if e.get("method") == "Runtime.exceptionThrown"]
     if errors:
         flag("script", f"{len(errors)} script error(s): " + json.dumps(errors[0].get("params"))[:300])
