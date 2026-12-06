@@ -26,7 +26,7 @@ pub async fn ws_node(State(a): State<App>, Path(seat): Path<String>, Query(q): Q
     let decided = blocking(move || {
         // the reader is told in their language; the cause goes to the web view's log (log/web.log)
         let s = Store::open(&a.kh).map_err(|e| {
-            eprintln!("kfk web: terminal {seat}: {e:#}");
+            eprintln!("kfk web: terminal {seat:?}: {e:#}");
             (500, tr("The terminal could not be opened.").to_owned())
         })?;
         let socket = std::env::var("KFK_TMUX_SOCKET").ok();
@@ -34,7 +34,7 @@ pub async fn ws_node(State(a): State<App>, Path(seat): Path<String>, Query(q): Q
     })
     .await
     .unwrap_or_else(|e| {
-        eprintln!("kfk web: terminal {who}: {e}");
+        eprintln!("kfk web: terminal {who:?}: {e}");
         Err((500, tr("The terminal could not be opened.").into()))
     });
     let args = match decided {
@@ -57,7 +57,7 @@ async fn bridge(mut sock: WebSocket, args: Vec<String>, cols: u16, rows: u16, un
     let (mut from, mut to, pty) = match opened {
         Ok(x) => x,
         Err(e) => {
-            eprintln!("kfk web: terminal {seat}: {e:#}");
+            eprintln!("kfk web: terminal {seat:?}: {e:#}");
             let _ = sock.send(Message::Text(format!("kfk: {unavailable}\r\n").into())).await;
             return;
         }
