@@ -328,6 +328,7 @@ def language_menu_closes(language):
     """the open language menu closes when the keyboard leaves it, either way: open, it would cover what the focus
     went to (in the rail of a wide window, the toggle for updates just above it)"""
     name = f"language menu {language}"
+    print("== " + name)
     goto("/?lang=" + language)
     for leave, shift, start in (("Shift+Tab from its button", True, ".languages summary"), ("Tab from its last language", False, ".languages li:last-child a")):
         js("document.querySelector('.languages summary').focus(); 1")
@@ -349,6 +350,7 @@ def paused_view(language, scheme):
     """with the updates held, the page says so above its title, and the notice and the toggle that reads as on are
     as readable as the rest"""
     name = f"updates paused {language} {scheme}"
+    print("== " + name)
     media(scheme)
     goto("/?lang=" + language)
     js("sessionStorage.setItem('kfk-pause-updates', '1'); 1")
@@ -365,6 +367,7 @@ def grid_under_its_headings(language, scheme):
     """Shift+Tab back through a grid scrolled to its far corner: each link that takes the focus is brought into
     view clear of the sticky heading row and the sticky first column, not under them"""
     name = f"grid, backwards under its sticky headings {language} {scheme}"
+    print("== " + name)
     goto("/grid?lang=" + language)
     still(True)
     js("""(() => { const short = document.createElement('style'); short.textContent = '.gridwrap { max-height: 13rem }'; document.head.append(short);
@@ -395,6 +398,10 @@ RECORD = r"""(() => {
   const note = () => { for (const a of document.getAnimations()) { const t = a.effect.getTiming(); window.__motion.push({name: a.animationName || a.transitionProperty || 'script', duration: t.duration, delay: t.delay}); } };
   document.addEventListener('animationstart', note, true);
   document.addEventListener('transitionrun', note, true);
+  // and when the page first shows a change as changed, and when nothing is shown so any more (in the page's own clock)
+  window.__tint = []; let was = false;
+  new MutationObserver(() => { const on = !!document.querySelector('.changed'); if (on !== was) { window.__tint.push([performance.now(), on]); was = on; } })
+    .observe(document.body, {subtree: true, childList: true, attributes: true, attributeFilter: ['class']});
   const animate = Element.prototype.animate;
   Element.prototype.animate = function (frames, options) {
     window.__motion.push({name: 'script', duration: typeof options === 'number' ? options : (options && options.duration) || 0, delay: 0});
@@ -423,7 +430,6 @@ def motion(scheme):
         call("Input.dispatchMouseEvent", type="mouseMoved", x=box[0], y=box[1])
         sql("update tasks set title = title || ' (renamed)', updated = strftime('%s','now') + 1 where label = 'T-5.2'")
         wait("the board refreshed and marked the changed card", "document.querySelector(\"[data-watch='T-5.2'].changed\")", 15)
-        marked = time.time()
         if pref == "reduce":
             tint = js("(() => { const a = getComputedStyle(document.querySelector(\"[data-watch='T-5.2']\"), '::after'); return {animation: a.animationName, transition: a.transitionDuration, colour: a.backgroundColor}; })()")
             if tint["animation"] != "none" or tint["transition"] not in ("0s", "") or tint["colour"] in ("rgba(0, 0, 0, 0)", "transparent"):
@@ -431,8 +437,9 @@ def motion(scheme):
             for finding in contrast_in("[data-watch='T-5.2']"):
                 flag(name, "under the tint of a change: " + finding)
         wait("the tint of the change goes", "!document.querySelector('.changed')", 4)
-        if time.time() - marked < 1.5:
-            flag(name, f"the tint of a change went after {time.time() - marked:.1f} s")
+        shown = js("(() => { const on = window.__tint.find(t => t[1]), off = on && window.__tint.find(t => !t[1] && t[0] > on[0]); return off ? off[0] - on[0] : null; })()")
+        if shown is None or shown < 1800:
+            flag(name, f"the tint of a change was shown for {shown} ms, not about two seconds")
         moved = js("window.__motion")
         names = sorted({m["name"] for m in moved})
         if pref == "reduce" and moved:
@@ -465,18 +472,19 @@ def live():
     print("== " + name)
     media("light")
     goto("/?lang=en")
+    # every word written to the live region, with the time in the page's own clock
+    js("window.__said = []; new MutationObserver(() => window.__said.push([performance.now(), document.getElementById('live-status').textContent])).observe(document.getElementById('live-status'), {childList: true, characterData: true, subtree: true}); 1")
     sql("update tasks set status='blocked', result='needs owner: which domain name?', updated=strftime('%s','now') where label='T-8'")
     wait("the overview says that T-8 waits for the owner", "document.getElementById('live-status').textContent.includes('T-8')", 15)
-    first = time.time()
     if said() != "Needs you now: T-8":
         flag(name, f"a new question is said as {said()!r}")
     sql("update tasks set status='blocked', result='needs owner: which cloud region?', updated=strftime('%s','now') where label='T-7'")
     wait("M-3, which holds T-7, is under Needs you", "document.querySelector('[data-need=\"M-3\"]')", 15)
-    if time.time() - first < 9 and said() != "Needs you now: T-8":
-        flag(name, f"a second question was said {time.time() - first:.1f} s after the first: {said()!r}")
     wait("the second question is said once ten seconds have passed", "document.getElementById('live-status').textContent.includes('M-3')", 15)
-    if time.time() - first < 9.5:
-        flag(name, f"the second question was said {time.time() - first:.1f} s after the first")
+    sayings = js("window.__said")
+    gap = js("(() => { const a = window.__said.find(s => s[1].includes('T-8')), b = window.__said.find(s => s[1].includes('M-3')); return b[0] - a[0]; })()")
+    if gap < 9900 or len(sayings) != 2:
+        flag(name, f"the second question was said {gap:.0f} ms after the first, with {len(sayings)} announcement(s) in all: {[s[1] for s in sayings]}")
     if said() != "Needs you now: M-3":
         flag(name, f"the second question is said as {said()!r}")
     sql("update tasks set status='todo', result='', updated=strftime('%s','now') where label='T-8'")
