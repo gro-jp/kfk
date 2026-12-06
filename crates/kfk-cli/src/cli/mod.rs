@@ -74,8 +74,9 @@ pub enum Cmd {
     /// open the tmux session on cos
     ///
     /// Ctrl-b d leaves it, and the fleet keeps running; the other nodes are
-    /// the other windows (Ctrl-b n). From inside tmux, its client is switched
-    /// to cos.
+    /// the other windows (Ctrl-b n). From inside the tmux server the fleet is
+    /// on, its client is switched to cos; from inside another tmux server,
+    /// kfk says so and does nothing (detach first, or use another terminal).
     #[command(verbatim_doc_comment)]
     Attach,
     Status(fleet::StatusArgs),

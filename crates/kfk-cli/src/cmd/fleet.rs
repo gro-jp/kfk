@@ -90,7 +90,15 @@ pub fn attach(c: &Ctx) -> Result<i32> {
         bail!("the fleet is not up (kfk up)");
     }
     let sess = format!("={}", c.s.cfg("tmux_session"));
-    let verb = if std::env::var("TMUX").is_ok() { "switch-client" } else { "attach-session" };
+    // Inside tmux this terminal is a client of the server $TMUX names (its socket, before the first comma), and
+    // it is switched to cos only when that is the server the fleet is on. A client of another server cannot be
+    // switched by the fleet's, and tmux attaches no terminal that is in tmux already.
+    let fleet = String::from_utf8_lossy(&dw::tmux(&["display-message", "-p", "-t", &format!("{sess}:=cos"), "#{socket_path}"]).stdout).trim().to_string();
+    let verb = match std::env::var("TMUX") {
+        Err(_) => "attach-session",
+        Ok(t) if t.split(',').next() == Some(fleet.as_str()) => "switch-client",
+        Ok(_) => bail!("this shell is inside another tmux server than the fleet's ({fleet}): run kfk attach in a terminal outside tmux, or detach first"),
+    };
     // on the tmux server the fleet is on: the one KFK_TMUX_SOCKET names, as for every other tmux call of kfk
     let mut tmux = std::process::Command::new("tmux");
     if let Ok(socket) = std::env::var("KFK_TMUX_SOCKET") {

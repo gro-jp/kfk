@@ -50,7 +50,8 @@ ok "-V prints the version as --version does, and -v is refused as a command line
 ok "kfk alone prints its help on standard error, as kfk -h prints it, and exits with 2" '$K > "$T/alone.out" 2> "$T/alone.err"; [ $? = 2 ] && [ ! -s "$T/alone.out" ] && $K -h | cmp -s - "$T/alone.err" && grep -qx "Usage: kfk <COMMAND>" "$T/alone.err"'
 # Every command that people see, however deep, as the help of the one above lists it (a hidden one is in no list):
 # a line for each, and one for each help of it that does not exit 0 with its own usage. The tree is walked from the
-# help itself, so a command that is added is checked too, and one that drops out of the lists is missed by the count.
+# help itself, so a command that is added is checked too (and counts one more), and one that drops out of the lists
+# is missed by the count, which is exact.
 helps() {
   local f c
   echo "kfk${*:+ $*}"
@@ -60,7 +61,7 @@ helps() {
   for c in $(cl "$@" -h 2>/dev/null | sed -n '/^Commands:$/,/^$/p' | awk '/^  [a-z]/ && $1 != "help" { print $1 }'); do helps "$@" "$c"; done
 }
 helps > "$T/helps.out"
-ok "-h and --help of every command that people see, however deep, exit 0 and give its usage" '! grep "^NOT " "$T/helps.out" && [ "$(grep -c "^kfk" "$T/helps.out")" -ge 40 ] && grep -qx "kfk task add" "$T/helps.out" && grep -qx "kfk orch start" "$T/helps.out" && grep -qx "kfk seat set" "$T/helps.out"'
+ok "-h and --help of every command that people see, however deep, exit 0 and give its usage" '! grep "^NOT " "$T/helps.out" && [ "$(grep -c "^kfk" "$T/helps.out")" = 43 ] && grep -qx "kfk task add" "$T/helps.out" && grep -qx "kfk orch start" "$T/helps.out" && grep -qx "kfk seat set" "$T/helps.out"'
 # (the paragraph under an option is in the long help only: two short ones, or two that are empty, are not the same)
 ok "kfk help task add says what kfk task add --help says" '$K help task add > "$T/help-add.out" && $K task add --help | cmp -s - "$T/help-add.out" && grep -q "Exit status 75 says not yet" "$T/help-add.out"'
 # A ticket that is added with the letters is the one that is added with the long forms: kfk task show --json says the

@@ -24,11 +24,12 @@ pub struct UpArgs {
     ///
     /// A full path, ~/..., or one from here such as . or ./app; one from
     /// here is refused where the current directory cannot be told (it
-    /// was removed). cos and the orchestrators that are started from now
-    /// on work in it, and new tasks take it as their repository; a node
-    /// that is running stays in the directory it has, and kfk names each
-    /// one that stands elsewhere. A default that leads there already (a
-    /// link to it) is left as it was written.
+    /// was removed), and an empty one names no directory. cos and the
+    /// orchestrators that are started from now on work in it, and new
+    /// tasks take it as their repository; a node that is running stays
+    /// in the directory it has, and kfk names each one that stands
+    /// elsewhere. A default that is a full path and leads there already
+    /// (a link to it) is left as it was written.
     ///
     /// Without it the default is taken. Where there is none, or what is
     /// named or kept is no directory, kfk asks: it offers the default,
