@@ -106,7 +106,10 @@ a later version changes reaches a data home that never set it. What a user sees 
 [Configuration](configuration.md).
 
 The store reads it. Opening the store reads the file, and fails when the file cannot be understood, one with
-nothing in it included: that is what stops a command. After that, every read of a setting first looks at the file
+nothing in it included: that is what stops a command. A file that is not there, or cannot be understood, is looked
+at again for about a tenth of a second before that is taken as so: an editor that saves by renaming the old file
+away (vim) leaves no file for a moment, and then an empty one, and a kfk that read either would run on the
+defaults, or write a file that names only its own change. A link is followed; one that leads nowhere is an error. After that, every read of a setting first looks at the file
 (which file it is, when it was written, how long it is) and reads it again when that has changed, so a process
 that runs for days sees a change without a restart. If the file has changed into something that cannot be
 understood, such a process goes on with the settings as it last read them and writes one `settings` event; one
@@ -117,8 +120,9 @@ does, and take it up again when it is right. So does the process in a node's win
 it tries every five seconds until it can put the exit on record, and keeps the window meanwhile.
 
 A write (`kfk config`, `kfk up` saving the directory) reads the file as it is at that moment, changes the one key,
-writes the whole file under another name, through to the disk, and only then renames it into place, all inside
-one write transaction of the store. Two kfk that write at once take turns, and a reader sees the old file or the
+writes the whole file under another name, through to the disk, and only then renames it into place (where the
+file is a link, beside the file it leads to and onto that file, so the link stays), all inside one write
+transaction of the store. Two kfk that write at once take turns, and a reader sees the old file or the
 new one, never half of one and never an empty one; after a power cut the file is one of the two as well. A value
 is checked against the kind of its setting before it is written, by the same rule the file is read with, and a
 number is brought to its one spelling (`settings::value_of`).

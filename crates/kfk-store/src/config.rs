@@ -82,8 +82,17 @@ impl Store {
                         Err(e) => self.event(None, "settings", &format!("not carried over from the database: {e}")),
                     }
                 }
-                vals.extend(settings::read(&self.kh)?);
-                settings::write(&self.kh, &vals)?;
+                // One look: here there is no file as a rule, and looking again for it (`settings::read`) would make
+                // the first open of every data home a tenth of a second slower. From here on the file is there.
+                let file = settings::look(&self.kh)?;
+                let named = file.clone().unwrap_or_default();
+                vals.extend(named.clone());
+                // Written where there is something to write: no file yet, or values to carry into it. A file that
+                // names all there is stays as it is: it may be a link into a directory where nobody may write (a
+                // home manager keeps dotfiles so), and it is read all the same.
+                if file.is_none() || vals != named {
+                    settings::write(&self.kh, &vals)?;
+                }
                 self.c.execute("insert into config(k,v) values(?1,?2)", [CARRIED, &settings::settings_path(&self.kh)])?;
             }
             Ok(())

@@ -303,9 +303,11 @@ $K task done $MS >/dev/null
 # is such a kfk, as is the runner of a task: so while the file cannot be read a runner begins no attempt, and an exec
 # loop starts no runner. The runner waits, its task says what it waits for, and it goes on by itself when the file
 # is right: a file that is broken for a moment (an editor that writes in place, a slip of the hand) leaves no task
-# set aside for the owner to find. The runner's own process goes on with the settings as it last read them, and
-# says so once. Here the check of a task breaks the file when the first attempt has failed (it is put in place
-# whole, as above), and `kfk run` waits for that task in the background.
+# set aside for the owner to find. (It waits as well when the file breaks just after it has looked and the
+# attempt's own kfk stops on it; only a file that is right again by the time the runner sees that sets the task
+# aside, its try not counted. The unit tests of the runner have both.) The runner's own process goes on with the
+# settings as it last read them, and says so once. Here the check of a task breaks the file when the first attempt
+# has failed (it is put in place whole, as above), and `kfk run` waits for that task in the background.
 # The keeper is stopped for this: every round of it would fail, after which it waits a minute; and one that was in
 # the middle of a round at that moment would say what the runner says, a second time.
 # From here until the good file is back it is $RIGHT, for cleanup; and the runner is $RUNNER.
@@ -323,8 +325,8 @@ RUN=$!
 # (until the task says that it waits; a kfk run that ends first, as one of before did that set the task aside, ends this)
 for i in $(seq 240); do [ "$(sqlite3 -cmd ".timeout 5000" "$KFK_HOME/kfk.db" "select substr(result, 1, 9) from tasks where label=\"$WAITS\"" 2>/dev/null)" = "waiting: " ] && break; kill -0 $RUN 2>/dev/null || break; sleep 0.25; done
 RUNNER=$(sqlite3 "$KFK_HOME/kfk.db" "select runner from tasks where label=\"$WAITS\"")
-# Caught here: a runner that begins the attempt all the same (its process stops on the file, and the task is set
-# aside with what it said), and a wait that does not say what it is for.
+# Caught here: a runner that begins the attempt all the same (its process stops on the file, and each one it begins
+# is ended as an error that is not counted), and a wait that does not say what it is for.
 ok "a runner that cannot begin an attempt because the settings file is broken waits, and its task names the file and what is wrong in it" '[ "$(sqlite3 "$KFK_HOME/kfk.db" "select status||\" \"||result from tasks where label=\"$WAITS\"")" = "running waiting: $NOPE" ] && kill -0 $RUN && kill -0 $RUNNER'
 # Caught here: a second attempt begun or counted before the file is right, and a runner that says more than once
 # (or never) that it goes on with the settings it read last. (Before the file is broken again below: a waiting
@@ -414,20 +416,33 @@ offered() { grep "^  [0-9]  " "$T/up-asked.out" | tr "\n" "|"; }   # and what it
 ok "making it is not offered under a file" 'asked "$TP/afile/x/y" "$TP/afile/x/y is not there." && [ "$(offered)" = "  1  start in the default: $REPO|  2  start here: $TP/side|" ]'
 ok "nor at a link that leads nowhere, which is said to be no directory, nor under one" 'asked "$TP/dangling" "$TP/dangling is not a directory." && [ "$(offered)" = "  1  start in the default: $REPO|  2  start here: $TP/side|" ] && asked "$TP/dangling/" "$TP/dangling is not a directory." && [ "$(offered)" = "  1  start in the default: $REPO|  2  start here: $TP/side|" ] && asked "$TP/dangling/x" "$TP/dangling/x is not there." && [ "$(offered)" = "  1  start in the default: $REPO|  2  start here: $TP/side|" ] && [ -L "$T/dangling" ] && [ ! -e "$T/nowhere" ]'
 ok "and it is offered where a directory is the nearest thing above, however far" 'asked "$TP/side/new/deep" "$TP/side/new/deep is not there." && [ "$(offered)" = "  1  start in the default: $REPO|  2  start here: $TP/side|  3  make $TP/side/new/deep and start there|" ] && [ ! -e "$T/side/new" ]'
+# A default that is a link to the directory kfk is called in leads here: it is offered once, as the default that is
+# here (the system names here by its real path, the default is named as it was written).
+ln -s "$TP/side" "$T/side-link"; $K config project_dir "$TP/side-link" >/dev/null
+ok "a default that leads here by a link is offered once, as the default, which is here" 'asked "$TP/side/nope" "$TP/side/nope is not there." && [ "$(offered)" = "  1  start in the default, which is here: $TP/side-link|  2  make $TP/side/nope and start there|" ]'
+$K config project_dir "$REPO" >/dev/null
 # kfk may be called in a directory that has been removed since (the shell is still in it). Which directory that was
 # cannot be told then, so a path that counts from it is refused: read from the root instead, "." would start the
 # fleet in / and save that. A path from the root, or from the home directory, is taken as anywhere else.
 CANNOT='is a path from the current directory, which cannot be told (it was removed, or a directory above it cannot be read). Give a full path (/... or ~/...)'
 mkdir "$T/removed"; (cd "$T/removed" && rmdir "$T/removed" && $K up --dir . > "$T/up-removed.out" 2>&1 < /dev/null); REMOVED=$?
 ok "called in a directory that is gone, up refuses a path from there, and saves and starts nothing" '[ $REMOVED = 1 ] && [ "$(cat "$T/up-removed.out")" = "kfk: \".\" $CANNOT" ] && [ "$(named project_dir)" = "\"$REPO\"" ] && ! tmux -L $KFK_TMUX_SOCKET has-session -t "=kfk" 2>/dev/null && $K status | grep -q "^fleet: down "'
+# An empty --dir names no directory. Read as a path from here, it was the directory kfk was called in, where the
+# fleet started without a question, and which was saved as the default.
+(cd "$T/side" && $K up --dir "" > "$T/up-empty.out" 2>&1 < /dev/null); EMPTY=$?
+ok "an empty --dir is refused, and up saves and starts nothing" '[ $EMPTY = 1 ] && [ "$(cat "$T/up-empty.out")" = "kfk: no directory was named (the path is empty)" ] && [ "$(named project_dir)" = "\"$REPO\"" ] && ! tmux -L $KFK_TMUX_SOCKET has-session -t "=kfk" 2>/dev/null'
 mkdir "$T/removed"; (cd "$T/removed" && rmdir "$T/removed" && { $K config project_dir ./app > "$T/cfg-removed.out" 2>&1; echo $? > "$T/cfg-removed.code"; $K config project_dir "$TP/two" > "$T/cfg-removed-full.out" 2>&1; HOME="$TP/side" $K config project_dir "~/app" > "$T/cfg-removed-home.out" 2>&1; })
 ok "so does kfk config project_dir, which takes a path from the root or from the home directory there" '[ "$(cat "$T/cfg-removed.code")" = 1 ] && [ "$(cat "$T/cfg-removed.out")" = "kfk: \"./app\" $CANNOT" ] && [ "$(cat "$T/cfg-removed-full.out")" = "project_dir = $TP/two" ] && [ "$(cat "$T/cfg-removed-home.out")" = "project_dir = $TP/side/app" ] && [ "$(named project_dir)" = "\"$TP/side/app\"" ]'
 $K config project_dir "$REPO" >/dev/null
 # At the question such a path is said and asked for again, and to start here is not offered: there is no here.
 mkdir "$T/removed"; (cd "$T/removed" && rmdir "$T/removed" && printf "%s\n" ./x "~/not-made" | HOME="$TP/owner" $K up --dir "$TP/gone" > "$T/up-removed-typed.out" 2>&1); TYPED=$?
 ok "at the question a path from there is said and asked for again, and to start here is not offered" '[ $TYPED = 1 ] && grep -qxF "kfk: $TP/gone is not there." "$T/up-removed-typed.out" && grep -qF "kfk: \"./x\" $CANNOT" "$T/up-removed-typed.out" && grep -qF "kfk: $TP/owner/not-made is not there." "$T/up-removed-typed.out" && [ "$(grep "^  [0-9]  " "$T/up-removed-typed.out" | tr "\n" "|")" = "  1  start in the default: $REPO|  2  make $TP/gone and start there|  1  start in the default: $REPO|  2  make $TP/owner/not-made and start there|" ] && [ "$(grep -o "a number, or the path of another directory: " "$T/up-removed-typed.out" | wc -l | tr -d " ")" = 3 ] && grep -q "^kfk: no answer: " "$T/up-removed-typed.out" && [ ! -e "$T/gone" ] && [ ! -e "$T/owner" ] && [ "$(named project_dir)" = "\"$REPO\"" ]'
+# The default is written by hand as ~/...: nodes are started in it as it is written, where ~ is no directory, so
+# kfk up writes it out in full (HOME is the directory above the repository for this call).
+python3 -c 'import json, sys; m = json.load(open(sys.argv[1])); m["project_dir"] = "~/repo"; json.dump(m, open(sys.argv[1], "w"))' "$KFK_HOME/settings.json"
 LAST=$(sqlite3 "$KFK_HOME/kfk.db" "select max(id) from events")
-(cd "$T/side" && $K up > "$T/up-default.out" 2>&1 < /dev/null); sleep 3
+(cd "$T/side" && HOME="$TP" $K up > "$T/up-default.out" 2>&1 < /dev/null); sleep 3
+ok "a default written by hand as ~/... is taken, and written out in full" 'grep -qxF "kfk: $REPO is the default directory from now on ($KFK_HOME/settings.json)" "$T/up-default.out" && [ "$(named project_dir)" = "\"$REPO\"" ]'
 ok "up after down resumes the conversation of cos" 'tmux -L $KFK_TMUX_SOCKET capture-pane -p -J -t "=kfk:=cos" | tr -d "\n" | grep -q -- "--resume"'
 ok "and starts it once, not twice" '[ "$(sqlite3 "$KFK_HOME/kfk.db" "select count(*) from events where kind=\"node-start\" and id > $LAST")" = 1 ]'
 ok "up takes the default without a question, wherever it is called" '! grep -q "a number, or" "$T/up-default.out" && grep -qxF "project dir: $REPO" "$T/up-default.out" && [ "$(node_dir)" = "$REPO" ] && [ "$(named project_dir)" = "\"$REPO\"" ]'

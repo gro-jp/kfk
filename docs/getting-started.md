@@ -107,8 +107,10 @@ kfk up --dir ~/code/my-repo
 | `~/code/my-repo` | A path in your home directory. kfk reads the `~` itself where the shell does not: in `--dir=~/code/my-repo`, and at the question. |
 | `.`, `./app`, `../other`, `app` | A path from the directory you call kfk from. (Refused when that directory has been removed under your shell: give one of the other two forms.) |
 
-A directory given this way is saved as the default too, and kfk says so when that changes it; a default that
-leads there already, by a link or in another spelling, is left as you wrote it. `kfk up` does not move a node
+A directory given this way is saved as the default too, and kfk says so when that changes it; a default that is
+a full path and leads there already, by a link or in another spelling, is left as you wrote it. One written by
+hand as `~/...` or as a path from here is written out in full at the next `kfk up`. An empty `--dir ""` names no
+directory and is refused. `kfk up` does not move a node
 that is up, and says that as well:
 
 ```

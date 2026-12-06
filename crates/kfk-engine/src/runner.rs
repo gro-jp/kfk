@@ -57,9 +57,10 @@ pub fn run_task(s: &Store, tid: i64) -> Result<()> {
             s.runs_again(tid, me)?;
         }
         // No attempt begins while the settings file cannot be read: the kfk that would be its process stops on the
-        // file, as every kfk does that starts then, and the task would be set aside over a file that is broken for a
-        // moment (an editor that writes in place, a slip of the hand). The runner waits for it to be put right, and
-        // the task says what it waits for; then it goes on by itself. A task that was taken away meanwhile is left.
+        // file, as every kfk does that starts then, and the runner would begin one attempt after another over a file
+        // that is broken for a moment (an editor that writes in place, a slip of the hand), each given its place and
+        // ended as an error that is not counted (below). The runner waits for it to be put right instead, and the
+        // task says what it waits for; then it goes on by itself. A task that was taken away meanwhile is left.
         if let Err(e) = kfk_store::settings::read(&s.kh) {
             if !s.mine(tid, me)? {
                 return Ok(());
@@ -142,13 +143,20 @@ pub fn run_task(s: &Store, tid: i64) -> Result<()> {
             // (once more, if the attempt's own process got to it before it was made to stop).
             (_, "paused" | "lost") => return account_late(s, &run),
             // Its process ended and never put itself on record: the kfk that was started for it could not begin (one
-            // that starts while the settings file cannot be read stops there, with the reason: the file broke in the
-            // moment after this runner looked at it, above). No agent was started, so nothing is left at work and
-            // nothing was spent. It is not counted, like one that never had a process: the rung of the ladder it was
-            // on is the next attempt's. The task is set aside with what that process said.
+            // that starts while the settings file cannot be read stops there, with the reason: the file broke after
+            // this runner looked at it, above, while the attempt was given its place, which on a first attempt is a
+            // whole `git worktree add`). No agent was started, so nothing is left at work and nothing was spent. It
+            // is not counted, like one that never had a process: the rung of the ladder it was on is the next
+            // attempt's. While the file still cannot be read, the task is not set aside over it: the wait above has
+            // it, says what is wrong, and goes on when the file is right (or leaves a task that was taken away).
+            // Otherwise (the file is right again by now, or the process ended for another reason) the task is set
+            // aside with what that process said.
             (Ok(_), "running") if run.pid.is_none() => {
                 let why = said_before_it_began(s, rid);
                 s.never_ran(rid, tid, me, &why)?;
+                if kfk_store::settings::read(&s.kh).is_err() {
+                    continue;
+                }
                 return last("blocked", &format!("kfk could not run it: {why}"));
             }
             // It could not do its work, or ended without a verdict (it was killed). What it may have left at work

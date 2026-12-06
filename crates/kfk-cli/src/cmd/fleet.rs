@@ -14,10 +14,13 @@ pub fn up(c: &Ctx, dir: Option<String>, fresh: bool) -> Result<i32> {
     if std::env::current_dir().is_err() {
         std::env::set_current_dir(&dir).map_err(|e| anyhow!("{dir} could not be entered: {e}"))?;
     }
-    // The default is written when it leads somewhere else than where this start is: a link to that directory, or
-    // another spelling of it, is left as the owner wrote it.
+    // The default is written when it leads somewhere else than where this start is, and when it is no full path: a
+    // path from here leads elsewhere when kfk is called from elsewhere, and nodes are started in the default as it
+    // is written, where `~` is no directory. A full path that leads there, by a link or in another spelling, is
+    // left as the owner wrote it.
     let real = |p: &str| std::fs::canonicalize(p).ok().map(|p| p.to_string_lossy().into_owned());
-    if real(&c.s.cfg("project_dir")).as_deref() != Some(dir.as_str()) {
+    let set = c.s.cfg("project_dir");
+    if !set.starts_with('/') || real(&set).as_deref() != Some(dir.as_str()) {
         c.s.set_cfg("project_dir", &dir)?;
         println!("kfk: {dir} is the default directory from now on ({})", kfk_store::settings::settings_path(&c.s.kh));
     }

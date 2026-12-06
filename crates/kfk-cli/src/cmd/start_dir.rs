@@ -58,10 +58,15 @@ pub fn start_dir(c: &Ctx, named: Option<String>) -> Result<String> {
             Some((p, other)) => println!("kfk: {}{p} is not {}.", if is_default { "the default directory " } else { "" }, if *other { "a directory" } else if is_default { "there any more" } else { "there" }),
         }
         let default = saved.as_deref().filter(|d| std::path::Path::new(d).is_dir() && not_there.as_ref().map(|n| n.0.as_str()) != Some(*d));
-        let offers = dir_offers(not_there.as_ref().map(|n| (n.0.as_str(), n.1 || !can_be_made(&n.0, &|p| std::fs::symlink_metadata(p).ok().map(|_| std::path::Path::new(p).is_dir())))), default, here.as_deref());
+        // (here is where the default leads also when the default is a link to it, or another spelling of it: the
+        // system names here by its real path. It is offered once then, as the default.)
+        let real = |p: &str| std::fs::canonicalize(p).ok();
+        let here_is_default = default.is_some_and(|d| real(d).is_some() && real(d) == here.as_deref().and_then(real));
+        let here_offer = if here_is_default { default } else { here.as_deref() };
+        let offers = dir_offers(not_there.as_ref().map(|n| (n.0.as_str(), n.1 || !can_be_made(&n.0, &|p| std::fs::symlink_metadata(p).ok().map(|_| std::path::Path::new(p).is_dir())))), default, here_offer);
         for (n, (offer, path)) in offers.iter().enumerate() {
             println!("  {}  {}", n + 1, match offer {
-                DirOffer::Default => format!("start in the default{}: {path}", if here.as_deref() == Some(path.as_str()) { ", which is here" } else { "" }),
+                DirOffer::Default => format!("start in the default{}: {path}", if here_is_default { ", which is here" } else { "" }),
                 DirOffer::Here => format!("start here: {path}"),
                 DirOffer::Create => format!("make {path} and start there"),
             });

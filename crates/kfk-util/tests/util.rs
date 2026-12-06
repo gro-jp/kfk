@@ -216,6 +216,15 @@ fn a_directory_that_is_named_is_a_path_from_the_root_however_it_is_written() {
     assert_eq!((tidy_path("/"), tidy_path("/../.."), tidy_path("/a/../../b")), ("/".to_string(), "/".to_string(), "/b".to_string()));
 }
 
+/// `kfk up --dir ""`, or `""` typed at its question: no directory is named, wherever kfk is called. Read as a path
+/// from here, it was the directory kfk was called in, where the fleet started without a question.
+#[test]
+fn a_name_of_blanks_names_no_directory() {
+    let read = |named: &str, cwd: Option<&str>| abs_dir(named, cwd, "/Users/me").map_err(|e| e.to_string());
+    let none = Err::<String, String>("no directory was named (the path is empty)".into());
+    assert_eq!((read("", Some("/work/app")), read("  \t", Some("/work/app")), read("", None)), (none.clone(), none.clone(), none));
+}
+
 /// kfk was called in a directory that has been removed since (`mkdir d && cd d && rmdir ../d`): the system cannot
 /// say where that is. Read from the root instead, `.` would be `/`, and the fleet would start there.
 #[test]
@@ -224,7 +233,7 @@ fn a_path_from_a_directory_that_is_gone_is_refused_and_a_full_path_is_not() {
     let refused = |named: &str| Err::<String, String>(format!("{named:?} is a path from the current directory, which cannot be told (it was removed, or a directory above it cannot be read). Give a full path (/... or ~/...)"));
     assert_eq!((gone("."), gone("./x"), gone("sub/x"), gone("../other")), (refused("."), refused("./x"), refused("sub/x"), refused("../other")));
     // as it is named, without the spaces around it; `~name` is a directory of that name, so it is one from here too
-    assert_eq!((gone("  ./x \n"), gone("~other/x"), gone("")), (refused("./x"), refused("~other/x"), refused("")));
+    assert_eq!((gone("  ./x \n"), gone("~other/x")), (refused("./x"), refused("~other/x")));
     // a path from the root and one from the home need no directory to start in
     assert_eq!((gone("/Volumes/data/x"), gone("~"), gone(" ~/data/x ")), (Ok("/Volumes/data/x".into()), Ok("/Users/me".into()), Ok("/Users/me/data/x".into())));
 }

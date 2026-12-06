@@ -6,10 +6,13 @@ use anyhow::{bail, Result};
 /// root starts in `cwd`, the directory kfk was called in. Nothing is looked up, so the directory need not be
 /// there. `cwd` is `None` when the system cannot say which directory kfk was called in (it was removed under the
 /// shell that is still in it, or a directory above it cannot be read). A path that starts in it cannot be told
-/// then, and is refused: read from the root instead, `.` would be `/`.
+/// then, and is refused: read from the root instead, `.` would be `/`. A name of blanks names no directory: read
+/// as a path from here, it would be the directory kfk was called in, taken without a word.
 pub fn abs_dir(named: &str, cwd: Option<&str>, user_home: &str) -> Result<String> {
     let named = named.trim();
-    if named == "~" {
+    if named.is_empty() {
+        bail!("no directory was named (the path is empty)")
+    } else if named == "~" {
         Ok(user_home.to_string())
     } else if let Some(rest) = named.strip_prefix("~/") {
         Ok(format!("{user_home}/{rest}"))

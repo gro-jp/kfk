@@ -112,17 +112,43 @@ a fleet that is running sees the change as described [above](#when-a-change-appl
 `kfk config` lists them, a number as a number (the rare long one in quotes, as above) and on or off as `"on"` or
 `"off"`. The layout you gave the file is not kept.
 
-An editor that writes the file in place, and a `>` in a shell, leave it empty or half written for a moment. A kfk
-that reads it in that moment does not take it for a file that sets nothing: a command stops with the error
+An editor that writes the file in place, and a `>` in a shell, leave it empty or half written for a moment. An
+editor that saves by renaming (vim and nvim do, as they come) takes the file away and writes a new one, so for a
+moment there is no file, and then one with nothing in it. Both are fine: a kfk that finds no file, or one it cannot
+understand, looks again for a moment (a tenth of a second in all) before it believes that, and so reads the file
+as you saved it, and `kfk config` writes your change into it rather than into a file of its own. A file that is
+still not whole after that is not taken for one that sets nothing: a command stops with the error
 [below](#when-kfk-cannot-understand-the-file) and can be run again, and a fleet that is running goes on as
-described there until the file is whole. To stay out of that moment, write a copy and move it into place
-(`mv settings.json.new settings.json`), which is what kfk does.
+described there until the file is whole. To stay out of that moment altogether, write a copy and move it into
+place (`mv settings.json.new settings.json`), which is what kfk does. Where `settings.json` is a link (below), kfk
+does that beside the file the link leads to, and so should you: a copy moved onto the link takes the link's place,
+and what you write into the file it led to no longer reaches kfk.
+
+The file may be a link, to a copy you keep with your other dotfiles for example. kfk reads the file the link leads
+to, and writes into that file (`kfk config`, and `kfk up` when it saves the directory it starts in): the link stays
+as it is, so an edit made through either name reaches the other. kfk writes that file as it writes its own, by
+making a new one in the same directory, so the directory must be one kfk may write in. Where it is not (a
+directory that is read only), what is set is read as usual, and `kfk config` fails. So does the first open of a
+data home that an earlier version of kfk used and in which something was set, which writes that into the file once.
+The error names the file the link leads to and its directory:
+
+```
+kfk: /Users/you/.kfk/settings.json cannot be written: it is a link to /Users/you/dotfiles/kfk/settings.json, which is written by making a new file in /Users/you/dotfiles/kfk: Permission denied (os error 13)
+```
+
+A link that leads nowhere, because the file it led to was moved or deleted, is an error like a file kfk cannot
+understand, and is never taken for no file. The error names the link's own target, which may be a link that leads
+nowhere in its turn:
+
+```
+kfk: /Users/you/.kfk/settings.json: it is a link to /Users/you/dotfiles/kfk/settings.json that leads nowhere. Put it right, or move it away to start from the defaults
+```
 
 ## When kfk cannot understand the file
 
 The file is read strictly. Text that is not JSON, JSON that is not one object, a key kfk does not have, a value
-of the wrong kind and a file with nothing in it are errors, and the error names the file and what is wrong with
-it:
+of the wrong kind, a file with nothing in it and a link that leads nowhere ([above](#editing-the-file-by-hand))
+are errors, and the error names the file and what is wrong with it:
 
 ```
 kfk: /Users/you/.kfk/settings.json: it is not JSON (trailing comma at line 3 column 1). Put it right, or move it away to start from the defaults
@@ -148,11 +174,16 @@ rights you had taken away.
   runner: the kfk that would be started for it would stop on the file like any command. A runner that is to begin
   an attempt waits instead, and its task says what it waits for (`waiting: ` and the error, in its result); what
   `kfk exec` would start stays `todo`. Both go on by themselves once the file is right, and nothing is set aside
-  over it. A node whose Claude session ends meanwhile keeps its window, says there that its exit cannot be put on
+  over it while it is broken. A task is set aside over it only when the file breaks just after the task's runner
+  has looked at it, so that the attempt's own kfk stops on it, and is right again by the time the runner sees
+  that. The attempt is not counted, and `kfk run <id>` goes on at the same try
+  ([Troubleshooting](troubleshooting.md#settings)). A node whose Claude session ends meanwhile keeps its window,
+  says there that its exit cannot be put on
   record yet, and is restarted by diwan once the file is right. The pages of the web view show the error instead
   of the fleet. What to look at afterwards is in [Troubleshooting](troubleshooting.md#settings).
 - **To recover**, put the file right; for text that is not JSON the error gives the line and the column. Nothing
-  needs a restart, and nothing is to be run again: what waited goes on by itself. Or move the file away
+  needs a restart, and nothing that waited is to be run again: it goes on by itself (a task that was set aside in
+  the moment the file was put right, above, goes on with `kfk run <id>`). Or move the file away
   (`mv ~/.kfk/settings.json ~/.kfk/settings.json.broken`) and set again what you need. Without the file every
   setting is at its default, **the flags included**: if you had narrowed `node_flags` or `agent_flags`, sessions
   that start from then on run with `--dangerously-skip-permissions` again until you set them. The name of the tmux
@@ -191,7 +222,7 @@ to restart a diwan or a web view that was running, as the last point says.
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `project_dir` | *(empty: `kfk up` asks)* | The default directory: where `kfk up` starts the fleet when it is given no `--dir`, where nodes are started, and the default `repo` of new tasks. `kfk up` saves the directory it starts in here ([Getting started](getting-started.md#3-start-the-fleet)). `kfk config project_dir <path>` stores the path made absolute (`.` and `./app` count from where you are; `..` and a `/` at the end are taken out) and does not follow links: a link stays a link, and `kfk up` leaves it as written while it leads to the directory the fleet starts in. A path that is not a directory is stored as well, with a note: `kfk: note - <path> is not a directory now; kfk up will ask where to start until it is`. A node that is up stays in the directory it was started in until it is next started, by you or by diwan; the next `kfk up` says so ([Troubleshooting](troubleshooting.md#starting)). `kfk status` shows it as `project:`. |
+| `project_dir` | *(empty: `kfk up` asks)* | The default directory: where `kfk up` starts the fleet when it is given no `--dir`, where nodes are started, and the default `repo` of new tasks. `kfk up` saves the directory it starts in here ([Getting started](getting-started.md#3-start-the-fleet)). `kfk config project_dir <path>` stores the path made absolute (`.` and `./app` count from where you are; `..` and a `/` at the end are taken out) and does not follow links: a link stays a link, and `kfk up` leaves it as written while it leads to the directory the fleet starts in. One written into the file by hand as `~/...` or as a path from here is written out in full by the next `kfk up`. A path that is not a directory is stored as well, with a note: `kfk: note - <path> is not a directory now; kfk up will ask where to start until it is`. A node that is up stays in the directory it was started in until it is next started, by you or by diwan; the next `kfk up` says so ([Troubleshooting](troubleshooting.md#starting)). `kfk status` shows it as `project:`. |
 | `max_orchestrators` | `7` | How many orchestrators may be up at once. |
 | `max_agents` | `8` | How many agents may run at once, across all streams. |
 | `tmux_session` | `kfk` | The name of the tmux session that holds the nodes. Change it only while the fleet is down ([When a change applies](#when-a-change-applies)). |

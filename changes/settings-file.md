@@ -24,8 +24,21 @@
   and is restarted once the file is right; and no attempt begins and `kfk exec` starts no runner meanwhile, since
   the kfk that would be started for it would stop on the file: a runner waits, its task says what it waits for
   (`waiting: <path>/settings.json: ...`), and it goes on by itself once the file is right, at the same try. A file
-  that is broken for a moment sets no task aside. Moving the file away puts every setting at its default,
+  that is broken for a moment sets no task aside while it is broken, also where it breaks just after a runner has
+  looked at it and the attempt's own kfk stops on it: the runner waits then as well. Only a file that is right
+  again by the time the runner sees that sets the task aside, with what that kfk said; the try is not counted, and
+  `kfk run <id>` goes on at it. Moving the file away puts every setting at its default,
   `node_flags` and `agent_flags` included.
+- **Any editor will do, and the file may be a link.** An editor that saves by renaming (vim and nvim, as they come)
+  leaves no file for a moment, and then one with nothing in it. A kfk that finds no file, or one it cannot
+  understand, looks again for a moment (a tenth of a second in all) before it believes that, so it reads the file
+  as it was saved, and `kfk config` writes its change into that file rather than into a file that names only its
+  one setting. What stays so for longer is as above: no file sets nothing, and a broken one is its error. A
+  `settings.json` that is a link (to a copy kept with your dotfiles) is read and written where it leads, and stays
+  a link; kfk writes that file by making a new one beside it, so its directory must be one kfk may write in for
+  `kfk config` (the error names that directory). Read only, it is read all the same. A link that leads nowhere is an error like a broken file
+  (`<path>/settings.json: it is a link to <target> that leads nowhere. Put it right, ...`), never a file that sets
+  nothing.
 - **Upgrading: the settings move by themselves.** The first time this kfk opens a data home of an earlier version
   (the installer does it), what was set in the database is carried into `settings.json`, once; the old rows stay.
   If a file is already there, what it names stands and the rows fill in the rest. A row that is no setting of this

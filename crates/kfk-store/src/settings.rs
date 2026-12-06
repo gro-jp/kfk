@@ -7,12 +7,29 @@
 //! back to the defaults without a word would start them with rights its owner had taken away. That goes for a file
 //! with nothing in it as well, which is what an editor that writes in place, or a full disk, leaves for a moment:
 //! what sets nothing is `{}`, or no file at all. kfk never leaves a file with nothing in it itself (`write`).
+//!
+//! No file is not taken at its word at once either. An editor that saves by renaming (vim and nvim, as they come)
+//! takes the file away and writes a new one, which has nothing in it for a moment: a kfk that took that moment for
+//! "nothing set" would start sessions on the defaults, and one that wrote then would leave a file that names only
+//! its own setting. `read` looks again for a moment before it believes either.
+//!
+//! The file may be a link (to a copy kept with its owner's other dotfiles): kfk reads and writes the file it leads
+//! to, and the link stays. A link that leads nowhere is an error, as a file that cannot be understood is: taken for
+//! no file, it would give the defaults without a word.
 use crate::{defaults::DEFAULTS, schema::RENAMES};
 use anyhow::{anyhow, bail, Result};
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::os::unix::fs::MetadataExt;
+use std::path::PathBuf;
+use std::time::Duration;
+
+/// How many more times a file that is not there, or cannot be understood, is looked at before that is believed, and
+/// how long apart: a tenth of a second in all, many times the few milliseconds that an editor that saves by renaming
+/// leaves the file away or empty.
+const LOOKS: u32 = 4;
+const APART: Duration = Duration::from_millis(25);
 
 pub fn settings_path(kh: &str) -> String {
     format!("{kh}/settings.json")
@@ -97,37 +114,86 @@ pub fn render(vals: &BTreeMap<String, String>) -> String {
 
 /// The settings a data home's file names; none when there is no file, which is how a data home begins. An error
 /// names the file.
+///
+/// A file that is not there, or cannot be understood, is looked at again (`LOOKS`) before that is believed: it may
+/// be an editor's save in the middle (see the top of this file). The first look that reads the file is what it
+/// says; when none does, the last one stands, so no file still sets nothing, a moment later, and a file that stays
+/// broken is its error. After the first open of a data home the file is there (`Store::carry_over` writes it), so a
+/// kfk does not wait for it; only a data home whose owner moved the file away pays the pause, at each start, which
+/// is little.
 pub fn read(kh: &str) -> Result<BTreeMap<String, String>> {
+    let mut said = look(kh);
+    for _ in 0..LOOKS {
+        if matches!(said, Ok(Some(_))) {
+            break;
+        }
+        std::thread::sleep(APART);
+        said = look(kh);
+    }
+    Ok(said?.unwrap_or_default())
+}
+
+/// One look at the file: the settings it names, or `None` when there is no file. `read` looks again where this
+/// does not read the file; the carrying over at the first open of a data home looks once (`Store::carry_over`).
+pub(crate) fn look(kh: &str) -> Result<Option<BTreeMap<String, String>>> {
     let path = settings_path(kh);
     let text = match std::fs::read_to_string(&path) {
         Ok(text) => text,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(BTreeMap::new()),
+        // (a link that is there is not "no file", wherever it leads. What it leads to may be a link that is there in
+        // its turn, so the error says that the link leads nowhere, which holds either way.)
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => match std::fs::read_link(&path) {
+            Ok(to) => bail!("{path}: it is a link to {} that leads nowhere. Put it right, or move it away to start from the defaults", to.display()),
+            Err(_) => return Ok(None),
+        },
         Err(e) => bail!("{path} cannot be read: {e}"),
     };
-    parse(&text).map_err(|e| anyhow!("{path}: {e}. Put it right, or move it away to start from the defaults"))
+    parse(&text).map(Some).map_err(|e| anyhow!("{path}: {e}. Put it right, or move it away to start from the defaults"))
 }
 
 /// Write the file whole, under another name first: a kfk that reads meanwhile sees the old file or the new one,
 /// and never one with nothing in it yet. This is the only place kfk writes the file from.
+///
+/// A file that is a link is written where the link leads, and the link stays: renamed onto the link, the new file
+/// would take its place, and what its owner writes into the file the link led to would no longer reach kfk. A link
+/// that leads nowhere is not written over, for the same reason. Where there is nothing yet, the file is made.
+///
+/// The file a link leads to is written as kfk writes its own, by a new file in the same directory, so kfk must be
+/// let write in that directory too. When it is not (a link into a directory that is read only), the error names the
+/// file the link leads to and its directory: the link's own directory is the data home, where kfk may write, and
+/// the reason would be looked for there.
 pub fn write(kh: &str, vals: &BTreeMap<String, String>) -> Result<()> {
     let path = settings_path(kh);
-    let new = format!("{path}.{}.new", std::process::id());
+    // (told from the file itself, and not from where its path resolves to: the path of a data home may go through
+    // a link of its own, as the temporary directory of macOS does, and its file is no link)
+    let (to, link): (PathBuf, bool) = match (std::fs::read_link(&path), std::fs::canonicalize(&path)) {
+        (Ok(_), Ok(to)) => (to, true),
+        (Ok(first), Err(_)) => bail!("{path} cannot be written: it is a link to {} that leads nowhere", first.display()),
+        (Err(_), _) => (path.clone().into(), false),
+    };
+    // (beside the file it is to be, so that the renaming stays on one disk)
+    let mut new = to.clone().into_os_string();
+    new.push(format!(".{}.new", std::process::id()));
     // (through to the disk before it takes the name: after a power cut the file is the old one or the new one)
     let put = || -> std::io::Result<()> {
         let mut f = std::fs::File::create(&new)?;
         f.write_all(render(vals).as_bytes())?;
         f.sync_all()?;
-        std::fs::rename(&new, &path)
+        std::fs::rename(&new, &to)
     };
     put().map_err(|e| {
         let _ = std::fs::remove_file(&new);
+        if link {
+            return anyhow!("{path} cannot be written: it is a link to {}, which is written by making a new file in {}: {e}", to.display(), to.parent().unwrap_or(&to).display());
+        }
         anyhow!("{path} cannot be written: {e}")
     })
 }
 
 /// What tells one state of the file from another without reading it: which file it is, when it was written and
-/// how long it is. `None`: there is no file.
+/// how long it is; through a link, of the file it leads to. Of a link that leads nowhere it is the link's own, so
+/// that taking the link away is a change as well. `None`: there is no file.
 pub fn stamp(kh: &str) -> Option<(u64, i64, i64, u64)> {
-    let m = std::fs::metadata(settings_path(kh)).ok()?;
+    let path = settings_path(kh);
+    let m = std::fs::metadata(&path).or_else(|_| std::fs::symlink_metadata(&path)).ok()?;
     Some((m.ino(), m.mtime(), m.mtime_nsec(), m.len()))
 }

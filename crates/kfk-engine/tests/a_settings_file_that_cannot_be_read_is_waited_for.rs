@@ -54,6 +54,42 @@ fn a_runner_waits_while_the_settings_file_cannot_be_read_and_goes_on_by_itself_w
     assert_eq!(fs::read_to_string(&seen).unwrap(), "said: \n", "its agent found nothing of the wait on the task");
 }
 
+/// The file breaks after the runner has looked at it and before the attempt's own process opens its store (while the
+/// attempt is given its place, which on a first attempt is a whole `git worktree add`): that kfk stops on the file
+/// before it is the attempt. When the file still cannot be read as the runner looks at what became of the attempt,
+/// the task is not set aside over it: the attempt is not counted, the runner waits as it does before an attempt, and
+/// goes on by itself when the file is right, at the same try and on the same rung.
+#[test]
+fn an_attempt_whose_kfk_stops_on_a_file_that_broke_after_its_runner_looked_is_waited_for_while_the_file_is_still_broken() {
+    let _g = env_lock();
+    let s = Store::temp();
+    std::env::set_var("KFK_CLAUDE", fake(&s.kh, DONE));
+    // The attempt's process breaks the file the first time it is started, says what kfk says then, and ends; started
+    // again, it is the attempt as ever. (Named after `fake`, which names the usual one again.)
+    let said = format!("{}/settings.json: unknown setting \"nope\" (kfk config lists them). Put it right, or move it away to start from the defaults", s.kh);
+    let once = format!("[ -e \"$KFK_ATTEMPT_HOME/broke\" ] && exec \"$@\"; touch \"$KFK_ATTEMPT_HOME/broke\"; echo '{{\"nope\": 1}}' > \"$KFK_ATTEMPT_HOME/settings.json\"; echo 'kfk: {said}' >&2; exit 1");
+    let me_again = std::env::var("KFK_ATTEMPT_CMD").unwrap();
+    std::env::set_var("KFK_ATTEMPT_CMD", ["sh", "-c", &once, "sh", &me_again].join("\x1f"));
+    let t = task(&s, "its settings file breaks as its first attempt starts", "x", "grep -q good out.txt", "");
+    assert!(s.claim(t.id, me()).unwrap());
+    let (store, id) = (Store::open(&s.kh).unwrap(), t.id);
+    let it = std::thread::spawn(move || run_task(&store, id).unwrap());
+    // (or the runner is over: one that set the task aside is, and that is what this shows then)
+    until("the task says what it waits for", || it.is_finished() || s.task(t.id).unwrap().result.starts_with("waiting: "));
+    let (x, lost) = (s.task(t.id).unwrap(), s.runs_of(t.id).unwrap());
+    assert_eq!((x.status.as_str(), x.attempts, x.result, it.is_finished()), ("running", 0, waits_for_the_file(&s), false));
+    assert_eq!((lost.len(), lost[0].status.as_str(), lost[0].pid), (1, "error", None), "the attempt ended as one that never began");
+    assert!(lost[0].note.starts_with(&format!("its process ended before it started an agent, and said: {said} (all it said is in ")), "{}", lost[0].note);
+    fs::write(settings(&s), "{}\n").unwrap();
+    done(it);
+    let (x, runs) = (s.task(t.id).unwrap(), s.runs_of(t.id).unwrap());
+    assert_eq!((x.status.as_str(), x.attempts, runs.len(), runs[1].status.as_str()), ("done", 1, 2, "pass"));
+    // (the ladder is the default one, whose first rung is not its second)
+    let rung = |r: &kfk_store::Run| (r.attempt, r.model.clone(), r.effort.clone());
+    assert_eq!((rung(&runs[0]), rung(&runs[1])), ((1, "sonnet".into(), "medium".into()), (1, "sonnet".into(), "medium".into())), "the try and the rung that could not begin");
+    assert!(s.events(Some(t.id), &["blocked"], 9).unwrap().is_empty(), "it was never set aside");
+}
+
 /// What the runner waited for is taken off the task as soon as the file is right, also where no attempt begins then:
 /// here the task was paused while its runner waited. Resumed, it is run.
 #[test]

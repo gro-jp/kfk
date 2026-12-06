@@ -430,3 +430,222 @@ fn a_file_that_names_a_setting_as_it_was_called_before_is_read_under_the_name_it
     let s = Store::open(&kh).unwrap();
     assert_eq!(file(&s), "{\n  \"max_agents\": 3,\n  \"diwan_every\": 5\n}\n");
 }
+
+/// Take the file away, as an editor that saves by renaming does, and put `now` in its place for the moment (`None`:
+/// no file at all). The thread that is returned puts the file back as it was after about 30 ms.
+fn saved_by_renaming(kh: &str, now: Option<&str>) -> std::thread::JoinHandle<()> {
+    let path = settings_path(kh);
+    let away = format!("{path}.away");
+    std::fs::rename(&path, &away).unwrap();
+    if let Some(now) = now {
+        std::fs::write(&path, now).unwrap();
+    }
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        std::fs::rename(&away, &path).unwrap();
+    })
+}
+/// A scene that turns on how soon another thread runs, played until it holds, five times at most: a machine that is
+/// loaded can be late to put the file back, later than the last look of the reading. (Without the looks again it
+/// never holds.) What the last play gave.
+fn until_it_holds<T>(play: impl Fn() -> T, held: impl Fn(&T) -> bool) -> T {
+    let mut got = play();
+    for _ in 1..5 {
+        if held(&got) {
+            break;
+        }
+        got = play();
+    }
+    got
+}
+
+#[test]
+fn a_file_that_is_away_for_a_moment_is_waited_for() {
+    // An editor that saves by renaming (vim and nvim, as they come) takes the file away and writes a new one. Taken
+    // for "nothing set", that moment would give every kfk that reads then the flags of the defaults, which the
+    // owner had taken away.
+    let s = temp();
+    s.set_cfg("agent_flags", "--permission-mode acceptEdits").unwrap();
+    s.set_cfg("max_agents", "3").unwrap();
+    let set = read(&s.kh).unwrap();
+    let narrowed = ("--permission-mode acceptEdits".to_string(), 3);
+    let got = until_it_holds(|| { let back = saved_by_renaming(&s.kh, None); let got = read(&s.kh).map_err(|e| e.to_string()); back.join().unwrap(); got }, |got| got.as_ref() == Ok(&set));
+    assert_eq!(got, Ok(set));
+    // a kfk that starts then, and one that runs
+    let what = |s: &Store| (s.cfg("agent_flags"), s.cfgi("max_agents"));
+    let got = until_it_holds(|| { let back = saved_by_renaming(&s.kh, None); let got = Store::open(&s.kh).map(|o| what(&o)).map_err(|e| e.to_string()); back.join().unwrap(); got }, |got| got.as_ref() == Ok(&narrowed));
+    assert_eq!(got, Ok(narrowed.clone()));
+    let got = until_it_holds(|| { what(&s); let back = saved_by_renaming(&s.kh, None); let got = what(&s); back.join().unwrap(); got }, |got| *got == narrowed);
+    assert_eq!(got, narrowed);
+    assert!(events(&s).is_empty(), "{:?}", events(&s));
+}
+
+#[test]
+fn a_file_that_has_nothing_in_it_for_a_moment_is_waited_for() {
+    // the new file of such an editor, before it is written: a kfk that reads then is not stopped by it
+    let s = temp();
+    s.set_cfg("agent_flags", "--permission-mode acceptEdits").unwrap();
+    s.set_cfg("max_agents", "3").unwrap();
+    let set = read(&s.kh).unwrap();
+    let narrowed = ("--permission-mode acceptEdits".to_string(), 3);
+    let got = until_it_holds(|| { let back = saved_by_renaming(&s.kh, Some("")); let got = read(&s.kh).map_err(|e| e.to_string()); back.join().unwrap(); got }, |got| got.as_ref() == Ok(&set));
+    assert_eq!(got, Ok(set));
+    let what = |s: &Store| (s.cfg("agent_flags"), s.cfgi("max_agents"));
+    let got = until_it_holds(|| { let back = saved_by_renaming(&s.kh, Some("")); let got = Store::open(&s.kh).map(|o| what(&o)).map_err(|e| e.to_string()); back.join().unwrap(); got }, |got| got.as_ref() == Ok(&narrowed));
+    assert_eq!(got, Ok(narrowed.clone()));
+    // and a kfk that runs has nothing to say about it
+    let got = until_it_holds(|| { what(&s); let said = events(&s).len(); let back = saved_by_renaming(&s.kh, Some("")); let got = what(&s); back.join().unwrap(); (got, events(&s).len() - said) }, |got| *got == (narrowed.clone(), 0));
+    assert_eq!(got, (narrowed, 0));
+}
+
+#[test]
+fn a_write_while_the_file_is_away_for_a_moment_keeps_every_other_setting() {
+    // kfk config, or kfk up saving where it starts, in the moment of such a save: what it reads is what it writes
+    // back with its one change, and a file that names nothing else would lose the narrowed flags for good
+    let s = temp();
+    s.set_cfg("agent_flags", "--permission-mode acceptEdits").unwrap();
+    s.set_cfg("tmux_session", "work").unwrap();
+    let all = "{\n  \"tmux_session\": \"work\",\n  \"agent_flags\": \"--permission-mode acceptEdits\",\n  \"max_agents\": 3\n}\n";
+    let got = until_it_holds(|| { let back = saved_by_renaming(&s.kh, None); let set = s.set_cfg("max_agents", "3").map_err(|e| e.to_string()); back.join().unwrap(); (set, file(&s)) }, |got| *got == (Ok(()), all.to_string()));
+    assert_eq!(got, (Ok(()), all.to_string()));
+    let got = until_it_holds(|| { let back = saved_by_renaming(&s.kh, Some("")); let set = s.unset_cfg("tmux_session").map_err(|e| e.to_string()); back.join().unwrap(); (set, file(&s)) }, |got| got.1 == "{\n  \"agent_flags\": \"--permission-mode acceptEdits\",\n  \"max_agents\": 3\n}\n");
+    assert_eq!(got, (Ok(()), "{\n  \"agent_flags\": \"--permission-mode acceptEdits\",\n  \"max_agents\": 3\n}\n".to_string()));
+    assert_eq!((s.cfg("agent_flags"), s.cfgi("max_agents"), s.cfg("tmux_session")), ("--permission-mode acceptEdits".to_string(), 3, "kfk".to_string()));
+}
+
+#[test]
+fn a_file_that_stays_away_sets_nothing_and_one_that_stays_broken_is_its_error() {
+    let s = temp();
+    let path = settings_path(&s.kh);
+    s.set_cfg("agent_flags", "--permission-mode acceptEdits").unwrap();
+    // moved away by its owner: every setting is at its default, a moment later, as before
+    std::fs::rename(&path, format!("{path}.mine")).unwrap();
+    assert!(read(&s.kh).unwrap().is_empty());
+    assert_eq!((s.cfg("agent_flags"), Store::open(&s.kh).unwrap().cfg("agent_flags")), ("--dangerously-skip-permissions".to_string(), "--dangerously-skip-permissions".to_string()));
+    // broken for good: its error, as before
+    std::fs::write(&path, "{\"agent_flags\": }").unwrap();
+    let not_json = format!("{path}: it is not JSON (");
+    assert!(read(&s.kh).unwrap_err().to_string().starts_with(&not_json));
+    assert!(Store::open(&s.kh).err().unwrap().to_string().starts_with(&not_json));
+    // away for a moment and back broken: its error, not "nothing set"
+    let got = until_it_holds(|| { let back = saved_by_renaming(&s.kh, None); let got = read(&s.kh).map_err(|e| e.to_string()); back.join().unwrap(); got }, |got| got.as_ref().is_err_and(|e| e.starts_with(&not_json)));
+    assert!(got.as_ref().is_err_and(|e| e.starts_with(&not_json)), "{got:?}");
+    // broken one way and then another within the moment: what the last look found
+    let got = until_it_holds(|| { let back = saved_by_renaming(&s.kh, Some("")); let got = read(&s.kh).map_err(|e| e.to_string()); back.join().unwrap(); got }, |got| got.as_ref().is_err_and(|e| e.starts_with(&not_json)));
+    assert!(got.as_ref().is_err_and(|e| e.starts_with(&not_json)), "{got:?}");
+}
+
+#[test]
+fn a_link_that_leads_nowhere_is_an_error_that_names_the_file() {
+    // A settings file kept with its owner's other dotfiles, which were moved. Taken for no file, it would give every
+    // kfk the flags of the defaults without a word.
+    let s = temp();
+    let path = settings_path(&s.kh);
+    let dot = format!("{}/dotfiles", s.kh);
+    std::fs::create_dir(&dot).unwrap();
+    std::fs::write(format!("{dot}/settings.json"), "{\"agent_flags\": \"--permission-mode acceptEdits\"}").unwrap();
+    std::fs::remove_file(&path).unwrap();
+    std::os::unix::fs::symlink(format!("{dot}/settings.json"), &path).unwrap();
+    assert_eq!(s.cfg("agent_flags"), "--permission-mode acceptEdits");
+    std::fs::rename(&dot, format!("{dot}.moved")).unwrap();
+    let why = format!("{path}: it is a link to {dot}/settings.json that leads nowhere. Put it right, or move it away to start from the defaults");
+    assert_eq!(read(&s.kh).unwrap_err().to_string(), why);
+    assert_eq!(Store::open(&s.kh).err().unwrap().to_string(), why);
+    // nothing is set into it, and no file is put in its place
+    assert_eq!(s.set_cfg("max_agents", "4").unwrap_err().to_string(), why);
+    assert_eq!(write(&s.kh, &BTreeMap::new()).unwrap_err().to_string(), format!("{path} cannot be written: it is a link to {dot}/settings.json that leads nowhere"));
+    assert!(std::fs::symlink_metadata(&path).unwrap().file_type().is_symlink());
+    // a kfk that runs keeps the settings as it last read them, and says so once
+    for _ in 0..3 {
+        assert_eq!(s.cfg("agent_flags"), "--permission-mode acceptEdits");
+    }
+    assert_eq!(events(&s), [format!("{why}; until then the settings are as they were last read")]);
+    // the link taken away is no file, which sets nothing, and that is seen too
+    std::fs::remove_file(&path).unwrap();
+    assert_eq!(s.cfg("agent_flags"), "--dangerously-skip-permissions");
+    // A link to a link that leads nowhere: the link it leads to is there, so what the error says of it must hold
+    // for that one as well (it leads nowhere), and not that it is not there.
+    std::os::unix::fs::symlink(format!("{dot}.moved/gone.json"), format!("{dot}.moved/mid.json")).unwrap();
+    std::os::unix::fs::symlink(format!("{dot}.moved/mid.json"), &path).unwrap();
+    let why = format!("{path}: it is a link to {dot}.moved/mid.json that leads nowhere. Put it right, or move it away to start from the defaults");
+    assert_eq!((read(&s.kh).map_err(|e| e.to_string()), Store::open(&s.kh).err().map(|e| e.to_string())), (Err(why.clone()), Some(why)));
+    assert_eq!(write(&s.kh, &BTreeMap::new()).unwrap_err().to_string(), format!("{path} cannot be written: it is a link to {dot}.moved/mid.json that leads nowhere"));
+    // at the first open of a data home as well: nothing is carried over, and the link stays
+    let kh = before(&[("agent_flags", "--permission-mode acceptEdits")]);
+    std::os::unix::fs::symlink("dotfiles/settings.json", settings_path(&kh)).unwrap();
+    assert_eq!(Store::open(&kh).err().unwrap().to_string(), format!("{}: it is a link to dotfiles/settings.json that leads nowhere. Put it right, or move it away to start from the defaults", settings_path(&kh)));
+    assert_eq!(std::fs::read_link(settings_path(&kh)).unwrap().to_str(), Some("dotfiles/settings.json"));
+}
+
+#[test]
+fn a_file_that_is_a_link_is_written_where_it_leads_and_stays_a_link() {
+    // A data home opened for the first time: the rows are carried into the file the link leads to (a link from
+    // where the link is, here).
+    let kh = before(&[("max_agents", "3")]);
+    let (path, dot) = (settings_path(&kh), format!("{kh}/dotfiles"));
+    let to = format!("{dot}/settings.json");
+    std::fs::create_dir(&dot).unwrap();
+    std::fs::write(&to, "{\"agent_flags\": \"--permission-mode acceptEdits\"}").unwrap();
+    std::os::unix::fs::symlink("dotfiles/settings.json", &path).unwrap();
+    let s = Store::open(&kh).unwrap();
+    let link = || std::fs::read_link(&path).ok().map(|to| to.to_string_lossy().into_owned());
+    assert_eq!((link(), std::fs::read_to_string(&to).unwrap()), (Some("dotfiles/settings.json".to_string()), "{\n  \"agent_flags\": \"--permission-mode acceptEdits\",\n  \"max_agents\": 3\n}\n".to_string()));
+    // and by kfk config afterwards
+    s.set_cfg("web_shell", "off").unwrap();
+    s.unset_cfg("max_agents").unwrap();
+    assert_eq!((link(), std::fs::read_to_string(&to).unwrap()), (Some("dotfiles/settings.json".to_string()), "{\n  \"agent_flags\": \"--permission-mode acceptEdits\",\n  \"web_shell\": \"off\"\n}\n".to_string()));
+    // no file of another name is left beside either
+    for dir in [&kh, &dot] {
+        let there: Vec<String> = std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).filter(|n| n.contains("settings")).collect();
+        assert_eq!(there, ["settings.json"], "{dir}");
+    }
+    // a kfk that runs sees what is written into the file the link leads to, and a link that is made to lead to
+    // another file
+    std::fs::write(&to, "{\"max_agents\": 5}").unwrap();
+    assert_eq!((s.cfgi("max_agents"), s.cfg("agent_flags")), (5, "--dangerously-skip-permissions".to_string()));
+    std::fs::write(format!("{dot}/other.json"), "{\"max_agents\": 6, \"web_shell\": \"off\"}").unwrap();
+    std::fs::remove_file(&path).unwrap();
+    std::os::unix::fs::symlink(format!("{dot}/other.json"), &path).unwrap();
+    assert_eq!((s.cfgi("max_agents"), s.cfg("web_shell")), (6, "off".to_string()));
+    s.set_cfg("max_agents", "7").unwrap();
+    assert_eq!((std::fs::read_to_string(format!("{dot}/other.json")).unwrap(), std::fs::read_to_string(&to).unwrap()), ("{\n  \"max_agents\": 7,\n  \"web_shell\": \"off\"\n}\n".to_string(), "{\"max_agents\": 5}".to_string()));
+    assert!(std::fs::symlink_metadata(&path).unwrap().file_type().is_symlink());
+}
+
+#[test]
+fn a_link_whose_file_cannot_be_written_is_an_error_that_names_where_it_leads() {
+    // The file a link leads to is written by a new file in its own directory. When that fails, the error names the
+    // file and that directory: the link itself is in the data home, where kfk may write, and nothing is wrong there.
+    let s = temp();
+    let path = settings_path(&s.kh);
+    let dot = format!("{}/dotfiles", s.kh);
+    // a directory where the file should be, which no one can write a file onto
+    std::fs::create_dir_all(format!("{dot}/settings.json")).unwrap();
+    std::fs::remove_file(&path).unwrap();
+    std::os::unix::fs::symlink(format!("{dot}/settings.json"), &path).unwrap();
+    let real = std::fs::canonicalize(&dot).unwrap().display().to_string();
+    let why = format!("{path} cannot be written: it is a link to {real}/settings.json, which is written by making a new file in {real}: ");
+    let got = write(&s.kh, &BTreeMap::new()).unwrap_err().to_string();
+    assert!(got.starts_with(&why), "{got}");
+    // (and what was written under the other name is not left beside it)
+    let there: Vec<String> = std::fs::read_dir(&dot).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+    assert_eq!(there, ["settings.json"]);
+    // A directory that is read only, as a store of dotfiles that a home manager keeps can be: what is set can be
+    // read, and kfk config says where it could not write. The first open of a data home writes nothing when there is
+    // nothing to carry over into the file, so a data home of its own opens; one of an earlier version that had
+    // something set must write it, and says where it could not.
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::remove_dir(format!("{dot}/settings.json")).unwrap();
+    std::fs::write(format!("{dot}/settings.json"), "{\"agent_flags\": \"--permission-mode acceptEdits\"}").unwrap();
+    let (kh, old) = (before(&[]), before(&[("max_agents", "4")]));
+    for h in [&kh, &old] {
+        std::os::unix::fs::symlink(format!("{dot}/settings.json"), settings_path(h)).unwrap();
+    }
+    std::fs::set_permissions(&dot, std::fs::Permissions::from_mode(0o555)).unwrap();
+    let got = (s.cfg("agent_flags"), s.set_cfg("max_agents", "4").map_err(|e| e.to_string()), Store::open(&kh).map(|n| n.cfg("agent_flags")).map_err(|e| e.to_string()), Store::open(&old).err().map(|e| e.to_string()));
+    std::fs::set_permissions(&dot, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let denied = format!("it is a link to {real}/settings.json, which is written by making a new file in {real}: Permission denied (os error 13)");
+    assert_eq!(got, ("--permission-mode acceptEdits".to_string(), Err(format!("{path} cannot be written: {denied}")), Ok("--permission-mode acceptEdits".to_string()), Some(format!("{} cannot be written: {denied}", settings_path(&old)))));
+    // (and the link of the one that opened is still a link)
+    assert!(std::fs::symlink_metadata(settings_path(&kh)).unwrap().file_type().is_symlink());
+}

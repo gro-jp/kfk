@@ -113,6 +113,7 @@ it. What is wrong with it stands between the path and "Put it right":
 | `it must be one JSON object: { "key": value, ... }` | The file holds something else than `{ ... }`: a list, a single value. |
 | `unknown setting "max_agent" (kfk config lists them)` | A key that kfk does not have: a slip of the hand, or a key of another version. |
 | `max_agents must be a number, and "four" is not` | The value is not of the setting's kind. The same with `must be "on" or "off"` and `must be text in quotes`. |
+| `it is a link to <path> that leads nowhere` | `settings.json` is a link, and the file it leads to was moved or deleted. Point the link at the file again, or move the link away to start from the defaults. |
 | `it has nothing in it (a file that sets nothing is {})` | The file is empty, or holds only blank lines. An editor or a `>` in a shell was writing it in place just then (run the command again), or a write was cut short (a full disk). A file that sets nothing holds `{}`. |
 
 `cat -n ~/.kfk/settings.json` shows the file with its line numbers. Put it right in an editor: `kfk config` then
@@ -199,10 +200,20 @@ waits 60 seconds whatever `diwan_every` says):
     12-06 00:16 settings /Users/you/.kfk/settings.json: unknown setting "max_agent" (kfk config lists them). Put it right, or move it away to start from the defaults; until then the settings are as they were last read
   ```
 
-Nothing else is left to you: no task is set aside over the file. Only an attempt can still meet it when the file
-breaks after its runner has looked at it and before the attempt's process has started. In between, the attempt is
-given its place, and its worktree is made if it is not there yet: in a large repository that can take some seconds.
-Its kfk stops on the file, the attempt is not counted, and the task is set aside with what that process said:
+Nothing else is left to you: no task is set aside over the file while it is broken. An attempt can still meet it
+when the file breaks after its runner has looked at it and before the attempt's process has started. In between,
+the attempt is given its place, and its worktree is made if it is not there yet: in a large repository that can
+take some seconds. Its kfk stops on the file, and the attempt is not counted. Where the file still cannot be read
+when the runner sees that, the runner waits as above and begins the attempt again once the file is right, at the
+same try; `kfk run` shows both:
+
+```
+  run 1 try 1: ERROR | haiku/low slot 0 | 0m00s | 0 turns | out 0, weighted 0 | its process ended before it started an agent, and said: /Users/you/.kfk/settings.json: unknown setting "max_agent" (kfk config lists them). Put it right, or move it away to start from the defaults (all it said is in /Users/you/.kfk/runs/1/kfk.log)
+  run 2 try 1: PASS | haiku/low slot 0 | ...
+```
+
+Only where the file was right again by then, in the moment between, is the task set aside with what that process
+said:
 
 ```
 T-1 BLOCKED | kfk could not run it: its process ended before it started an agent, and said: /Users/you/.kfk/settings.json: unknown setting "max_agent" (kfk config lists them). Put it right, or move it away to start from the defaults (all it said is in /Users/you/.kfk/runs/2/kfk.log)
@@ -293,8 +304,10 @@ The attempt could not do its work, and the message says in which way. The run is
   before it had put itself on record as the attempt. It could not write to the store, the kfk that is installed
   is older than the one that was running the task, or it was killed in its first moment; or the settings file
   broke after its runner had looked at it and before that process started, while the attempt was given its place
-  and, if it was not there yet, its worktree made (a runner begins no attempt while it cannot read the file, and
-  waits instead: [Settings](#settings)). The message quotes the last lines of what that process said, five at
+  and, if it was not there yet, its worktree made, and was right again by the time the runner saw that process
+  end (a runner begins no attempt while it cannot read the file, and waits instead; so it does after such an
+  attempt while the file is still broken: [Settings](#settings)). The message quotes the last lines of what
+  that process said, five at
   most, and names the file with all of it, `<data home>/runs/<run>/kfk.log`; where it said nothing, the message ends
   `and said nothing (its log is <path>)`. No agent was started, and the attempt is not counted.
 - `its process ended without a verdict; what it said is in <data home>/runs/<run>/kfk.log`: the attempt was at
