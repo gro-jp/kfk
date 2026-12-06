@@ -1,9 +1,10 @@
 #!/bin/bash
 # The pictures of the web view that the README shows (docs/images/*.png), taken in headless Chrome from the demo
-# data the browser checks use (tests/browser/seed-demo.sh), with three example accounts added.
+# data the browser checks use (tests/browser/seed-demo.sh), with three example accounts added and cos up (a tmux
+# window of this run's own that runs `sleep`, not Claude).
 #   tests/screenshots.sh            writes docs/images/*.png
-# Needs a built kfk (target/debug/kfk, or KFK_BIN), python3, sqlite3, curl, git, Chrome (KFK_CHROME, or where macOS
-# has it) and sips (macOS) to make the files smaller.
+# Needs a built kfk (target/debug/kfk, or KFK_BIN), python3, sqlite3, curl, git, tmux, Chrome (KFK_CHROME, or
+# where macOS has it) and sips (macOS) to make the files smaller.
 # The data home is /tmp/kfk-demo/home, always the same, so that the paths the pages show say nothing about the
 # machine they were taken on. The script makes /tmp/kfk-demo and removes it at the end. It refuses to start when
 # /tmp/kfk-demo is there and is not one of its own.
@@ -20,7 +21,7 @@ if [ -z "$K" ]; then
   [ -z "$newer" ] || { echo "screenshots.sh: $K is older than ${newer#"$ROOT/"}: cargo build first" >&2; exit 2; }
 fi
 [ -x "$K" ] || { echo "screenshots.sh: no kfk at $K" >&2; exit 2; }
-for tool in python3 sqlite3 curl git; do command -v $tool >/dev/null || { echo "screenshots.sh: needs $tool" >&2; exit 2; }; done
+for tool in python3 sqlite3 curl git tmux; do command -v $tool >/dev/null || { echo "screenshots.sh: needs $tool" >&2; exit 2; }; done
 CHROME=${KFK_CHROME:-}
 for c in "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" "/Applications/Chromium.app/Contents/MacOS/Chromium"; do
   [ -n "$CHROME" ] || { [ -x "$c" ] && CHROME=$c; }
@@ -43,8 +44,15 @@ trap cleanup EXIT
 PORT=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
 W=http://127.0.0.1:$PORT
 bash "$B/seed-demo.sh" "127.0.0.1:$PORT" > "$DEMO/seed.out" 2>&1 || { cat "$DEMO/seed.out"; echo "screenshots.sh: the demo data home could not be made" >&2; exit 1; }
-# Three example accounts with usage windows, one of them at its limit; the two agents at work on two of them.
-python3 - "$KFK_HOME/kfk.db" <<'PY'
+# A fleet that is up: cos in a window of its own on this run's tmux server, running a fixed command (no shell, whose
+# prompt would name the machine), in the data home.
+tmux -L "$KFK_TMUX_SOCKET" new-session -d -s kfk -n cos -c "$KFK_HOME" "sleep 900" \
+  && COS=$(tmux -L "$KFK_TMUX_SOCKET" display-message -p -t "=kfk:=cos" "#{pane_pid}") \
+  || { echo "screenshots.sh: no tmux session for cos" >&2; exit 1; }
+# Three example accounts with usage windows, one of them at its limit; the two agents at work on two of them. The
+# repository of the tickets is said as /tmp/..., the way the project is: kfk wrote it as the system resolves it, which
+# on macOS is /private/tmp/... .
+python3 - "$KFK_HOME/kfk.db" "$COS" <<'PY'
 import json, sqlite3, sys, time
 now = time.time()
 def windows(five, week, extra=None, full=False):
@@ -60,6 +68,8 @@ with sqlite3.connect(sys.argv[1]) as db:
     db.execute("insert into accounts(slot,label,minted,asof,windows) values(2,'ci@example.com','2026-01-01',?,?)", (now - 1500, windows(100, 88, full=True)))
     db.execute("update runs set slot=1 where status='running' and model='sonnet'")
     db.execute("update runs set slot=0 where status='running' and model='haiku'")
+    db.execute("update tasks set repo='/tmp/' || substr(repo, 14) where repo like '/private/tmp/%'")
+    db.execute("update seats set state='up', pid=?, since=? where seat='cos'", (int(sys.argv[2]), now - 3600))
 PY
 for _ in $(seq 150); do curl -sf -o /dev/null "$W/" && break; sleep 0.2; done
 mkdir -p "$DEMO/out" "$OUT"
