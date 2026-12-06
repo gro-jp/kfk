@@ -6,6 +6,10 @@ T=$(mktemp -d "${KFK_E2E_TMP:-/tmp}/kfk-e2e.XXXXXX"); mkdir -p "$T/repo" "$T/cla
 # PostgreSQL for the log archive checks: $KFK_PG_BIN, else whatever is on PATH; without it those checks are skipped
 PGBIN=${KFK_PG_BIN:-$(dirname "$(command -v initdb 2>/dev/null)" 2>/dev/null)}; [ -x "$PGBIN/initdb" ] || PGBIN=
 export KFK_HOME=$T/h KFK_TOKEN_FILE=$T/tok.json KFK_CLAUDE=$(cd "$(dirname "$0")" && pwd)/fake-claude KFK_TMUX_SOCKET=kfk-e2e-$$
+# What the fake claude answers when kfk asks an account how it stands, and what a node shows (tests/fake-claude):
+# while this file is not there it answers as it always did. Named from the start, so that every process of the
+# fleet has it in its environment (the nodes have the environment the tmux server was started with).
+export KFK_FAKE_ANSWERS=$T/answers
 fails=0
 ok() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fails=$((fails+1)); fi; }
 # what the settings file of the data home names: its keys, or what it gives one of them, as JSON (null: not named)
@@ -61,7 +65,7 @@ helps() {
   for c in $(cl "$@" -h 2>/dev/null | sed -n '/^Commands:$/,/^$/p' | awk '/^  [a-z]/ && $1 != "help" { print $1 }'); do helps "$@" "$c"; done
 }
 helps > "$T/helps.out"
-ok "-h and --help of every command that people see, however deep, exit 0 and give its usage" '! grep "^NOT " "$T/helps.out" && [ "$(grep -c "^kfk" "$T/helps.out")" = 43 ] && grep -qx "kfk task add" "$T/helps.out" && grep -qx "kfk orch start" "$T/helps.out" && grep -qx "kfk seat set" "$T/helps.out"'
+ok "-h and --help of every command that people see, however deep, exit 0 and give its usage" '! grep "^NOT " "$T/helps.out" && [ "$(grep -c "^kfk" "$T/helps.out")" = 44 ] && grep -qx "kfk task add" "$T/helps.out" && grep -qx "kfk orch start" "$T/helps.out" && grep -qx "kfk seat set" "$T/helps.out" && grep -qx "kfk seat auto" "$T/helps.out"'
 # (the paragraph under an option is in the long help only: two short ones, or two that are empty, are not the same)
 ok "kfk help task add says what kfk task add --help says" '$K help task add > "$T/help-add.out" && $K task add --help | cmp -s - "$T/help-add.out" && grep -q "Exit status 75 says not yet" "$T/help-add.out"'
 # A ticket that is added with the letters is the one that is added with the long forms: kfk task show --json says the
@@ -277,9 +281,13 @@ $K task add "the rest" --parent M-2 --class mech --spec "write good" --dod d --c
 ok "what is left open under a closed ticket is neither run nor counted" '$K task done T-8 --force | grep -q "^T-8 done" && $K exec M-2 > "$T/exec-closed.out" && grep -q "^M-2: 2/2 done, 0 failed, 0 blocked, 2 under a closed ticket and not counted" "$T/exec-closed.out" && grep -qE "^T-8.1 +todo, closed above" "$T/exec-closed.out" && grep -q "all of it done" "$T/exec-closed.out" && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select group_concat(status) from tasks where label in (\"T-8.1\",\"T-8.2\",\"T-9\")")" = todo,todo,done ]'
 ok "and the ticket above it closes without being forced" '$K task done M-2 | grep -q "^M-2 done"'
 
-# rotation: o1's account reaches its limit -> diwan moves it to another account, session kept
+# rotation: o1's account reaches its limit -> diwan moves it to another account, session kept. What is on record
+# says it is at 99%, and so does the account when diwan asks it (on o1's model): a node is moved on what its
+# account answers, and what is on record alone is not enough (the account of a slot is tok-a, tok-b, tok-c)
+tok() { echo "tok-$(echo abc | cut -c$(( $1 + 1 )))"; }
 S=$(sqlite3 "$KFK_HOME/kfk.db" "select slot from seats where seat='o1'"); SID=$(sqlite3 "$KFK_HOME/kfk.db" "select sid from seats where seat='o1'")
-sqlite3 "$KFK_HOME/kfk.db" "update accounts set windows='{\"seven_day\":{\"util\":99.0,\"reset\":1999999999,\"status\":null}}' where slot=$S; insert into accounts(slot,label) values(2,'c@x')"
+echo "$(tok $S) sonnet full" > "$KFK_FAKE_ANSWERS"
+sqlite3 "$KFK_HOME/kfk.db" "update accounts set windows='{\"seven_day\":{\"util\":99.0,\"reset\":1999999999,\"status\":null}}', probed='{}' where slot=$S; insert into accounts(slot,label) values(2,'c@x')"
 echo '{"0":"tok-a","1":"tok-b","2":"tok-c"}' > "$KFK_TOKEN_FILE"
 $K task add "keep o1 busy" --owner o1 >/dev/null # on its own with an owner: a milestone, M-3
 # The keeper gets to it within a round or two; on a busy machine that can take a while, so it is waited for: until
@@ -292,6 +300,8 @@ for i in $(seq 360); do
 done
 ok "diwan rotated o1 to another account" '[ "$(sqlite3 "$KFK_HOME/kfk.db" "select slot from seats where seat=\"o1\"")" != "$S" ] && $K diwan | grep -q rotate'
 ok "rotation kept the session id" 'for i in $(seq 60); do tmux -L $KFK_TMUX_SOCKET capture-pane -p -J -t "=kfk:=o1" | tr -d "\n" | grep -q -- "--resume $SID" && break; sleep 0.5; done; tmux -L $KFK_TMUX_SOCKET capture-pane -p -J -t "=kfk:=o1" | tr -d "\n" | grep -q -- "--resume $SID"'
+ok "and the account it left was asked, and said that it is full" '[ "$(sqlite3 "$KFK_HOME/kfk.db" "select json_extract(probed, \"\$.sonnet.state\") from accounts where slot=$S")" = full ]'
+rm "$KFK_FAKE_ANSWERS"
 
 # a dead node is restarted; an idle orchestrator is stopped
 kill "$(sqlite3 "$KFK_HOME/kfk.db" "select pid from seats where seat='cos'")"; sleep 24
@@ -520,6 +530,113 @@ rm -rf "$T/side/app"
 (cd "$T/side" && echo 2 | $K up > "$T/up-made.out" 2>&1)
 ok "a default that is not there any more is said, and is made again when that is chosen" 'grep -qxF "kfk: the default directory $TP/side/app is not there any more." "$T/up-made.out" && grep -qxF "  1  start here: $TP/side" "$T/up-made.out" && grep -qxF "  2  make $TP/side/app and start there" "$T/up-made.out" && ! grep -q "start in the default" "$T/up-made.out" && [ -d "$T/side/app" ] && [ "$(node_dir)" = "$TP/side/app" ] && [ "$(named project_dir)" = "\"$TP/side/app\"" ]'
 $K down >/dev/null
+
+# Before a node starts, kfk asks every account about the node's model with one small call: its answer has the
+# window of the model's own family, which no status line shows. What the fake claude answers is written into
+# $KFK_FAKE_ANSWERS here. What earlier questions found is forgotten before each start, so that each one asks anew.
+forget() { sqlite3 -cmd ".timeout 5000" "$KFK_HOME/kfk.db" "update accounts set probed='{}'"; }
+answers() { printf '%s\n' "$@" > "$KFK_FAKE_ANSWERS"; }
+seat_slot() { sqlite3 -cmd ".timeout 5000" "$KFK_HOME/kfk.db" "select slot||(case pinned when 1 then ' pinned' else '' end) from seats where seat='cos'" 2>/dev/null; }
+RESET='until [A-Z][a-z]{2} [0-9]{2}:[0-9]{2}'
+CS=$(sqlite3 "$KFK_HOME/kfk.db" "select slot from seats where seat='cos'")
+forget; answers "$(tok $CS) fable full" "* * room"
+($K up > "$T/up-full.out" 2>&1 < /dev/null) & drawn $!
+NS=$(seat_slot)
+ok "kfk up asks every account about the model of cos, which leaves the one that is full for it, and says so" 'grep -qxF "kfk: asked 3 accounts about fable: 2 have room, 1 is full" "$T/up-full.out" && [ -n "$NS" ] && [ "$NS" != "$CS" ] && grep -qE "^kfk: cos goes to slot $NS \(wk 20%, wk fable 5%\); it was on slot $CS, which is full for fable $RESET\$" "$T/up-full.out" && $K status | grep -qE "^cos +up +$NS "'
+# A slot that is named pins the seat: it stays there while that account has room, though another has more
+answers "$(tok $CS) fable room 60 70" "* * room"
+$K swap cos $CS > "$T/swap-pin.out" 2>&1
+$K down >/dev/null; forget
+($K up > "$T/up-pinned.out" 2>&1 < /dev/null) & drawn $!
+ok "a slot that is named pins the seat, which stays there while the account has room" 'grep -qxF "cos: slot $NS -> $CS, pinned (kfk seat auto cos lets kfk choose again) | restarted, session kept" "$T/swap-pin.out" && grep -qxF "kfk: asked 3 accounts about fable: 3 have room" "$T/up-pinned.out" && ! grep -q "^kfk: cos " "$T/up-pinned.out" && [ "$(seat_slot)" = "$CS pinned" ] && $K seat ls | grep -qE "^cos +up +$CS pinned +"'
+answers "$(tok $CS) fable full" "* * room"
+$K down >/dev/null; forget
+($K up > "$T/up-unpinned.out" 2>&1 < /dev/null) & drawn $!
+NS=$(seat_slot)
+ok "and leaves it when the account is full, and is pinned no longer" '[ -n "$NS" ] && [ "$NS" != "$CS" ] && [ "${NS% pinned}" = "$NS" ] && grep -qE "^kfk: cos goes to slot $NS \(wk 20%, wk fable 5%\); it was on slot $CS, which is full for fable $RESET; it was pinned there, and is not any more\$" "$T/up-unpinned.out"'
+# When no account answers (an older Claude Code that does not know the options of the call), nothing is moved and
+# no pin is taken off; kfk says why. Here cos is put back on the account that was full, and pinned there. One
+# account does not answer for ten minutes: kfk up waits for it no longer than the 30 seconds a question has (what
+# it does after that takes a few seconds more, or more on a busy machine; 120 is far below ten minutes).
+answers "$(tok 2) * slow" "* * unknown"
+$K seat set cos $CS > /dev/null; $K down >/dev/null; forget
+UP_AT=$SECONDS
+($K up > "$T/up-unanswered.out" 2>&1 < /dev/null) & drawn $!
+UP_TOOK=$((SECONDS - UP_AT))
+ok "a seat is not moved when no account answers, and kfk says why, after no more than the time a question has" 'grep -qxF "kfk: asked 3 accounts about fable: 3 gave no answer (error: unknown option '"'--tools'"')" "$T/up-unanswered.out" && grep -qxF "kfk: no account answered about fable (error: unknown option '"'--tools'"'); cos stays on slot $CS; it is pinned there" "$T/up-unanswered.out" && [ "$(seat_slot)" = "$CS pinned" ] && $K status | grep -qE "^cos +up +$CS pinned " && [ "$UP_TOOK" -lt 120 ] && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select json_extract(probed, \"\$.fable.state\") from accounts where slot=2")" = failed ]'
+ok "kfk seat auto takes the pin off, and kfk chooses the account of cos again from its next start" '$K seat auto cos > "$T/auto.out" && grep -qxF "cos: not pinned any more; kfk chooses its account from its next start (it is on slot $CS now)" "$T/auto.out" && grep -qE "^cos +up +$CS +" "$T/auto.out" && [ "$(seat_slot)" = "$CS" ] && $K seat auto cos | grep -qxF "cos: was not pinned; kfk chooses its account from its next start (it is on slot $CS now)" && ! $K seat auto o9 2>/dev/null'
+# The screen of a node says that its account hit fable's limit (as Claude Code 2.1.337 draws it), and the account,
+# asked, says that it has room: the node is not moved. (A node may quote those words; an answer is what counts.)
+answers "$(tok $CS) fable screen-limit" "* * room"
+$K down >/dev/null; forget
+# (the restarts that diwan made of cos so far this hour are not what this is about: their count starts again here)
+sqlite3 -cmd ".timeout 5000" "$KFK_HOME/kfk.db" "update seats set restarts='[]' where seat='cos'"
+($K up > "$T/up-screen.out" 2>&1 < /dev/null) & drawn $!
+ROTATED=$(sqlite3 "$KFK_HOME/kfk.db" "select count(*) from events where kind='rotate'")
+for i in $(seq 120); do $K status 2>/dev/null | grep -qxF "cos: its account hit a usage limit" && break; sleep 0.5; done; sleep 5
+ok "the screen alone does not move a node when its account answers that it has room" 'grep -qxF "cos: its account hit a usage limit" "$T/up-screen.out" && $K status | grep -qxF "cos: its account hit a usage limit" && [ "$(seat_slot)" = "$CS" ] && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select count(*) from events where kind=\"rotate\"")" = "$ROTATED" ] && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select json_extract(probed, \"\$.fable.state\") from accounts where slot=$CS")" = ok ]'
+# While diwan may not restart a node (it did 3 times in the last hour), a limit that comes on its screen is noted in
+# words that say so; once it may again, it takes the limit for one that is new on the screen, and asks the account
+# at once, whatever that said a moment before. (The three restarts are put on record by hand, and the note is taken
+# away, which stands for a limit that comes meanwhile.)
+NOW=$(date +%s); sqlite3 -cmd ".timeout 5000" "$KFK_HOME/kfk.db" "update seats set note='', restarts='[$NOW,$NOW,$NOW]' where seat='cos'"
+HELD="cos: its account hit a usage limit; diwan restarted it 3 times in the last hour, and does not move it before "
+for i in $(seq 120); do $K status 2>/dev/null | grep -qF "$HELD" && break; sleep 0.5; done
+$K status > "$T/status-held.out"; LOGN=$(wc -l < "$KFK_HOME/log/diwan.log")
+sqlite3 -cmd ".timeout 5000" "$KFK_HOME/kfk.db" "update seats set restarts='[]' where seat='cos'"
+ASKED_AGAIN="asked 1 account about fable: 1 has room (for cos, whose screen shows a usage limit)"
+for i in $(seq 120); do tail -n +$((LOGN + 1)) "$KFK_HOME/log/diwan.log" | grep -qF "$ASKED_AGAIN" && break; sleep 0.5; done
+ok "a limit that comes while diwan may not move a node is noted so, and its account is asked as soon as diwan may" 'grep -qF "$HELD" "$T/status-held.out" && tail -n +$((LOGN + 1)) "$KFK_HOME/log/diwan.log" | grep -qF "$ASKED_AGAIN" && $K status | grep -qxF "cos: its account hit a usage limit" && [ "$(seat_slot)" = "$CS" ]'
+# Its account becomes full for fable while it runs. diwan asks the account under a node again once its answer is
+# older than probe_fresh_s (a few seconds here), and moves the node, with its session kept. cos is started again
+# first, with a screen that shows no limit: so that what moves it is diwan's question (the sweep, which says so in
+# diwan's log before the move), and not the words on its screen.
+answers "* * room"
+$K down >/dev/null; forget
+($K up > /dev/null 2>&1 < /dev/null) & drawn $!
+ROTATED=$(sqlite3 "$KFK_HOME/kfk.db" "select count(*) from events where kind='rotate'"); LOGN=$(wc -l < "$KFK_HOME/log/diwan.log")
+SID=$(sqlite3 "$KFK_HOME/kfk.db" "select sid from seats where seat='cos'")
+answers "$(tok $CS) fable full" "* * room"
+$K config probe_fresh_s 3 >/dev/null
+for i in $(seq 240); do NS=$(seat_slot); [ -n "$NS" ] && [ "$NS" != "$CS" ] && [ "$(sqlite3 -cmd ".timeout 5000" "$KFK_HOME/kfk.db" "select count(*) from events where kind=\"rotate\"" 2>/dev/null)" -gt "$ROTATED" ] && break; sleep 0.5; done
+logged() { tail -n +$((LOGN + 1)) "$KFK_HOME/log/diwan.log" | grep -nE "$1" | head -1 | cut -d: -f1; }
+SWEPT=$(logged " asked [0-9]+ accounts? about fable: ([a-z0-9 ,]*, )?1 is full(;|\$)"); MOVED=$(logged " rotated cos goes to slot ")
+ok "diwan moves a running node whose account became full for its family, with its session kept" '[ "$NS" != "$CS" ] && [ -n "$SWEPT" ] && [ -n "$MOVED" ] && [ "$SWEPT" -lt "$MOVED" ] && ! pane | grep -q "hit your" && $K diwan | grep -qE "rotate cos goes to slot $NS \(wk 20%, wk fable 5%\); it was on slot $CS, which is full for fable $RESET \| restarted, session kept \(its account reached 100% of a usage window for fable\)" && for i in $(seq 60); do pane | tr -d "\n" | grep -q -- "--resume $SID" && break; sleep 0.5; done; pane | tr -d "\n" | grep -q -- "--resume $SID"'
+$K config probe_fresh_s --unset >/dev/null
+# kfk check -m asks on a model, as kfk asks before it places a node; its plain call stays as it was (on haiku)
+answers "tok-a fable room 30 40" "tok-b fable full" "tok-c * refused"
+$K check -m fable 0,1,2 > "$T/check-m.out"; CHECKED=$?
+ok "kfk check -m asks every slot on the model, says how each stands, and exits 1 when one is not ok" '[ $CHECKED = 1 ] && [ "$(sed -n 1p "$T/check-m.out")" = "slot 0: ok | wk 30%, wk fable 40%" ] && sed -n 2p "$T/check-m.out" | grep -qE "^slot 1: full for fable $RESET\$" && [ "$(sed -n 3p "$T/check-m.out")" = "slot 2: REJECTED (mint again: kfk auth 2)" ] && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select json_extract(probed, \"\$.fable.state\") from accounts where slot=1")" = full ] && $K check --model fable 0 | grep -qxF "slot 0: ok | wk 30%, wk fable 40%" && $K check 0,2 | grep -qxF "slot 2: ok"'
+# A kfk that is stopped while it asks (Ctrl-C at the terminal, kfk diwan stop) stops the questions it is asking:
+# each leads a process group of its own, which the signal to kfk does not reach. (TERM here: a job in the
+# background of a script is not given INT.)
+answers "* * slow"
+$K check -m fable 0,1 > /dev/null 2>&1 & ASKER=$!
+for i in $(seq 200); do [ "$(pgrep -P $ASKER | wc -l)" -ge 2 ] && break; sleep 0.1; done; ASKED=$(pgrep -P $ASKER | tr '\n' ' ')
+kill -TERM $ASKER; wait $ASKER; STOPPED=$?; sleep 1
+ok "a kfk that is stopped while it asks the accounts stops its questions with it" 'left=0; for p in $ASKED; do kill -0 $p 2>/dev/null && left=1; [ -n "$(pgrep -g $p)" ] && left=1; done; [ $STOPPED = 143 ] && [ "$(echo $ASKED | wc -w | tr -d " ")" = 2 ] && [ $left = 0 ]'
+# A token store that cannot be read is not one without tokens: kfk up moves no seat and takes no pin off, and it
+# does not start a node that would run without its token (on the saved login)
+$K down >/dev/null; $K seat set cos 1 >/dev/null; cp "$KFK_TOKEN_FILE" "$T/tok.aside"; echo "not json" > "$KFK_TOKEN_FILE"
+($K up > "$T/up-unreadable.out" 2>&1 < /dev/null) & drawn $!
+ok "with a token store that cannot be read, kfk up moves no seat and starts no node without its token, and says so" 'grep -q "^kfk: no account was asked: the token store cannot be read (" "$T/up-unreadable.out" && grep -qE "^kfk: the token store cannot be read \(.+\); cos stays on slot 1\. cos is not started without its token: kfk up again once the store can be read\$" "$T/up-unreadable.out" && [ "$(seat_slot)" = "1 pinned" ] && $K status | grep -qE "^cos +stopped +1 pinned " && ! pane | grep -q "fake node"'
+# Nor does diwan restart a node that is gone while the store cannot be read, and that uses up none of its three
+# restarts an hour; kfk orch start is refused. Once the store can be read, diwan starts the node again.
+# (slot 1 is on record as full for fable since kfk check -m above: every account is asked anew, and has room)
+cp "$T/tok.aside" "$KFK_TOKEN_FILE"; answers "* * room"; forget
+($K up > /dev/null 2>&1 < /dev/null) & drawn $!
+# (by now diwan may have restarted cos three times this hour, after which it restarts it no more: that limit is
+# not what this is about, so its count starts again here)
+sqlite3 -cmd ".timeout 5000" "$KFK_HOME/kfk.db" "update seats set restarts='[]' where seat='cos'"
+RESTARTS=$(sqlite3 "$KFK_HOME/kfk.db" "select restarts from seats where seat='cos'"); LOGN=$(wc -l < "$KFK_HOME/log/diwan.log")
+echo "not json" > "$KFK_TOKEN_FILE"; kill "$(sqlite3 "$KFK_HOME/kfk.db" "select pid from seats where seat='cos'")"
+for i in $(seq 240); do tail -n +$((LOGN + 1)) "$KFK_HOME/log/diwan.log" | grep -q " cos (dead) not restarted: " && break; sleep 0.5; done
+ok "diwan does not restart a node while the store cannot be read, which uses none of its restarts, and kfk orch start is refused" 'tail -n +$((LOGN + 1)) "$KFK_HOME/log/diwan.log" | grep -qE " cos \(dead\) not restarted: the token store cannot be read \(.+\); cos stays on slot 1\$" && [ "$(seat_slot)" = "1 pinned" ] && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select restarts from seats where seat=\"cos\"")" = "$RESTARTS" ] && ! $K orch start > "$T/orch-unreadable.out" 2>&1 && grep -qE "^kfk: the token store cannot be read \(.+\); o[0-9]+ is not started without its token\$" "$T/orch-unreadable.out"'
+cp "$T/tok.aside" "$KFK_TOKEN_FILE"
+for i in $(seq 240); do $K status 2>/dev/null | grep -qE "^cos +up +1 pinned " && pane | grep -q "fake node: cos slot=1 token=set" && break; sleep 0.5; done
+ok "and starts it again, on its account, once the store can be read" '$K status | grep -qE "^cos +up +1 pinned " && pane | grep -q "fake node: cos slot=1 token=set"'
+$K seat auto cos >/dev/null
+rm "$KFK_FAKE_ANSWERS"; $K down >/dev/null
 
 # accounts are added with kfk auth: with no slot named into the next free one (0, 1 and 2 hold accounts by now);
 # a slot that is named is written whatever it holds

@@ -1,5 +1,5 @@
 //! the rows of the store
-use kfk_usage::Wins;
+use kfk_usage::{Probed, Probes, Wins};
 
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct Account {
@@ -9,6 +9,15 @@ pub struct Account {
     pub off: bool,
     pub wins: Wins,
     pub asof: Option<f64>,
+    /// what it said when it was last asked with one small request, by model family (`Store::record_probe`)
+    pub probed: Probes,
+}
+
+impl Account {
+    /// what it said when it was last asked for the family of `model`, and when; `None`: it was never asked
+    pub fn probed_for(&self, model: &str) -> Option<Probed> {
+        self.probed.get(kfk_usage::fam(model)).copied()
+    }
 }
 
 #[derive(Debug, Clone, serde::Serialize)]
@@ -27,6 +36,11 @@ pub struct Seat {
     pub idle_since: Option<f64>,
     /// what the node is waiting for that only the owner can give (a dialog in its pane); empty otherwise
     pub note: String,
+    /// its owner put it on its slot by name: it stays there while that account is not full (`Store::seat_pin`)
+    pub pinned: bool,
+    /// when diwan last asked every account for its node, at its limit, and found no other place for it; `None`
+    /// since the node started or moved, or its account answered that it is below the limit (`Store::seat_stuck`)
+    pub stuck: Option<f64>,
 }
 
 /// one Claude session of a node; a seat has many over time

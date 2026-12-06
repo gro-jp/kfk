@@ -107,3 +107,24 @@ fn a_result_that_says_nothing_undoes_nothing() {
     let o = parse(&s);
     assert_eq!((o.input, o.cw, o.cr, o.out, o.turns, o.text.as_str()), (10, 20, 30, 40, 4, "crashed"));
 }
+
+#[test]
+fn a_refused_request_still_reports_every_window() {
+    // Claude Code 2.1.337, a request on fable on an account whose window for fable is full (exit 1): the result is
+    // an error with the words of the refusal, and the windows are all there, the full one marked
+    let s = r#"{"type":"system","subtype":"init","model":"claude-fable-5-2","tools":[],"apiKeySource":"none"}
+{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","resetsAt":1797066000,"rateLimitType":"seven_day_overage_included","overageStatus":"rejected","overageDisabledReason":"org_level_disabled","isUsingOverage":false,"unifiedWindows":{"seven_day":{"utilization":0.62,"resetsAt":1797066000,"status":"allowed"},"seven_day_overage_included":{"utilization":1,"resetsAt":1797066000,"status":"rejected","surpassedThreshold":1}}}}
+{"type":"assistant","message":{"model":"<synthetic>","id":"msg_x","role":"assistant","content":[{"type":"text","text":"You've hit your Fable limit · resets Dec 12 at 6pm (Asia/Tokyo). Switch to another model to continue."}],"usage":{"input_tokens":0,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":0}},"error":"rate_limit"}
+{"type":"result","subtype":"success","is_error":true,"num_turns":1,"total_cost_usd":0,"result":"You've hit your Fable limit · resets Dec 12 at 6pm (Asia/Tokyo). Switch to another model to continue.","usage":{"input_tokens":0,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":0},"api_error_status":429}"#;
+    let o = parse(s);
+    assert!(o.result && o.error && o.limited && !o.auth);
+    assert_eq!((o.input, o.out, o.cost), (0, 0, 0.0));
+    assert!(o.text.starts_with("You've hit your Fable limit"));
+    assert_eq!(o.wins.iter().map(|(k, w)| (k.as_str(), w.util, w.reset, w.status.as_deref())).collect::<Vec<_>>(), [("seven_day", Some(62.0), Some(1797066000.0), Some("allowed")), ("seven_day_overage_included", Some(100.0), Some(1797066000.0), Some("rejected"))]);
+    // a request that was served, on fable: the same two windows, none of them full
+    let served = r#"{"type":"rate_limit_event","rate_limit_info":{"status":"allowed","resetsAt":1796990400,"rateLimitType":"seven_day","overageStatus":"rejected","overageDisabledReason":"org_level_disabled","isUsingOverage":false,"unifiedWindows":{"seven_day":{"utilization":0.29,"resetsAt":1796990400,"status":"allowed"},"seven_day_overage_included":{"utilization":0.32,"resetsAt":1796990400,"status":"allowed"}}}}
+{"type":"result","subtype":"success","is_error":false,"num_turns":1,"total_cost_usd":0.003344,"result":"OK","usage":{"input_tokens":398,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":4}}"#;
+    let o = parse(served);
+    assert!(o.result && !o.error && !o.limited && !o.auth);
+    assert_eq!((o.input, o.out, o.wins["seven_day"].util, o.wins["seven_day_overage_included"].util), (398, 4, Some(29.0), Some(32.0)));
+}

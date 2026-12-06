@@ -71,7 +71,7 @@ A node stays where it is until it is next started, whoever starts it:
 
 - you: `kfk down`, then `kfk up` (cos), or `kfk swap <seat>`;
 - diwan, unasked: when it moves the node to another account (at `node_max_util`), and when it restarts a node
-  whose session ended or whose window is gone.
+  whose session ended or whose window is gone (on the account that suits it then, which may be another).
 
 Each of these starts the node in the default directory as it is at that moment
 ([diwan](diwan.md#starting-a-node)), and asks Claude Code for the session the node had (`--resume`), where a
@@ -434,11 +434,71 @@ wanted.
 The Keychain entry is gone. `kfk auth <slot>`.
 
 **Usage shows `?` or looks old**
-kfk only learns usage when the account is used. `kfk check` refreshes every account with one small call each.
+kfk learns usage when an account is used, and when it asks the account before a node is placed or while nodes
+run. `kfk check` refreshes every account with one small call each; `kfk check -m fable` asks on a model, and shows
+that model's own window too (`wk fable`).
+
+**cos stopped at a limit: "You've hit your Fable limit"**
+cos runs on fable (`cos_model`), and requests on fable count against a window of fable's own beside the weekly
+one. That window can be full while the weekly one has room, and only a request on fable shows it. kfk asks every
+account on fable before it starts cos, and moves cos off an account that is full for fable; while cos runs, diwan
+asks the account it runs on again every `probe_fresh_s` (600 s), and at once when the limit first shows on its
+screen, and moves cos when the answer says it is full. To see where each account stands: `kfk check -m fable`. To
+move cos now: `kfk swap cos` (to the best other account) or `kfk swap cos <slot>` (which pins it there). When
+diwan moves cos, the question on its screen after the limit ("What do you want to do?") is answered by the
+restart; you need not answer it. When every other account is full for fable too, diwan does not move a running
+cos, and the question stays on its screen: answer it (option 2 waits for the reset and goes on), or
+`kfk swap cos <slot>`. diwan asks every account for it again, and tries again to place it, every `probe_every_s`
+(30 minutes; not by itself when that is 0), and sooner an account that was not asked in time or gave no answer.
+At its next start (`kfk up`, or a restart by diwan) cos goes to the account that resets first, and waits there. Or
+set `kfk config cos_model opus`, which takes effect when `kfk up` next starts cos. While the question stays on the
+screen and the account of cos says it has room, diwan asks that account again every `probe_fresh_s` (10 minutes;
+its log says so), until it answers that it is full or the screen changes.
+
+**`kfk up`: "no account answered about fable"**
+kfk asked every account with one small call and got no answer that says how any of them stands, so it moved
+nothing: each node keeps the account it is on. The reason in brackets is what the call printed first.
+- `error: unknown option '--tools'` (or another option of the call): the Claude Code that kfk starts is older
+  than the call. Update it (`claude update`), or point kfk at a newer one (`KFK_CLAUDE`). The call is
+  `claude -p ... --model <model> --output-format stream-json --verbose --system-prompt ... --tools "" --no-session-persistence`.
+- `no answer in 30s`: Claude Code did not answer in time. Is the network up? `kfk check` tells whether the tokens
+  work at all.
+- `API Error: 429 ...` without a usage limit in its words (too many requests at once, for one): it says nothing of
+  how full the account is, so the account is not taken for full.
+
+A token that is refused (`API Error: 401 ...`) gives no reason in brackets: such an account is counted apart
+(`1 needs a sign-in`) and chosen last. When every account's token is refused, kfk says
+`every account's token was refused (kfk auth 0,1)`; `kfk auth <slot>` signs an account in again.
+
+Nothing is lost by it: kfk places nodes as it did before it asked, and asks again at the next start, once the
+answers on record are older than `probe_fresh_s`. `kfk check -m <model>` asks again at once.
+
+**`the token store cannot be read`**
+The Keychain is locked (over SSH it usually is). kfk asked no account, moved no seat and took no pin off, because
+a Keychain it cannot read is not one without tokens. It also starts no node: a node started now would have no
+token, and would run on the saved login. `kfk up` says `cos is not started without its token`, `kfk orch start`
+is refused, and diwan restarts no node that is gone (its log says so each round). A node whose window started
+just as the Keychain locked waits in it, says `the token store cannot be read (...)`, and starts by itself once
+the store can be read. Unlock the login keychain (`security unlock-keychain`) and run `kfk up` again. With every
+account off (`kfk off`), kfk reads no token to place or start a node, and nodes start on the saved login, locked
+Keychain or not.
+
+**A node stays on an account that another has more room on**
+That is on purpose. A node that runs is moved only when its account is at `node_max_util` (95%) for its model:
+a move restarts it. A node that starts keeps its account unless another has at least 10 points more room, or fewer
+other nodes on it. A pinned node (`kfk seat ls` shows `pinned` beside its slot) stays while its account has room;
+`kfk seat auto <seat>` lets kfk choose again from its next start.
 
 **A node did not move off a full account**
-diwan needs another account under 80% (15 points below `node_max_util`), and moves a node at most three times an
-hour. `kfk swap <seat> <slot>` moves it by hand.
+diwan moves a node only to an account that answered with room (below 80%, 15 points under `node_max_util`), and
+moves a node at most three times an hour. When the screen of a node shows a limit but its account, asked, says it
+has room, the node is not moved: the words on a screen are no proof. The account asked is the one the node runs
+on (`kfk seat ls` shows the slot set for its next start, which may be another: `kfk seat set` and `kfk swap -n`
+wait for that). When every other account had said how it stands and none had room, every account is asked for it
+again only every `probe_every_s`. A node that diwan restarted three times in the last hour is not moved before the
+first of those is an hour old: `kfk status` says so beside it (`diwan restarted it 3 times in the last hour, and
+does not move it before ...`). `kfk check -m <model>` shows what each account says; `kfk swap <seat> <slot>` moves
+it by hand.
 
 ## Web
 

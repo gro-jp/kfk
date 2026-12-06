@@ -4,11 +4,28 @@ use crate::prelude::*;
 /// how long a node whose exit could not be put on record waits before it tries again
 const RETRY_S: u64 = 5;
 
+/// The seat of a node that is about to start, the slot it starts on and that slot's token. A token that cannot be
+/// read is not started without (that would be the saved login), and this process does not end over it either: the
+/// window would go with it, and with the last window the tmux session. It says why once, in its window, and tries
+/// again after each `pause`, until the node can be started.
+pub fn slot_and_token(s: &Store, vault: &dyn Vault, name: &str, pause: &dyn Fn()) -> Result<(Seat, i64, Option<String>)> {
+    let mut told = false;
+    loop {
+        let seat = s.seat(name)?.ok_or_else(|| anyhow!("no seat {name}"))?;
+        let got = ensure_slot(s, vault, &seat).and_then(|slot| Ok((slot, vault.read(slot).map_err(|e| anyhow!("the token store cannot be read ({e}); {name} is not started"))?)));
+        match got {
+            Ok((slot, tok)) => return Ok((seat, slot, tok)),
+            Err(e) if !told => println!("[kfk] {e}. kfk tries again every {RETRY_S}s, and this window stays."),
+            Err(_) => {}
+        }
+        told = true;
+        pause();
+    }
+}
+
 /// runs inside the node's tmux window: claude as a child on the seat's account, then a visible exit line
 pub fn node_main(s: Store, vault: &dyn Vault, name: &str, resume: Option<&str>) -> Result<()> {
-    let seat = s.seat(name)?.ok_or_else(|| anyhow!("no seat {name}"))?;
-    let slot = ensure_slot(&s, vault, &seat)?;
-    let tok = vault.get(slot);
+    let (seat, slot, tok) = slot_and_token(&s, vault, name, &|| std::thread::sleep(std::time::Duration::from_secs(RETRY_S)))?;
     let label = s.account(slot)?.map(|a| a.label).unwrap_or_default();
     let orchs = s.cfgi("max_orchestrators");
     let text = (if seat.role == "cos" { kfk_roles::COS } else { kfk_roles::ORCH }).replace("{seat}", name).replace("{max}", &orchs.to_string());
@@ -32,8 +49,9 @@ pub fn node_main(s: Store, vault: &dyn Vault, name: &str, resume: Option<&str>) 
     let compact = s.cfg(&format!("{}_compact", if seat.role == "cos" { "cos" } else { "orch" }));
     let env = clean_env(tok.as_deref(), &[("KFK_SEAT", name.to_string()), ("KFK_SLOT", slot.to_string()), ("KFK_ROLE", seat.role.clone()), ("KFK_ACCOUNT", label), ("KFK_HOME", s.kh.clone()), ("CLAUDE_CODE_AUTO_COMPACT_WINDOW", compact)]);
     let mut p = Command::new(claude_bin()).args(&args).env_clear().envs(env).spawn().map_err(|e| anyhow!("cannot start {}: {e}", claude_bin()))?;
-    s.seat_started(name, &sid, p.id() as i64)?;
+    // (the session first: once the node is up, the slot it runs on is on record)
     s.session_open(&sid, name, &seat.role, slot, &seat.model, &seat.effort)?;
+    s.seat_started(name, &sid, p.id() as i64)?;
     s.event(None, "node-start", &format!("{name} slot {slot} {}", if resume.is_some() { "resume" } else { "fresh" }));
     let kh = s.kh.clone();
     drop(s);

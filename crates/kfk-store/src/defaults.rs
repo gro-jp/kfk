@@ -23,6 +23,8 @@ pub const DEFAULTS: &[(&str, &str)] = &[
     ("capacity_wait_s", "0"),
     ("worktree_wait_s", "600"),
     ("node_max_util", "95"),
+    ("probe_fresh_s", "600"),
+    ("probe_every_s", "1800"),
     ("diwan_every", "30"),
     ("orch_idle_s", "1800"),
     ("pg_bin", ""),

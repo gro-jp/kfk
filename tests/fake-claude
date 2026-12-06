@@ -1,5 +1,58 @@
 #!/bin/bash
 # a stand-in for `claude` in end-to-end tests: with -p it is an agent, without it a node that just stays up
+#
+# $KFK_FAKE_ANSWERS may name a file of lines `<token> <model> <answer>`, read anew at every call: how the small call
+# that kfk asks an account with is answered (-p with --no-session-persistence and no prompt), and what a node shows.
+# A `*` stands for any token or model, `-` for no token (the saved login); the first line that fits counts. Without
+# the variable or the file, or with no line that fits, everything is as it always was. The answers, in the shapes
+# Claude Code 2.1.337 printed:
+#   room [<week> [<own>]]  served; the weekly window at <week> per cent (20), and on fable its own at <own> (5)
+#   full                   refused for a limit: on fable its own window is full (the weekly one at 62%), on any
+#                          other model the weekly window
+#   refused                the token is refused
+#   unknown                a Claude Code that does not know the options of the call: exit 2
+#   slow                   no answer for ten minutes (kfk gives a question 30 seconds)
+#   screen-limit           (a node) its screen shows that its account hit fable's limit, and the dialog after it
+answer() {
+  local tok mod said rest
+  [ -n "${KFK_FAKE_ANSWERS:-}" ] && [ -f "$KFK_FAKE_ANSWERS" ] || return 0
+  while read -r tok mod said rest; do
+    case "$tok" in ''|'#'*) continue ;; esac
+    if { [ "$tok" = '*' ] || [ "$tok" = "${1:--}" ]; } && { [ "$mod" = '*' ] || [ "$mod" = "$2" ]; }; then echo "$said $rest"; return 0; fi
+  done < "$KFK_FAKE_ANSWERS"
+}
+model=; prev=; for a in "$@"; do [ "$prev" = --model ] && model=$a; prev=$a; done
+said=$(answer "${CLAUDE_CODE_OAUTH_TOKEN:-}" "$model")
+case " $* " in *" --no-session-persistence "*)
+  read -r word week own <<< "$said"
+  at=$(( $(date +%s) + 3 * 86400 )); later=$(( $(date +%s) + 5 * 86400 ))
+  frac() { awk "BEGIN { print $1 / 100 }"; }
+  case "$word" in
+    room)
+      if [ "$model" = fable ]; then own=",\"seven_day_overage_included\":{\"utilization\":$(frac "${own:-5}"),\"resetsAt\":$at,\"status\":\"allowed\"}"; else own=; fi
+      echo "{\"type\":\"system\",\"subtype\":\"init\",\"model\":\"claude-$model\",\"tools\":[],\"apiKeySource\":\"none\"}"
+      echo "{\"type\":\"assistant\",\"message\":{\"model\":\"claude-$model\",\"id\":\"msg_x\",\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"OK\"}],\"usage\":{\"input_tokens\":398,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":4}}}"
+      echo "{\"type\":\"rate_limit_event\",\"rate_limit_info\":{\"status\":\"allowed\",\"resetsAt\":$at,\"rateLimitType\":\"seven_day\",\"overageStatus\":\"rejected\",\"overageDisabledReason\":\"org_level_disabled\",\"isUsingOverage\":false,\"unifiedWindows\":{\"seven_day\":{\"utilization\":$(frac "${week:-20}"),\"resetsAt\":$at,\"status\":\"allowed\"}$own}}}"
+      echo '{"type":"result","subtype":"success","is_error":false,"num_turns":1,"total_cost_usd":0.003344,"result":"OK","usage":{"input_tokens":398,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":4}}'
+      exit 0 ;;
+    full)
+      if [ "$model" = fable ]; then
+        wins="\"seven_day\":{\"utilization\":0.62,\"resetsAt\":$later,\"status\":\"allowed\"},\"seven_day_overage_included\":{\"utilization\":1,\"resetsAt\":$later,\"status\":\"rejected\",\"surpassedThreshold\":1}"
+        kind=seven_day_overage_included; text="You've hit your Fable limit · resets Dec 12 at 6pm (Asia/Tokyo). Switch to another model to continue."
+      else
+        wins="\"seven_day\":{\"utilization\":1,\"resetsAt\":$later,\"status\":\"rejected\",\"surpassedThreshold\":1}"
+        kind=seven_day; text="You've hit your weekly limit · resets Dec 7 at 4pm (Asia/Tokyo)"
+      fi
+      echo "{\"type\":\"system\",\"subtype\":\"init\",\"model\":\"claude-$model\",\"tools\":[],\"apiKeySource\":\"none\"}"
+      echo "{\"type\":\"rate_limit_event\",\"rate_limit_info\":{\"status\":\"rejected\",\"resetsAt\":$later,\"rateLimitType\":\"$kind\",\"overageStatus\":\"rejected\",\"overageDisabledReason\":\"org_level_disabled\",\"isUsingOverage\":false,\"unifiedWindows\":{$wins}}}"
+      echo "{\"type\":\"assistant\",\"message\":{\"model\":\"<synthetic>\",\"id\":\"msg_x\",\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"$text\"}],\"usage\":{\"input_tokens\":0,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":0}},\"error\":\"rate_limit\"}"
+      echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":true,\"num_turns\":1,\"total_cost_usd\":0,\"result\":\"$text\",\"usage\":{\"input_tokens\":0,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":0},\"api_error_status\":429}"
+      exit 1 ;;
+    refused) echo 'API Error: 401 OAuth access token is invalid'; exit 1 ;;
+    unknown) echo "error: unknown option '--tools'" >&2; echo "(Did you mean --tools?)" >&2; exit 2 ;;
+    slow) sleep 600; exit 1 ;;
+  esac ;;
+esac
 case " $* " in
   *" -p "*)
     p=$(cat)
@@ -14,5 +67,9 @@ case " $* " in
     echo '{"type":"assistant","timestamp":"2026-11-22T10:00:00.000Z","message":{"id":"m1","usage":{"input_tokens":1,"output_tokens":1}}}'
     echo '{"type":"rate_limit_event","rate_limit_info":{"status":"allowed","rateLimitType":"seven_day","utilization":0.2,"resetsAt":1999999999}}'
     echo '{"type":"result","is_error":false,"num_turns":2,"total_cost_usd":0.01,"result":"did it","usage":{"input_tokens":10,"cache_creation_input_tokens":100,"cache_read_input_tokens":1000,"output_tokens":50}}' ;;
-  *) echo "fake node: $KFK_SEAT slot=$KFK_SLOT token=${CLAUDE_CODE_OAUTH_TOKEN:+set} args: $*"; sleep 100000 ;;
+  *) echo "fake node: $KFK_SEAT slot=$KFK_SLOT token=${CLAUDE_CODE_OAUTH_TOKEN:+set} args: $*"
+     if [ "${said%% *}" = screen-limit ]; then
+       printf '%s\n' "❯ Reply with the single word OK." "  ⎿  You've hit your Fable limit · resets Dec 9 at 6pm (Asia/Tokyo)" "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔" "  What do you want to do?" "  ❯ 1. Stop and wait for limit to reset" "    2. Wait here, then continue automatically at Dec 9 at 6pm" "  Enter to confirm · Esc to cancel"
+     fi
+     sleep 100000 ;;
 esac

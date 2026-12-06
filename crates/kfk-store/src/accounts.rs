@@ -1,7 +1,7 @@
 //! the account pool and its usage windows
 use crate::{model::Account, rows, Store};
 use anyhow::{bail, Result};
-use kfk_usage::{self as usage, Cand, Wins};
+use kfk_usage::{self as usage, Cand, Probed, Said, Wins};
 use kfk_util::now;
 use rusqlite::{params, OptionalExtension};
 use std::collections::HashMap;
@@ -13,9 +13,11 @@ impl Store {
     pub fn account(&self, slot: i64) -> Result<Option<Account>> {
         Ok(self.c.query_row("select * from accounts where slot=?1", [slot], rows::account).optional()?)
     }
+    /// A new sign-in for a slot. What was known of the account that was there (its windows, what it last said when
+    /// it was asked) is not known of this one.
     pub fn put_account(&self, slot: i64, label: &str, minted: &str) -> Result<()> {
         self.c.execute(
-            "insert into accounts(slot,label,minted) values(?1,?2,?3) on conflict(slot) do update set label=excluded.label, minted=excluded.minted, windows='{}'",
+            "insert into accounts(slot,label,minted) values(?1,?2,?3) on conflict(slot) do update set label=excluded.label, minted=excluded.minted, windows='{}', probed='{}'",
             params![slot, label, minted],
         )?;
         Ok(())
@@ -46,8 +48,16 @@ impl Store {
     pub fn set_off(&self, slot: i64, off: bool) -> Result<bool> {
         Ok(self.c.execute("update accounts set off=?1 where slot=?2 and slot>=0", params![off as i64, slot])? == 1)
     }
+    /// Take an account out of the pool. A seat that was pinned to it is pinned no longer: it has to go elsewhere,
+    /// and where is kfk's to choose again.
     pub fn del_account(&self, slot: i64) -> Result<bool> {
-        Ok(self.c.execute("delete from accounts where slot=?1 and slot>=0", [slot])? == 1)
+        self.tx(|| {
+            let gone = self.c.execute("delete from accounts where slot=?1 and slot>=0", [slot])? == 1;
+            if gone {
+                self.c.execute("update seats set pinned=0 where slot=?1", [slot])?;
+            }
+            Ok(gone)
+        })
     }
     pub fn record_windows(&self, slot: i64, wins: &Wins, model: &str) -> Result<()> {
         if wins.is_empty() {
@@ -62,6 +72,36 @@ impl Store {
         }
         self.c.execute_batch("commit")?;
         Ok(())
+    }
+    /// What an account said when it was asked with one small request on `model` (`kfk_engine::probe`), in one
+    /// write: when it was asked and what it said, under the model's family.
+    ///
+    /// An account that answered (`ok`, `full`) has said how it stands for that family now: every window on record
+    /// for the family, the `blocked` mark of an earlier refusal among them, gives way to the windows it reported,
+    /// and a general window that it reported takes the place of the one on record. The windows of other families,
+    /// and a general window that it did not report, stay. An account that did not (`auth`, `failed`) has said
+    /// nothing of its windows: they stay as they are, with the time they were learned.
+    ///
+    /// A slot that holds no account is not written. Beside an answer, how full the account then was for the family
+    /// is kept (`Probed::util`).
+    pub fn record_probe(&self, slot: i64, model: &str, state: Said, wins: &Wins) -> Result<()> {
+        let (fam, at) = (usage::fam(model), now());
+        self.tx(|| {
+            let cur = self.c.query_row("select windows, probed from accounts where slot=?1", [slot], |r| Ok((r.get::<_, Option<String>>(0)?, r.get::<_, Option<String>>(1)?))).optional()?;
+            let Some((windows, probed)) = cur else { return Ok(()) };
+            let mut util = None;
+            if state.answered() {
+                let mut w = usage::parse(&windows.unwrap_or_default());
+                w.retain(|k, _| k.split_once('@').map(|scope| scope.1) != Some(fam));
+                usage::merge(&mut w, wins, model);
+                util = usage::util(&w, model, at).0;
+                self.c.execute("update accounts set windows=?1, asof=?2 where slot=?3", params![serde_json::to_string(&w)?, at, slot])?;
+            }
+            let mut p = usage::probes(&probed.unwrap_or_default());
+            p.insert(fam.to_string(), Probed { at, state, util });
+            self.c.execute("update accounts set probed=?1 where slot=?2", params![serde_json::to_string(&p)?, slot])?;
+            Ok(())
+        })
     }
     /// the account with the most headroom for `model`, counting live agents and seats as load
     pub fn pick_slot(&self, model: &str, exclude: &[i64], limit: f64, spread: &HashMap<i64, f64>) -> Result<Option<i64>> {

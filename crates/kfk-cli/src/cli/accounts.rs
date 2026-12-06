@@ -58,6 +58,18 @@ pub struct CheckArgs {
     ///
     /// With no account in the pool, the saved login is checked.
     pub slots: Option<String>,
+    /// ask on this model, as kfk asks before it places a node
+    ///
+    /// The small call is made on the model (haiku, sonnet, opus, fable,
+    /// or a full model id), and its answer is kept for the model's
+    /// family. For each slot: ok and its windows for the model, full for
+    /// the family and until when, REJECTED, call failed and why, or not
+    /// asked and why (the slot holds no token, the token store cannot be
+    /// read, or the 60 seconds for all the questions were over before
+    /// its turn). A request on fable reports a window of fable's own,
+    /// which the call without --model (on haiku) does not. Not ok, full
+    /// and not asked included, gives exit status 1.
+    #[arg(short, long, verbatim_doc_comment)] pub model: Option<String>,
 }
 
 /// never choose this account for a new agent or seat
@@ -104,12 +116,13 @@ pub struct LabelArgs {
 /// remove an account from the pool
 ///
 /// Its token is deleted from the Keychain; the token itself stays valid
-/// until it expires. Seats on the account are moved to the account with the
-/// most headroom among the others (to the saved login when no other is left
-/// that is not off), and a node that is running is restarted there with its
-/// session kept. When no other account is below the setting node_max_util
-/// (95), in per cent, the account is removed all the same and the command
-/// ends with an error: its seats get an account at their next start.
+/// until it expires. Seats on the account are pinned no longer, and are
+/// moved to the account that suits them best among the others, after the
+/// accounts are asked about their models (to the saved login when no other
+/// is left that is on and holds a token); a node that is running is
+/// restarted there with its session kept. When no other account will do,
+/// the account is removed all the same and the command ends with an error:
+/// its seats get an account at their next start.
 #[cfg_attr(test, derive(Debug, PartialEq))]
 #[derive(Args)]
 #[command(verbatim_doc_comment)]

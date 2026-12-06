@@ -75,7 +75,23 @@ fails, and the orchestrator reads why. Questions for you come only from cos.
 ### Is my code sent anywhere new?
 
 kfk makes no network requests of its own. The Claude Code sessions it starts behave as they would if you ran them
-yourself. See [Security](security.md).
+yourself. The one call kfk makes through Claude Code for itself, to ask an account how full it is, sends a one-line
+prompt and nothing of your code. See [Security](security.md).
+
+### Does kfk spend tokens of its own?
+
+A few. Before it places cos or an orchestrator, kfk asks each account how it stands for the node's model, with one
+small request: about 400 input tokens on that model. When a node starts or moves, each account is asked about the
+node's model family unless it answered less than `probe_fresh_s` (10 minutes) ago. While nodes run, diwan asks the
+account each node runs on every `probe_fresh_s`, and every other account every `probe_every_s` (30 minutes), at
+most 8 in a round. When a node's screen first shows a limit, it asks that node's account at once; a node at its
+limit has every account asked at once, and again at most every `probe_every_s` while every account has said how it
+stands and none has room (one that was not asked in time, or gave no answer, is asked again sooner).
+A request on fable is the only way to see fable's own window, which can be full while the weekly window has room.
+`kfk config probe_every_s 0` stops diwan from asking idle accounts by itself; a node that starts or moves still
+has every account asked, and so does a node at its limit once (again when a limit first shows on its screen, and
+every `probe_fresh_s` while an account has not said how it stands).
+See [how usage is learned](accounts.md#how-usage-is-learned).
 
 ### Can I use it without cos?
 

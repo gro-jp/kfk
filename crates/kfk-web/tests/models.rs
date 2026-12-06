@@ -136,7 +136,9 @@ fn accounts_show_live_windows_and_who_is_on_them() {
     assert_eq!(a[0].windows.iter().map(|x| (x.name.as_str(), x.util, x.full)).collect::<Vec<_>>(), [("5 hours", None, true), ("week", Some(97.0), false)]); // the expired window is gone
     assert_eq!((a[0].seats.clone(), a[0].agents), (vec!["cos".to_string(), "o1".to_string()], 1));
     assert!(a[1].account.off && a[1].windows.is_empty() && a[1].seats.is_empty());
-    assert_eq!(window_name("seven_day_opus@opus"), "week opus · opus");
+    // a window of one model family is named by the family, whatever Claude Code calls it; another name is put in words
+    assert_eq!(["seven_day", "five_hour", "seven_day_opus@opus", "seven_day_overage_included@fable", "five_hour_x@sonnet"].map(window_name), ["week", "5 hours", "week · opus", "week · fable", "5 hours · sonnet"]);
+    assert_eq!(["blocked@opus", "seven_day_overage_included", "odd"].map(window_name), ["blocked · opus", "seven day overage included", "odd"]);
 }
 
 #[test]

@@ -38,14 +38,17 @@ real account.
    is tested against a temporary SQLite file. The engine is tested with a fake `claude`: a shell script the test
    writes, selected with `KFK_CLAUDE`. An attempt is a process of its own (`kfk _attempt` in the product); in
    these tests it is the test binary run again as its one test `common::attempt_process`, which `KFK_ATTEMPT_CMD`
-   names, so the real thing is signalled and stopped and its lines count for the coverage gate. The web crate renders every page against a temporary store and a fake
+   names, so the real thing is signalled and stopped and its lines count for the coverage gate. diwan's questions
+   to the accounts (`crates/kfk-diwan/tests/warm.rs`) are asked of a fake `claude` too, one that answers by the
+   token and the model it is given with what Claude Code 2.1.337 printed. The web crate renders every page against a temporary store and a fake
    `Probe`, through the router, without opening a socket.
 
 2. **The end-to-end test** (`tests/e2e.sh`, run by `crates/kfk-cli/tests/e2e.rs`). It drives the built binary the
    way a user would: a throwaway data home, a private tmux server, a file vault instead of the Keychain,
    [`tests/fake-claude`](../tests/fake-claude) instead of Claude, and a throwaway PostgreSQL. It covers `up`,
    orchestrators on demand, `exec` with dependencies and escalation, rotation, restart of a dead node, idle stop,
-   the log archive, the web view, and `down`/`up`.
+   the accounts asked before a node is placed (a full account left, a pin, no answer, a screen that shows a
+   limit, a move while a node runs, `kfk check -m`), the log archive, the web view, and `down`/`up`.
 
    ```sh
    KFK_BIN=target/debug/kfk bash tests/e2e.sh       # run it alone
@@ -230,7 +233,12 @@ for on every turn of every node. After a change, rebuild, install, and start nod
 - with `-p` it is an agent: it reads the prompt on standard input, writes `out.txt` (`good`, or `wrong` on the first
   attempt when the prompt contains `FLAKY`), commits, and prints a small stream with usage and a rate-limit event.
   Called without a prompt there (the small call of `kfk auth` and `kfk check`), it only prints the stream;
-- without `-p` it is a node: it prints its seat, slot and arguments and then sleeps.
+- without `-p` it is a node: it prints its seat, slot and arguments and then sleeps;
+- `$KFK_FAKE_ANSWERS` may name a file of lines `<token> <model> <answer>` (`*` for any, `-` for no token), read
+  at every call: how the small call that asks an account how full it is (`-p ... --no-session-persistence`) is
+  answered (`room [<week> [<own>]]`, `full`, `refused`, `unknown`, `slow`), and `screen-limit` for a node that
+  shows that its account hit fable's limit. The first line that fits counts; with none, or without the file, it
+  answers as above. The end-to-end test names the file from the start and writes it where it needs it.
 
 Use it to try kfk without spending anything:
 

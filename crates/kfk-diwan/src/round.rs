@@ -12,11 +12,16 @@ pub fn round(s: &Store, vault: &dyn Vault) -> Result<Vec<String>> {
         for seat in s.seats()? {
             let st = node_state(s, &seat);
             let act = match st {
-                "stopped" => None,
+                "stopped" => vec![],
                 "up" => tend(s, vault, &seat)?,
-                _ => revive(s, &seat, st)?,
+                _ => revive(s, vault, &seat, st)?.into_iter().collect(),
             };
             acts.extend(act);
+        }
+        // after every node has been seen to: a round in which accounts are asked never holds up a move
+        match sweep(s, vault) {
+            Ok(said) => acts.extend(said),
+            Err(e) => acts.push(format!("accounts not asked: {e}")),
         }
     }
     if let Err(e) = fold_sessions(s) {
@@ -29,45 +34,55 @@ fn recent(seat: &Seat, t: f64) -> Vec<f64> {
     seat.restarts.iter().copied().filter(|x| *x > t - 3600.0).collect()
 }
 
-/// a node whose claude or window is gone is started again, at most 3 times an hour
-fn revive(s: &Store, seat: &Seat, st: &str) -> Result<Option<String>> {
+/// a node whose claude or window is gone is started again, at most 3 times an hour, on the account that suits it
+/// now (`place`); not while the token store cannot be read, which uses up none of the three
+fn revive(s: &Store, vault: &dyn Vault, seat: &Seat, st: &str) -> Result<Option<String>> {
     let (t, mut hist) = (now(), recent(seat, now()));
     if t - seat.since.unwrap_or(0.0) < 20.0 || hist.len() >= 3 {
         return Ok(None);
     }
+    let p = place(s, vault, &seat.seat, None)?;
+    if p.unreadable.is_some() {
+        return Ok(Some(format!("{} ({st}) not restarted: {}", seat.seat, p.why)));
+    }
     hist.push(t);
     s.seat_restarts(&seat.seat, &hist)?;
     start_node(s, &seat.seat, if seat.sid.is_some() && hist.len() < 3 { Some("it had exited") } else { None })?;
-    Ok(Some(format!("restarted {} ({st})", seat.seat)))
+    Ok(Some(format!("restarted {} ({st}){}", seat.seat, if p.moved() { format!("; {}", p.why) } else { String::new() })))
 }
 
 /// a live node: stop it when idle, note what its pane waits for, move it off an account at its limit
-fn tend(s: &Store, vault: &dyn Vault, seat: &Seat) -> Result<Option<String>> {
+fn tend(s: &Store, vault: &dyn Vault, seat: &Seat) -> Result<Vec<String>> {
     if let Some(act) = idle(s, seat)? {
-        return Ok(Some(act));
+        return Ok(vec![act]);
     }
     let wait = pane_wait(&capture(s, &seat.seat));
-    let note = wait.map(Wait::note).unwrap_or("");
+    // (no more than three restarts an hour: one that has had them is not asked about either until the oldest of the
+    // three is an hour old, and a limit that comes on its screen meanwhile is noted in words that say so)
+    let (t, mut hist) = (now(), recent(seat, now()));
+    let held = (hist.len() >= 3).then(|| {
+        let mut h = hist.clone();
+        h.sort_by(f64::total_cmp);
+        h[h.len() - 3] + 3600.0
+    });
+    let note = note_for(wait, &seat.note, held);
     if note != seat.note {
-        s.seat_note(&seat.seat, note)?;
+        s.seat_note(&seat.seat, &note)?;
     }
-    let (t, lim) = (now(), s.cfgi("node_max_util") as f64);
-    let u = s.account(seat.slot.unwrap_or(LOGIN))?.and_then(|a| usage::util(&a.wins, &seat.model, t).0);
-    let why = match (u, wait) {
-        (Some(u), _) if u >= lim => format!("its account reached {}% of a usage window", u as i64),
-        (_, Some(Wait::Limit)) => "its account hit a usage limit".to_string(),
-        _ => return Ok(None),
-    };
-    let mut hist = recent(seat, t);
-    if hist.len() >= 3 {
-        return Ok(None);
+    if held.is_some() {
+        return Ok(vec![]);
     }
-    let Some(new) = s.pick_slot(&seat.model, &seat.slot.into_iter().collect::<Vec<_>>(), (lim - 15.0).max(1.0), &HashMap::new())?.filter(|x| *x != LOGIN) else { return Ok(None) };
+    // (what was asked about it is said, also when it stays)
+    let off = off_limit(s, vault, seat, wait == Some(Wait::Limit))?;
+    let mut acts: Vec<String> = off.said.into_iter().collect();
+    let Some((why, p)) = off.moved else { return Ok(acts) };
     hist.push(t);
     s.seat_restarts(&seat.seat, &hist)?;
-    let msg = move_seat(s, vault, &seat.seat, Some(new), true, &why)?;
+    start_node(s, &seat.seat, Some(&why))?;
+    let msg = format!("{} | restarted, session kept ({why})", p.why);
     s.event(None, "rotate", &msg);
-    Ok(Some(format!("rotated {msg}")))
+    acts.push(format!("rotated {msg}"));
+    Ok(acts)
 }
 
 /// an orchestrator with no open task for `orch_idle_s` is stopped

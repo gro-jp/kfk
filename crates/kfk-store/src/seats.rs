@@ -27,8 +27,25 @@ impl Store {
         let names: Vec<String> = (1..=cap).map(|i| format!("o{i}")).collect();
         Ok(names.iter().find(|n| !seats.iter().any(|s| &s.seat == *n)).or_else(|| names.iter().find(|n| seats.iter().any(|s| &s.seat == *n && s.state != "up"))).cloned())
     }
+    /// The seat is put on a slot: it is not stuck there (`seat_stuck`).
     pub fn seat_slot(&self, name: &str, slot: i64) -> Result<()> {
-        self.c.execute("update seats set slot=?1, since=?2 where seat=?3", params![slot, now(), name])?;
+        self.c.execute("update seats set slot=?1, since=?2, stuck=null where seat=?3", params![slot, now(), name])?;
+        Ok(())
+    }
+    /// Since when its node, at its limit, has found no other place when every account was asked (`None`: it is not
+    /// stuck). Taken off as the node starts or is put on another slot.
+    pub fn seat_stuck(&self, name: &str, since: Option<f64>) -> Result<()> {
+        self.c.execute("update seats set stuck=?1 where seat=?2", params![since, name])?;
+        Ok(())
+    }
+    /// Pin a seat to the slot it is on, or take the pin off. A seat is pinned when its owner names the slot for it:
+    /// kfk then leaves it there while that account is not full. `false`: there is no such seat.
+    pub fn seat_pin(&self, name: &str, pinned: bool) -> Result<bool> {
+        Ok(self.c.execute("update seats set pinned=?1 where seat=?2", params![pinned as i64, name])? == 1)
+    }
+    /// A seat that starts anew: no session to take up, no account, and no pin. Its account is kfk's to choose.
+    pub fn seat_fresh(&self, name: &str) -> Result<()> {
+        self.c.execute("update seats set sid=null, slot=null, pinned=0 where seat=?1", [name])?;
         Ok(())
     }
     /// the node's window was just asked to start: up, no pid yet, and the clock that gives it time to come up
@@ -37,7 +54,7 @@ impl Store {
         Ok(())
     }
     pub fn seat_started(&self, name: &str, sid: &str, pid: i64) -> Result<()> {
-        self.c.execute("update seats set sid=?1, pid=?2, since=?3, ctx=null, state='up', idle_since=null, note='' where seat=?4", params![sid, pid, now(), name])?;
+        self.c.execute("update seats set sid=?1, pid=?2, since=?3, ctx=null, state='up', idle_since=null, note='', stuck=null where seat=?4", params![sid, pid, now(), name])?;
         Ok(())
     }
     pub fn seat_exited(&self, name: &str, pid: i64) -> Result<()> {

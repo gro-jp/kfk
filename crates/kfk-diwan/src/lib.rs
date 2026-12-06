@@ -9,6 +9,7 @@ mod slot;
 mod spend;
 mod statusline;
 mod tmux;
+mod warm;
 
 pub use daemon::*;
 pub use dialog::*;
@@ -19,6 +20,7 @@ pub use slot::*;
 pub use spend::*;
 pub use statusline::*;
 pub use tmux::*;
+pub use warm::*;
 
 #[allow(unused_imports)]
 mod prelude {

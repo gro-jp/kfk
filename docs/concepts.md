@@ -148,7 +148,10 @@ that git cannot open, or a bare one, is not taken for one). A task with no repo 
 - A **seat** is a node's place: `cos`, `o1`, ... Each seat sits on one slot at a time.
 
 Each account has **usage windows** (a five-hour window, a weekly window, sometimes per-model windows). kfk learns
-their utilisation from what the sessions themselves report as they work. It makes no calls of its own to ask.
+their utilisation from what the sessions themselves report as they work, and by asking: before it places a node,
+and now and then while nodes run, it makes one small call on the node's model to each account (about 400 input
+tokens), whose answer has the windows of that model, its own window among them
+([accounts](accounts.md#how-usage-is-learned)).
 
 ## diwan
 
@@ -157,7 +160,9 @@ their utilisation from what the sessions themselves report as they work. It make
 - puts tasks whose runner died back in the queue;
 - restarts a node whose process or window is gone, resuming its session;
 - stops an orchestrator that has owned no open task for 30 minutes;
-- moves a node to another account when its account passes 95% of a usage window, keeping its session;
+- moves a node to another account when its account passes 95% of a usage window for its model, keeping its
+  session (it asks the account first, and goes by the answer);
+- asks the accounts how full they are while nodes run, so that the next node to start is placed on what is true;
 - notes when a node is stuck on a dialog only you can answer;
 - adds up the tokens each node spent, from its transcript;
 - copies new transcript lines into the log archive.

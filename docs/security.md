@@ -103,7 +103,10 @@ Using several accounts is your responsibility: make sure it is allowed by the te
 ## What leaves your machine
 
 kfk itself makes no network requests. The Claude Code sessions it starts talk to Anthropic's service exactly as
-they would if you ran them by hand, and whatever tools an agent runs can reach whatever your network allows.
+they would if you ran them by hand, and whatever tools an agent runs can reach whatever your network allows. To
+learn how full an account is, kfk starts Claude Code for one small call of its own:
+`claude -p "Reply with the single word OK."` with a one-line system prompt, no tools, in an empty directory of its
+own and with nothing of a session kept. That sends the prompt and nothing of your code.
 
 ## Reporting a vulnerability
 

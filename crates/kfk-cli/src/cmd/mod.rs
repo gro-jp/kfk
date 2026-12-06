@@ -29,7 +29,7 @@ pub fn dispatch(c: &Ctx, cmd: Cmd) -> Result<i32> {
         Cmd::Report(a) => report::report(c, a.days),
         Cmd::Auth(a) => auth::auth(c, a.slots, a.paste, a.from_log, a.label),
         Cmd::Accounts => accounts::list(c),
-        Cmd::Check(a) => accounts::check(c, a.slots),
+        Cmd::Check(a) => accounts::check(c, a.slots, a.model),
         Cmd::Off(a) => accounts::onoff(c, a.slot, true),
         Cmd::On(a) => accounts::onoff(c, a.slot, false),
         Cmd::Label(a) => accounts::label(c, a.slot, &a.label),

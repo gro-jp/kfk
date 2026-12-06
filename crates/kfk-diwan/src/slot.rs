@@ -5,12 +5,21 @@ pub fn usable(s: &Store, vault: &dyn Vault, slot: Option<i64>) -> bool {
     match slot {
         None => false,
         Some(LOGIN) => s.pool().map(|p| p.is_empty()).unwrap_or(true),
-        Some(n) => vault.get(n).is_some() && s.account(n).ok().flatten().map(|a| !a.off).unwrap_or(false),
+        // (an account that is off first: its token is not read)
+        Some(n) => s.account(n).ok().flatten().is_some_and(|a| !a.off) && vault.get(n).is_some(),
     }
 }
 
-/// give the seat an account if it has none it can use; returns its slot
+/// Give the seat an account if it has none it can use; returns its slot. A seat that is moved is pinned no longer:
+/// it is not on the slot its owner named. A token store that cannot be read, where the seat's slot is an account
+/// that is on, is an error, and the seat is not moved: that is not a slot without a token (and a node started now
+/// would have no token). The token of an account that is off is not read here: no node is started on it.
 pub fn ensure_slot(s: &Store, vault: &dyn Vault, seat: &Seat) -> Result<i64> {
+    if let Some(n) = seat.slot.filter(|n| *n != LOGIN) {
+        if s.account(n)?.is_some_and(|a| !a.off) {
+            vault.read(n).map_err(|e| anyhow!("the token store cannot be read ({e}); {} is not started", seat.seat))?;
+        }
+    }
     if usable(s, vault, seat.slot) {
         return Ok(seat.slot.unwrap());
     }
@@ -20,23 +29,43 @@ pub fn ensure_slot(s: &Store, vault: &dyn Vault, seat: &Seat) -> Result<i64> {
         None => s.pick_slot(&seat.model, &[], 101.0, &none)?.ok_or_else(|| anyhow!("no account to put {} on", seat.seat))?,
     };
     s.seat_slot(&seat.seat, slot)?;
+    if seat.pinned && Some(slot) != seat.slot {
+        s.seat_pin(&seat.seat, false)?;
+    }
     Ok(slot)
 }
 
-/// put a seat on another account (`slot` None: the best one); a live node is restarted with its session kept
+/// Put a seat on another account; a live node is restarted with its session kept (unless `restart` is false: then
+/// at its next start). A slot that is named pins the seat there: kfk leaves it on that account while the account
+/// has room for it; it has to hold a token and be on. None: kfk chooses an account other than the one it is on
+/// (`place`), and the pin is taken off as the seat moves; when no other account will do, nothing changes.
 pub fn move_seat(s: &Store, vault: &dyn Vault, name: &str, slot: Option<i64>, restart: bool, why: &str) -> Result<String> {
     let seat = s.seat(name)?.ok_or_else(|| anyhow!("no seat {name} (kfk seat ls)"))?;
-    let slot = match slot {
-        Some(x) if x == LOGIN || vault.get(x).is_some() => x,
-        Some(x) => bail!("slot {x} has no token (kfk auth {x})"),
-        None => s.pick_slot(&seat.model, &seat.slot.into_iter().collect::<Vec<_>>(), s.cfgi("node_max_util") as f64, &HashMap::new())?.ok_or_else(|| anyhow!("no other account has headroom for {name} (kfk accounts)"))?,
+    let show = |x: Option<i64>| match x { None | Some(LOGIN) => "login".to_string(), Some(n) => n.to_string() };
+    let (slot, how) = match slot {
+        Some(x) => {
+            if x != LOGIN && vault.read(x).map_err(|e| anyhow!("the token store cannot be read ({e}); nothing was changed"))?.is_none() {
+                bail!("slot {x} has no token (kfk auth {x})");
+            }
+            if s.account(x)?.is_some_and(|a| a.off) {
+                bail!("slot {x} is off (kfk on {x} puts it back)");
+            }
+            s.seat_slot(name, x)?;
+            s.seat_pin(name, true)?;
+            s.event(None, "swap", &format!("{name}: slot {} -> {}, pinned ({why})", show(seat.slot), show(Some(x))));
+            (x, format!(", pinned (kfk seat auto {name} lets kfk choose again)"))
+        }
+        None => {
+            let p = place(s, vault, name, Some(usage::Tier::Unread))?;
+            if !p.moved() {
+                bail!("{} (kfk accounts)", p.why);
+            }
+            (p.slot.unwrap_or(LOGIN), if seat.pinned { ", not pinned any more".to_string() } else { String::new() })
+        }
     };
-    s.seat_slot(name, slot)?;
-    s.event(None, "swap", &format!("{name}: {:?} -> {slot} ({why})", seat.slot));
     let live = node_state(s, &seat) == "up";
     if live && restart {
         start_node(s, name, Some(why))?;
     }
-    let show = |x: Option<i64>| match x { None | Some(LOGIN) => "login".to_string(), Some(n) => n.to_string() };
-    Ok(format!("{name}: slot {} -> {}{}", show(seat.slot), show(Some(slot)), if live && restart { " | restarted, session kept" } else if live { " | takes effect at its next start" } else { "" }))
+    Ok(format!("{name}: slot {} -> {}{how}{}", show(seat.slot), show(Some(slot)), if live && restart { " | restarted, session kept" } else if live { " | takes effect at its next start" } else { "" }))
 }

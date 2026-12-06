@@ -19,7 +19,7 @@ pub fn status(c: &Ctx, json: bool) -> Result<i32> {
     for s in &seats {
         let u = c.s.account(s.slot.unwrap_or(LOGIN))?.and_then(|a| util(&a.wins, &s.model, now()).0);
         let (r, t, b) = c.s.open_counts(&s.seat)?;
-        rows.push(vec![s.seat.clone(), kfk_diwan::node_state(&c.s, s).to_string(), slot_name(s.slot), u.map(|u| format!("{}%", u as i64)).unwrap_or_else(|| "?".into()), format!("{}/{}", s.model, s.effort),
+        rows.push(vec![s.seat.clone(), kfk_diwan::node_state(&c.s, s).to_string(), super::seats::pinned_slot(s), u.map(|u| format!("{}%", u as i64)).unwrap_or_else(|| "?".into()), format!("{}/{}", s.model, s.effort),
                        s.ctx.map(ktok).unwrap_or_else(|| "-".into()), r.to_string(), t.to_string(), b.to_string()]);
     }
     println!("{}", table(&["seat", "node", "slot", "usage", "model", "ctx", "running", "todo", "blocked"], &rows));

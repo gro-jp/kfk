@@ -13,6 +13,7 @@ const AGREED: &[(&str, &str)] = &[
     ("kfk status", "j:json"),
     ("kfk report", "d:days"),
     ("kfk auth", "p:paste f:from-log l:label"),
+    ("kfk check", "m:model"),
     ("kfk rm", "y:yes"),
     ("kfk swap", "n:no-restart"),
     ("kfk run", "d:detach"),
@@ -104,6 +105,7 @@ fn a_short_form_means_what_its_long_form_means() {
     same("kfk report -d 7", "kfk report --days 7");
     same("kfk auth 3,12 -p -f sign-in.log -l you@example.com", "kfk auth 3,12 --paste --from-log sign-in.log --label you@example.com");
     same("kfk rm 3 -y", "kfk rm 3 --yes");
+    same("kfk check 0,2 -m fable", "kfk check 0,2 --model fable");
     same("kfk swap o1 3 -n", "kfk swap o1 3 --no-restart");
     same("kfk run T-1 -d", "kfk run T-1 --detach");
     same("kfk exec M-1 -j 2 -d", "kfk exec M-1 --jobs 2 --detach");

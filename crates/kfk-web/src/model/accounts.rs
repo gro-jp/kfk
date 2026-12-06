@@ -1,6 +1,7 @@
 //! the account pool and who is on it
 use anyhow::Result;
 use kfk_store::{Account, Store};
+use kfk_usage::{win_parts, Span};
 use kfk_util::now;
 
 pub struct Window {
@@ -17,9 +18,16 @@ pub struct AccountRow {
     pub agents: usize,
 }
 
-/// a window's name as people say it
+/// A window's name as people say it: `week`, `5 hours`, and for a window of one model family `week · fable`. The
+/// parts are the ones the command line's short names are made of (`kfk_usage::win_parts`). Any other name is shown
+/// as it is, in words.
 pub fn window_name(key: &str) -> String {
-    key.replace("seven_day", "week").replace("five_hour", "5 hours").replace('_', " ").replace('@', " · ")
+    let long = |span: Span| if span == Span::Week { "week" } else { "5 hours" };
+    match win_parts(key) {
+        Some((span, "")) => long(span).to_string(),
+        Some((span, fam)) => format!("{} · {fam}", long(span)),
+        None => key.replace('_', " ").replace('@', " · "),
+    }
 }
 
 pub fn accounts(s: &Store) -> Result<Vec<AccountRow>> {

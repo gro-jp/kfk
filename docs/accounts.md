@@ -1,8 +1,9 @@
 # Accounts
 
-kfk can run on a single Claude login or on a pool of accounts. With a pool, every agent, and every session that has
-no account it can use, is put on the account with the most headroom. A long-lived session keeps its account, and is
-moved to another before it hits a limit.
+kfk can run on a single Claude login or on a pool of accounts. With a pool, every agent is put on the account with
+the most headroom, and every node (cos, an orchestrator) on the account that suits it best by what each account
+says when kfk asks it. A node keeps its account while that has room, and is moved to another before it hits a
+limit.
 
 Make sure the way you use several accounts is allowed by the terms that apply to them. kfk does not decide that
 for you.
@@ -86,20 +87,66 @@ slot  account          minted      state  usage           resets     seen  seats
 | Column | Meaning |
 | --- | --- |
 | `state` | `ok`; `off` (you took it out of the choice); `NO TOKEN` (the Keychain entry is gone: `kfk auth <slot>`). |
-| `usage` | Each live usage window: `5h` is the five-hour window, `wk` the weekly one; others are per-model. `FULL` means the server rejected a request. |
+| `usage` | Each live usage window: `5h` is the five-hour window, `wk` the weekly one; a window of one model family has the family beside it (`wk fable`). `FULL` means the server rejected a request. |
 | `resets` | When the fullest window resets. |
-| `seen` | How long ago kfk last learned anything about this account. |
+| `seen` | How long ago kfk last learned anything about this account (from a session, or an answer when it asked). |
 | `seats`, `agents` | Which nodes and how many agents are on it now. |
 
 ## How usage is learned
 
-kfk never polls. It reads what the sessions say while they work:
+kfk reads what the sessions say while they work, and it asks.
 
-- every agent's output stream carries rate-limit events with the utilisation and reset time of each window;
-- every node's status line carries the same for its account.
+- Every agent's output stream carries rate-limit events with the utilisation and reset time of each window.
+- Every node's status line carries the general windows of its account (`5h`, `wk`).
+- Before kfk places a node it **asks** every account that is on and holds a token, with one small request on the
+  node's model, and keeps what comes back. While nodes run, diwan asks again ([below](#while-nodes-run)).
 
-So an account that has not been used recently shows what was true when it last ran. `kfk check` makes one small call
-per account to refresh:
+A question is what tells kfk of a window that binds one model only. A request on fable reports a window of fable's
+own beside the weekly one, shown as `wk fable`; when that window is full, Claude Code says "You've hit your Fable
+limit", though the weekly window has room. No status line shows it, and `kfk check` asks on haiku, which does not
+report it. kfk keeps such a window under the model's family and counts it only for requests on that family. The
+Fable window is whatever Claude Code reports for requests on fable: kfk does not read anything into its name.
+
+The question is the call that was measured with Claude Code 2.1.337:
+
+```sh
+claude -p "Reply with the single word OK." --model <model> --output-format stream-json --verbose \
+  --system-prompt "Reply with one word." --tools "" --no-session-persistence
+```
+
+in a directory of its own, with the account's token and nothing else from kfk.
+
+- **What it costs.** About 400 input tokens and a few output tokens on the node's model, on the account that is
+  asked. When a node starts or is moved (`kfk up`, `kfk orch start`, a restart by diwan, `kfk swap`), every
+  account is asked about the node's model family unless it answered less than `probe_fresh_s` (600 s) ago. While
+  nodes run, diwan asks the account each node runs on every `probe_fresh_s`, and every other account every
+  `probe_every_s` (1800 s). More for a node at its limit ([below](#limits-in-mid-flight)): when its screen first
+  shows a limit, diwan asks the account it runs on at once, whatever that answered before. After that it asks it
+  again `probe_fresh_s` after an answer that was served while the limit was on the screen, or served at
+  `node_max_util` or above (a served request costs tokens); and a minute after any other answer: a refusal (which
+  costs nothing), no answer, or one served below the limit on an account that a node's status line has put at the
+  limit since. When the limit stays on the screen and the account has answered that it has room (the window has
+  reset since, or the node quotes the words), the question on the screen is one nobody has answered; diwan's log
+  says what it asked. Answer the question on the screen, or restart the node, to end it. And every other account is
+  asked for a node at its limit at once, and again at most every `probe_every_s` while it finds no place to go
+  (never by itself when that is 0). An account that was not asked in time, or gave no answer, is asked again
+  sooner, as any account is: one that was not asked, at once; one that gave no answer, once that is
+  `probe_fresh_s` old.
+- **What it starts.** A question to an account whose weekly window has reset starts its new window, as any request
+  does. Asking idle accounts moves the start of their week. `kfk config probe_every_s 0` stops diwan from asking
+  idle accounts by itself while nodes run; every start or move of a node still asks every account whose answer is
+  older than `probe_fresh_s`, and so does a node at its limit: once, and again when a limit first shows on its
+  screen; and every `probe_fresh_s` while an account has not said how it stands for it (it was not asked in time,
+  or gave no answer).
+- **How long it takes.** A question has 30 seconds to answer, 8 are asked at a time, and all the questions of one
+  round have 60 seconds together. So `kfk up` never waits longer than that for them. A question that gets no
+  answer says nothing of the account. An account whose turn did not come in those 60 seconds is not asked at all
+  (`2 were not asked`); nothing is put on record for it, and it is asked the next time.
+- **When kfk is stopped while it asks** (Ctrl-C on `kfk up`, `kfk diwan stop`), the questions it is asking are
+  stopped with it. The small directory each question was given may stay behind in the temporary directory, as one
+  of `kfk check` does.
+
+`kfk check` makes one small call per account, on haiku, to see whether its token works:
 
 ```sh
 kfk check          # every slot
@@ -111,13 +158,32 @@ slot 0: ok
 slot 2: REJECTED (mint again: kfk auth 2)
 ```
 
-It exits 1 if any slot is not ok.
+`kfk check -m <model>` (`--model`) asks the way kfk asks before it places a node, and keeps the answer:
+
+```sh
+kfk check -m fable
+```
+
+```
+slot 0: ok | wk 20%, wk fable 5%
+slot 1: full for fable until Sat 18:00
+slot 2: REJECTED (mint again: kfk auth 2)
+slot 3: call failed (error: unknown option '--tools')
+slot 4: not asked: it holds no token (kfk auth 4)
+```
+
+`not asked` also stands for a token store that cannot be read, and for a slot whose turn did not come in the 60
+seconds that all the questions have together. Both exit 1 if any slot is not ok; with `-m`, a slot that is full or
+was not asked is not ok.
 
 ## How an account is chosen
 
-For every new agent, every orchestrator that `kfk orch start` starts, and a node that starts without an account it
-can use (none yet, one that is off or holds no token, or the saved login while the pool holds an account), kfk
-scores each account that is on and has a token:
+Agents and nodes are chosen apart. An agent runs for minutes, and any account with room will do. A node runs for
+hours, and moving it restarts it, so kfk asks first.
+
+### For an agent
+
+For every new agent kfk scores each account that is on and has a token:
 
 ```
 score = worst live window utilisation (in %; 30 if nothing is known yet)
@@ -125,18 +191,67 @@ score = worst live window utilisation (in %; 30 if nothing is known yet)
         + 5 for each node sitting on it
 ```
 
-The lowest score wins. Accounts at or above the limit are skipped: `agent_max_util` (97%) for agents,
-`node_max_util` (95%) for nodes. Windows that only bind one model family (for example a weekly limit on one model)
-count only for requests on that family.
-
-A node that starts again (`kfk up`, or a restart by diwan) keeps the account it is on while that holds a token and
-is not off, whatever another account's score; diwan moves it when the account reaches `node_max_util`
-([below](#limits-in-mid-flight)). The saved login counts only while the pool is empty: a node on it is put on an
-account of the pool at its next start once there is one, and stays on the saved login only while every account in
-the pool is off.
+The lowest score wins. Accounts at or above `agent_max_util` (97%) are skipped. Windows that only bind one model
+family (for example the window of fable) count only for requests on that family.
 
 The choice and the concurrency gate happen in one database transaction, so parallel runners never over-commit an
 account.
+
+### For a node
+
+Whenever a node is started (`kfk up`, `kfk orch start`, a restart by diwan) or moved by kfk (`kfk swap <seat>`
+without a slot, a rotation by diwan), kfk first asks every account about the node's model whose answer is older
+than `probe_fresh_s` (600 s). A slot that you name is taken as it is.
+Then it puts each account that is on and holds a token in a tier, best first. `node_max_util` is 95 by default,
+which makes the line between tiers 2 and 3 80%.
+
+| Tier | The account |
+| --- | --- |
+| 1 | answered, is below `node_max_util` − 15 for the node's model, and no other node is on it |
+| 2 | the same, with other nodes on it |
+| 3 | answered, and is within 15 points of `node_max_util` |
+| 4 | has not answered lately; what was known of it before orders these, as for agents |
+| 5 | answered, and is at `node_max_util` or refused the request: full |
+| 6 | its token was refused: it needs a sign-in |
+
+In tiers 1 to 3, fewer other nodes come first, then more room, then the sooner reset. Full accounts are ordered
+by when they reset.
+
+A node keeps the account it is on when that is in the best tier there is and the best is not clearly better:
+less than 10 points more room, and not fewer other nodes on it. So a node that only has a little more room
+elsewhere is not moved. An account that has not answered is kept while no account is known to have room. When
+every account is full, the node goes to the one that resets first.
+
+When no account answers at all (an older Claude Code that does not know the options of the call, a network that
+is down), nothing is moved: a node keeps the account it is on, and a node without one gets one as before, by what
+was known. kfk says why. When every account's token is refused, kfk says that (`every account's token was refused
+(kfk auth 0,1)`): a sign-in is what is missing.
+
+When the token store cannot be read (a locked Keychain), nothing is moved and no pin is taken off, and no node is
+started: it would have no token, and would run on the saved login. `kfk up` says so; start it again once the
+store can be read. diwan does not restart a node then either, and says so in its log. A node whose window starts
+just as the store becomes unreadable waits there, says why, and starts once the store can be read. With every
+account off, no token is read to place or start a node, and nodes start on the saved login as before.
+
+`kfk up` says what it asked, and where a node went when that is worth saying (it moved, or it is on an account that
+is not known to have room):
+
+```
+kfk: asked 3 accounts about fable: 2 have room, 1 is full
+kfk: cos goes to slot 2 (wk 20%, wk fable 5%); it was on slot 0, which is full for fable until Sat 18:00
+```
+
+```
+kfk: asked 3 accounts about fable: 3 gave no answer (error: unknown option '--tools')
+kfk: no account answered about fable (error: unknown option '--tools'); cos stays on slot 0
+```
+
+```
+kfk: every account is full for fable; cos stays on slot 1, the first to reset (Sat 18:00)
+```
+
+The saved login counts only while the pool is empty: a node on it is put on an account of the pool at its next
+start once there is one, and stays on the saved login only while no account in the pool is on and holds a token.
 
 ## Limits in mid-flight
 
@@ -146,8 +261,56 @@ account.
 - **Every account is full.** By default the task becomes `blocked` with the earliest reset time. Set
   `kfk config capacity_wait_s 14400` and the runner instead waits up to that many seconds for a window to reset,
   which is what you want for runs that last days.
-- **A node's account passes 95%.** diwan moves the node to another account and restarts it with
-  `claude --resume`, so its conversation continues. At most three such restarts per node per hour.
+- **A node's account reaches `node_max_util` (95%), or its screen shows a limit** ("You've hit your Fable limit"
+  and the question after it). Its account is the one it runs on: that of its session, which is not the slot set
+  for its next start (`kfk seat set`, `kfk swap -n`) until it starts there. diwan asks that account about the
+  node's model, and moves the node when the account is at the limit after that. It asks always when the limit
+  first shows on the screen; after that, when the answer it has is older than `probe_fresh_s` if it was served
+  while the limit was on the screen, or served at `node_max_util` or above (a served request costs tokens), and
+  older than a minute if it was anything else (a refusal costs nothing). The words on a screen are no proof (a node
+  may quote them): they move the node only when its account gives no answer. A limit counts only while it is the
+  last thing on the screen, or the question after it stands below it before anything else: a node that is resumed
+  draws its old conversation again, an old limit included, and goes on below it. The node goes to an account that
+  answered with room (tier 1 or 2) and is restarted there with `claude --resume`, so its conversation continues.
+  When there is none (every other account is full, for one), it stays, and the question on its screen stays until
+  you answer it (option 2 waits for the reset and goes on) or move it with `kfk swap <seat> <slot>`. Every account
+  is asked for it at once. When every other account has said how it stands (it answered, or its token was
+  refused) and none has room, they are asked for it again, and it is placed again, at most every `probe_every_s`
+  (never by itself when that is 0), until it starts or moves, its account answers that it is below the limit, or a
+  limit first shows on its screen again. An account that was not asked in time, or gave no answer, may have room:
+  it is asked again as any account is (one that was not asked, the next round; one that gave no answer, once that
+  is `probe_fresh_s` old), and the node goes there if it has. A node that runs on another account than the slot
+  set for it goes where a start would put it now ([for a node](#for-a-node)): to that slot, if it is pinned there
+  and the slot has room; diwan's log says so (`cos goes to slot 4, which was set for it; it ran on slot 2, which
+  is full for fable until Sat 18:00`). One exception keeps what kfk did before: a node that shows a limit, when no
+  account has answered about its model lately (an account whose token is refused does not count), goes to the
+  account with the most headroom by what is on record, leaving out any whose token was refused lately. diwan's log
+  says what it asked and why. At most three such restarts per node per hour. A limit that comes on the screen of a
+  node that has had three is noted in words that say so (`kfk status`: `cos: its account hit a usage limit; diwan
+  restarted it 3 times in the last hour, and does not move it before Sat 18:00`), and diwan asks its account as
+  soon as it may move it again.
+
+### While nodes run
+
+While a node is up, diwan asks in each round, after it has seen to every node:
+
+- the account each running node runs on, when its answer for the node's model is older than `probe_fresh_s`
+  (600 s);
+- every other account that is on, about the models of the running nodes, when its answer is older than
+  `probe_every_s` (1800 s; 0: never).
+
+The oldest answers first: this sweep asks at most 8 accounts a round. A node at its limit has every account
+asked besides, at once, and again at most every `probe_every_s` while every account has said how it stands and it
+finds no place (never by itself when that is 0; [above](#limits-in-mid-flight)). What the sweep learns of the
+account a node runs on is what moves that node when the account is full; what it learns of the others is used at
+the next start or move of a node.
+
+### What kfk does not do
+
+- **It does not move a running node whose account has room**, however much more room another account has: a move
+  restarts the node. Nodes move at their limit, when they start, and with `kfk swap`.
+- It does not read anything into the names of the windows. It counts each one for the model family whose requests
+  reported it.
 
 ## Managing
 
@@ -157,11 +320,23 @@ kfk on 1
 kfk label 1 you@example.com   # another label for slot 1 (a mistyped email); no new sign-in
 kfk rm 1                  # remove from the pool and the Keychain; asks for "yes" (-y or --yes to skip)
 kfk swap o1               # move orchestrator o1 to the best other account now; its session is kept
-kfk swap cos 4            # move cos to slot 4
+kfk swap cos 4            # move cos to slot 4, and pin it there
 kfk swap o1 --no-restart  # or -n: only record it; takes effect at the node's next start
 kfk seat ls               # which node is on which account
-kfk seat set o2 3         # the same as swap --no-restart
+kfk seat set o2 3         # the same as swap --no-restart: o2 is pinned to slot 3
+kfk seat auto o2          # take the pin off: kfk chooses o2's account again from its next start
+kfk check -m fable        # ask every account how it stands for fable, now
 ```
+
+A slot that you name (`kfk swap cos 4`, `kfk seat set cos 4`) **pins** the seat there. kfk leaves a pinned seat on
+its account while that account has room for it or has not answered, and moves it when the account is full for the
+node's model or its token is refused; then the pin is off. `kfk seat ls` and `kfk status` show a pinned seat's slot
+as `4 pinned`. `kfk seat auto <seat>` takes the pin off, and so do `kfk swap <seat>` without a slot (when it moves
+the node; when no other account will do, nothing changes) and `kfk rm` of the account. A slot that you name must
+hold a token and be on. A seat whose slot is turned off later or loses its token is put on another account as its
+node starts, and is pinned no longer. A node that runs is not moved when its pin is taken off; kfk chooses again
+at its next start. A node that runs on another account than the slot you set for it (`kfk seat set`,
+`kfk swap -n`) goes there at its next start, and also when diwan finds it at a limit where it runs.
 
 `kfk label` changes the label and nothing else. The token is not written again, the usage windows and the day of
 the sign-in stay, and nodes on the account go on working:
@@ -176,7 +351,7 @@ that is running was given the label when it started (as `KFK_ACCOUNT`) and has t
 kfk names such nodes. To put another account into a slot, sign in instead: `kfk auth <slot>`.
 
 Removing an account does not revoke its token; that token stays valid until it expires. Nodes that were on the
-removed slot are moved to another account.
+removed slot are moved to another account, and are pinned no longer.
 
 ## Running something as an account
 

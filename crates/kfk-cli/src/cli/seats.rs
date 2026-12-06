@@ -3,8 +3,8 @@ use clap::{Args, Subcommand};
 
 const EX_SWAP: &str = "\
 Examples:
-  kfk swap cos        # cos moves to the account with the most headroom
-  kfk swap o1 3       # o1 moves to the account in slot 3, and is restarted
+  kfk swap cos        # cos moves to the account that suits it best now
+  kfk swap o1 3       # o1 moves to slot 3, is pinned there, and restarts
   kfk swap o1 3 -n    # the same, at its next start";
 
 const EX_AS: &str = "\
@@ -15,23 +15,32 @@ Examples:
 /// move a node to another account; its session is kept
 ///
 /// A node that is running is restarted on the new account and resumes its
-/// session, unless --no-restart.
+/// session, unless --no-restart. A slot that is named pins the seat there:
+/// kfk leaves it on that account while the account has room for it, and
+/// moves it when the account is full (kfk seat auto takes the pin off).
 #[cfg_attr(test, derive(Debug, PartialEq))]
 #[derive(Args)]
 #[command(after_help = EX_SWAP, verbatim_doc_comment)]
 pub struct SwapArgs {
     /// the seat of the node: cos, or an orchestrator (o1, o2, ...)
     pub seat: String,
-    /// the slot to move it to; none: the best other account
+    /// the slot to move it to, and pin it on; none: the best other account
     ///
-    /// The best one has the most headroom among the others, and its use
-    /// is below the setting node_max_util (95), in per cent. A slot that
-    /// is named must hold a token (kfk accounts). One that is off is
-    /// not kept: the node is put on another account as it starts.
+    /// Without a slot every account is asked about the node's model
+    /// (answers younger than the setting probe_fresh_s (600), in seconds,
+    /// are taken as they are), and the node goes to the best account
+    /// that is not the one it is on: one that answered with room and has
+    /// no other node on it first, then one with fewer other nodes, then
+    /// one with more room (docs/accounts.md). The pin is taken off as it
+    /// moves; when no other account will do, nothing changes. A slot
+    /// that is named must hold a token and be on (kfk accounts).
     #[arg(verbatim_doc_comment)]
     pub slot: Option<i64>,
     /// leave a running node as it is: it moves at its next start
-    #[arg(short, long)] pub no_restart: bool,
+    ///
+    /// That is any start: yours, or diwan's. diwan also starts it there
+    /// when it is at a usage limit on the account it runs on.
+    #[arg(short, long, verbatim_doc_comment)] pub no_restart: bool,
 }
 
 #[cfg_attr(test, derive(Debug, PartialEq))]
@@ -39,23 +48,42 @@ pub struct SwapArgs {
 pub enum SeatCmd {
     /// seats and their accounts
     ///
-    /// Each seat with the state of its node, its slot and account, the usage of
-    /// that account, its model and effort, its context size, and how long ago
-    /// it was last started or put on its slot.
+    /// Each seat with the state of its node, its slot and account (`pinned`
+    /// beside a slot its owner named), the usage of that account, its model
+    /// and effort, its context size, and how long ago it was last started or
+    /// put on its slot.
     #[command(verbatim_doc_comment)]
     Ls,
-    /// put a seat on a slot; takes effect at its next start
+    /// put a seat on a slot and pin it there; takes effect at its next start
     ///
-    /// Then the seats are listed. (kfk swap moves a node that is running.)
+    /// kfk leaves a pinned seat on its account while the account has room
+    /// for it (kfk seat auto takes the pin off). Then the seats are listed.
+    /// (kfk swap moves a node that is running.) A node that runs on another
+    /// account goes there when diwan finds it at a usage limit where it
+    /// runs, if the slot still has room for it then.
+    #[command(verbatim_doc_comment)]
     Set {
         /// the seat: cos, or an orchestrator (o1, o2, ...)
         seat: String,
-        /// the slot to put it on; it must hold a token (kfk accounts)
+        /// the slot to put it on; it must hold a token and be on
         ///
-        /// One that is off is not kept: the node is put on another account
-        /// as it starts.
+        /// See kfk accounts. A slot that is turned off later, or loses its
+        /// token, is not kept: the node is put on another account as it
+        /// starts, and is pinned no longer.
         #[arg(verbatim_doc_comment)]
         slot: i64,
+    },
+    /// take the pin off a seat: kfk chooses its account again
+    ///
+    /// For a seat that kfk swap <seat> <slot> or kfk seat set pinned. From
+    /// the node's next start kfk puts it on the account that suits it best
+    /// then, by what every account says when it is asked about the node's
+    /// model; a node that runs is not moved for this. Then the seats are
+    /// listed.
+    #[command(verbatim_doc_comment)]
+    Auto {
+        /// the seat: cos, or an orchestrator (o1, o2, ...)
+        seat: String,
     },
 }
 
@@ -66,9 +94,9 @@ pub enum OrchCmd {
     ///
     /// The lowest name from o1 on that no orchestrator has had; once all have
     /// been used, the lowest that is stopped. With a new conversation, on the
-    /// account with the most headroom. No more orchestrators are up at once than
-    /// the setting max_orchestrators (7). The fleet has to be up. Normally cos
-    /// does this.
+    /// account that suits it best, by what every account says when it is asked
+    /// about its model. No more orchestrators are up at once than the setting
+    /// max_orchestrators (7). The fleet has to be up. Normally cos does this.
     #[command(verbatim_doc_comment)]
     Start {
         /// its model; default: the setting orch_model (opus)

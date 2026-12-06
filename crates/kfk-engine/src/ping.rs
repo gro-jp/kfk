@@ -1,5 +1,8 @@
-//! one small call that says whether an account works
+//! one small call that says whether an account works, and one that says how full it is for a model
 use crate::prelude::*;
+use kfk_usage::Said;
+use std::sync::atomic::{AtomicI32, AtomicUsize, Ordering};
+use std::sync::Mutex;
 
 /// one small call on an account, in a throwaway config dir: (0 ok | 1 auth rejected | 2 other, what it printed)
 pub fn ping(tok: Option<&str>) -> (i32, Parsed) {
@@ -22,4 +25,176 @@ pub fn ping(tok: Option<&str>) -> (i32, Parsed) {
         }
         Err(_) => (2, Parsed::default()),
     }
+}
+
+/// What an account said when it was asked with one small request on a model (`probe`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Answer {
+    /// `ok`: the request was served. `full`: it was refused for a usage limit. `auth`: the token was refused.
+    /// `failed`: anything else, which says nothing of the account.
+    pub state: Said,
+    /// Why, in one line: for `failed` what the call printed first, or that it did not answer in time; for `full`
+    /// and `auth` what Claude Code said. Empty for `ok`.
+    pub why: String,
+    /// The usage windows it reported, under the names Claude Code gives them (`Store::record_probe` files those
+    /// of one family under that family). A refusal for a limit that named no window has the `blocked` mark here.
+    pub wins: Wins,
+    /// The question was put. `false`: the time for all the questions together (`probe_many`) was over before its
+    /// turn came, so the account was not asked at all; its state is `failed`, and `why` says so.
+    pub asked: bool,
+}
+
+/// how long an account that was refused for a limit, by an answer that named no window, is taken for full
+const BLOCKED_S: f64 = 900.0;
+
+/// What a small call's exit status and its output say (`probe`, which makes the call). `now` dates the `blocked`
+/// mark that stands for a refusal which named no window: as an attempt does, it keeps the account out of the
+/// choice for a quarter of an hour.
+///
+/// It is `full` when a usage window refused the request, or when Claude Code says in words that a usage limit was
+/// hit ("usage limit", "limit reached", "You've hit your ... limit"). An error of the API that says only "rate
+/// limit" or 429 (too many requests at once, for one) names no usage window and says nothing of how full the
+/// account is: that is `failed`, and the account is not marked full for it.
+pub fn answer(rc: i32, text: &str, now: f64) -> Answer {
+    let p = stream::parse(text);
+    let refused = p.wins.values().any(|w| w.status.as_deref() == Some("rejected"));
+    let full = refused || ((p.error || !p.result) && says_a_usage_limit(&p.text));
+    let state = if rc == 0 && p.result && !p.error { Said::Ok } else if p.auth { Said::Auth } else if full { Said::Full } else { Said::Failed };
+    let mut wins = p.wins;
+    if state == Said::Full && !wins.values().any(|w| w.status.as_deref() == Some("rejected")) {
+        wins.insert("blocked".to_string(), Win { util: Some(100.0), status: Some("rejected".into()), reset: Some(now + BLOCKED_S) });
+    }
+    // In words: the result's text, as Claude Code words a refusal; of a call that did not get as far as a result,
+    // the first thing it printed that is not a line of the stream (an option it does not know, a crash).
+    let said = if p.result { p.text.as_str() } else { text };
+    let line = said.lines().map(str::trim).find(|l| !l.is_empty() && !l.starts_with('{')).map(|l| l.chars().take(200).collect::<String>());
+    let why = match state {
+        Said::Ok => String::new(),
+        _ if p.result && !p.error => format!("it answered, and ended with status {rc}"),
+        _ => line.unwrap_or_else(|| format!("it ended with status {rc} and gave no answer")),
+    };
+    Answer { state, why, wins, asked: true }
+}
+
+/// Claude Code's words for a usage limit that was hit: "Claude usage limit reached", "5-hour limit reached",
+/// "You've hit your limit", "You've hit your Fable limit", "You've hit your weekly limit"
+fn says_a_usage_limit(text: &str) -> bool {
+    let t = text.to_lowercase();
+    t.contains("usage limit") || t.contains("limit reached") || t.split("hit your ").skip(1).any(|rest| rest.split_whitespace().take(2).any(|w| w.starts_with("limit")))
+}
+
+/// The process groups of the questions that are being asked now (0: a free place), so that they can be stopped
+/// when kfk itself is (`stop_questions`). Each question leads a group of its own, which a Ctrl-C at the terminal
+/// does not reach.
+static ASKING: [AtomicI32; 64] = [const { AtomicI32::new(0) }; 64];
+
+/// Stop every question that is being asked now: each one's process group is killed. For a kfk that is being
+/// stopped itself (a Ctrl-C, `kfk diwan stop`): its questions would go on without it. This does only what a signal
+/// handler may do: it reads the list of groups and sends each a signal. What the questions were given to write in
+/// is left behind.
+pub fn stop_questions() {
+    for g in &ASKING {
+        let g = g.load(Ordering::SeqCst);
+        if g > 0 {
+            unsafe { libc::killpg(g, libc::SIGKILL) };
+        }
+    }
+}
+
+/// Ask an account how it stands for `model`: one small request (about 400 input tokens), and what came back.
+/// Requests on fable report a window of fable's own beside the general ones; what a node's status line and the
+/// call of `ping` (on haiku) never show.
+///
+/// The call gets `limit` to answer. After that it is stopped, with everything it started, and the answer is
+/// `failed`: this never waits longer than the limit and the few seconds the stopping takes. A `claude` that
+/// cannot be started, or that does not know the options of the call (an older Claude Code), is `failed` too, with
+/// what it said.
+pub fn probe(tok: Option<&str>, model: &str, limit: Duration) -> Answer {
+    ask(tok, model, Instant::now() + limit, &format!("no answer in {}s", limit.as_secs()))
+}
+
+/// the call of `probe`, until `end`; `late` is what to say of one that was stopped then
+fn ask(tok: Option<&str>, model: &str, end: Instant, late: &str) -> Answer {
+    let d = std::env::temp_dir().join(format!("kfk-ask-{}", uuid::Uuid::new_v4()));
+    let _ = fs::create_dir_all(&d);
+    let extra: Vec<(&str, String)> = if tok.is_some() { vec![("CLAUDE_CONFIG_DIR", d.to_string_lossy().into_owned())] } else { vec![] };
+    // What it prints goes into a file: nothing has to read a pipe while it runs, so a call that prints much is not
+    // held up, and one that leaves something behind which keeps its output open does not hold this up. It leads a
+    // process group of its own, by which all of it is stopped when its time is over.
+    let said = d.join("kfk-answer");
+    let started = File::create(&said).map_err(|e| std::io::Error::new(e.kind(), format!("{} cannot be written: {e}", said.display()))).and_then(|out| {
+        Command::new(claude_bin())
+            .args(["-p", "Reply with the single word OK.", "--model", model, "--output-format", "stream-json", "--verbose", "--system-prompt", "Reply with one word.", "--tools", "", "--no-session-persistence"])
+            .current_dir(&d)
+            .env_clear()
+            .envs(clean_env(tok, &extra))
+            .stdin(Stdio::null())
+            .stdout(out.try_clone()?)
+            .stderr(out)
+            .process_group(0)
+            .spawn()
+    });
+    let got = match started {
+        Ok(mut p) => {
+            // (on the list of questions being asked while it runs; when the list is full, it is not on it)
+            let pid = p.id() as i32;
+            let listed = ASKING.iter().position(|x| x.compare_exchange(0, pid, Ordering::SeqCst, Ordering::SeqCst).is_ok());
+            let rc = loop {
+                if let Ok(Some(st)) = p.try_wait() {
+                    break Some(st.code().unwrap_or(-1));
+                }
+                if Instant::now() >= end {
+                    kill_group(&mut p, 2);
+                    break None;
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            };
+            // (off the list again; one that was not on it, as the list was full, has nothing to take off)
+            if let Some(i) = listed { ASKING[i].store(0, Ordering::SeqCst) }
+            let text = String::from_utf8_lossy(&fs::read(&said).unwrap_or_default()).into_owned();
+            rc.map_or_else(|| Answer { state: Said::Failed, why: late.to_string(), wins: Wins::new(), asked: true }, |rc| answer(rc, &text, now()))
+        }
+        Err(e) => Answer { state: Said::Failed, why: format!("cannot start {}: {e}", claude_bin()), wins: Wins::new(), asked: true },
+    };
+    let _ = fs::remove_dir_all(&d);
+    got
+}
+
+/// one question of `probe_many`: the account in a slot, by its token (`None`: the saved login), and the model
+#[derive(Debug, Clone)]
+pub struct Question {
+    pub slot: i64,
+    pub tok: Option<String>,
+    pub model: String,
+}
+
+/// Ask many accounts at once: at most `at_once` calls at the same time, each with `each` to answer, and all of
+/// them together with `all`. The answers are in the order of the questions, one for each.
+///
+/// What the time for all of them cuts off is `failed`, and says so: a call that was still running then, and every
+/// question that had not been asked yet (which is not `asked`: nothing is known of that account, not even that it
+/// gave no answer). So this returns after `all` and the few seconds the stopping takes, however many questions
+/// there are. Nothing is read or written here but what the calls print: the store is not
+/// touched, and the caller records the answers.
+pub fn probe_many(asks: &[Question], at_once: usize, each: Duration, all: Duration) -> Vec<Answer> {
+    let (end, next, over) = (Instant::now() + all, AtomicUsize::new(0), format!("the {}s for all the questions together were over", all.as_secs()));
+    let got: Mutex<Vec<Option<Answer>>> = Mutex::new(vec![None; asks.len()]);
+    std::thread::scope(|sc| {
+        for _ in 0..at_once.clamp(1, asks.len().max(1)) {
+            sc.spawn(|| loop {
+                let i = next.fetch_add(1, Ordering::SeqCst);
+                let Some(q) = asks.get(i) else { break };
+                let left = end.saturating_duration_since(Instant::now());
+                let a = if left.is_zero() {
+                    Answer { state: Said::Failed, why: format!("not asked: {over}"), wins: Wins::new(), asked: false }
+                } else if left < each {
+                    ask(q.tok.as_deref(), &q.model, end, &format!("no answer before {over}"))
+                } else {
+                    probe(q.tok.as_deref(), &q.model, each)
+                };
+                got.lock().unwrap()[i] = Some(a);
+            });
+        }
+    });
+    got.into_inner().unwrap().into_iter().map(|a| a.expect("every question has an answer")).collect()
 }
