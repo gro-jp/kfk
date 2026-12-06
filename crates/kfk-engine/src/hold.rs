@@ -9,6 +9,9 @@ pub struct Did {
     /// one line per agent at work at or under the ticket when it was asked
     pub at_work: Vec<String>,
     pub says: String,
+    /// Attempts already started, and process groups still alive after the stop request.
+    pub started: usize,
+    pub still_running: String,
 }
 
 fn line(t: &Task, run: &Option<Run>) -> String {
@@ -184,7 +187,7 @@ pub fn pause(s: &Store, id: i64, how: How) -> Result<Did> {
         // only asked: known by a process group's id alone, with no runner alive to vouch for it
         says.push_str(&format!("; still there after being asked to stop: process {still}"));
     }
-    Ok(Did { paused: p.done, at_work: p.at_work.iter().map(|(t, r)| line(t, r)).collect(), says })
+    Ok(Did { paused: p.done, at_work: p.at_work.iter().map(|(t, r)| line(t, r)).collect(), started: ended, still_running: still, says })
 }
 
 /// Resume a ticket. Work goes on where a runner or a `kfk exec` is waiting for it; says so when a ticket above
