@@ -98,6 +98,9 @@ open http://127.0.0.1:7878      # the same, in a browser, with every transcript
 kfk down                        # stop the fleet; tasks and history stay
 ```
 
+The web view follows your browser language. Its menu offers English, 日本語 and Türkçe. The pages target WCAG
+2.2 AA in both light and dark themes. See the [web interface guide](docs/web.md).
+
 You do not need cos to use the engine. A single task can be run directly:
 
 ```sh
@@ -260,7 +263,7 @@ A task runs once it has a spec, a definition of done and a check.
 | [Tasks and checks](docs/tasks-and-checks.md) | Writing tasks that pass first time; dependencies; escalation |
 | [Accounts](docs/accounts.md) | The pool, sign-in, usage windows, rotation |
 | [diwan](docs/diwan.md) | What the zero-LLM layer does each round |
-| [Web interface](docs/web.md) | The pages, and the live terminal on each node |
+| [Web interface](docs/web.md) | Fleet pages, keyboard controls and live terminals |
 | [Log archive](docs/logs.md) | Keeping every transcript in PostgreSQL |
 | [Commands](docs/commands.md) | Every command, option and exit status |
 | [Configuration](docs/configuration.md) | The settings file, every key and environment variable |

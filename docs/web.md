@@ -7,11 +7,12 @@ It is one process inside the `kfk` binary (Axum, Maud and HTMX); there is nothin
 step. The pages are checked in Chrome on every change ([`tests/browser.sh`](development.md#four-layers)); other
 browsers are not part of the checks.
 
-They are built to be read without seeing them and used without a mouse: one top heading per page and headings in
-order, a name for every table, button, link and field, a visible focus, the order of the page for the Tab key, and
-text that keeps its contrast in the light and the dark scheme. An automated pass checks this in Chrome
-(accessibility tree, keyboard, contrast) and `cargo test` keeps the structure; nobody has listened to the pages
-with a screen reader yet.
+The interface is available in English, Japanese and Turkish. Open the language menu in the navigation and
+choose **English**, **日本語** or **Türkçe**. Your choice keeps the current page and its filters and sets a
+cookie for later visits. A link with `?lang=ja`, `?lang=tr` or `?lang=en` takes priority. Without a choice,
+kfk uses the first supported language the browser prefers, then falls back to English. Live updates and terminal controls
+use the language of their tab. Ticket titles, prompts, commands and output keep their original text.
+The command line stays in English.
 
 ```sh
 kfk web start       # also started by `kfk up`
@@ -35,7 +36,9 @@ kfk web stop && kfk web start
 
 ## Pages
 
-The top of every page links to each of them: Overview, Goals, Board, Grid, Agents, Nodes, Accounts, History.
+The navigation sits on the left on wide screens and above the content on small screens. It links to Overview,
+Goals, Board, Grid, Agents, Nodes, Accounts and History. **Pause updates** holds automatic refreshes while you
+read. **Resume updates** turns them back on. The setting lasts for the tab. Ticket actions still work.
 
 ### Overview `/`
 
@@ -118,9 +121,9 @@ of the last failing check. The drawer keeps itself up to date, except while you 
 for a few seconds after you pressed a button, so that what the button did can be read. Close it with × or Escape.
 Hold Command or Control while you click to open the ticket's own page in a new tab instead.
 
-When a ticket opens in the drawer the keyboard focus goes to the drawer, which is named after the ticket, so that
-a screen reader says what opened and the next Tab is inside it; Escape gives the focus back to the link the ticket
-was opened from.
+Opening a ticket moves focus into a dialog named after the ticket. Tab and Shift+Tab stay inside it. Escape
+returns focus to the link that opened it. The copy button beside a text block copies its contents and reports
+the result.
 
 ### A ticket `/task/<label>`
 
@@ -173,6 +176,7 @@ you type goes to it, and what it prints comes back.
 - **Full screen** fills the window with the terminal. In Chrome and Edge it also goes to real full screen with
   Escape still reaching the node. In Safari and Firefox it fills the window only, because there Escape would leave
   full screen instead of interrupting Claude.
+- **Keyboard:** Choose **Type in terminal** to send keystrokes to the node. Ctrl+Shift+Enter returns to its controls.
 - **Scrolling:** the mouse wheel scrolls back through the node's history. Scroll back down to the bottom, or press
   `q`, to type again.
 - **Selecting text:** hold Option (macOS) or Shift while dragging. Paste works as usual.
@@ -226,10 +230,16 @@ outlives Claude Code's own clean-up.
 - Every page can be read without JavaScript, and every ticket link then leads to the ticket's own page. Scripting
   adds the periodic refresh, the drawer, sorting and filtering in the grid, the memory of what is open in the
   goals, and the buttons.
-- Semantic landmarks, a skip link, table headers with scope, labelled meters.
-- State is never shown by colour alone: every badge carries a word and a mark.
-- Follows the system light or dark setting, and reduced-motion.
-- Keyboard focus is always visible.
+- The layout targets WCAG 2.2 AA in all three languages. Each page has one main heading, a skip link and
+  keyboard focus indicators. Tables have captions and scoped headers. On small screens, wide data tables
+  scroll inside the page.
+- Each state has a word and an icon. Meters expose their values, and node spend has an hourly breakdown that
+  can be opened by keyboard.
+- Light and dark colors follow the system. Changes to live data are announced politely. Reduced motion turns
+  off the short change highlights and transitions.
+- The browser checks exercise names, headings, landmarks, table structure, keyboard focus, dialog behavior,
+  text contrast and narrow layouts in English, Japanese and Turkish. Automated checks cover only part of WCAG.
+  A screen-reader usability review is still needed.
 
 ## Machine-readable
 

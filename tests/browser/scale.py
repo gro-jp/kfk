@@ -33,8 +33,9 @@ def load(path, label):
 LONG = "window.__long = []; new PerformanceObserver(l => l.getEntries().forEach(e => window.__long.push(Math.round(e.duration)))).observe({entryTypes: ['longtask']}); 1"
 
 try:
-    for domain in ("Page", "Runtime", "Log"):
+    for domain in ("Page", "Runtime", "Log", "Network"):
         call(domain + ".enable")
+    call("Network.setExtraHTTPHeaders", headers={"Accept-Language": "en"})
     goto("/goals")
     js("sessionStorage.clear(); 1")
 
@@ -140,6 +141,7 @@ try:
     until("the drawer refreshed itself again", "window.__item !== document.querySelector('#drawer .item')", 14)
     check("and on a link in the drawer that has no name of its own, it stays in the drawer", js("document.getElementById('drawer').contains(document.activeElement)"))
     js("document.querySelector('[data-drawer-close]').click(); 1")
+    wait("the drawer finishes closing", "document.getElementById('drawer').hidden")
     check("closing gives the drawer its plain name back", js("document.getElementById('drawer').getAttribute('aria-label')") == "Ticket detail")
 
     print("== the grid")
@@ -148,8 +150,8 @@ try:
     rows = lambda: js("document.querySelectorAll('#grid-part tbody tr').length")
     first_row = lambda: js("document.querySelector('#grid-part tbody tr').getAttribute('data-label')")
     status = lambda: js("document.getElementById('grid-count').textContent")
-    total = int(status().split(" of ")[1].split(" ")[0])
-    check("the grid shows the first 200 tickets and says how many there are", rows() == 200 and status() == f"The first 200 of {total} tickets")
+    total = int(status().split(" of ")[1].split(" ")[0].replace(",", ""))
+    check("the grid shows the first 200 tickets and says how many there are", rows() == 200 and status() == f"The first 200 of {total:,} tickets")
     t = time.time()
     click("#gh-0")
     until("sorted by ticket", "document.querySelector('#grid-part th[aria-sort=ascending] #gh-0')")
@@ -185,7 +187,7 @@ try:
     check("the filter keeps the rows with the word, the order, and the keyboard in the box with what was typed", js("document.activeElement.id") == "grid-q" and js("document.getElementById('grid-q').value") == "billing" and js("location.search") == "?q=billing&sort=15&dir=desc" and js("[...document.querySelectorAll('#grid-part tbody tr')].every(r => r.textContent.toLowerCase().indexOf('billing') >= 0)") and matching > 0 and js("document.querySelector('#grid-part th[aria-sort=descending] #gh-15') !== null"))
     print(f"  {status()}")
     js("(() => { const i = document.getElementById('grid-q'); i.value = ''; i.dispatchEvent(new Event('input', {bubbles: true})); })()")
-    until("the filter is cleared", f"document.getElementById('grid-count').textContent === 'The first 200 of {total} tickets'")
+    until("the filter is cleared", f"document.getElementById('grid-count').textContent === 'The first 200 of {total:,} tickets'")
     # more rows
     js("document.querySelector('.gridwrap').scrollTop = 99999; 1")
     top = js("document.querySelector('.gridwrap').scrollTop")
@@ -195,7 +197,7 @@ try:
     key_enter()
     until("400 rows", "document.querySelectorAll('#grid-part tbody tr').length === 400")
     took("Show 200 more", t)
-    check("Show more adds a step and keeps the order", js("location.search") == "?sort=15&dir=desc&n=400" and status() == f"The first 400 of {total} tickets")
+    check("Show more adds a step and keeps the order", js("location.search") == "?sort=15&dir=desc&n=400" and status() == f"The first 400 of {total:,} tickets")
     check("after more rows the table is where it was, and the keyboard is on the first new row", js("document.querySelector('.gridwrap').scrollTop") >= top and js("document.activeElement.closest('tr') === document.querySelectorAll('#grid-part tbody tr')[200]"))
     check("the address followed the view without htmx keeping copies of the page", js("localStorage.getItem('htmx-history-cache')") is None and js("history.state === null || !history.state.htmx"))
     # Escape gives the focus back to the very link the ticket was opened from, not to another with the same address
@@ -203,6 +205,7 @@ try:
     wait("the ticket above opens in the drawer", "!document.getElementById('drawer').hidden && document.getElementById('drawer-body').textContent.length > 40")
     js("document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true})); 1")
     time.sleep(0.3)
+    wait("the drawer closes with Escape", "document.getElementById('drawer').hidden")
     check("Escape gives the focus back to the very link the ticket was opened from", js("document.activeElement === window.__src") and js("[...document.querySelectorAll('#grid-part a')].filter(a => a.getAttribute('href') === " + json.dumps(src) + ").length") > 1)
     click("#grid-part tbody tr th a")
     wait("the drawer opens from the grid", "!document.getElementById('drawer').hidden && document.getElementById('drawer-body').textContent.length > 40")

@@ -1,0 +1,2 @@
+- The web view speaks English, Japanese and Turkish. Choose a language in the navigation or follow your browser setting. Live updates keep the language of their tab.
+- Fleet pages have a new light and dark design, a keyboard-accessible ticket dialog, and copy buttons on ticket details. Status icons, table captions and reduced-motion support make the fleet easier to follow.

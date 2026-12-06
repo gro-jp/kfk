@@ -10,8 +10,9 @@ env = dict(os.environ)
 kfk = os.environ["KFK_BIN"]
 
 try:
-    for domain in ("Page", "Runtime", "Log"):
+    for domain in ("Page", "Runtime", "Log", "Network"):
         call(domain + ".enable")
+    call("Network.setExtraHTTPHeaders", headers={"Accept-Language": "en"})
 
     # ---- the goals: open level by level, stay open across a refresh, expand and collapse all
     goto("/goals")
@@ -27,9 +28,15 @@ try:
     check("goals: a goal opens to its milestones, a milestone to its tasks, a task to its sub tasks", js("getComputedStyle(document.querySelector('a[href=\"/task/T-5.2\"]')).display") != "none" and js("document.querySelector('#n-M-1').open") is False)
     check("goals: what a ticket holds is asked for when it is opened, not left to the next refresh", js("window.__kids") == ["/part/kids/G-1", "/part/kids/M-2", "/part/kids/T-5"])
     shot("1-goals-open")
-    # something changes on the server, so that the next refresh has something to show
-    js("window.__mark = document.querySelector('#n-G-1'); document.getElementById('gs-M-2').focus()")
+    # Pause automatic updates while reading; a ticket action and a manual tree expansion are separate.
+    click("header .refresh-toggle")
+    js("document.body.addEventListener('htmx:configRequest', e => { if (e.detail.path === '/part/goals' && e.defaultPrevented) window.__pollHeld = true; }); 1")
+    js("window.__mark = document.querySelector('#n-G-1'); 1")
     subprocess.run(["sqlite3", os.path.join(env["KFK_HOME"], "kfk.db"), "update tasks set title='Create the website, soon' where label='G-1'"], check=True)
+    wait("a scheduled refresh is held", "window.__pollHeld", 14)
+    check("pausing updates leaves the tree in place", js("window.__mark === document.querySelector('#n-G-1')"))
+    click("header .refresh-toggle")
+    js("document.getElementById('gs-M-2').focus(); 1")
     wait("the page refreshed itself and shows what changed", "document.getElementById('gt-G-1').textContent === 'Create the website, soon'", 14)
     check("goals: the refresh shows what changed", js("window.__mark !== document.querySelector('#n-G-1')"))
     check("goals: the keyboard's place is kept across the refresh", js("document.activeElement && document.activeElement.id") == "gs-M-2")
@@ -57,16 +64,17 @@ try:
     click("#n-M-1 a.t-title[href='/task/T-1']")
     wait("the drawer opens", "!document.getElementById('drawer').hidden && document.querySelector('#drawer .item')")
     text = js("document.getElementById('drawer').innerText")
-    check("drawer: shows the ticket, its place, its brief, test cases and criteria", all(x in text for x in ["T-1", "Hero section", "G-1", "M-1", "Write the hero block", "h1 present", "The headline is visible at 320px wide", "No layout shift", "grep -q", "Attempts", "Open its page"]))
+    check("drawer: shows the ticket, its place, its brief, test cases and criteria", all(x in text for x in ["T-1", "Hero section", "G-1", "M-1", "Write the hero block", "h1 present", "The headline is visible at 320px wide", "No layout shift", "grep -q", "Attempts", "Open ticket history"]))
     check("drawer: the page stayed where it was", js("location.pathname") == "/goals")
     check("drawer: a finished ticket has no pause button", js("document.querySelectorAll('#drawer [hx-post]').length") == 0)
     shot("2-drawer")
     click("#drawer a.id[href='/task/M-1']")
     wait("the drawer follows a link inside it", "document.querySelector('#drawer .item')?.dataset.label === 'M-1'")
     busy = js("document.getElementById('drawer').innerText")
-    check("drawer: with an agent at work it says which and offers both ways to pause", "1 agent(s) at work here" in busy and "T-2 run" in busy and "Pause and stop them now" in busy and "Pause when they finish" in busy)
+    check("drawer: with an agent at work it says which and offers both ways to pause", "Agents at work here: 1" in busy and "T-2 run" in busy and "Pause and stop them now" in busy and "Pause when they finish" in busy)
     call("Input.dispatchKeyEvent", type="keyDown", key="Escape", code="Escape", windowsVirtualKeyCode=27)
     call("Input.dispatchKeyEvent", type="keyUp", key="Escape", code="Escape", windowsVirtualKeyCode=27)
+    wait("the drawer finishes closing", "document.getElementById('drawer').hidden")
     check("drawer: Escape closes it and gives the focus back to the link that opened it", js("document.getElementById('drawer').hidden && document.activeElement?.getAttribute('href') === '/task/T-1'"))
     time.sleep(6)
     check("drawer: it stays closed when the page refreshes", js("document.getElementById('drawer').hidden && document.getElementById('drawer-body').innerHTML === ''"))
@@ -90,7 +98,7 @@ try:
     check("resume: M-2 is back in its lane", js("!document.querySelector('#n-M-2 > summary .lane-paused')"))
     # another ticket is asked for from inside the drawer, and the drawer is closed before the answer is there
     js("document.querySelector('#drawer a[hx-target=\"#drawer-body\"]').click(); document.querySelector('#drawer [data-drawer-close]').click(); 1")
-    check("drawer: × closes it", js("document.getElementById('drawer').hidden"))
+    wait("the close button closes the drawer", "document.getElementById('drawer').hidden")
     time.sleep(1.5)
     check("drawer: an answer that arrives after it was closed does not open it again", js("document.getElementById('drawer').hidden && document.getElementById('drawer-body').innerHTML === ''"))
 
@@ -123,8 +131,16 @@ try:
     check("grid: every ticket has a row, the dropped one too", n == 17 and js("document.body.innerText.includes('Footer links')") and js("document.getElementById('grid-count').textContent") == "17 tickets")
     check("grid: 25 columns", js("document.querySelectorAll('table.grid thead th').length") == 25)
     first = lambda: js("[...document.querySelectorAll('table.grid tbody tr')].map(r => r.dataset.label)")
-    click("#gh-0")
+    # The small fixture also exercises a scrolled grid. Keep the viewport short over swaps.
+    js("const shortGrid=document.createElement('style'); shortGrid.textContent='.gridwrap{max-height:13rem}'; document.head.append(shortGrid); document.querySelector('.gridwrap').scrollTop=60; 1")
+    js("document.getElementById('gh-0').focus({preventScroll:true}); 1")
+    call("Input.dispatchKeyEvent", type="keyDown", key="Enter", code="Enter", windowsVirtualKeyCode=13, text="\r")
+    call("Input.dispatchKeyEvent", type="keyUp", key="Enter", code="Enter", windowsVirtualKeyCode=13)
     wait("sorted by ticket", "document.querySelector('table.grid thead th').getAttribute('aria-sort') === 'ascending'")
+    check("grid: sorting preserves the vertical scroll", js("document.querySelector('.gridwrap').scrollTop") == 60)
+    js("window.__beforeReload=document.querySelector('.gridwrap'); window.__beforeReload.scrollLeft=380; document.getElementById('grid-reload').click(); 1")
+    wait("the grid reloads", "document.querySelector('.gridwrap') !== window.__beforeReload")
+    check("grid: reload preserves both scroll positions", js("(()=>{const w=document.querySelector('.gridwrap');return [w.scrollLeft,w.scrollTop]})()") == [380,60])
     asc = first()
     check("grid: sorted by ticket, labels in counting order", asc[:2] == ["G-1", "G-2"] and asc.index("T-5.1") == asc.index("T-5") + 1 and asc.index("T-8") > asc.index("T-7") and js("location.search") == "?sort=0")
     click("#gh-0")
@@ -147,6 +163,7 @@ try:
     call("Input.insertText", text="o3 failed")
     wait("the filter applies", "document.getElementById('grid-count').textContent.includes(' of ')")
     check("grid: typing filters the rows and says how many are left", first() == ["T-6"] and js("document.getElementById('grid-count').textContent") == "1 of 17 tickets" and js("document.activeElement.id") == "grid-q")
+    check("grid: a new filter starts at the top", js("document.querySelector('.gridwrap').scrollTop") == 0)
     shot("6-grid-filtered")
     js("(()=>{const b=document.getElementById('grid-q'); b.value=''; b.dispatchEvent(new Event('input', {bubbles: true}));})()")
     wait("the filter is cleared", "document.getElementById('grid-count').textContent === '17 tickets'")
