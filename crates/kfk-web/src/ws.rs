@@ -22,13 +22,21 @@ pub async fn ws_node(State(a): State<App>, Path(seat): Path<String>, Query(q): Q
     let head = |n: header::HeaderName| h.get(n).and_then(|v| v.to_str().ok()).map(String::from);
     let (host, origin) = (head(header::HOST), head(header::ORIGIN));
     let id = format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed));
+    let who = seat.clone();
     let decided = blocking(move || {
-        let s = Store::open(&a.kh).map_err(|_| (500, tr("The terminal could not be opened.").to_owned()))?;
+        // the reader is told in their language; the cause goes to the web view's log (log/web.log)
+        let s = Store::open(&a.kh).map_err(|e| {
+            eprintln!("kfk web: terminal {seat}: {e:#}");
+            (500, tr("The terminal could not be opened.").to_owned())
+        })?;
         let socket = std::env::var("KFK_TMUX_SOCKET").ok();
         shell_open(&s, a.probe.as_ref(), &Open { local: a.local, seat: &seat, host: host.as_deref(), origin: origin.as_deref(), socket: socket.as_deref(), id: &id })
     })
     .await
-    .unwrap_or_else(|_| Err((500, tr("The terminal could not be opened.").into())));
+    .unwrap_or_else(|e| {
+        eprintln!("kfk web: terminal {who}: {e}");
+        Err((500, tr("The terminal could not be opened.").into()))
+    });
     let args = match decided {
         Ok(a) => a,
         Err((status, why)) => return refuse(status, why),
@@ -38,17 +46,18 @@ pub async fn ws_node(State(a): State<App>, Path(seat): Path<String>, Query(q): Q
     match ws {
         Ok(up) => {
             let unavailable = tr("The terminal could not be opened.");
-            up.on_upgrade(move |sock| bridge(sock, args, cols, rows, unavailable))
+            up.on_upgrade(move |sock| bridge(sock, args, cols, rows, unavailable, who))
         }
         Err(_) => refuse(426, tr("This address is a terminal. It requires a WebSocket connection.").into()),
     }
 }
 
-async fn bridge(mut sock: WebSocket, args: Vec<String>, cols: u16, rows: u16, unavailable: &str) {
+async fn bridge(mut sock: WebSocket, args: Vec<String>, cols: u16, rows: u16, unavailable: &str, seat: String) {
     let opened = Pty::spawn("tmux", &args, cols, rows).and_then(|p| Ok((p.reader()?, p.writer()?, p)));
     let (mut from, mut to, pty) = match opened {
         Ok(x) => x,
-        Err(_) => {
+        Err(e) => {
+            eprintln!("kfk web: terminal {seat}: {e:#}");
             let _ = sock.send(Message::Text(format!("kfk: {unavailable}\r\n").into())).await;
             return;
         }
