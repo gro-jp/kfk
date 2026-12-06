@@ -332,45 +332,269 @@ fn a_node_that_shows_a_limit_is_moved_on_what_its_account_answers() {
     a.account(1, Some("room"));
     a.seat("cos", "fable", Some(0), true);
     let cos = || a.s.seat("cos").unwrap().unwrap();
+    // (what diwan notes of the screen in a round, before it looks at the account: the note of the round before)
+    let noted = |limit: bool| a.s.seat_note("cos", if limit { Wait::Limit.note() } else { "" }).unwrap();
     // nothing on the screen, and nothing on record that says the account is full: nobody is asked
     assert_eq!(off_limit(&a.s, &a.v, &cos(), false).unwrap().moved, None);
     assert_eq!(a.said(0, "fable"), None);
     // the screen says it, and the account, asked, says it has room: the node is not moved (it may quote the words);
     // what was asked is said, for diwan's log
-    assert_eq!(off_limit(&a.s, &a.v, &cos(), true).unwrap(), OffLimit { said: Some("asked 1 account about fable: 1 has room (for cos, whose screen shows a usage limit)".into()), moved: None });
+    let room = OffLimit { said: Some("asked 1 account about fable: 1 has room (for cos, whose screen shows a usage limit)".into()), moved: None };
+    assert_eq!(off_limit(&a.s, &a.v, &cos(), true).unwrap(), room);
     assert_eq!(a.said(0, "fable").map(|x| x.0), Some(Said::Ok));
-    // within a minute of that answer it is not asked again, and there is nothing to say
+    // A limit that is on the screen for the first time has its account asked, whatever it said before: here it
+    // answered a moment ago. In the rounds after, the limit is still there (a question nobody has answered): the
+    // account, which said it has room, is not asked again a minute later, only once its answer is older than
+    // probe_fresh_s.
+    assert_eq!(off_limit(&a.s, &a.v, &cos(), true).unwrap(), room);
+    noted(true);
     assert_eq!(off_limit(&a.s, &a.v, &cos(), true).unwrap(), OffLimit::default());
-    // the limit was on the screen in the round before too (a question nobody has answered): its account, which said
-    // it has room, is not asked again a minute later, only once its answer is older than probe_fresh_s
-    a.s.seat_note("cos", Wait::Limit.note()).unwrap();
     a.age(61.0);
     assert_eq!(off_limit(&a.s, &a.v, &cos(), true).unwrap(), OffLimit::default());
     a.age(540.0);
-    assert_eq!(off_limit(&a.s, &a.v, &cos(), true).unwrap().said.as_deref(), Some("asked 1 account about fable: 1 has room (for cos, whose screen shows a usage limit)"));
-    // (one that is on the screen for the first time is asked about at once, as above)
-    a.s.seat_note("cos", "").unwrap();
-    a.age(61.0);
-    assert_eq!(off_limit(&a.s, &a.v, &cos(), true).unwrap().said.as_deref(), Some("asked 1 account about fable: 1 has room (for cos, whose screen shows a usage limit)"));
-    // what is on record says it is full (a node's status line), and the account says otherwise
-    a.s.record_windows(0, &[("seven_day".to_string(), Win { util: Some(99.0), reset: None, status: None })].into_iter().collect(), "fable").unwrap();
-    a.age(61.0);
-    assert_eq!(off_limit(&a.s, &a.v, &cos(), false).unwrap().said.as_deref(), Some("asked 1 account about fable: 1 has room (for cos, whose account is at the limit for nodes by what is on record)"));
-    assert_eq!(a.said(0, "fable").map(|x| x.0), Some(Said::Ok));
-    // the account becomes full for fable: an answer younger than a minute is taken as it is
+    assert_eq!(off_limit(&a.s, &a.v, &cos(), true).unwrap(), room);
+    // (a limit that is on the screen for the first time once more is asked about at once again)
+    noted(false);
+    assert_eq!(off_limit(&a.s, &a.v, &cos(), true).unwrap(), room);
+    // So is a limit that came while diwan could not move the node (it restarted it 3 times in the last hour), and
+    // was noted in words that say so: in the round that can move it again, its account is asked at once, whatever
+    // it said a moment before
+    a.s.seat_note("cos", &note_for(Some(Wait::Limit), "", Some(kfk_util::now() + 600.0))).unwrap();
+    assert_eq!(off_limit(&a.s, &a.v, &cos(), true).unwrap(), room);
+    // An answer that it has room, given a moment before the limit came, is no answer to it. The account is full
+    // for fable by now: the round that first sees the limit asks it, and moves the node.
     a.v.put(0, "fable-full", "a0@example.com").unwrap();
-    assert_eq!(off_limit(&a.s, &a.v, &cos(), true).unwrap().moved, None);
-    a.age(61.0);
     let off = off_limit(&a.s, &a.v, &cos(), true).unwrap();
     // (its own account first; then the others, of which one has room)
     assert_eq!(off.said.as_deref(), Some("asked 1 account about fable: 1 is full; asked 1 account about fable: 1 has room (for cos, whose screen shows a usage limit)"));
     let (why, p) = off.moved.unwrap();
     assert_eq!(why, "its account reached 100% of a usage window for fable");
     assert_eq!((p.slot, p.why), (Some(1), format!("cos goes to slot 1 (wk 29%, wk fable 32%); it was on slot 0, which is full for fable until {}", until(Some(later)))));
+    // The account answers that it has room, and then what is on record says it is at the limit (a node's status
+    // line). That answer was served below the limit: a minute later the account is asked whether it is at the limit
+    // now, and says otherwise; the node stays
+    a.seat("cos", "fable", Some(0), true);
+    noted(false);
+    a.v.put(0, "room", "a0@example.com").unwrap();
+    check_model(&a.s, &a.v, &[0], "fable").unwrap();
+    a.s.record_windows(0, &[("seven_day".to_string(), Win { util: Some(99.0), reset: None, status: None })].into_iter().collect(), "fable").unwrap();
+    a.age(61.0);
+    assert_eq!(off_limit(&a.s, &a.v, &cos(), false).unwrap().said.as_deref(), Some("asked 1 account about fable: 1 has room (for cos, whose account is at the limit for nodes by what is on record)"));
+    assert_eq!((a.said(0, "fable").map(|x| x.0), cos().slot), (Some(Said::Ok), Some(0)));
     // full, and no other account has room: it stays
+    a.v.put(0, "fable-full", "a0@example.com").unwrap();
     a.v.put(1, "fable-full", "a1@example.com").unwrap();
     a.age(1e6);
     assert_eq!(off_limit(&a.s, &a.v, &cos(), false).unwrap().moved, None);
+}
+
+#[test]
+fn a_node_at_its_limit_with_nowhere_to_go_has_the_accounts_asked_only_now_and_then() {
+    let a = asking();
+    // slot 0 is served on fable, at 85% of fable's window, which is at the limit for nodes here; the others are full
+    a.s.set_cfg("node_max_util", "80").unwrap();
+    for (slot, tok) in [(0, "tight"), (1, "fable-full"), (2, "fable-full")] {
+        a.account(slot, Some(tok));
+    }
+    a.seat("cos", "fable", Some(0), true);
+    let cos = || a.s.seat("cos").unwrap().unwrap();
+    let noted = |limit: bool| a.s.seat_note("cos", if limit { Wait::Limit.note() } else { "" }).unwrap();
+    let on_record = |said: &str| Some(format!("{said} (for cos, whose account is at the limit for nodes by what is on record)"));
+    check_model(&a.s, &a.v, &[0], "fable").unwrap();
+    // every other account is asked for it, and none has room: it stays, and that is kept on the seat
+    let off = off_limit(&a.s, &a.v, &cos(), false).unwrap();
+    assert_eq!((off.said, off.moved), (on_record("asked 2 accounts about fable: 2 are full"), None));
+    let stuck = cos().stuck.unwrap();
+    assert!(kfk_util::now() - stuck < 60.0);
+    // Its account was served, so a question costs tokens: it is not asked again until its answer is older than
+    // probe_fresh_s; nor are the others asked again for it, until probe_every_s has passed
+    a.age(61.0);
+    assert_eq!(off_limit(&a.s, &a.v, &cos(), false).unwrap(), OffLimit::default());
+    assert!(a.said(0, "fable").unwrap().1 > 60.0);
+    a.age(540.0);
+    assert_eq!(off_limit(&a.s, &a.v, &cos(), false).unwrap().said, on_record("asked 1 account about fable: 1 is full"));
+    assert!(a.said(0, "fable").unwrap().1 < 60.0 && a.said(1, "fable").unwrap().1 > 600.0);
+    assert_eq!(cos().stuck, Some(stuck));
+    // once probe_every_s has passed, they are
+    a.s.seat_stuck("cos", Some(stuck - 1800.0)).unwrap();
+    assert_eq!(off_limit(&a.s, &a.v, &cos(), false).unwrap().said, on_record("asked 2 accounts about fable: 2 are full"));
+    assert!(cos().stuck.unwrap() > stuck);
+    // probe_every_s 0: never by this
+    a.s.set_cfg("probe_every_s", "0").unwrap();
+    a.s.seat_stuck("cos", Some(stuck - 1e6)).unwrap();
+    a.age(601.0);
+    assert_eq!(off_limit(&a.s, &a.v, &cos(), false).unwrap().said, on_record("asked 1 account about fable: 1 is full"));
+    // but a limit that is on its screen for the first time has every account asked whose answer is old
+    let off = off_limit(&a.s, &a.v, &cos(), true).unwrap();
+    assert_eq!(off.said.as_deref(), Some("asked 1 account about fable: 1 is full; asked 2 accounts about fable: 2 are full (for cos, whose screen shows a usage limit)"));
+    // An account that was refused for a limit is asked again a minute later: that costs nothing
+    let full = Some("asked 1 account about fable: 1 is full (for cos, whose screen shows a usage limit)");
+    a.v.put(0, "fable-full", "a0@example.com").unwrap();
+    assert_eq!(off_limit(&a.s, &a.v, &cos(), true).unwrap().said.as_deref(), full);
+    noted(true);
+    assert_eq!(off_limit(&a.s, &a.v, &cos(), true).unwrap(), OffLimit::default());
+    a.age(61.0);
+    assert_eq!(off_limit(&a.s, &a.v, &cos(), true).unwrap().said.as_deref(), full);
+    // its account answers that it is below the limit: it is not stuck any more, and stays
+    a.v.put(0, "room", "a0@example.com").unwrap();
+    a.age(61.0);
+    assert_eq!(off_limit(&a.s, &a.v, &cos(), true).unwrap().said.as_deref(), Some("asked 1 account about fable: 1 has room (for cos, whose screen shows a usage limit)"));
+    assert_eq!((cos().stuck, cos().slot), (None, Some(0)));
+    // nor is one whose node is at no limit
+    a.s.seat_stuck("cos", Some(stuck)).unwrap();
+    assert_eq!(off_limit(&a.s, &a.v, &cos(), false).unwrap(), OffLimit::default());
+    assert_eq!(cos().stuck, None);
+}
+
+#[test]
+fn a_node_at_its_limit_is_not_kept_from_accounts_that_were_not_asked_in_time_or_gave_no_answer() {
+    let a = asking();
+    // its own account is full; eight give no answer in time, and the turn of the ninth, which has room, never comes
+    a.account(0, Some("fable-full"));
+    for slot in 1..9 {
+        a.account(slot, Some("slow"));
+    }
+    a.account(9, Some("room"));
+    a.seat("cos", "fable", Some(0), true);
+    let cos = || a.s.seat("cos").unwrap().unwrap();
+    let all = Duration::from_secs(2);
+    let off = off_limit_within(&a.s, &a.v, &cos(), true, all).unwrap();
+    let late = "no answer before the 2s for all the questions together were over";
+    assert_eq!(off.said, Some(format!("asked 1 account about fable: 1 is full; asked 8 accounts about fable: 8 gave no answer ({late}); 1 was not asked (the 2s for all the questions together were over) (for cos, whose screen shows a usage limit)")));
+    // It found no place, but not every account was asked: it is not marked. The next round asks the one that was
+    // not asked, and only it (the others answered nothing a moment ago), and the node goes there.
+    assert_eq!((off.moved, cos().stuck), (None, None));
+    a.s.seat_note("cos", Wait::Limit.note()).unwrap();
+    let off = off_limit_within(&a.s, &a.v, &cos(), true, all).unwrap();
+    assert_eq!(off.said.as_deref(), Some("asked 1 account about fable: 1 has room (for cos, whose screen shows a usage limit)"));
+    assert_eq!(off.moved.map(|x| x.1.slot), Some(Some(9)));
+    // Nor is it marked when accounts gave no answer: they may have room as well. Once their answer is older than
+    // probe_fresh_s they are asked again, and the node goes to one with room then.
+    for slot in 4..10 {
+        a.s.set_off(slot, true).unwrap();
+    }
+    for slot in 1..4 {
+        a.v.put(slot, "old", &format!("a{slot}@example.com")).unwrap();
+    }
+    a.seat("cos", "fable", Some(0), true);
+    a.s.seat_note("cos", "").unwrap();
+    a.age(601.0);
+    let off = off_limit(&a.s, &a.v, &cos(), true).unwrap();
+    assert_eq!(off.said.as_deref(), Some("asked 1 account about fable: 1 is full; asked 3 accounts about fable: 3 gave no answer (error: unknown option '--tools') (for cos, whose screen shows a usage limit)"));
+    assert_eq!((off.moved, cos().stuck), (None, None));
+    for slot in 1..4 {
+        a.v.put(slot, "room", &format!("a{slot}@example.com")).unwrap();
+    }
+    a.s.seat_note("cos", Wait::Limit.note()).unwrap();
+    a.age(601.0);
+    let off = off_limit(&a.s, &a.v, &cos(), true).unwrap();
+    assert_eq!(off.said.as_deref(), Some("asked 1 account about fable: 1 is full; asked 3 accounts about fable: 3 have room (for cos, whose screen shows a usage limit)"));
+    assert_eq!(off.moved.map(|x| x.1.slot), Some(Some(1)));
+    // Nor when accounts were not asked in time whose last answer, that they were full, is still recent enough to
+    // place a node by (more than probe_fresh_s ago, and less than two minutes more): they are asked the next round
+    for slot in 1..4 {
+        a.v.put(slot, "fable-full", &format!("a{slot}@example.com")).unwrap();
+    }
+    check_model(&a.s, &a.v, &[1, 2, 3], "fable").unwrap();
+    a.age(650.0);
+    for slot in 1..4 {
+        a.v.put(slot, "room", &format!("a{slot}@example.com")).unwrap();
+    }
+    a.seat("cos", "fable", Some(0), true);
+    a.s.seat_note("cos", "").unwrap();
+    let off = off_limit_within(&a.s, &a.v, &cos(), true, Duration::ZERO).unwrap();
+    assert_eq!(off.said.as_deref(), Some("asked 1 account about fable: 1 is full; asked 0 accounts about fable; 3 were not asked (the 0s for all the questions together were over) (for cos, whose screen shows a usage limit)"));
+    assert_eq!((off.moved, cos().stuck), (None, None));
+    a.s.seat_note("cos", Wait::Limit.note()).unwrap();
+    let off = off_limit(&a.s, &a.v, &cos(), true).unwrap();
+    assert_eq!(off.said.as_deref(), Some("asked 3 accounts about fable: 3 have room (for cos, whose screen shows a usage limit)"));
+    assert_eq!(off.moved.map(|x| x.1.slot), Some(Some(1)));
+}
+
+/// a node that runs on `slot`, in a session of its own, whose seat is on that slot as well (until it is set
+/// elsewhere)
+fn running(a: &Asking, name: &str, slot: i64) {
+    a.seat(name, "fable", Some(slot), true);
+    a.s.seat_started(name, &format!("sid-{name}"), 1).unwrap();
+    a.s.session_open(&format!("sid-{name}"), name, "cos", slot, "fable", "high").unwrap();
+}
+
+#[test]
+fn a_node_that_runs_on_another_slot_than_was_set_for_it_goes_there_at_its_limit() {
+    let a = asking();
+    let (_, later, _) = resets();
+    for (slot, tok) in [(2, "fable-full"), (4, "room"), (5, "half")] {
+        a.account(slot, Some(tok));
+    }
+    let cos = || a.s.seat("cos").unwrap().unwrap();
+    // cos runs on one slot, and is set for another (kfk seat set cos 4): that waits for its next start
+    let set = |run: i64, slot: i64| {
+        running(&a, "cos", run);
+        a.s.seat_slot("cos", slot).unwrap();
+        a.s.seat_pin("cos", true).unwrap();
+    };
+    set(2, 4);
+    assert_eq!((running_slot(&a.s, &cos()).unwrap(), cos().slot), (Some(2), Some(4)));
+    // (the swap events since `n` of them were written)
+    let swaps = || a.s.events(None, &["swap"], 100).unwrap().into_iter().map(|x| x.3).collect::<Vec<_>>();
+    let since = |n: usize| swaps()[n..].to_vec();
+    let n = swaps().len();
+    // at no limit, nothing is asked, and it stays where it runs
+    assert_eq!(off_limit(&a.s, &a.v, &cos(), false).unwrap(), OffLimit::default());
+    // its screen shows a limit: the account it runs on is asked, which is full; it goes to the slot set for it (the
+    // seat is on it already: that is no swap)
+    let off = off_limit(&a.s, &a.v, &cos(), true).unwrap();
+    assert_eq!(off.said.as_deref(), Some("asked 1 account about fable: 1 is full; asked 2 accounts about fable: 2 have room (for cos, whose screen shows a usage limit)"));
+    let (why, p) = off.moved.unwrap();
+    assert_eq!(why, "its account reached 100% of a usage window for fable");
+    assert_eq!((p.slot, p.was, p.why), (Some(4), Some(2), format!("cos goes to slot 4, which was set for it; it ran on slot 2, which is full for fable until {}", until(Some(later)))));
+    assert_eq!((cos().slot, cos().pinned, since(n)), (Some(4), true, vec![]));
+    // The slot set for it is full as well: it goes where it would go if it started now, and is pinned no longer.
+    // The swap event says that, with the slot it ran on.
+    a.s.set_cfg("probe_fresh_s", "0").unwrap();
+    a.v.put(4, "fable-full", "a4@example.com").unwrap();
+    set(2, 4);
+    let n = swaps().len();
+    let (_, p) = off_limit(&a.s, &a.v, &cos(), true).unwrap().moved.unwrap();
+    let line = format!("cos goes to slot 5 (wk 50%, wk fable 60%) and not to slot 4, which was set for it; it ran on slot 2, which is full for fable until {}; it was pinned to slot 4, and is not any more", until(Some(later)));
+    assert_eq!((p.slot, p.why.as_str()), (Some(5), line.as_str()));
+    assert_eq!((cos().slot, cos().pinned, since(n)), (Some(5), false, vec![line]));
+    // the account it runs on gives no answer, and its screen shows a limit: it goes to the slot set for it
+    a.account(3, Some("old"));
+    set(3, 5);
+    let (_, p) = off_limit(&a.s, &a.v, &cos(), true).unwrap().moved.unwrap();
+    assert_eq!(p.why, "cos goes to slot 5, which was set for it; it ran on slot 3, which gave no answer");
+    // every account is full, and the one it runs on resets first: it stays there, and is stuck
+    a.s.set_off(3, true).unwrap();
+    a.v.put(2, "week-full", "a2@example.com").unwrap();
+    a.v.put(5, "fable-full", "a5@example.com").unwrap();
+    set(2, 4);
+    assert_eq!(off_limit(&a.s, &a.v, &cos(), true).unwrap().moved, None);
+    assert_eq!((cos().slot, running_slot(&a.s, &cos()).unwrap(), cos().stuck.is_some()), (Some(2), Some(2), true));
+    // a token store that cannot be read moves it nowhere
+    set(2, 4);
+    std::fs::write(&a.v.0, "not json").unwrap();
+    let off = off_limit(&a.s, &a.v, &cos(), true).unwrap();
+    assert!(off.moved.is_none() && off.said.as_deref().is_some_and(|x| x.starts_with("no account was asked: the token store cannot be read (")), "{off:?}");
+    assert_eq!(cos().slot, Some(4));
+    // without an open session, the slot it runs on is its seat's
+    a.s.session_end("sid-cos").unwrap();
+    assert_eq!(running_slot(&a.s, &cos()).unwrap(), Some(4));
+    a.seat("cos", "fable", None, true);
+    assert_eq!(running_slot(&a.s, &cos()).unwrap(), None);
+}
+
+#[test]
+fn diwan_asks_the_account_a_node_runs_on_whatever_slot_was_set_for_it() {
+    let a = asking();
+    for slot in 0..4 {
+        a.account(slot, Some("room"));
+    }
+    a.s.set_cfg("probe_every_s", "0").unwrap();
+    running(&a, "cos", 1);
+    a.s.seat_slot("cos", 3).unwrap();
+    assert_eq!(sweep(&a.s, &a.v).unwrap().as_deref(), Some("asked 1 account about fable: 1 has room"));
+    assert_eq!(asked_since(&a, 60.0), [(1, "fable".to_string())]);
 }
 
 #[test]

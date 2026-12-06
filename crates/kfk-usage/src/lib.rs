@@ -179,6 +179,11 @@ impl Said {
 pub struct Probed {
     pub at: f64,
     pub state: Said,
+    /// Of an answer (`ok`, `full`): how full the account was for the family then, in per cent (its fullest window
+    /// that binds the model, as the record stood with what it reported). Windows that are put on record later (a
+    /// node's status line) do not change it. `None`: it said nothing of its windows, or a kfk from before wrote it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub util: Option<f64>,
 }
 /// the last question for each model family, by family
 pub type Probes = BTreeMap<String, Probed>;

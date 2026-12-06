@@ -67,6 +67,27 @@ fn an_answer_takes_the_place_of_what_was_known_for_its_family() {
 }
 
 #[test]
+fn how_full_an_account_was_when_it_answered_is_kept_beside_the_answer() {
+    let s = temp();
+    s.put_account(0, "a@example.com", "").unwrap();
+    s.record_windows(0, &one("five_hour", 10.0, None), "fable").unwrap();
+    let util = || s.account(0).unwrap().unwrap().probed["fable"].util;
+    // served: the fullest window that binds the model, as the record stands with what it reported
+    s.record_probe(0, "fable", Said::Ok, &one("seven_day", 40.0, None)).unwrap();
+    assert_eq!(util(), Some(40.0));
+    // a node's status line that comes after it changes the windows, and not what the answer said
+    s.record_windows(0, &one("seven_day", 99.0, None), "fable").unwrap();
+    assert_eq!((util(), kfk_usage::util(&s.account(0).unwrap().unwrap().wins, "fable", 0.0).0), (Some(40.0), Some(99.0)));
+    // refused for a limit: the window that refused it is full; a token that was refused, or no answer, says nothing
+    s.record_probe(0, "fable", Said::Full, &one("seven_day_overage_included", 100.0, Some("rejected"))).unwrap();
+    assert_eq!(util(), Some(100.0));
+    for said in [Said::Auth, Said::Failed] {
+        s.record_probe(0, "fable", said, &one("seven_day", 1.0, None)).unwrap();
+        assert_eq!(util(), None);
+    }
+}
+
+#[test]
 fn a_question_that_got_no_answer_leaves_the_windows_as_they_are() {
     let s = temp();
     s.put_account(0, "a@example.com", "").unwrap();
@@ -137,8 +158,8 @@ fn a_database_of_the_released_version_opens_and_its_seats_stay_where_they_were()
     let a = s.account(0).unwrap().unwrap();
     assert_eq!((a.label.as_str(), a.wins["seven_day"].util, a.asof, a.probed.len()), ("a@example.com", Some(62.0), Some(1796990000.5), 0));
     let (cos, o1) = (s.seat("cos").unwrap().unwrap(), s.seat("o1").unwrap().unwrap());
-    assert_eq!((cos.slot, cos.sid.as_deref(), cos.state.as_str(), cos.pinned), (Some(0), Some("sid-cos"), "up", false));
-    assert_eq!((o1.slot, o1.pinned), (Some(1), false));
+    assert_eq!((cos.slot, cos.sid.as_deref(), cos.state.as_str(), cos.pinned, cos.stuck), (Some(0), Some("sid-cos"), "up", false, None));
+    assert_eq!((o1.slot, o1.pinned, o1.stuck), (Some(1), false, None));
     // until an account answers, each seat is left on the slot it was on
     let need = |seat: &Seat, t: f64| Need { model: "", cur: seat.slot, pinned: seat.pinned, lim: 95.0, known_since: t - 720.0, now: t, away: false, worst: None };
     let t = kfk_util::now();
@@ -165,12 +186,17 @@ fn a_database_of_the_released_version_opens_and_its_seats_stay_where_they_were()
     old.execute("insert into seats(seat,role,model,effort) values(?1,?2,?3,?4) on conflict(seat) do update set model=excluded.model, effort=excluded.effort", ["o2", "orch", "opus", "high"]).unwrap();
     old.execute("update seats set slot=?1, since=?2 where seat=?3", rusqlite::params![2, 1797000000.0, "o2"]).unwrap();
     assert_eq!(old.query_row("select slot, state from seats where seat='o2'", [], |r| Ok((r.get::<_, i64>("slot")?, r.get::<_, String>("state")?))).unwrap(), (2, "stopped".to_string()));
-    // and what it wrote reads as an account that was never asked, and a seat that is not pinned
+    // and what it wrote reads as an account that was never asked, and a seat that is not pinned, nor stuck
     let (c, o2) = (s.account(2).unwrap().unwrap(), s.seat("o2").unwrap().unwrap());
-    assert_eq!((c.wins["seven_day"].util, c.probed.len(), o2.slot, o2.pinned), (Some(5.0), 0, Some(2), false));
+    assert_eq!((c.wins["seven_day"].util, c.probed.len(), o2.slot, o2.pinned, o2.stuck), (Some(5.0), 0, Some(2), false, None));
+    // a seat that this kfk marked as stuck is read by it as it was; and the slot it puts on record is the one read
+    s.seat_stuck("cos", Some(1797000000.0)).unwrap();
+    old.execute("update seats set slot=?1, since=?2 where seat=?3", rusqlite::params![1, 1797000001.0, "cos"]).unwrap();
+    assert_eq!(old.query_row("select * from seats where seat='cos'", [], |r| r.get::<_, i64>("slot")).unwrap(), 1);
     // the next open finds the columns there
     drop(s);
     let again = Store::open(d.to_str().unwrap()).unwrap();
     assert_eq!(again.account(0).unwrap().unwrap().probed["fable"].state, Said::Full);
     assert_eq!(again.seats().unwrap().len(), 3);
+    assert_eq!(again.seat("cos").unwrap().unwrap().stuck, Some(1797000000.0));
 }

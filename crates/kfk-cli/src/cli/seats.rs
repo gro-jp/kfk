@@ -37,7 +37,10 @@ pub struct SwapArgs {
     #[arg(verbatim_doc_comment)]
     pub slot: Option<i64>,
     /// leave a running node as it is: it moves at its next start
-    #[arg(short, long)] pub no_restart: bool,
+    ///
+    /// That is any start: yours, or diwan's. diwan also starts it there
+    /// when it is at a usage limit on the account it runs on.
+    #[arg(short, long, verbatim_doc_comment)] pub no_restart: bool,
 }
 
 #[cfg_attr(test, derive(Debug, PartialEq))]
@@ -55,7 +58,9 @@ pub enum SeatCmd {
     ///
     /// kfk leaves a pinned seat on its account while the account has room
     /// for it (kfk seat auto takes the pin off). Then the seats are listed.
-    /// (kfk swap moves a node that is running.)
+    /// (kfk swap moves a node that is running.) A node that runs on another
+    /// account goes there when diwan finds it at a usage limit where it
+    /// runs, if the slot still has room for it then.
     #[command(verbatim_doc_comment)]
     Set {
         /// the seat: cos, or an orchestrator (o1, o2, ...)

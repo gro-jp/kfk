@@ -80,3 +80,29 @@ fn a_seat_is_pinned_by_its_owner_and_unpinned_where_kfk_chooses_again() {
     assert!(!s.del_account(9).unwrap() && !s.del_account(4).unwrap());
     assert_eq!(pinned()[0], seat("cos", Some(9), true));
 }
+
+#[test]
+fn a_seat_that_found_no_place_at_its_limit_is_stuck_until_its_node_starts_or_moves() {
+    let s = temp();
+    s.put_seat("cos", "cos", "fable", "high").unwrap();
+    s.seat_slot("cos", 4).unwrap();
+    let stuck = || s.seat("cos").unwrap().unwrap().stuck;
+    assert_eq!(stuck(), None);
+    s.seat_stuck("cos", Some(100.0)).unwrap();
+    assert_eq!(stuck(), Some(100.0));
+    // a note, a pin, a restart on record and a stop leave it
+    s.seat_note("cos", "its account hit a usage limit").unwrap();
+    s.seat_pin("cos", true).unwrap();
+    s.seat_restarts("cos", &[1.0]).unwrap();
+    s.seat_state("cos", "stopped").unwrap();
+    assert_eq!(stuck(), Some(100.0));
+    // its node starts, or it is put on a slot (the same one too): it is not
+    s.seat_started("cos", "sid-1", 4242).unwrap();
+    assert_eq!(stuck(), None);
+    s.seat_stuck("cos", Some(200.0)).unwrap();
+    s.seat_slot("cos", 4).unwrap();
+    assert_eq!(stuck(), None);
+    s.seat_stuck("cos", Some(300.0)).unwrap();
+    s.seat_stuck("cos", None).unwrap();
+    assert_eq!(stuck(), None);
+}

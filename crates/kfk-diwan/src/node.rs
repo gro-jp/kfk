@@ -43,13 +43,20 @@ pub fn stop_node(s: &Store, seat: &str, why: &str) -> Result<()> {
     Ok(())
 }
 
-/// start an orchestrator on demand (cos calls this through `kfk orch start`); returns its name
+/// Start an orchestrator on demand (cos calls this through `kfk orch start`); returns its name. The accounts are
+/// asked first, which takes seconds; the name is chosen after that, so that it is marked up a moment after it was
+/// chosen, and two that start at once do not get the same one.
 pub fn orch_start(s: &Store, vault: &dyn Vault, model: Option<&str>, effort: Option<&str>) -> Result<String> {
-    let name = s.free_orch(s.cfgi("max_orchestrators"))?.ok_or_else(|| anyhow!("all {} orchestrators are up; route the milestone to one of them (kfk status)", s.cfgi("max_orchestrators")))?;
+    let max = s.cfgi("max_orchestrators");
+    let full = || anyhow!("all {max} orchestrators are up; route the milestone to one of them (kfk status)");
+    s.free_orch(max)?.ok_or_else(full)?;
     let (dm, de) = (s.cfg("orch_model"), s.cfg("orch_effort"));
-    s.put_seat(&name, "orch", model.unwrap_or(&dm), effort.unwrap_or(&de))?;
+    let (model, effort) = (model.unwrap_or(&dm), effort.unwrap_or(&de));
+    let asked = warm(s, vault, &[model], s.cfgi("probe_fresh_s") as f64)?;
+    let name = s.free_orch(max)?.ok_or_else(full)?;
+    s.put_seat(&name, "orch", model, effort)?;
     s.seat_fresh(&name)?; // a fresh context, and a fresh choice of account
-    let p = place(s, vault, &name, None)?;
+    let p = place_asked(s, vault, &name, None, &asked)?;
     if let Some(e) = p.unreadable {
         bail!("the token store cannot be read ({e}); {name} is not started without its token");
     }

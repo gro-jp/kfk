@@ -31,6 +31,7 @@ pub(crate) fn seat(r: &Row) -> rusqlite::Result<Seat> {
         idle_since: r.get("idle_since")?,
         note: r.get::<_, Option<String>>("note")?.unwrap_or_default(),
         pinned: r.get::<_, Option<i64>>("pinned")?.unwrap_or(0) != 0,
+        stuck: r.get("stuck")?,
     })
 }
 

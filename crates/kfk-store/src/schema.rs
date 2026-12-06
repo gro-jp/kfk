@@ -68,6 +68,9 @@ pub const ADDED: &[&str] = &[
     "alter table accounts add column probed text default '{}'",
     // The seat was put on its slot by its owner, by name: kfk leaves it there while that account is not full.
     "alter table seats add column pinned integer default 0",
+    // When diwan last asked every account for the node, at its limit, and found no other place for it: it does not
+    // ask them all again for it before probe_every_s has passed. A kfk from before does not read it.
+    "alter table seats add column stuck real",
 ];
 
 /// Settings renamed after the first release, each as (the name before, the name now). It is one list, written out

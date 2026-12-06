@@ -17,7 +17,10 @@ pub const AT_ONCE: usize = 8;
 pub const EACH: Duration = Duration::from_secs(30);
 /// how long all the questions of one round may take together
 pub const ALL: Duration = Duration::from_secs(60);
-/// a node that shows a limit has its account asked again when what is known of it is older than this, in seconds
+/// A node at its limit has its account asked again when its last answer is older than this, in seconds: an answer
+/// that was refused, or none, cost nothing. Not an answer that was served while the limit was on the node's screen,
+/// nor one that was served at node_max_util or above: those cost tokens, and are taken until they are as old as
+/// probe_fresh_s.
 pub const RECHECK_S: f64 = 60.0;
 
 /// What the questions about one model family found.
@@ -230,6 +233,15 @@ pub fn place(s: &Store, vault: &dyn Vault, name: &str, away: Option<Tier>) -> Re
 /// store cannot be read nothing is changed (that is not a pool without tokens), and `unreadable` says that no node
 /// is to be started on this.
 pub fn place_asked(s: &Store, vault: &dyn Vault, name: &str, away: Option<Tier>, asked: &Warmed) -> Result<Placed> {
+    let p = put(s, vault, name, away, asked)?;
+    if p.tier.is_some() && p.moved() {
+        s.event(None, "swap", &p.why);
+    }
+    Ok(p)
+}
+
+/// `place_asked` without its `swap` event: the caller says where the seat went
+fn put(s: &Store, vault: &dyn Vault, name: &str, away: Option<Tier>, asked: &Warmed) -> Result<Placed> {
     let seat = s.seat(name)?.ok_or_else(|| anyhow!("no seat {name} (kfk seat ls)"))?;
     let (pool, f, t) = (s.pool()?, fam(&seat.model).to_string(), now());
     let here = |why: String, note: bool| Placed { slot: seat.slot, was: seat.slot, tier: None, why, note, known: false, unreadable: None };
@@ -260,7 +272,6 @@ pub fn place_asked(s: &Store, vault: &dyn Vault, name: &str, away: Option<Tier>,
         if seat.pinned {
             s.seat_pin(name, false)?;
         }
-        s.event(None, "swap", &why);
     }
     Ok(Placed { slot: Some(c.slot), was: seat.slot, tier: Some(c.tier), why, note: !c.kept || !c.tier.has_room(), known, unreadable: None })
 }
@@ -333,33 +344,73 @@ pub struct OffLimit {
     pub moved: Option<(String, Placed)>,
 }
 
+/// The slot a node runs on: that of its open session, which its process put on record as it started. A seat can be
+/// given another slot while its node runs (`kfk seat set`, `kfk swap --no-restart`), for its next start. Without
+/// an open session, the seat's slot.
+pub fn running_slot(s: &Store, seat: &Seat) -> Result<Option<i64>> {
+    let open = match seat.sid.as_deref() {
+        Some(sid) => s.session(sid)?.filter(|x| x.ended.is_none()).and_then(|x| x.slot),
+        None => None,
+    };
+    Ok(open.or(seat.slot))
+}
+
 /// A node whose screen shows a usage limit (`screen`), or whose account is at node_max_util for its model by what
-/// is on record. Its account is asked about the node's model first when what is known of it is older than
-/// `RECHECK_S`: the node is moved when the account is at the limit after that, and on the screen alone only when
-/// the account gave no answer (the words on a screen are no proof: a node may quote them). A limit that stays on the
-/// screen after its account answered that it has room is a question on the screen that nobody has answered: from
-/// then on that account is asked again only when its answer is older than the setting probe_fresh_s.
+/// is on record; its account is the one it runs on (`running_slot`). That account is asked about the node's model
+/// first: always when the limit is on the screen for the first time (the note of the round before is not that
+/// one), and after that when its last answer is older than `RECHECK_S`, or older than the setting probe_fresh_s
+/// when it was served while the limit was on the screen, or served at node_max_util or above. The node is moved
+/// when the account is at the limit after that, and on the screen alone only when the account gave no answer (the
+/// words on a screen are no proof: a node may quote them). A limit that stays on the screen after its account
+/// answered that it has room is a question on the screen that nobody has answered.
 ///
 /// It goes to an account that answered with room and has no other node on it, or other nodes (tiers 1 and 2);
 /// when there is none, it stays. Moved on the screen alone, when no account has answered about the node's family
 /// lately (its own included), it goes where it went before: to the account with the most headroom by what is on
 /// record, of those that hold a token and whose token was not refused lately. (What is on record alone moves it to
-/// no account that has not answered.)
+/// no account that has not answered.) A node that runs on another slot than its seat's, which was set for its next
+/// start, goes where it would go if it started now (`place_asked`): to that slot while it has room, if it is pinned.
+///
+/// When it finds no place, and every other account that is on and holds a token has said lately how it stands for
+/// the model (or that its token is refused), the seat is marked (`Store::seat_stuck`): they are asked for it again,
+/// and it is placed again, only once probe_every_s has passed since (0: not by this), or when a limit is on its
+/// screen for the first time. An account that was not asked in time, or gave no answer, may have room: while there
+/// is one, the seat is not marked, and that account is asked again as any is (at once, or once its answer is older
+/// than probe_fresh_s). The mark is taken off when its node starts or moves, and when its account answers that it
+/// is below the limit.
 ///
 /// What was asked on the way is said in a line for diwan's log, also when the node stays.
 pub fn off_limit(s: &Store, vault: &dyn Vault, seat: &Seat, screen: bool) -> Result<OffLimit> {
-    let (lim, slot, name, f) = (s.cfgi("node_max_util") as f64, seat.slot.unwrap_or(LOGIN), seat.seat.as_str(), fam(&seat.model));
-    let util = || -> Result<Option<f64>> { Ok(s.account(slot)?.and_then(|a| usage::util(&a.wins, &seat.model, now()).0)) };
-    if !screen && !util()?.is_some_and(|u| u >= lim) {
-        return Ok(OffLimit::default());
+    off_limit_within(s, vault, seat, screen, ALL)
+}
+
+/// `off_limit`, with `all` for all the questions to the other accounts together (`ALL` there)
+pub fn off_limit_within(s: &Store, vault: &dyn Vault, seat: &Seat, screen: bool, all: Duration) -> Result<OffLimit> {
+    let (lim, name, f, fresh) = (s.cfgi("node_max_util") as f64, seat.seat.as_str(), fam(&seat.model), s.cfgi("probe_fresh_s") as f64);
+    let run = running_slot(s, seat)?;
+    let slot = run.unwrap_or(LOGIN);
+    let util = || -> Result<(Option<f64>, Option<f64>)> { Ok(s.account(slot)?.map_or((None, None), |a| usage::util(&a.wins, &seat.model, now()))) };
+    // (below the limit: not stuck, whatever it was)
+    let below = || -> Result<OffLimit> {
+        if seat.stuck.is_some() {
+            s.seat_stuck(name, None)?;
+        }
+        Ok(OffLimit::default())
+    };
+    if !screen && !util()?.0.is_some_and(|u| u >= lim) {
+        return below();
     }
     let mut lines: Vec<String> = vec![];
     let probed = s.account(slot)?.and_then(|a| a.probed_for(&seat.model));
-    // (a limit that was on the screen in the round before as well, on an account that has answered since that it
-    // has room, is a question nobody has answered yet: its account is asked as often as any under a node, no more)
-    let waits = screen && seat.note == Wait::Limit.note() && probed.is_some_and(|p| p.state == Said::Ok);
-    let recheck = if waits { s.cfgi("probe_fresh_s") as f64 } else { RECHECK_S };
-    let last = probed.filter(|p| now() - p.at <= recheck);
+    // (A limit that is on the screen for the first time has its account asked, whatever it said before. After that,
+    // an answer that was served is taken until it is as old as probe_fresh_s when it was given while the limit was
+    // on the screen (a limit that stays on the screen of a node whose account has room is a question nobody has
+    // answered), or when it was at the limit itself: a question that is served costs tokens. Any other is taken for
+    // RECHECK_S: a refused one cost nothing, and an account that was served below the limit, and is at it now by
+    // what came after (a node's status line), is asked whether it is.)
+    let first = screen && seat.note != Wait::Limit.note();
+    let long = probed.is_some_and(|p| p.state == Said::Ok && (screen || p.util.is_some_and(|u| u >= lim)));
+    let last = probed.filter(|p| !first && now() - p.at <= if long { fresh } else { RECHECK_S });
     let answered = match last {
         Some(p) => p.state.answered(),
         None => {
@@ -370,41 +421,86 @@ pub fn off_limit(s: &Store, vault: &dyn Vault, seat: &Seat, screen: bool) -> Res
     };
     let because = if screen { "whose screen shows a usage limit" } else { "whose account is at the limit for nodes by what is on record" };
     let said = |lines: &[String]| (!lines.is_empty()).then(|| format!("{} (for {name}, {because})", lines.join("; ")));
-    let why = match util()? {
+    let (u, reset) = util()?;
+    let why = match u {
         Some(u) if u >= lim => format!("its account reached {}% of a usage window for {f}", u as i64),
         _ if screen && !answered => "its screen shows a usage limit, and its account gave no answer".to_string(),
-        _ => return Ok(OffLimit { said: said(&lines), moved: None }),
+        _ => return Ok(OffLimit { said: said(&lines), ..below()? }),
     };
-    let asked = warm(s, vault, &[&seat.model], s.cfgi("probe_fresh_s") as f64)?;
-    lines.extend(asked.lines());
-    let p = place_asked(s, vault, name, Some(Tier::Shared), &asked)?;
-    if p.moved() || answered || !screen || p.known || p.unreadable.is_some() {
-        return Ok(OffLimit { said: said(&lines), moved: p.moved().then_some((why, p)) });
+    let every = s.cfgi("probe_every_s") as f64;
+    if !first && seat.stuck.is_some_and(|at| every <= 0.0 || now() - at < every) {
+        return Ok(OffLimit { said: said(&lines), moved: None });
     }
-    // (none has answered with room or full lately, so what is left out besides is one whose token was refused)
+    let asked = warm_within(s, vault, &[&seat.model], fresh, all)?;
+    lines.extend(asked.lines());
+    // (an account has said how it stands lately: it answered, or its token was refused)
     let since = known_since(s, now());
     let said_lately = |a: &Account| a.probed_for(&seat.model).is_some_and(|p| p.at >= since && p.state != Said::Failed);
-    let without: Vec<i64> = s.pool()?.iter().filter(|a| Some(a.slot) == seat.slot || vault.get(a.slot).is_none() || said_lately(a)).map(|a| a.slot).collect();
-    let Some(new) = s.pick_slot(&seat.model, &without, (lim - 15.0).max(1.0), &HashMap::new())?.filter(|x| *x != LOGIN) else { return Ok(OffLimit { said: said(&lines), moved: None }) };
+    // (No place found. Marked only when every other account that is on and holds a token has said how it stands:
+    // one that was not asked in time, or gave no answer, is asked again as any is, and may have room.)
+    let stuck = |lines: &[String]| -> Result<OffLimit> {
+        let unsaid = s.pool()?.into_iter().filter(|a| !a.off && Some(a.slot) != run && !said_lately(a)).any(|a| vault.get(a.slot).is_some());
+        if !unsaid && asked.fams.iter().all(|x| x.unasked == 0) {
+            s.seat_stuck(name, Some(now()))?;
+        }
+        Ok(OffLimit { said: said(lines), moved: None })
+    };
+    if run != seat.slot {
+        let p = put(s, vault, name, None, &asked)?;
+        if p.unreadable.is_some() {
+            return Ok(OffLimit { said: said(&lines), moved: None });
+        }
+        let Some(new) = p.slot.filter(|x| Some(*x) != run) else { return stuck(&lines) };
+        let ran = match u {
+            Some(u) if u >= lim => format!("which is full for {f}{}", till(reset)),
+            _ => "which gave no answer".to_string(),
+        };
+        let line = if Some(new) == seat.slot {
+            format!("{name} goes to {}, which was set for it; it ran on {}, {ran}", on(new), on(slot))
+        } else {
+            // (the seat leaves the slot that was set for it: that is a swap, and a pin there is taken off)
+            let wins = s.account(new)?.map(|a| fmt_for(&a.wins, &seat.model, now())).unwrap_or_default();
+            let set = seat.slot.map(|x| format!(" and not to {}, which was set for it", on(x))).unwrap_or_default();
+            let pin = seat.slot.filter(|_| seat.pinned).map(|x| format!("; it was pinned to {}, and is not any more", on(x))).unwrap_or_default();
+            let line = format!("{name} goes to {} ({wins}){set}; it ran on {}, {ran}{pin}", on(new), on(slot));
+            s.event(None, "swap", &line);
+            line
+        };
+        return Ok(OffLimit { said: said(&lines), moved: Some((why, Placed { slot: Some(new), was: run, why: line, note: true, ..p })) });
+    }
+    let p = place_asked(s, vault, name, Some(Tier::Shared), &asked)?;
+    if p.moved() || p.unreadable.is_some() {
+        return Ok(OffLimit { said: said(&lines), moved: p.moved().then_some((why, p)) });
+    }
+    if answered || !screen || p.known {
+        return stuck(&lines);
+    }
+    // (none has answered with room or full lately, so what is left out besides is one whose token was refused)
+    let without: Vec<i64> = s.pool()?.iter().filter(|a| Some(a.slot) == run || vault.get(a.slot).is_none() || said_lately(a)).map(|a| a.slot).collect();
+    let Some(new) = s.pick_slot(&seat.model, &without, (lim - 15.0).max(1.0), &HashMap::new())?.filter(|x| *x != LOGIN) else { return stuck(&lines) };
     s.seat_slot(name, new)?;
     s.seat_pin(name, false)?;
     let line = format!("{name} goes to slot {new}, by what was known before ({}); it was on {}, which gave no answer", s.account(new)?.map(|a| fmt_for(&a.wins, &seat.model, now())).unwrap_or_default(), on(slot));
     s.event(None, "swap", &line);
-    Ok(OffLimit { said: said(&lines), moved: Some((why, Placed { slot: Some(new), was: seat.slot, tier: None, why: line, note: true, known: false, unreadable: None })) })
+    Ok(OffLimit { said: said(&lines), moved: Some((why, Placed { slot: Some(new), was: run, tier: None, why: line, note: true, known: false, unreadable: None })) })
 }
 
-/// What diwan asks in a round while a node is up: the account under each running node, when its answer for the
-/// node's family is older than the setting probe_fresh_s; and every other account that is on, for the families of
-/// the running nodes, when its answer is older than probe_every_s (0: never). The oldest first, and no more than
-/// `AT_ONCE` in a round; an account that holds no token is not asked. A line for diwan's log when something was
-/// asked, or when the token store cannot be read.
+/// What diwan asks in a round while a node is up: the account each running node runs on (`running_slot`), when its
+/// answer for the node's family is older than the setting probe_fresh_s; and every other account that is on, for
+/// the families of the running nodes, when its answer is older than probe_every_s (0: never). The oldest first, and
+/// no more than `AT_ONCE` in a round; an account that holds no token is not asked. A line for diwan's log when
+/// something was asked, or when the token store cannot be read.
 pub fn sweep(s: &Store, vault: &dyn Vault) -> Result<Option<String>> {
-    let up: Vec<Seat> = s.seats()?.into_iter().filter(|x| x.state == "up").collect();
+    let mut up: Vec<(Seat, Option<i64>)> = vec![];
+    for x in s.seats()?.into_iter().filter(|x| x.state == "up") {
+        let run = running_slot(s, &x)?;
+        up.push((x, run));
+    }
     let (t, fresh, every) = (now(), s.cfgi("probe_fresh_s") as f64, s.cfgi("probe_every_s") as f64);
     let mut due: Vec<(f64, i64, String)> = vec![];
     for a in s.pool()? {
-        for x in &up {
-            let max = if x.slot == Some(a.slot) { fresh } else if every > 0.0 && !a.off { every } else { continue };
+        for (x, run) in &up {
+            let max = if *run == Some(a.slot) { fresh } else if every > 0.0 && !a.off { every } else { continue };
             let at = a.probed_for(&x.model).map_or(f64::NEG_INFINITY, |p| p.at);
             if t - at > max && !due.iter().any(|d| d.1 == a.slot && fam(&d.2) == fam(&x.model)) {
                 due.push((at, a.slot, x.model.clone()));

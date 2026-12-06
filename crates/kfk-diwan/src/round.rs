@@ -57,13 +57,19 @@ fn tend(s: &Store, vault: &dyn Vault, seat: &Seat) -> Result<Vec<String>> {
         return Ok(vec![act]);
     }
     let wait = pane_wait(&capture(s, &seat.seat));
-    let note = wait.map(Wait::note).unwrap_or("");
-    if note != seat.note {
-        s.seat_note(&seat.seat, note)?;
-    }
-    // (no more than three restarts an hour: one that has had them is not asked about either)
+    // (no more than three restarts an hour: one that has had them is not asked about either until the oldest of the
+    // three is an hour old, and a limit that comes on its screen meanwhile is noted in words that say so)
     let (t, mut hist) = (now(), recent(seat, now()));
-    if hist.len() >= 3 {
+    let held = (hist.len() >= 3).then(|| {
+        let mut h = hist.clone();
+        h.sort_by(f64::total_cmp);
+        h[h.len() - 3] + 3600.0
+    });
+    let note = note_for(wait, &seat.note, held);
+    if note != seat.note {
+        s.seat_note(&seat.seat, &note)?;
+    }
+    if held.is_some() {
         return Ok(vec![]);
     }
     // (what was asked about it is said, also when it stays)

@@ -59,7 +59,7 @@ fn every_account_full_the_seat_is_on_the_one_that_is_free_first() {
     // Slot 0: its five hours (a node's status line) end in two hours, but its week refused fable in six days.
     // Slot 1: full for fable, for three days. The seat is on slot 1, and stays: slot 0 is free later.
     let (hours2, days3, days6) = (2000.0 + 2.0 * 3600.0, 2000.0 + 3.0 * 86400.0, 2000.0 + 6.0 * 86400.0);
-    let full = Some(Probed { at: 1500.0, state: Said::Full });
+    let full = Some(Probed { at: 1500.0, state: Said::Full, util: None });
     let zero = NodeCand { slot: 0, wins: wins(&[("five_hour", w(Some(100.0), Some(hours2), None)), ("seven_day", w(Some(100.0), Some(days6), Some("rejected"))), ("seven_day_overage_included@fable", w(Some(2.0), Some(days6), None))]), probed: full, others: 0 };
     let one = NodeCand { slot: 1, wins: wins(&[("seven_day", w(Some(62.0), Some(days3), None)), ("seven_day_overage_included@fable", w(Some(100.0), Some(days3), Some("rejected")))]), probed: full, others: 0 };
     let c = pick_node(&[zero.clone(), one.clone()], &need(Some(1), false)).unwrap();
@@ -130,9 +130,10 @@ fn the_windows_that_bind_a_model_are_the_general_ones_and_those_of_its_family() 
 
 #[test]
 fn what_an_account_said_is_kept_as_a_word() {
-    let p: Probes = [("fable".to_string(), Probed { at: 1796990400.5, state: Said::Full }), ("opus".to_string(), Probed { at: 2.0, state: Said::Ok })].into_iter().collect();
+    let p: Probes = [("fable".to_string(), Probed { at: 1796990400.5, state: Said::Full, util: Some(100.0) }), ("opus".to_string(), Probed { at: 2.0, state: Said::Ok, util: None })].into_iter().collect();
     let json = serde_json::to_string(&p).unwrap();
-    assert_eq!(json, r#"{"fable":{"at":1796990400.5,"state":"full"},"opus":{"at":2.0,"state":"ok"}}"#);
+    // (how full it was is kept beside an answer; one without it, as a kfk from before wrote it, reads as not known)
+    assert_eq!(json, r#"{"fable":{"at":1796990400.5,"state":"full","util":100.0},"opus":{"at":2.0,"state":"ok"}}"#);
     assert_eq!(probes(&json), p);
     assert_eq!([Said::Ok, Said::Full, Said::Auth, Said::Failed].map(Said::as_str), ["ok", "full", "auth", "failed"]);
     assert_eq!([Said::Ok, Said::Full, Said::Auth, Said::Failed].map(Said::answered), [true, true, false, false]);
@@ -140,14 +141,14 @@ fn what_an_account_said_is_kept_as_a_word() {
         assert_eq!(probes(&format!(r#"{{"x":{{"at":1,"state":"{}"}}}}"#, said.as_str()))["x"].state, said);
     }
     // a word that a later kfk wrote says nothing to this one; what is no map at all is no answer on record
-    assert_eq!(probes(r#"{"fable":{"at":1,"state":"something new"}}"#)["fable"], Probed { at: 1.0, state: Said::Failed });
+    assert_eq!(probes(r#"{"fable":{"at":1,"state":"something new"}}"#)["fable"], Probed { at: 1.0, state: Said::Failed, util: None });
     assert!(probes("").is_empty() && probes("not json").is_empty() && probes("{}").is_empty());
 }
 
 /// an account for a node on fable: its fullest window, what it last said and when, and the other nodes on it
 fn cand(slot: i64, util: Option<f64>, reset: Option<f64>, said: Option<(Said, f64)>, others: usize) -> NodeCand {
     let wins = util.map(|u| wins(&[("seven_day", w(Some(u), reset, None))])).unwrap_or_default();
-    NodeCand { slot, wins, probed: said.map(|(state, at)| Probed { at, state }), others }
+    NodeCand { slot, wins, probed: said.map(|(state, at)| Probed { at, state, util: None }), others }
 }
 /// one that answered just now
 fn known(slot: i64, util: f64, others: usize) -> NodeCand {
@@ -203,7 +204,7 @@ fn an_account_is_known_by_an_answer_that_is_not_too_old() {
 #[test]
 fn how_much_is_free_is_told_from_the_windows_that_bind_the_model() {
     // (R3) what a request on fable reported: the general window at 29%, fable's own at 32%
-    let at = Some(Probed { at: 1500.0, state: Said::Ok });
+    let at = Some(Probed { at: 1500.0, state: Said::Ok, util: None });
     let both = NodeCand { slot: 0, wins: wins(&[("seven_day", w(Some(29.0), Some(3000.0), Some("allowed"))), ("seven_day_overage_included@fable", w(Some(32.0), Some(4000.0), Some("allowed")))]), probed: at, others: 0 };
     assert_eq!(standing(&both, &need(None, false)), Standing { tier: Tier::Own, free: Some(68.0), reset: Some(4000.0) });
     // fable's window does not bind a node on opus

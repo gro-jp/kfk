@@ -82,21 +82,24 @@ impl Store {
     /// and a general window that it did not report, stay. An account that did not (`auth`, `failed`) has said
     /// nothing of its windows: they stay as they are, with the time they were learned.
     ///
-    /// A slot that holds no account is not written.
+    /// A slot that holds no account is not written. Beside an answer, how full the account then was for the family
+    /// is kept (`Probed::util`).
     pub fn record_probe(&self, slot: i64, model: &str, state: Said, wins: &Wins) -> Result<()> {
         let (fam, at) = (usage::fam(model), now());
         self.tx(|| {
             let cur = self.c.query_row("select windows, probed from accounts where slot=?1", [slot], |r| Ok((r.get::<_, Option<String>>(0)?, r.get::<_, Option<String>>(1)?))).optional()?;
             let Some((windows, probed)) = cur else { return Ok(()) };
-            let mut p = usage::probes(&probed.unwrap_or_default());
-            p.insert(fam.to_string(), Probed { at, state });
-            self.c.execute("update accounts set probed=?1 where slot=?2", params![serde_json::to_string(&p)?, slot])?;
+            let mut util = None;
             if state.answered() {
                 let mut w = usage::parse(&windows.unwrap_or_default());
                 w.retain(|k, _| k.split_once('@').map(|scope| scope.1) != Some(fam));
                 usage::merge(&mut w, wins, model);
+                util = usage::util(&w, model, at).0;
                 self.c.execute("update accounts set windows=?1, asof=?2 where slot=?3", params![serde_json::to_string(&w)?, at, slot])?;
             }
+            let mut p = usage::probes(&probed.unwrap_or_default());
+            p.insert(fam.to_string(), Probed { at, state, util });
+            self.c.execute("update accounts set probed=?1 where slot=?2", params![serde_json::to_string(&p)?, slot])?;
             Ok(())
         })
     }

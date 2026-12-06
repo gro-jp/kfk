@@ -5,16 +5,20 @@ pub fn usable(s: &Store, vault: &dyn Vault, slot: Option<i64>) -> bool {
     match slot {
         None => false,
         Some(LOGIN) => s.pool().map(|p| p.is_empty()).unwrap_or(true),
-        Some(n) => vault.get(n).is_some() && s.account(n).ok().flatten().map(|a| !a.off).unwrap_or(false),
+        // (an account that is off first: its token is not read)
+        Some(n) => s.account(n).ok().flatten().is_some_and(|a| !a.off) && vault.get(n).is_some(),
     }
 }
 
 /// Give the seat an account if it has none it can use; returns its slot. A seat that is moved is pinned no longer:
-/// it is not on the slot its owner named. A token store that cannot be read is an error, and the seat is not
-/// moved: that is not a slot without a token (and a node started now would have no token).
+/// it is not on the slot its owner named. A token store that cannot be read, where the seat's slot is an account
+/// that is on, is an error, and the seat is not moved: that is not a slot without a token (and a node started now
+/// would have no token). The token of an account that is off is not read here: no node is started on it.
 pub fn ensure_slot(s: &Store, vault: &dyn Vault, seat: &Seat) -> Result<i64> {
     if let Some(n) = seat.slot.filter(|n| *n != LOGIN) {
-        vault.read(n).map_err(|e| anyhow!("the token store cannot be read ({e}); {} is not started", seat.seat))?;
+        if s.account(n)?.is_some_and(|a| !a.off) {
+            vault.read(n).map_err(|e| anyhow!("the token store cannot be read ({e}); {} is not started", seat.seat))?;
+        }
     }
     if usable(s, vault, seat.slot) {
         return Ok(seat.slot.unwrap());

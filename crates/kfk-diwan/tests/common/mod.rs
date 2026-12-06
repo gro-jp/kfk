@@ -136,7 +136,7 @@ impl Asking {
     /// makes every answer on record `secs` older than it is
     pub fn age(&self, secs: f64) {
         for a in self.s.pool().unwrap() {
-            let older: kfk_usage::Probes = a.probed.into_iter().map(|(f, p)| (f, kfk_usage::Probed { at: p.at - secs, state: p.state })).collect();
+            let older: kfk_usage::Probes = a.probed.into_iter().map(|(f, p)| (f, kfk_usage::Probed { at: p.at - secs, ..p })).collect();
             self.s.c.execute("update accounts set probed=?1 where slot=?2", (serde_json::to_string(&older).unwrap(), a.slot)).unwrap();
         }
     }

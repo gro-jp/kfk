@@ -38,6 +38,9 @@ pub struct Seat {
     pub note: String,
     /// its owner put it on its slot by name: it stays there while that account is not full (`Store::seat_pin`)
     pub pinned: bool,
+    /// when diwan last asked every account for its node, at its limit, and found no other place for it; `None`
+    /// since the node started or moved, or its account answered that it is below the limit (`Store::seat_stuck`)
+    pub stuck: Option<f64>,
 }
 
 /// one Claude session of a node; a seat has many over time

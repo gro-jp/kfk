@@ -569,10 +569,24 @@ ok "kfk seat auto takes the pin off, and kfk chooses the account of cos again fr
 # asked, says that it has room: the node is not moved. (A node may quote those words; an answer is what counts.)
 answers "$(tok $CS) fable screen-limit" "* * room"
 $K down >/dev/null; forget
+# (the restarts that diwan made of cos so far this hour are not what this is about: their count starts again here)
+sqlite3 -cmd ".timeout 5000" "$KFK_HOME/kfk.db" "update seats set restarts='[]' where seat='cos'"
 ($K up > "$T/up-screen.out" 2>&1 < /dev/null) & drawn $!
 ROTATED=$(sqlite3 "$KFK_HOME/kfk.db" "select count(*) from events where kind='rotate'")
 for i in $(seq 120); do $K status 2>/dev/null | grep -qxF "cos: its account hit a usage limit" && break; sleep 0.5; done; sleep 5
 ok "the screen alone does not move a node when its account answers that it has room" 'grep -qxF "cos: its account hit a usage limit" "$T/up-screen.out" && $K status | grep -qxF "cos: its account hit a usage limit" && [ "$(seat_slot)" = "$CS" ] && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select count(*) from events where kind=\"rotate\"")" = "$ROTATED" ] && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select json_extract(probed, \"\$.fable.state\") from accounts where slot=$CS")" = ok ]'
+# While diwan may not restart a node (it did 3 times in the last hour), a limit that comes on its screen is noted in
+# words that say so; once it may again, it takes the limit for one that is new on the screen, and asks the account
+# at once, whatever that said a moment before. (The three restarts are put on record by hand, and the note is taken
+# away, which stands for a limit that comes meanwhile.)
+NOW=$(date +%s); sqlite3 -cmd ".timeout 5000" "$KFK_HOME/kfk.db" "update seats set note='', restarts='[$NOW,$NOW,$NOW]' where seat='cos'"
+HELD="cos: its account hit a usage limit; diwan restarted it 3 times in the last hour, and does not move it before "
+for i in $(seq 120); do $K status 2>/dev/null | grep -qF "$HELD" && break; sleep 0.5; done
+$K status > "$T/status-held.out"; LOGN=$(wc -l < "$KFK_HOME/log/diwan.log")
+sqlite3 -cmd ".timeout 5000" "$KFK_HOME/kfk.db" "update seats set restarts='[]' where seat='cos'"
+ASKED_AGAIN="asked 1 account about fable: 1 has room (for cos, whose screen shows a usage limit)"
+for i in $(seq 120); do tail -n +$((LOGN + 1)) "$KFK_HOME/log/diwan.log" | grep -qF "$ASKED_AGAIN" && break; sleep 0.5; done
+ok "a limit that comes while diwan may not move a node is noted so, and its account is asked as soon as diwan may" 'grep -qF "$HELD" "$T/status-held.out" && tail -n +$((LOGN + 1)) "$KFK_HOME/log/diwan.log" | grep -qF "$ASKED_AGAIN" && $K status | grep -qxF "cos: its account hit a usage limit" && [ "$(seat_slot)" = "$CS" ]'
 # Its account becomes full for fable while it runs. diwan asks the account under a node again once its answer is
 # older than probe_fresh_s (a few seconds here), and moves the node, with its session kept. cos is started again
 # first, with a screen that shows no limit: so that what moves it is diwan's question (the sweep, which says so in

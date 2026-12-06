@@ -149,3 +149,67 @@ fn a_swap_that_finds_no_other_account_changes_nothing() {
     let cos = s.seat("cos").unwrap().unwrap();
     assert_eq!((cos.slot, cos.pinned), (Some(0), true));
 }
+
+/// a token store that is never to be read
+struct Unread;
+impl Vault for Unread {
+    fn read(&self, slot: i64) -> anyhow::Result<Option<String>> {
+        assert!(slot < 0, "the token of slot {slot} was read");
+        Ok(None)
+    }
+    fn put(&self, _: i64, _: &str, _: &str) -> anyhow::Result<()> {
+        unreachable!()
+    }
+    fn relabel(&self, _: i64, _: &str) -> anyhow::Result<bool> {
+        unreachable!()
+    }
+    fn del(&self, _: i64) {}
+}
+
+#[test]
+fn with_every_account_off_a_token_store_that_cannot_be_read_stops_no_node() {
+    let a = common::asking();
+    let (s, v) = (&a.s, &a.v);
+    for slot in [0, 1] {
+        a.account(slot, Some("room"));
+        s.set_off(slot, true).unwrap();
+    }
+    a.seat("cos", "fable", Some(0), false);
+    std::fs::write(&v.0, "not json").unwrap();
+    // the token of an account that is off is not read to place or start a node: it runs on the saved login, as
+    // with every account off before
+    assert_eq!(ensure_slot(s, &Unread, &s.seat("cos").unwrap().unwrap()).unwrap(), LOGIN);
+    assert_eq!(slot_and_token(s, &Unread, "cos", &|| panic!("no wait")).unwrap().1, LOGIN);
+    a.seat("cos", "fable", Some(0), false);
+    let p = place(s, v, "cos", None).unwrap();
+    assert_eq!((p.slot, p.unreadable, p.why.as_str()), (Some(LOGIN), None, "no account in the pool is on and holds a token; cos goes to the saved login"));
+    // one that is on is read, and stops it
+    s.set_off(0, false).unwrap();
+    a.seat("cos", "fable", Some(0), false);
+    assert!(ensure_slot(s, v, &s.seat("cos").unwrap().unwrap()).unwrap_err().to_string().ends_with("); cos is not started"));
+}
+
+#[test]
+fn a_node_whose_token_cannot_be_read_waits_for_it_and_starts_then() {
+    let s = Store::temp();
+    let v = FileVault(format!("{}/tok.json", s.kh));
+    s.put_account(1, "a@b", "").unwrap();
+    v.put(1, "tok", "a@b").unwrap();
+    s.put_seat("cos", "cos", "fable", "high").unwrap();
+    s.seat_slot("cos", 1).unwrap();
+    let good = std::fs::read_to_string(&v.0).unwrap();
+    std::fs::write(&v.0, "not json").unwrap();
+    // it does not end (its window would go with it): it waits, and goes on once the token can be read
+    let waited = std::cell::Cell::new(0);
+    let pause = || {
+        waited.set(waited.get() + 1);
+        if waited.get() == 3 {
+            std::fs::write(&v.0, &good).unwrap();
+        }
+    };
+    let (seat, slot, tok) = slot_and_token(&s, &v, "cos", &pause).unwrap();
+    assert_eq!((seat.seat.as_str(), slot, tok.as_deref(), waited.get()), ("cos", 1, Some("tok"), 3));
+    // a token that can be read is not waited for; a seat that is not there is an error at once
+    assert_eq!(slot_and_token(&s, &v, "cos", &|| panic!("no wait")).unwrap().1, 1);
+    assert!(slot_and_token(&s, &v, "o9", &|| panic!("no wait")).unwrap_err().to_string().contains("no seat o9"));
+}
