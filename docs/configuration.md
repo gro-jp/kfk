@@ -270,7 +270,9 @@ Sessions compact their context when it reaches this many tokens. Small windows k
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `agent_max_util` | `97` | An account at or above this percentage of any usage window gets no new agent. |
-| `node_max_util` | `95` | A node whose account reaches this is moved to another account. |
+| `node_max_util` | `95` | A node whose account reaches this, for the node's model, is moved to another account. An account within 15 points of it is chosen for a node only when none has more room. |
+| `probe_fresh_s` | `600` | An account's answer younger than this is used as it is, and the account is not asked again; the account under a running node is asked again once its answer is older. One exception: when a node's screen shows a usage limit, its account is asked again once its answer is a minute old; when the limit is still on the screen a round later and the account said it has room, the rule above holds again. ([How kfk asks](accounts.md#how-usage-is-learned).) |
+| `probe_every_s` | `1800` | While a node is up, diwan asks every other account again after this many seconds. `0`: never by itself (a question to an idle account starts its new window when the old one has reset); a node that starts or moves still has every account asked whose answer is older than `probe_fresh_s`. |
 | `capacity_wait_s` | `0` | When no account has headroom: how long a task waits for a window to reset before it becomes `blocked`. `0` blocks at once. For runs that last days, use hours (`14400`). |
 
 ### Worktrees

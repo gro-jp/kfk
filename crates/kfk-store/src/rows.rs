@@ -11,6 +11,7 @@ pub(crate) fn account(r: &Row) -> rusqlite::Result<Account> {
         off: r.get::<_, i64>("off")? != 0,
         wins: usage::parse(&r.get::<_, Option<String>>("windows")?.unwrap_or_default()),
         asof: r.get("asof")?,
+        probed: usage::probes(&r.get::<_, Option<String>>("probed")?.unwrap_or_default()),
     })
 }
 
@@ -29,6 +30,7 @@ pub(crate) fn seat(r: &Row) -> rusqlite::Result<Seat> {
         restarts: serde_json::from_str(&r.get::<_, String>("restarts")?).unwrap_or_default(),
         idle_since: r.get("idle_since")?,
         note: r.get::<_, Option<String>>("note")?.unwrap_or_default(),
+        pinned: r.get::<_, Option<i64>>("pinned")?.unwrap_or(0) != 0,
     })
 }
 

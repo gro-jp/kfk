@@ -34,9 +34,18 @@ pub fn pane_wait(pane: &str) -> Option<Wait> {
         Some(Wait::Bypass)
     } else if has("select login method") || has("paste code here") || has("please run /login") {
         Some(Wait::Login)
-    } else if has("hit your limit") || has("usage limit reached") || has("limit reached ·") {
+    } else if has("hit your limit") || hit_a_named_limit(&tail) || has("usage limit reached") || has("limit reached ·") || has("stop and wait for limit to reset") {
         Some(Wait::Limit)
     } else {
         None
     }
+}
+
+/// "you've hit your fable limit", "...your weekly limit": a limit that Claude Code names by one word
+fn hit_a_named_limit(tail: &str) -> bool {
+    tail.match_indices("hit your ").any(|(at, said)| {
+        let rest = &tail[at + said.len()..];
+        let word = rest.find(|c: char| !c.is_alphanumeric() && c != '-').unwrap_or(rest.len());
+        word > 0 && rest[word..].starts_with(" limit")
+    })
 }

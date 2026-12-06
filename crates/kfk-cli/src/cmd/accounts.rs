@@ -32,13 +32,20 @@ pub fn list(c: &Ctx) -> Result<i32> {
     Ok(0)
 }
 
-pub fn check(c: &Ctx, slots: Option<String>) -> Result<i32> {
+pub fn check(c: &Ctx, slots: Option<String>, model: Option<String>) -> Result<i32> {
     let mut list = match slots.as_deref() {
         None | Some("all") => c.s.pool()?.iter().map(|a| a.slot).collect(),
         Some(s) => parse_slots(s)?,
     };
     if list.is_empty() {
         list.push(LOGIN);
+    }
+    if let Some(model) = model {
+        let said = kfk_diwan::check_model(&c.s, c.v.as_ref(), &list, &model)?;
+        for (line, _) in &said {
+            println!("{line}");
+        }
+        return Ok(if said.iter().all(|x| x.1) { 0 } else { 1 });
     }
     let mut bad = 0;
     for slot in list {

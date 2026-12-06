@@ -118,10 +118,13 @@ kfk auth          # again, for each further account
 kfk accounts      # the pool, with each account's usage windows
 ```
 
-diwan then puts every new agent, and every session that has no account it can use, on the account with the most
-headroom. A session keeps the account it is on, and is moved to another before that one reaches a usage limit. The
-login `claude` already has counts only while the pool is empty: once you add an account, a session on that login is
-put on an account of the pool at its next start, unless every account there is off.
+diwan then puts every new agent on the account with the most headroom. Before a session of cos or an orchestrator
+starts, kfk asks every account how it stands for the session's model, with one small call each (about 400 input
+tokens; a request on fable reports a window of fable's own, which nothing else shows), and puts the session on the
+account that suits it. A session keeps the account it is on while that has room, and is moved to another before
+that one reaches a usage limit. A slot you name (`kfk swap cos 4`) pins the session there while the account has
+room. The login `claude` already has counts only while the pool is empty: once you add an account, a session on that
+login is put on an account of the pool at its next start, unless no account there is on and holds a token.
 
 `kfk auth` with no slot finds the next free one itself. Name a slot to sign its account in again or to put another
 one there, and give an account another label without a new sign-in:
@@ -173,13 +176,14 @@ for each argument and option, `--help` what values each one takes, its default a
 | --- | --- |
 | `kfk auth [SLOTS] [-p\|--paste] [-f\|--from-log <FILE>] [-l\|--label <EMAIL>]` | Sign in an account and keep its token in the Keychain; with no slot, in the next free one |
 | `kfk accounts`, or `kfk ls` | The pool: each account's state, usage windows and who is on it |
-| `kfk check [SLOTS]` | One small call per slot: does its token still work |
+| `kfk check [SLOTS] [-m\|--model <MODEL>]` | One small call per slot: does its token still work; with `--model`, how full the account is for that model |
 | `kfk off <SLOT>`, `kfk on <SLOT>` | Take an account out of the choice for new agents and seats, or put it back |
 | `kfk label <SLOT> <EMAIL>` | Give the account in a slot another label (its email), without a new sign-in |
 | `kfk rm <SLOT> [-y\|--yes]` | Remove an account from the pool, and its token from the Keychain |
-| `kfk swap <SEAT> [SLOT] [-n\|--no-restart]` | Move a node to another account, by default the best one; its session is kept |
+| `kfk swap <SEAT> [SLOT] [-n\|--no-restart]` | Move a node to another account, by default the best one; its session is kept. A slot that is named pins it there |
 | `kfk seat`, `kfk seat ls` | Which node is on which account |
-| `kfk seat set <SEAT> <SLOT>` | Put a seat on a slot, from its next start |
+| `kfk seat set <SEAT> <SLOT>` | Put a seat on a slot and pin it there, from its next start |
+| `kfk seat auto <SEAT>` | Take the pin off: kfk chooses the seat's account again from its next start |
 | `kfk as <SLOT\|SEAT> <COMMAND>...` | Run a command on a slot's account, or on the account a seat is on |
 
 **Tickets and running**

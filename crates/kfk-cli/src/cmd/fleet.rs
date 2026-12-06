@@ -33,15 +33,31 @@ pub fn up(c: &Ctx, dir: Option<String>, fresh: bool) -> Result<i32> {
         println!("kfk: note - {} {is} in the directory {it} started in; a node starts in {dir} when it is next started{}", stay.join(", "), if stay.iter().any(|s| s == "cos") { " (cos: kfk down, then kfk up)" } else { "" });
     }
     c.s.put_seat("cos", "cos", &c.s.cfg("cos_model"), &c.s.cfg("cos_effort"))?;
-    let cos = c.s.seat("cos")?.unwrap();
-    dw::ensure_slot(&c.s, c.v.as_ref(), &cos)?;
-    let st = if cos.state == "up" { dw::node_state(&c.s, &cos) } else { "stopped" };
-    if st != "up" {
-        // cos is the owner's conversation: it is resumed unless a new one is asked for
-        dw::start_node(&c.s, "cos", if cos.sid.is_some() && !fresh { Some("kfk up") } else { None })?;
+    // What is started: cos when its node is not up, and every orchestrator whose node is gone though nothing
+    // stopped it. Each is put on the account that suits it now, by what every account says when it is asked
+    // about its model (answers younger than probe_fresh_s are taken as they are); cos is placed first.
+    let starting: Vec<kfk_store::Seat> = c.s.seats()?.into_iter().filter(|s| (s.role == "cos" || s.state == "up") && dw::node_state(&c.s, s) != "up").collect();
+    let asked = if starting.is_empty() { dw::Warmed::default() } else { dw::warm(&c.s, c.v.as_ref(), &starting.iter().map(|s| s.model.as_str()).collect::<Vec<_>>(), c.s.cfgi("probe_fresh_s") as f64)? };
+    for line in asked.lines() {
+        println!("kfk: {line}");
     }
-    for o in c.s.seats()?.into_iter().filter(|s| s.role == "orch" && s.state == "up" && dw::node_state(&c.s, s) != "up") {
-        dw::start_node(&c.s, &o.seat, o.sid.as_ref().map(|_| "kfk up"))?;
+    let mut go = vec![];
+    for seat in &starting {
+        let p = dw::place_asked(&c.s, c.v.as_ref(), &seat.seat, None, &asked)?;
+        if p.unreadable.is_some() {
+            // (started now, it would run without its token: on the saved login)
+            println!("kfk: {}. {} is not started without its token: kfk up again once the store can be read", p.why, seat.seat);
+            continue;
+        }
+        if p.note {
+            println!("kfk: {}", p.why);
+        }
+        go.push(seat);
+    }
+    for seat in go {
+        // cos is the owner's conversation: it is resumed unless a new one is asked for
+        let resume = seat.sid.is_some() && (seat.role != "cos" || !fresh);
+        dw::start_node(&c.s, &seat.seat, resume.then_some("kfk up"))?;
     }
     println!("{}", dw::diwan_start(&c.s.kh)?);
     match kfk_web::web_start(&c.s.kh, &c.s.cfg("web_addr")) {

@@ -10,12 +10,18 @@ Examples:
 /// start cos, diwan and the web view
 ///
 /// cos is the chief of staff: the session you talk to (kfk attach). It
-/// resumes its last conversation, and keeps the account it is on while that
-/// holds a token and is not off; without one it gets the account with the
-/// most headroom. An orchestrator whose node is gone though nothing stopped
-/// it (after a reboot, or when its Claude Code has exited) is started again;
-/// one that was stopped (by kfk down, by kfk orch stop, or by diwan for
-/// being idle) stays stopped. What is running already is left as it is.
+/// resumes its last conversation. An orchestrator whose node is gone though
+/// nothing stopped it (after a reboot, or when its Claude Code has exited)
+/// is started again; one that was stopped (by kfk down, by kfk orch stop, or
+/// by diwan for being idle) stays stopped. What is running already is left
+/// as it is.
+///
+/// Before a node starts, every account that is on and holds a token is asked
+/// about the node's model with one small call (answers younger than the
+/// setting probe_fresh_s (600), in seconds, are taken as they are). The node
+/// keeps its account while that has room for it, and leaves one that is
+/// full; kfk says where it went and why. When no account answers, nothing
+/// is moved.
 #[cfg_attr(test, derive(Debug, PartialEq))]
 #[derive(Args)]
 #[command(after_help = EX_UP, verbatim_doc_comment)]

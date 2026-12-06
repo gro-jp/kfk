@@ -48,8 +48,11 @@ pub fn orch_start(s: &Store, vault: &dyn Vault, model: Option<&str>, effort: Opt
     let name = s.free_orch(s.cfgi("max_orchestrators"))?.ok_or_else(|| anyhow!("all {} orchestrators are up; route the milestone to one of them (kfk status)", s.cfgi("max_orchestrators")))?;
     let (dm, de) = (s.cfg("orch_model"), s.cfg("orch_effort"));
     s.put_seat(&name, "orch", model.unwrap_or(&dm), effort.unwrap_or(&de))?;
-    s.c.execute("update seats set sid=null, slot=null where seat=?1", [&name])?; // a fresh context and a fresh account choice
-    ensure_slot(s, vault, &s.seat(&name)?.unwrap())?;
+    s.seat_fresh(&name)?; // a fresh context, and a fresh choice of account
+    let p = place(s, vault, &name, None)?;
+    if let Some(e) = p.unreadable {
+        bail!("the token store cannot be read ({e}); {name} is not started without its token");
+    }
     start_node(s, &name, None)?;
     Ok(name)
 }

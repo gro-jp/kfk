@@ -12,6 +12,7 @@ kfk up
  │   ├─ window o1    kfk _node o1  ──▶ claude (interactive)
  │   └─ ...
  ├─ kfk _diwan       the round loop, every 30 s
+ │   └─ claude -p ...   now and then, a question to an account: how full it is (kfk up and kfk orch start ask too)
  └─ kfk _web         the web view
 
 kfk exec <ticket>    (run by an orchestrator, or by you; it watches the loop, it does not own it)
@@ -39,12 +40,20 @@ and the account choice run inside a single `begin immediate` transaction, which 
 safe. Settings are not in that file: each process reads them from `settings.json` in the data home
 ([the settings file](#the-settings-file)).
 
+A node is placed on an account by what the accounts answer when they are asked: one small `claude -p` per account
+and model family, 8 at a time, each for at most 30 seconds and all of them for at most 60 (`kfk_engine::probe_many`).
+The questions are asked outside any transaction, and each answer is written in one
+(`Store::record_probe`); a question that the 60 seconds cut off before it was put is not written. The choice is
+`kfk_usage::pick_node`, a pure function of what is on record ([accounts](accounts.md#for-a-node)). Each question
+leads a process group of its own, which a Ctrl-C at the terminal does not reach; kfk's handler of SIGINT and
+SIGTERM stops the questions that are running (`kfk_engine::stop_questions`), and then kfk ends as it would have.
+
 ## Crates
 
 | Crate | One thing | Depends on (kfk crates) |
 | --- | --- | --- |
 | `kfk-util` | Small helpers: time, formatting, tables, slot lists, the data-home rule | – |
-| `kfk-usage` | Usage windows per account; choosing the account with most headroom | – |
+| `kfk-usage` | Usage windows per account; choosing an account: for an agent the one with most headroom, for a node by what the accounts answered (`pick_node`) | – |
 | `kfk-route` | Model and effort for an attempt, from a ladder | – |
 | `kfk-spend` | Folding a transcript into hourly token spend | – |
 | `kfk-roles` | The role prompts in `roles/`, compiled in | – |
@@ -52,9 +61,9 @@ safe. Settings are not in that file: each process reads them from `settings.json
 | `kfk-token` | Reading a token back from a sign-in transcript; the vault (Keychain) | – |
 | `kfk-store` | The SQLite store: accounts, seats, tasks, runs, sessions, events; and the settings file | usage, util, stream |
 | `kfk-report` | Delivery and token numbers over a period | store, util |
-| `kfk-engine` | One attempt: worktree, prompt, launch, timeout, check; the task runner; the executor of everything under a ticket | store, stream, route, roles, token, usage, util |
+| `kfk-engine` | One attempt: worktree, prompt, launch, timeout, check; the task runner; the executor of everything under a ticket; the small calls that ask an account whether it works (`ping`) and how full it is (`probe`) | store, stream, route, roles, token, usage, util |
 | `kfk-logs` | The PostgreSQL archive: find files, sync incrementally, read back | store, util |
-| `kfk-diwan` | Nodes in tmux, account moves, the round, the daemon, the status line | engine, logs, spend, roles, store, token, usage, util |
+| `kfk-diwan` | Nodes in tmux, asking the accounts and placing a node on one (`warm.rs`), account moves, the round, the daemon, the status line | engine, logs, spend, roles, store, token, usage, util |
 | `kfk-term` | A terminal on a node: who may open one, the wire messages, a tmux client on a pty | – |
 | `kfk-web` | View models, Maud pages, Axum routes, the terminal's WebSocket, the server | diwan, engine, logs, report, store, term, usage, util |
 | `kfk-cli` | The `kfk` binary: argument parsing and one small file per command group | engine, logs, diwan, web, report, store, token, usage, util |
@@ -149,8 +158,8 @@ rows (`schema::RENAMED`); see [Development](development.md#conventions).
 | Table | Rows | Notes |
 | --- | --- | --- |
 | `config` | `k`, `v` | Not where settings are any more: those are in [the settings file](#the-settings-file). The table holds the rows an earlier version wrote (the keys that were changed then), kept as they were but for a row under a name that a setting had before, which is renamed (`schema::RENAMED`), and the row `_carried_to_settings_json`, the mark that they were carried into the file (its value is the file's path). A data home that this kfk made has the mark alone. |
-| `accounts` | `slot`, `label`, `minted`, `off`, `windows` (JSON), `asof` | Slot `-1` is the saved login. No tokens. |
-| `seats` | `seat`, `role`, `slot`, `sid`, `pid`, `since`, `ctx`, `model`, `effort`, `state`, `restarts`, `idle_since`, `note` | One per node name ever used. |
+| `accounts` | `slot`, `label`, `minted`, `off`, `windows` (JSON), `asof`, `probed` (JSON) | Slot `-1` is the saved login. No tokens. A window of one model family is kept as `<name>@<family>`. `probed` is what the account said when it was last asked about each model family: `{"fable": {"at": <time>, "state": "ok"}}`, the state one of `ok`, `full`, `auth` (its token was refused) and `failed` (no answer). A new sign-in forgets both. |
+| `seats` | `seat`, `role`, `slot`, `sid`, `pid`, `since`, `ctx`, `model`, `effort`, `state`, `restarts`, `idle_since`, `note`, `pinned` | One per node name ever used. `pinned` is 1 when its owner named the slot (`kfk swap <seat> <slot>`, `kfk seat set`); `kfk seat auto`, a fresh orchestrator and the removal of its account set it back to 0. |
 | `tasks` | `id`, `parent`, `owner`, `title`, `spec`, `dod`, `chk`, `repo`, `base`, `class`, `model`, `effort`, `timeout_s`, `max_attempts`, `deps`, `status`, `attempts`, `runner`, `result`, `said`, `created`, `updated`, `kind`, `num`, `label`, `old`, `tests`, `eval`, `paused`, `tree` | One row per ticket of any kind. `id` is the store's own key and is never shown; `label` (`G-1`, `M-2`, `T-3`, `T-3.1`) is what people and nodes use, and `old` is the label a v0.0.1 stream had. `deps` holds keys. `tree` counts which worktree of its own the task is on (0: `T3`, 1: `T3-2`). |
 | `runs` | `id`, `task`, `attempt`, `slot`, `model`, `effort`, `pid`, `pid_start`, `work`, `runner`, `runner_start`, `mark`, `status`, `started`, `ended`, `dir`, `wd`, `check_rc`, `pending_since`, token counts, `cost`, `turns`, `note` | One per attempt. `pid` is the attempt's own process (`kfk _attempt`) and `work` what it has at work, its agent and then its check; each with when it started. Status: `running`, `pass`, `fail`, `limit`, `error`, `lost`, `paused` (stopped when its ticket was paused). |
 | `sessions` | `sid`, `seat`, `role`, `slot`, `model`, `effort`, `started`, `ended`, `path`, `bytes_done`, `last` | Every Claude session a node has had. |

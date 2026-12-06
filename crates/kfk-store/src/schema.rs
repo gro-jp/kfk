@@ -63,6 +63,11 @@ pub const ADDED: &[&str] = &[
     // Since when an attempt's check has said "not yet" (exit 75): its agent is gone, and only the check is run again
     // until it says yes or no. Such an attempt holds no place among the agents.
     "alter table runs add column pending_since real",
+    // What an account said when it was last asked with one small request, for each model family it was asked for:
+    // a JSON map from the family to {at, state} (`kfk_usage::Probes`). A kfk from before does not read it.
+    "alter table accounts add column probed text default '{}'",
+    // The seat was put on its slot by its owner, by name: kfk leaves it there while that account is not full.
+    "alter table seats add column pinned integer default 0",
 ];
 
 /// Settings renamed after the first release, each as (the name before, the name now). It is one list, written out

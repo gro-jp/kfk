@@ -65,7 +65,13 @@ pub fn label_answer(answer: &str, held: Option<&str>) -> String {
 }
 
 pub trait Vault {
-    fn get(&self, slot: i64) -> Option<String>;
+    /// The token of a slot; `None` also where it cannot be read (`read` tells the two apart).
+    fn get(&self, slot: i64) -> Option<String> {
+        self.read(slot).ok().flatten()
+    }
+    /// The token of a slot: `None` when none is kept for it, and an error when that cannot be told (a Keychain that
+    /// is locked is not one without a token).
+    fn read(&self, slot: i64) -> Result<Option<String>>;
     fn put(&self, slot: i64, tok: &str, label: &str) -> Result<()>;
     /// Another label on what holds the token of a slot, where that carries one; the token itself is not written.
     /// `false`: no token is kept for the slot, so there is nothing to carry a label.
@@ -95,8 +101,17 @@ impl FileVault {
 }
 
 impl Vault for FileVault {
-    fn get(&self, slot: i64) -> Option<String> {
-        if slot < 0 { None } else { self.load().get(&slot.to_string()).cloned() }
+    /// No file is no token; a file that cannot be read, or is not a map of tokens, says nothing.
+    fn read(&self, slot: i64) -> Result<Option<String>> {
+        if slot < 0 {
+            return Ok(None);
+        }
+        let text = match std::fs::read_to_string(&self.0) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            got => got.map_err(|e| anyhow::anyhow!("{} cannot be read: {e}", self.0))?,
+        };
+        let m: BTreeMap<String, String> = serde_json::from_str(&text).map_err(|e| anyhow::anyhow!("{} cannot be read: {e}", self.0))?;
+        Ok(m.get(&slot.to_string()).cloned())
     }
     fn put(&self, slot: i64, tok: &str, label: &str) -> Result<()> {
         let mut m = self.load();
@@ -134,13 +149,21 @@ impl Keychain {
 }
 
 impl Vault for Keychain {
-    fn get(&self, slot: i64) -> Option<String> {
+    /// As `relabel` tells them apart: no entry (the exit status 44 of `security`) is no token, an entry that holds
+    /// none is none, and any other answer is an error.
+    fn read(&self, slot: i64) -> Result<Option<String>> {
         if slot < 0 {
-            return None;
+            return Ok(None);
         }
-        let o = Command::new("security").args(["find-generic-password", "-s", self.0, "-a", &format!("slot{slot}"), "-w"]).output().ok()?;
+        let o = Command::new("security").args(["find-generic-password", "-s", self.0, "-a", &format!("slot{slot}"), "-w"]).output()?;
+        if o.status.code() == Some(44) {
+            return Ok(None);
+        }
+        if !o.status.success() {
+            bail!("the Keychain could not be asked for the token of slot {slot} (Keychain locked? security unlock-keychain)");
+        }
         let t = String::from_utf8_lossy(&o.stdout).trim().to_string();
-        (o.status.success() && !t.is_empty()).then_some(t)
+        Ok((!t.is_empty()).then_some(t))
     }
     fn put(&self, slot: i64, tok: &str, label: &str) -> Result<()> {
         let mut p = Command::new("security").arg("-i").stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn()?;

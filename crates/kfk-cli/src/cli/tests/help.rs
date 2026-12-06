@@ -21,7 +21,7 @@ fn every_command_argument_and_option_that_people_see_says_what_it_is_in_one_line
 #[test]
 fn kfk_alone_says_its_help_and_every_command_has_one() {
     assert_eq!(parse("kfk").unwrap_err().kind(), ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand);
-    for line in ["kfk -h", "kfk --help", "kfk help", "kfk up -h", "kfk help up", "kfk task add --help", "kfk help task add", "kfk task help add", "kfk orch start -h", "kfk seat set --help", "kfk help seat set"] {
+    for line in ["kfk -h", "kfk --help", "kfk help", "kfk up -h", "kfk help up", "kfk task add --help", "kfk help task add", "kfk task help add", "kfk orch start -h", "kfk seat set --help", "kfk help seat set", "kfk seat auto -h"] {
         assert_eq!(parse(line).unwrap_err().kind(), ErrorKind::DisplayHelp, "{line}");
     }
     // every command that people see, however deep, in the three ways
@@ -33,7 +33,7 @@ fn kfk_alone_says_its_help_and_every_command_has_one() {
         n += 1;
     }
     // (as many as there are: one that drops out of the lists is missed here; a command that is added counts one more)
-    assert_eq!(n, 43, "commands that people see");
+    assert_eq!(n, 44, "commands that people see");
     // commands that do something when nothing more is said still do it
     for line in ["kfk task", "kfk seat", "kfk config", "kfk diwan", "kfk logs", "kfk web", "kfk accounts", "kfk ls"] {
         assert!(parse(line).is_ok(), "{line}");

@@ -8,7 +8,8 @@ const RETRY_S: u64 = 5;
 pub fn node_main(s: Store, vault: &dyn Vault, name: &str, resume: Option<&str>) -> Result<()> {
     let seat = s.seat(name)?.ok_or_else(|| anyhow!("no seat {name}"))?;
     let slot = ensure_slot(&s, vault, &seat)?;
-    let tok = vault.get(slot);
+    // (a token that cannot be read is not started without: that would be the saved login)
+    let tok = vault.read(slot).map_err(|e| anyhow!("the token store cannot be read ({e}); {name} is not started"))?;
     let label = s.account(slot)?.map(|a| a.label).unwrap_or_default();
     let orchs = s.cfgi("max_orchestrators");
     let text = (if seat.role == "cos" { kfk_roles::COS } else { kfk_roles::ORCH }).replace("{seat}", name).replace("{max}", &orchs.to_string());

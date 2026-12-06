@@ -31,6 +31,16 @@ impl Store {
         self.c.execute("update seats set slot=?1, since=?2 where seat=?3", params![slot, now(), name])?;
         Ok(())
     }
+    /// Pin a seat to the slot it is on, or take the pin off. A seat is pinned when its owner names the slot for it:
+    /// kfk then leaves it there while that account is not full. `false`: there is no such seat.
+    pub fn seat_pin(&self, name: &str, pinned: bool) -> Result<bool> {
+        Ok(self.c.execute("update seats set pinned=?1 where seat=?2", params![pinned as i64, name])? == 1)
+    }
+    /// A seat that starts anew: no session to take up, no account, and no pin. Its account is kfk's to choose.
+    pub fn seat_fresh(&self, name: &str) -> Result<()> {
+        self.c.execute("update seats set sid=null, slot=null, pinned=0 where seat=?1", [name])?;
+        Ok(())
+    }
     /// the node's window was just asked to start: up, no pid yet, and the clock that gives it time to come up
     pub fn seat_starting(&self, name: &str) -> Result<()> {
         self.c.execute("update seats set state='up', pid=null, since=?1 where seat=?2", params![now(), name])?;

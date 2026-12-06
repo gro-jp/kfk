@@ -11,16 +11,29 @@ pub fn ls(c: &Ctx) -> Result<i32> {
     let mut rows = vec![];
     for s in c.s.seats()? {
         let a = c.s.account(s.slot.unwrap_or(LOGIN))?;
-        rows.push(vec![s.seat.clone(), kfk_diwan::node_state(&c.s, &s).to_string(), slot_name(s.slot), a.as_ref().map(|a| a.label.clone()).unwrap_or_else(|| "?".into()),
+        rows.push(vec![s.seat.clone(), kfk_diwan::node_state(&c.s, &s).to_string(), pinned_slot(&s), a.as_ref().map(|a| a.label.clone()).unwrap_or_else(|| "?".into()),
                        a.map(|a| fmt(&a.wins, now())).unwrap_or_else(|| "-".into()), format!("{}/{}", s.model, s.effort), s.ctx.map(ktok).unwrap_or_else(|| "-".into()), ago(s.since, now())]);
     }
     println!("{}", table(&["seat", "node", "slot", "account", "usage", "model", "ctx", "since"], &rows));
     Ok(0)
 }
 
+/// the slot of a seat as the tables show it: `4`, `4 pinned` when its owner put it there, `login`
+pub fn pinned_slot(s: &kfk_store::Seat) -> String {
+    format!("{}{}", slot_name(s.slot), if s.pinned { " pinned" } else { "" })
+}
+
 pub fn seat(c: &Ctx, cmd: Option<SeatCmd>) -> Result<i32> {
-    if let Some(SeatCmd::Set { seat, slot }) = cmd {
-        println!("{}", kfk_diwan::move_seat(&c.s, c.v.as_ref(), &seat, Some(slot), false, "seat set")?);
+    match cmd {
+        Some(SeatCmd::Set { seat, slot }) => println!("{}", kfk_diwan::move_seat(&c.s, c.v.as_ref(), &seat, Some(slot), false, "seat set")?),
+        Some(SeatCmd::Auto { seat }) => {
+            let Some(was) = c.s.seat(&seat)? else { bail!("no seat {seat} (kfk seat ls)") };
+            c.s.seat_pin(&seat, false)?;
+            c.s.event(None, "swap", &format!("{seat}: not pinned (kfk seat auto)"));
+            let on = match was.slot { Some(LOGIN) => "it is on the saved login now".to_string(), Some(n) => format!("it is on slot {n} now"), None => "it has no account yet".to_string() };
+            println!("{seat}: {}; kfk chooses its account from its next start ({on})", if was.pinned { "not pinned any more" } else { "was not pinned" });
+        }
+        Some(SeatCmd::Ls) | None => {}
     }
     ls(c)
 }

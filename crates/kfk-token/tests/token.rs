@@ -98,6 +98,26 @@ fn file_vault_round_trip() {
 }
 
 #[test]
+fn a_file_vault_that_cannot_be_read_is_not_one_without_tokens() {
+    let f = std::env::temp_dir().join(format!("kfk-vault-{}.json", uuid::Uuid::new_v4()));
+    let v = FileVault(f.to_string_lossy().into_owned());
+    // no file: no token is kept, and that is an answer
+    assert_eq!(v.read(3).unwrap(), None);
+    v.put(3, "t3", "a@b").unwrap();
+    assert_eq!((v.read(3).unwrap().as_deref(), v.read(4).unwrap(), v.read(-1).unwrap()), (Some("t3"), None, None));
+    // a file that holds no map of tokens, and one that cannot be read at all, say nothing of any slot; the saved
+    // login holds no token whatever the file says
+    std::fs::write(&f, "not json").unwrap();
+    assert!(v.read(3).unwrap_err().to_string().starts_with(&format!("{} cannot be read: ", f.display())));
+    assert_eq!((v.get(3), v.read(-1).unwrap()), (None, None));
+    std::fs::remove_file(&f).unwrap();
+    std::fs::create_dir(&f).unwrap();
+    assert!(v.read(3).unwrap_err().to_string().starts_with(&format!("{} cannot be read: ", f.display())));
+    std::fs::remove_dir(&f).unwrap();
+    let _ = std::fs::remove_file(format!("{}.labels", f.display()));
+}
+
+#[test]
 fn keychain_round_trip_under_a_test_service() {
     let k = Keychain("kfk-selftest");
     k.del(7);
@@ -137,9 +157,11 @@ fn another_label_on_a_keychain_entry_leaves_its_token_as_it_is() {
     // the same label again is no error
     assert!(k.relabel(a, "a@b").unwrap());
     assert_eq!((k.label(a).as_deref(), k.get(a).as_deref()), (Some("a@b"), Some(t.as_str())));
-    // where there is no entry there is nothing to label, and none is made
+    // where there is no entry there is nothing to label, and none is made; and no token, which the Keychain says
+    // as such (not as a Keychain that cannot be asked)
     assert!(!k.relabel(b, "c@d").unwrap());
     assert!(!entry("kfk-selftest", b) && k.label(b).is_none() && k.get(b).is_none());
+    assert_eq!((k.read(b).unwrap(), k.read(a).unwrap().as_deref()), (None, Some(t.as_str())));
     // a label that does not read back as it was written is an error (the Keychain says this one in numbers);
     // the token is still the one that was there
     assert!(k.relabel(a, "\u{e9}@b").unwrap_err().to_string().contains(&format!("the Keychain entry of slot {a} did not take the label")));

@@ -89,5 +89,18 @@ fn another_label_writes_the_comment_of_the_entry_and_never_its_token() {
     entry("", "a@b");
     assert!(k.relabel(7, "c@d").unwrap() && k.get(7).is_none());
     assert_eq!(has("comment"), "c@d");
+
+    // The token is read as the entry is looked at: no entry is no token, and so is an entry that holds none; a
+    // Keychain that is locked is neither, and says so (`get`, which cannot say it, has none)
+    assert_eq!(k.read(7).unwrap(), None);
+    entry("the-token\n", "a@b");
+    assert_eq!((k.read(7).unwrap().as_deref(), k.get(7).as_deref(), k.read(-1).unwrap()), (Some("the-token"), Some("the-token"), None));
+    assert_eq!(calls(), ["find-generic-password -s kfk-selftest -a slot7 -w", "find-generic-password -s kfk-selftest -a slot7 -w"]);
+    std::fs::write(at("locked"), "").unwrap();
+    assert_eq!(k.read(7).unwrap_err().to_string(), "the Keychain could not be asked for the token of slot 7 (Keychain locked? security unlock-keychain)");
+    assert_eq!(k.get(7), None);
+    std::fs::remove_file(at("locked")).unwrap();
+    std::fs::remove_file(at("password")).unwrap();
+    assert_eq!(k.read(7).unwrap(), None);
     let _ = std::fs::remove_dir_all(&d);
 }
