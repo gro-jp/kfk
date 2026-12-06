@@ -118,7 +118,10 @@ kfk auth          # again, for each further account
 kfk accounts      # the pool, with each account's usage windows
 ```
 
-diwan then picks the account with the most headroom for every session and agent.
+diwan then puts every new agent, and every session that has no account it can use, on the account with the most
+headroom. A session keeps the account it is on, and is moved to another before that one reaches a usage limit. The
+login `claude` already has counts only while the pool is empty: once you add an account, a session on that login is
+put on an account of the pool at its next start, unless every account there is off.
 
 `kfk auth` with no slot finds the next free one itself. Name a slot to sign its account in again or to put another
 one there, and give an account another label without a new sign-in:
@@ -143,6 +146,107 @@ kfk config max_agents --unset     # back to the default
 
 The file can be edited by hand as well. See [Configuration](docs/configuration.md).
 
+## Every command
+
+Every option has a one-letter form and a long form, and they mean the same: `kfk up -d ~/code/my-repo` is
+`kfk up --dir ~/code/my-repo`. Every command, however deep, answers `-h` and `--help` (`kfk task add -h`), and
+`kfk help <command>` is its `--help` (`kfk help task add`). The help says more than this list: `-h` gives a line
+for each argument and option, `--help` what values each one takes, its default and what happens without it.
+`kfk -V` or `kfk --version` prints the version. [Commands](docs/commands.md) has the detail and the exit statuses.
+
+**The fleet**
+
+| Command | Does |
+| --- | --- |
+| `kfk up [-d\|--dir <DIR>] [-F\|--fresh]` | Start cos, diwan and the web view; the directory is kept as the default |
+| `kfk down [-f\|--force]` | Stop diwan and every node; tasks, accounts and history are untouched |
+| `kfk attach` | Open the tmux session on cos (`Ctrl-b d` leaves it running) |
+| `kfk status [-j\|--json]` | Nodes, queues, running agents, the last 24 hours |
+| `kfk report [-d\|--days <DAYS>]` | Delivery and token numbers, of the last day unless `--days` says otherwise |
+| `kfk orch start [-m\|--model <MODEL>] [-e\|--effort <EFFORT>]` | Start an orchestrator and print its name (cos does this) |
+| `kfk orch stop <SEAT>` | Stop an orchestrator that owns no open tasks |
+| `kfk orch ls` | Every seat and its account, as `kfk seat ls` |
+
+**Accounts and seats**
+
+| Command | Does |
+| --- | --- |
+| `kfk auth [SLOTS] [-p\|--paste] [-f\|--from-log <FILE>] [-l\|--label <EMAIL>]` | Sign in an account and keep its token in the Keychain; with no slot, in the next free one |
+| `kfk accounts`, or `kfk ls` | The pool: each account's state, usage windows and who is on it |
+| `kfk check [SLOTS]` | One small call per slot: does its token still work |
+| `kfk off <SLOT>`, `kfk on <SLOT>` | Take an account out of the choice for new agents and seats, or put it back |
+| `kfk label <SLOT> <EMAIL>` | Give the account in a slot another label (its email), without a new sign-in |
+| `kfk rm <SLOT> [-y\|--yes]` | Remove an account from the pool, and its token from the Keychain |
+| `kfk swap <SEAT> [SLOT] [-n\|--no-restart]` | Move a node to another account, by default the best one; its session is kept |
+| `kfk seat`, `kfk seat ls` | Which node is on which account |
+| `kfk seat set <SEAT> <SLOT>` | Put a seat on a slot, from its next start |
+| `kfk as <SLOT\|SEAT> <COMMAND>...` | Run a command on a slot's account, or on the account a seat is on |
+
+**Tickets and running**
+
+| Command | Does |
+| --- | --- |
+| `kfk task` | The open tickets, as `kfk task ls --open` |
+| `kfk task add <TITLE> [options]` | Add a goal, a milestone, a task or a sub task, and print its label; the options are below |
+| `kfk task ls [-o\|--owner <SEAT>] [-p\|--parent <ID>] [-s\|--status <STATUS>] [-k\|--kind <KIND>] [-O\|--open] [-j\|--json] [-n\|--limit <N>]` | List tickets, oldest first; of more than 60 (or `--limit`), the newest |
+| `kfk task show <ID> [-j\|--json]` | The ticket, what it holds, its attempts, the last failing check |
+| `kfk task set <ID> <KEY=VALUE>...` | Change fields of a ticket (`class=hard`, `spec=@brief.md`, `deps=T-3,T-4`) |
+| `kfk task note <ID> <TEXT>` | Record a decision or a fact on the ticket |
+| `kfk task done <ID> [-r\|--result <TEXT>] [-f\|--force]` | Mark it done; kfk runs its check first and refuses a failure |
+| `kfk task fail <ID> [-r\|--result <TEXT>]` | Mark it failed, with the reason |
+| `kfk task block <ID> [-r\|--result <TEXT>]` | Mark it blocked: it waits on something outside kfk |
+| `kfk task cancel <ID> [-r\|--result <TEXT>]` | Drop it and what is todo or blocked beneath it; no agent is stopped |
+| `kfk task reopen <ID>` | Put it back to todo, its attempts counted from none |
+| `kfk task new-worktree <ID>` | Give a task another worktree, with a branch of its own |
+| `kfk task pause <ID> [-s\|--stop \| -F\|--finish]` | Hold a ticket and everything beneath it; `-s` stops the agents at work there, or `-F` lets them finish (one or the other) |
+| `kfk task resume <ID>` | Release a paused ticket |
+| `kfk run <ID> [-d\|--detach]` | Run one task or sub task until it settles: an agent per attempt, the check decides |
+| `kfk exec <ID> [-j\|--jobs <N>] [-d\|--detach]` | Run every todo task under a ticket, in dependency order, in parallel |
+| `kfk wait <ID>` | Wait until a task settles, and say how it ended |
+
+The options of `kfk task add`:
+
+| Option | Is |
+| --- | --- |
+| `-p\|--parent <ID>` | The ticket it goes under; its kind follows from that |
+| `-k\|--kind <KIND>` | `goal`, `milestone`, `task` or `sub`; a goal needs it |
+| `-o\|--owner <SEAT>` | The orchestrator that owns it |
+| `-s\|--spec <TEXT>` | What and why: text, `-` for standard input, or `@file` |
+| `-d\|--dod <TEXT>` | The observable end state |
+| `-c\|--check <COMMAND>` | A shell command; exit status 0 means done |
+| `-t\|--tests <TEXT>` | Test cases, in words (optional) |
+| `-E\|--eval <TEXT>` | What the result is judged on (optional) |
+| `-r\|--repo <DIR>` | The repository to work in |
+| `-b\|--base <REF>` | The branch or commit the work starts from |
+| `-C\|--class <CLASS>` | `mech`, `impl` (the default), `hard` or `deep`: which models the attempts climb |
+| `-m\|--model <MODEL>` | The model of every attempt, instead of the class's |
+| `-e\|--effort <EFFORT>` | The effort of every attempt, instead of the class's |
+| `-T\|--timeout <SECONDS>` | Seconds an agent may run per attempt |
+| `-a\|--max-attempts <N>` | Attempts before it is failed |
+| `-D\|--dep <ID>` | A ticket that must be done first; give it once for each |
+
+A task runs once it has a spec, a definition of done and a check.
+
+**The background parts**
+
+| Command | Does |
+| --- | --- |
+| `kfk diwan [start\|stop\|status\|once]` | The process that keeps the nodes up; without an action, `status` |
+| `kfk web [start\|stop\|status\|run]` | The web view; without an action, `status` |
+| `kfk logs [init\|sync\|status\|stop]` | The PostgreSQL log archive; without an action, `status` |
+| `kfk logs cat <PATH>` | An archived file, back on standard output |
+
+`kfk up` starts diwan and the web view. `kfk down` stops diwan and leaves the web view running.
+
+**Settings**
+
+| Command | Does |
+| --- | --- |
+| `kfk config` | Every key with its value, and the path of the settings file |
+| `kfk config <KEY>` | One value |
+| `kfk config <KEY> <VALUE>` | Set it |
+| `kfk config <KEY> -u\|--unset` | Put it back at its default |
+
 ## Documentation
 
 | | |
@@ -154,7 +258,7 @@ The file can be edited by hand as well. See [Configuration](docs/configuration.m
 | [diwan](docs/diwan.md) | What the zero-LLM layer does each round |
 | [Web interface](docs/web.md) | The pages, and the live terminal on each node |
 | [Log archive](docs/logs.md) | Keeping every transcript in PostgreSQL |
-| [Commands](docs/commands.md) | Every command, flag and exit status |
+| [Commands](docs/commands.md) | Every command, option and exit status |
 | [Configuration](docs/configuration.md) | The settings file, every key and environment variable |
 | [Architecture](docs/architecture.md) | Crates, the data home, the database tables |
 | [Security](docs/security.md) | Tokens, permissions, what agents can do |
@@ -170,8 +274,9 @@ young: it has run real goals end to end on macOS with a pool of accounts, but on
 gaps:
 
 - **macOS only.** The token vault is the Keychain.
-- **The web interface acts only through terminals.** Each node has a live terminal in the browser; there are no
-  buttons for tasks or accounts yet. Those go through cos or the CLI.
+- **The web interface acts little beyond its terminals.** Each node has a live terminal in the browser, and a ticket
+  can be paused and resumed there; there are no other buttons for tasks, and none for accounts, yet. Those go
+  through cos or the CLI.
 - **Nothing restarts kfk after a reboot.** Run `kfk up` again; cos resumes its conversation.
 - **Coordination is still the larger share of tokens on small tasks.** In the first pilots, eight tasks all
   passed on the first attempt, at about 24k weighted tokens each for the agents, while cos and the orchestrators

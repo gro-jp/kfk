@@ -1,11 +1,35 @@
 # Commands
 
-`kfk -h` lists every command; `kfk <command> -h` shows its flags; `kfk --version` prints the version. A ticket is
-named by its label: a goal `G-1`, a milestone `M-2`, a task `T-3`, a sub task `T-3.1`. A label is accepted however
-it is typed (`T-3`, `T3`, `3`).
+`kfk -h` lists every command, `kfk <command> -h` what it takes, and `kfk -V` prints the version. A ticket is named
+by its label: a goal `G-1`, a milestone `M-2`, a task `T-3`, a sub task `T-3.1`. A label is accepted however it is
+typed (`T-3`, `T3`, `t3`, `3`).
 
 Output is plain text in aligned columns, made to be piped. Commands that list things have `--json` where a script
 would want it. A closed pipe (`kfk task ls | head -3`) ends kfk quietly.
+
+## The command line
+
+- **Every option has a one-letter form and a long form**, and both mean the same. This page writes them as the help
+  prints them, the letter first: `-d, --dir <DIR>`. An option has the same letter in every command that has it
+  (`-j, --json`, `-r, --result`, `-f, --force`). Where the small letter is taken in a command, or would be read as
+  another option, the letter is a capital: `-E, --eval` beside `-e, --effort`, `-C, --class` beside `-c, --check`,
+  `-T, --timeout` beside `-t, --tests`, `-D, --dep` beside `-d, --dod`, `-O, --open` beside `-o, --owner`, and
+  `-F` for `--fresh` and `--finish`, since `-f` is `--force` (in `kfk auth` it is `--from-log`).
+- **Letters can be written together, and a value can follow its letter at once**: `kfk task ls -Ojn5` is
+  `kfk task ls --open --json --limit 5`. A long option takes its value after a space or after `=` (`--limit=5`).
+- **`--` ends the options.** What follows it is an argument, even where it begins with a dash:
+  `kfk config agent_flags -- "--permission-mode acceptEdits"`. The value of an *option* that begins with a dash is
+  joined to the option instead: with `=` to the long form (`--spec=-x`), or straight to the letter (`-s-x`). After
+  a space it is taken for another option, and `--` does not help there (`--spec -- -x` is refused). A dash alone
+  is a value, standard input: `--spec -`.
+- **`kfk as` hands on everything after the name of the command as it is**, options included, with no `--`:
+  `kfk as o1 claude -p 'say hi'`.
+- **`-h` and `--help`** work on every command, however deep (`kfk task add -h`). `-h` is the summary, a line for
+  each argument and option; `--help` also says what values each one takes, its unit, its default and what happens
+  without it. `kfk help <command>` prints the same as `--help` (`kfk help task add`). Commands whose form is not
+  obvious end their help with examples, and `kfk --help` also says where the data home is and what each exit status
+  means. `kfk` alone prints the help on standard error, with exit status 2.
+- **The version** is `kfk -V` or `kfk --version`. A small `-v` is refused; it is kept free.
 
 ## Exit status
 
@@ -13,108 +37,128 @@ would want it. A closed pipe (`kfk task ls | head -3`) ends kfk quietly.
 | --- | --- |
 | 0 | Success. For `run`, `wait`, `exec`: the task, or everything under the ticket, is done. |
 | 1 | An error, printed as `kfk: <what and what to do>`. For `check`: at least one account is not ok. |
-| 2 | Bad command line. |
+| 2 | A command line that kfk does not accept, printed as `error: ...` with the usage: an unknown command or option, an argument missing or one too many, a value that is not a number where a number is due, options that cannot go together; and `kfk` alone. |
 | 3 | The work settled but is not done: a task failed or is blocked, or `task done` was refused by the check. |
+
+A value that kfk checks itself, once the command line is read, is refused with status 1 and a `kfk: ...` line: an
+action that `kfk diwan`, `kfk logs` or `kfk web` does not know (`kfk diwan bogus`), a kind or a class of
+`kfk task add`, a ticket or a setting that kfk does not have, a label that is not shaped as an email.
+
+`kfk as` ends with the exit status of the command it runs.
 
 ## Fleet
 
 | Command | Does |
 | --- | --- |
-| `kfk up [--dir <path>] [--fresh]` | Starts cos, diwan and the web view. `--dir` is the directory to start in: a full path, `~/...`, or a path from where you are (`.`, `./app`, `../other`; refused when the directory you are in has been removed). It is saved as the default (the setting `project_dir`), unless the default is a full path that leads there already, and without `--dir` the default is taken. An empty `--dir ""` is refused. Where there is no directory to take (none is saved yet, or the one named or saved is not there or is not a directory), kfk asks, and offers by number what there is: the default, the directory you are in, making the missing one where one can be made; the path of another directory can be typed instead. With nothing to read an answer from it fails (`no answer: ... kfk up --dir <path>`) and starts nothing. `kfk up` does not move a node that is up: where one stands in another directory than this start is in, kfk says so (`note - cos is up and stays in the directory it was started in; ...`), and the node is in the new one from its next start, whoever starts it (you, with `kfk down` and `kfk up` or with `kfk swap`, or diwan). cos resumes its last conversation unless `--fresh`. Orchestrators that were up when their windows went away (a reboot, a tmux server that ended) are started again; those that `kfk down` stopped stay stopped. See [Getting started](getting-started.md#3-start-the-fleet). |
-| `kfk down [--force]` | Stops diwan and every node. Refuses while agents are running unless `--force`; agents then finish on their own. Tasks, accounts and history are untouched. The web view keeps running. |
-| `kfk attach` | Opens the tmux session on cos. Detach with `Ctrl-b d`. Other nodes are other windows: `Ctrl-b n`. |
-| `kfk status [--json]` | Fleet state, each node with its account, usage, context and queue, running agents, blocked tasks, the last 24 hours. |
-| `kfk report [--days <n>]` | Tasks passed, weighted tokens for agents and for nodes, tokens per passed task, coordination share, per-node spend, pass rate by class and model, milestones. Default 1 day. |
+| `kfk up [-d, --dir <DIR>] [-F, --fresh]` | Starts cos, diwan and the web view. `--dir` is the directory to start in: a full path, `~/...`, or a path from where you are (`.`, `./app`, `../other`; refused when the directory you are in has been removed). It is saved as the default (the setting `project_dir`), unless the default is a full path that leads there already, and without `--dir` the default is taken. An empty `--dir ""` is refused. Where there is no directory to take (none is saved yet, or the one named or saved is not there or is not a directory), kfk asks, and offers by number what there is: the default, the directory you are in, making the missing one where one can be made; the path of another directory can be typed instead. After five answers that name no directory, or with nothing to read an answer from (`no answer: ... kfk up --dir <path>`), it fails and starts nothing. `kfk up` does not move a node that is up: where one stands in another directory than this start is in, kfk says so (`note - cos is up and stays in the directory it was started in; ...`), and the node is in the new one from its next start, whoever starts it (you, with `kfk down` and `kfk up` or with `kfk swap`, or diwan). cos resumes its last conversation unless `--fresh`, which only touches a cos that this command starts: one that is running keeps its conversation. cos keeps the account it is on while that holds a token and is not off, and only otherwise gets the account with the most headroom; the saved login counts only while the pool is empty, so a cos on it that this command starts is put on an account of the pool, unless every account there is off. An orchestrator whose node is gone though nothing stopped it (a reboot, a tmux server that ended, its Claude Code exited) is started again; one that was stopped (by `kfk down`, by `kfk orch stop`, or by diwan for being idle) stays stopped, so after `kfk down` a `kfk up` starts cos alone. What is running already is left as it is. See [Getting started](getting-started.md#3-start-the-fleet). |
+| `kfk down [-f, --force]` | Stops diwan and every node. Refused while attempts are still running, unless `--force`; their agents and checks then finish on their own. Tasks, accounts and history are untouched. The web view keeps running (`kfk web stop`). |
+| `kfk attach` | Opens the tmux session on cos. Detach with `Ctrl-b d`; the fleet keeps running. Other nodes are other windows: `Ctrl-b n`. From inside the tmux server the fleet is on, the client is switched to cos; from inside another tmux server, kfk says so and does nothing (detach first, or use a terminal outside tmux). |
+| `kfk status [-j, --json]` | Fleet state: each seat with the state of its node, its slot, usage, model and context size, and what it owns that is running, waiting or blocked; the attempts that are running; the tickets that are blocked; what the last 24 hours delivered and cost. A task whose runner died is put back in the queue first. `--json` gives one object: `fleet_up`, `diwan` (its process id, or null), and the arrays `seats`, `running` and `blocked`. |
+| `kfk report [-d, --days <DAYS>]` | Tasks passed and agent runs, weighted tokens for agents and for nodes, tokens per passed task, coordination share, per-node spend, pass rate by class and model, milestones. Default 1 day; `0.5` is twelve hours. |
 
 ## Orchestrators
 
 | Command | Does |
 | --- | --- |
-| `kfk orch start [--model <m>] [--effort <e>]` | Starts an orchestrator with a fresh session on the best account and prints its name (`o1`..). Normally cos runs this. Fails when `max_orchestrators` are up. |
-| `kfk orch stop <name>` | Stops it. Refused while it owns open tasks. |
-| `kfk orch ls` | Nodes and their accounts. |
+| `kfk orch start [-m, --model <MODEL>] [-e, --effort <EFFORT>]` | Starts an orchestrator with a new conversation on the account with the most headroom, and prints its name. The name is the lowest from `o1` on that no orchestrator has had; once each name up to `max_orchestrators` (`o1` to `o7`) has been used, the lowest that is stopped. Refused while the fleet is down, and when `max_orchestrators` are up. Without `--model` and `--effort`, the settings `orch_model` and `orch_effort`. Normally cos runs this. |
+| `kfk orch stop <SEAT>` | Stops it. Refused while it owns open tasks (`kfk task ls --owner <seat> --open` lists them). |
+| `kfk orch ls` | Every seat and its account, cos included: the same list as `kfk seat ls`. |
 
 ## Tasks
 
 | Command | Does |
 | --- | --- |
-| `kfk task` | Open tasks. |
-| `kfk task add "<title>" [flags]` | Adds a ticket and prints its label (`G-1`, `M-2`, `T-3`, `T-3.1`). Flags below. |
-| `kfk task ls [--owner <o>] [--parent <id>] [--kind <k>] [--status <s>] [--open] [--limit <n>] [--json]` | Lists tickets, oldest first, the newest `--limit` (60). `--kind` is `goal`, `milestone`, `task` or `sub`. |
-| `kfk task show <id> [--json]` | The ticket, what it holds by status, every attempt, the tail of the last failing check and of the agent's last words, and its notes. |
-| `kfk task set <id> key=value ...` | Changes fields: `title spec dod tests eval check repo base class model effort timeout max_attempts owner deps parent`. A value may be `@file`. `deps` takes labels (`deps=T-3,T-4`). `parent` moves a milestone under a goal, or a task under a milestone. |
-| `kfk task note <id> "<text>"` | Records a decision or a fact on the ticket. |
-| `kfk task done <id> [--result "<text>"] [--force]` | Runs the ticket's check; marks it done only on exit 0. Refuses while anything beneath it is open unless `--force`; what is left open beneath it is then nobody's work: `kfk exec` on a ticket above neither runs nor counts it. |
-| `kfk task fail <id> [--result "<why>"]` | Marks it failed. |
-| `kfk task block <id> [--result "<why>"]` | Waiting on something outside kfk. A result that starts `needs owner:` puts it under "Needs you". |
-| `kfk task cancel <id> [--result "<why>"]` | Drops it and everything still open beneath it. |
-| `kfk task reopen <id>` | Back to `todo`, attempts reset. |
-| `kfk task new-worktree <id>` | Gives the task another worktree, with a branch of its own (`wt/T7-2`, `kfk/T7-2`), when the one it has cannot be worked in (half-made, not a worktree, another one's) or git will not make it. Its next attempt (after `kfk task reopen <id>`) makes the worktree. The branch begins at the task's earlier work (the branch an attempt of it worked on last, or, where that is gone, what its worktree is on) and is made at once there: what is committed there afterwards is not in it, so commit what you want kept first. Where there is none, the next attempt makes it, at the base. Open tasks based on the old branch are based on the new one, unless they have begun on work of their own (also those with a branch of their own already, which is worked on as it is). Moves and removes nothing. Refused for a worktree that is whole, and while an attempt of the task is running. |
-| `kfk task pause <id> [--stop \| --finish]` | Holds the ticket and everything beneath it: nothing there starts until it is resumed. If agents are at work there, it lists them and asks for `--stop` (end them now; their attempts are not counted) or `--finish` (let them finish their attempts). |
-| `kfk task resume <id>` | Releases it. A `kfk exec` that was waiting carries on. Says so if a ticket above is still paused. |
+| `kfk task` | The open tickets, as `kfk task ls --open`. |
+| `kfk task add <TITLE> [options]` | Adds a ticket and prints its label (`G-1`, `M-2`, `T-3`, `T-3.1`). A task or sub task that cannot run yet (it lacks a spec, a definition of done or a check) has a note after its label. A sub task added under a task that is blocked or failed puts that task back to `todo`; under one that is running it is refused. Options below. |
+| `kfk task ls [options]` | Lists tickets, oldest first; of more than `--limit` (60), the newest. Each with the ticket it is under, its status, owner and class, its attempts, how long ago it last changed, and its title. Options below. |
+| `kfk task show <ID> [-j, --json]` | The ticket, what it holds by status, every attempt, the tail of the last failing check and of the agent's last words, where its worktree is and on which branch, and its notes. `--json` gives one object: the ticket, with its attempts as `runs`. |
+| `kfk task set <ID> <KEY=VALUE>...` | Changes fields: `title spec dod tests eval check repo base class model effort timeout max_attempts owner deps parent`. A value is text, `@file` for what a file holds, or `-` for standard input. `deps` takes labels (`deps=T-3,T-4`). `parent` moves a milestone under a goal, or a task under a milestone. |
+| `kfk task note <ID> <TEXT>` | Records a decision or a fact on the ticket; `kfk task show` lists the notes. |
+| `kfk task done <ID> [-r, --result <TEXT>] [-f, --force]` | Runs the ticket's check and marks it done only on exit 0; otherwise it exits 3. The check runs in the repository of the ticket, not in a task's worktree, so what was done there is seen once its branch is in that checkout; where the ticket has no repository, or it is not there, in the directory kfk is called from. A ticket with no check is marked done unchecked. Refused while kfk is running the ticket, and while anything beneath it is open unless `--force`; what is left open beneath it is then nobody's work: `kfk exec` on a ticket above neither runs nor counts it. `--result` is what was delivered; without it the ticket keeps the result it has. |
+| `kfk task fail <ID> [-r, --result <TEXT>]` | Marks it failed; `--result` is the reason. |
+| `kfk task block <ID> [-r, --result <TEXT>]` | Waiting on something outside kfk; `--result` says what. A result that says `needs owner` puts it under "Needs you". |
+| `kfk task cancel <ID> [-r, --result <TEXT>]` | Drops the ticket and what is `todo` or `blocked` beneath it. It stops no agent: a task beneath it that is running stays running, and the agent of a ticket that was itself running works on. `kfk task pause <id> --stop` stops the agents first. |
+| `kfk task reopen <ID>` | Back to `todo`, attempts counted from none. |
+| `kfk task new-worktree <ID>` | Gives the task another worktree, with a branch of its own (`wt/T7-2`, `kfk/T7-2`), when the one it has cannot be worked in (half-made, not a worktree, another one's) or git will not make it. Its next attempt (after `kfk task reopen <id>`) makes the worktree. The branch begins at the task's earlier work (the branch an attempt of it worked on last, or, where that is gone, what its worktree is on) and is made at once there: what is committed there afterwards is not in it, so commit what you want kept first. Where there is none, the next attempt makes it, at the base. Open tasks based on the old branch are based on the new one, unless they have begun on work of their own (also those with a branch of their own already, which is worked on as it is). Moves and removes nothing. Refused for a worktree that is whole, for a task that is done or cancelled, and while an attempt of the task is running. |
+| `kfk task pause <ID> [-s, --stop \| -F, --finish]` | Holds the ticket and everything beneath it: nothing there starts until it is resumed. If agents are at work there, it lists them, changes nothing, and asks for `--stop` (end them now; their attempts are not counted) or `--finish` (let them finish their attempts). |
+| `kfk task resume <ID>` | Releases it. A `kfk exec` that was waiting carries on. Says so if a ticket above is still paused. |
 
-In `--json` output, `id`, `parent` and `deps` are labels, so they can be passed straight back to any command.
+In `--json` output, `id`, `parent` and `deps` are labels, so they can be passed straight back to any command; `key`
+is the store's own number of the ticket.
 
-`kfk task add` flags:
+The options of `kfk task add`:
 
-| Flag | Meaning |
+| Option | Meaning |
 | --- | --- |
-| `--parent <id>` | The ticket it goes under. Its kind follows: under a goal it is a milestone, under a milestone a task, under a task a sub task. |
-| `--kind goal\|milestone\|task\|sub` | Says the kind outright. Needed for a goal. A ticket added on its own is a task, or a milestone when it has an `--owner`. |
-| `--owner <seat>` | The orchestrator that owns it. Default: the parent's owner, else the calling node. |
-| `--spec <text \| - \| @file>` | What and why. |
-| `--dod <text \| - \| @file>` | The observable end state. |
-| `--check '<command>'` | Exit status 0 means done. |
-| `--tests <text \| - \| @file>` | Optional: test cases, in words. Given to the agent. |
-| `--eval <text \| - \| @file>` | Optional: what the result is judged on. Given to the agent. |
-| `--class mech\|impl\|hard\|deep` | Default `impl`. |
-| `--repo <path>` | Default: the parent's repository, else the default directory (the setting `project_dir`). |
-| `--base <ref>` | Where the task's branch starts. Default: the repository's `HEAD`. |
-| `--dep <id>` | A ticket that must be done first. Repeatable. It cannot be the ticket itself, one above it or one beneath it. |
-| `--model <m>`, `--effort <e>` | Pin them instead of using the class ladder. |
-| `--timeout <seconds>` | Per attempt. Default `timeout_s`. |
-| `--max-attempts <n>` | Default `max_attempts`. |
+| `-p, --parent <ID>` | The ticket it goes under. Its kind follows: under a goal it is a milestone, under a milestone a task, under a task a sub task. It takes its owner and repository from there unless it names them. |
+| `-k, --kind <KIND>` | `goal`, `milestone`, `task` or `sub`: says the kind outright. Needed for a goal. A ticket added on its own is a task, or a milestone when it has an `--owner`. |
+| `-o, --owner <SEAT>` | The orchestrator that owns it. Default: the parent's owner, else the calling node (nobody, from your own shell). |
+| `-s, --spec <TEXT>` | What and why: text, `-` for standard input, or `@file`. |
+| `-d, --dod <TEXT>` | The observable end state; text, `-` or `@file`. |
+| `-c, --check <COMMAND>` | Exit status 0 means done; 75 says not yet, 69 that what it needs is not there ([Writing the check](tasks-and-checks.md#writing-the-check)). |
+| `-t, --tests <TEXT>` | Optional: test cases, in words. Given to the agent. |
+| `-E, --eval <TEXT>` | Optional: what the result is judged on. Given to the agent. |
+| `-r, --repo <DIR>` | A directory that is there. Default: the parent's repository, else the default directory (the setting `project_dir`); with neither, the agent works in `<data home>/work/T<n>`. |
+| `-b, --base <REF>` | Where the task's branch starts. Default: the repository's `HEAD`. |
+| `-C, --class <CLASS>` | `mech`, `impl`, `hard` or `deep`. Default `impl`. |
+| `-m, --model <MODEL>` | The model of every attempt, instead of the class ladder's. |
+| `-e, --effort <EFFORT>` | The effort of every attempt, instead of the class ladder's. |
+| `-T, --timeout <SECONDS>` | Per attempt. Default `timeout_s` (1200). |
+| `-a, --max-attempts <N>` | Attempts before it is failed. Default `max_attempts` (3). |
+| `-D, --dep <ID>` | A ticket that must be done first. Repeatable. It cannot be the ticket itself, one above it or one beneath it. |
+
+The options of `kfk task ls`:
+
+| Option | Meaning |
+| --- | --- |
+| `-o, --owner <SEAT>` | Only tickets that this seat owns (`o1`, ..., or `cos`); `''` lists those that nobody owns. |
+| `-p, --parent <ID>` | Only tickets directly under this one. |
+| `-s, --status <STATUS>` | Only tickets with this status: `todo`, `running`, `done`, `failed`, `blocked` or `cancelled`. A paused one keeps the status it had. |
+| `-k, --kind <KIND>` | Only tickets of this kind: `goal`, `milestone`, `task` or `sub`. |
+| `-O, --open` | Only open tickets: todo, running or blocked. |
+| `-j, --json` | A JSON array of the tickets instead of the table. |
+| `-n, --limit <N>` | At most this many, the newest. Default 60; `0` is taken as 60. |
 
 ## Running
 
 | Command | Does |
 | --- | --- |
-| `kfk run <id> [--detach]` | Runs one task or sub task until it settles: an agent per attempt, the check after each, escalation on failure. Refuses a goal, a milestone and a task that holds sub tasks. |
-| `kfk exec <id> [--jobs <n>] [--detach]` | Runs every `todo` task and sub task under a ticket (a goal, a milestone or a task with sub tasks) in dependency order, in parallel, and prints one summary. A task waits for its own dependencies and for those of every ticket above it. Paused work is waited for: the command returns once it has been resumed and has settled. Refuses if one lacks a spec, a definition of done or a check. |
-| `kfk wait <id>` | Blocks until a task settles, then prints its attempts and outcome. |
+| `kfk run <ID> [-d, --detach]` | Runs one task or sub task until it settles: an agent per attempt, the check after each, and after a failure the next attempt one rung up the ladder of its class. A task that is `todo`, `blocked` or `failed` is run; a failed one begins at the first rung again. Refused, with exit status 1, for a task that is paused, running, done or cancelled, for one that lacks a spec, a definition of done or a check, and for a goal, a milestone and a task that holds sub tasks (`kfk exec` runs what they hold). `--detach` starts it and returns at once; `kfk wait <id>` waits for it. |
+| `kfk exec <ID> [-j, --jobs <N>] [-d, --detach]` | Runs every task and sub task under a ticket (a goal, a milestone or a task with sub tasks) that is `todo`, in dependency order, in parallel, and prints one summary. A task waits for its own dependencies and for those of every ticket above it. A task that is `blocked` or `failed` is left as it is: `kfk run <id>` runs it, or `kfk task reopen <id>` makes it `todo` again for the next `kfk exec`. Paused work is waited for: the command returns once it has been resumed and has settled. Refuses if one lacks a spec, a definition of done or a check. `--jobs` is how many of its tasks run at once (default: as many as `max_agents`, which bounds the agents of all commands together); with `--jobs`, a task whose check only waits (exit 75) holds a place. `--detach` starts it and returns at once; `kfk task ls --parent <id>` follows it. |
+| `kfk wait <ID>` | Blocks until a task settles, then prints its attempts and how it ended, as `kfk run` does. A ticket that is not running is answered for at once. |
 
 ## Accounts and seats
 
 | Command | Does |
 | --- | --- |
-| `kfk auth [<slots>] [--paste] [--from-log <file>] [--label <email>]` | Signs in an account and stores its token. With no slot, in the next free one: the lowest that holds no account. `<slots>` is one slot, a list (`3,12`) or a range (`10-20`), and each is written whatever it holds: that is how an account is signed in again, or replaced. It asks for the account's label (its email) unless `--label` gives it; for a slot that holds an account, the label it has is on offer and Enter keeps it. |
-| `kfk accounts` (alias `kfk ls`) | The pool with usage windows and who is on each account. |
-| `kfk check [<slots>]` | One small call per account: `ok`, `REJECTED`, or a non-auth failure. Refreshes usage windows. |
-| `kfk off <slot>` / `kfk on <slot>` | Takes an account out of the choice, or puts it back. |
-| `kfk label <slot> <email>` | Gives the account in a slot another label, for one that was mistyped. No new sign-in: the token, the usage windows and the nodes on the account stay as they are. |
-| `kfk rm <slot> [--yes]` | Removes the account and its Keychain entry; nodes on it are moved. |
-| `kfk swap <seat> [<slot>] [--no-restart]` | Moves a node to another account (default: the best one). A live node is restarted with its session kept. |
-| `kfk seat ls` | Nodes and their accounts. |
-| `kfk seat set <seat> <slot>` | Puts a seat on a slot at its next start. |
-| `kfk as <slot \| seat> <command...>` | Runs a command with that account's token in its environment. |
+| `kfk auth [SLOTS] [-p, --paste] [-f, --from-log <FILE>] [-l, --label <EMAIL>]` | Signs in an account and stores its token. With no slot, in the next free one: the lowest that holds no account and no token. `SLOTS` is one slot, a list (`3,12`) or a range (`10-20`), and each is written whatever it holds: that is how an account is signed in again, or replaced. It asks for the account's label (its email) unless `--label` gives it; for a slot that holds an account, the label it has is on offer and Enter keeps it. `--paste` takes a token that `claude setup-token` has given already, from standard input, with no browser sign-in. `--from-log` takes the token from the transcript of a sign-in that kfk kept (it names the file, and this command, when it keeps one); it is not looked at with `--paste`. |
+| `kfk accounts` (alias `kfk ls`) | The pool: each slot with its label, the day it was signed in, its state (`ok`, `off`, `NO TOKEN`), its usage windows and when the fullest resets, and the seats and agents on it now. |
+| `kfk check [SLOTS]` | One small call per slot: `ok`, `REJECTED`, or `call failed`. Refreshes the usage windows. Without a slot, or with `all`: the pool; with no pool, the saved login. |
+| `kfk off <SLOT>` / `kfk on <SLOT>` | Takes an account out of the choice for new agents and seats, or puts it back. A node that runs on an account that is off stays there until its next start, and is then put on another. With every account off, new agents and nodes run on the saved login. |
+| `kfk label <SLOT> <EMAIL>` | Gives the account in a slot another label, for one that was mistyped. No new sign-in: the token, the usage windows and the nodes on the account stay as they are. |
+| `kfk rm <SLOT> [-y, --yes]` | Removes the account and its Keychain entry; the token itself stays valid until it expires. Asks for the word `yes` unless `--yes`. Its seats are moved to the account with the most headroom among the others (the saved login when none is left that is not off), and a node that is running is restarted there with its session kept. When no other account is below `node_max_util`, the account is removed all the same and the command ends with an error; its seats get an account at their next start. |
+| `kfk swap <SEAT> [SLOT] [-n, --no-restart]` | Moves a node to another account (default: the one with the most headroom among the others, below `node_max_util`). A slot that is named must hold a token. A live node is restarted with its session kept, unless `--no-restart`: then it moves at its next start. |
+| `kfk seat`, `kfk seat ls` | Each seat with the state of its node, its slot and account, that account's usage, its model and effort, its context size, and how long ago it was last started or put on its slot. |
+| `kfk seat set <SEAT> <SLOT>` | Puts a seat on a slot at its next start (`kfk swap` moves a node that is running). The slot must hold a token. |
+| `kfk as <SLOT\|SEAT> <COMMAND>...` | Runs a command with that account's token (`CLAUDE_CODE_OAUTH_TOKEN`) and its slot (`KFK_SLOT`) in its environment; the `CLAUDE_CODE_*` settings and `ANTHROPIC_API_KEY` of the caller are not passed on. A seat stands for the account it is on; on the saved login the command gets no token. kfk becomes the command, so its exit status is the command's. |
 
 ## Services
 
 | Command | Does |
 | --- | --- |
-| `kfk diwan [start \| stop \| status \| once]` | The zero-LLM layer. `once` runs a single round and prints what it did. |
-| `kfk web [start \| stop \| status \| run]` | The web view. `run` stays in the foreground. |
-| `kfk logs [init \| sync \| status \| stop]` | The PostgreSQL log archive. |
-| `kfk logs cat <path>` | Prints an archived file to standard output. |
+| `kfk diwan [start \| stop \| status \| once]` | The zero-LLM layer that keeps the nodes up. Without an action, `status`: whether it runs, and its last ten events. `once` does one round now, in this command, and prints what it did; it does not copy transcripts into the log archive, which the process in the background does after each round (`kfk logs sync` does it by hand). |
+| `kfk web [start \| stop \| status \| run]` | The web view. Without an action, `status`. `run` serves from this command until it is stopped. |
+| `kfk logs [init \| sync \| status \| stop]` | The PostgreSQL log archive. Without an action, `status`. `stop` stops its PostgreSQL; while diwan runs, it starts it again after its next round. |
+| `kfk logs cat <PATH>` | Prints an archived file to standard output, each line as PostgreSQL keeps it (the same JSON, not the same bytes). `PATH` is the full path the file was archived under. The archive's PostgreSQL has to be running (`kfk logs sync` starts it). |
 
 ## Configuration
 
 | Command | Does |
 | --- | --- |
 | `kfk config` | Every key, its value, and the default where it differs (`(default 8)`, or `(empty by default)`); then the path of the settings file, `<data home>/settings.json`. |
-| `kfk config <key>` | One value. A key that is not a setting is refused, with exit status 1: `unknown setting "<key>" (kfk config lists them)`. |
-| `kfk config <key> <value>` | Sets it: the settings file then names the key. Refused when the value is not of the setting's kind (a number, `on` or `off`, text) or the key is not a setting. A number is kept in one spelling (`1e3` is `1000`). `project_dir` is stored as a full path, with a note when it is not a directory at that moment. A value that begins with a dash goes after `--`. |
-| `kfk config <key> --unset` | Takes the key out of the settings file: it is at its default again. Refused for a key that is not a setting. |
+| `kfk config <KEY>` | One value. A key that is not a setting is refused, with exit status 1: `unknown setting "<key>" (kfk config lists them)`; for a name that a setting had before, kfk says the name it has now. |
+| `kfk config <KEY> <VALUE>` | Sets it: the settings file then names the key. Refused when the value is not of the setting's kind (a number, `on` or `off`, text) or the key is not a setting. A number is kept in one spelling (`1e3` is `1000`). `project_dir` is stored as a full path, with a note when it is not a directory at that moment. A value that begins with a dash goes after `--`. |
+| `kfk config <KEY> -u, --unset` | Takes the key out of the settings file: it is at its default again, and kfk says what that is (`max_agents = 8 (the default)`, `pg_bin is empty (the default)`). It takes no value. Refused for a key that is not a setting. |
 
 The settings file can be edited by hand as well. See [Configuration](configuration.md).
 

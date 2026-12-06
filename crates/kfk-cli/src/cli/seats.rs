@@ -1,0 +1,119 @@
+//! seats and nodes on accounts: kfk swap, kfk seat, kfk orch, kfk as
+use clap::{Args, Subcommand};
+
+const EX_SWAP: &str = "\
+Examples:
+  kfk swap cos        # cos moves to the account with the most headroom
+  kfk swap o1 3       # o1 moves to the account in slot 3, and is restarted
+  kfk swap o1 3 -n    # the same, at its next start";
+
+const EX_AS: &str = "\
+Examples:
+  kfk as 2 claude                 # Claude Code, on the account in slot 2
+  kfk as o1 claude -p 'say hi'    # one prompt, on the account o1 is on";
+
+/// move a node to another account; its session is kept
+///
+/// A node that is running is restarted on the new account and resumes its
+/// session, unless --no-restart.
+#[cfg_attr(test, derive(Debug, PartialEq))]
+#[derive(Args)]
+#[command(after_help = EX_SWAP, verbatim_doc_comment)]
+pub struct SwapArgs {
+    /// the seat of the node: cos, or an orchestrator (o1, o2, ...)
+    pub seat: String,
+    /// the slot to move it to; none: the best other account
+    ///
+    /// The best one has the most headroom among the others, and its use
+    /// is below the setting node_max_util (95), in per cent. A slot that
+    /// is named must hold a token (kfk accounts). One that is off is
+    /// not kept: the node is put on another account as it starts.
+    #[arg(verbatim_doc_comment)]
+    pub slot: Option<i64>,
+    /// leave a running node as it is: it moves at its next start
+    #[arg(short, long)] pub no_restart: bool,
+}
+
+#[cfg_attr(test, derive(Debug, PartialEq))]
+#[derive(Subcommand)]
+pub enum SeatCmd {
+    /// seats and their accounts
+    ///
+    /// Each seat with the state of its node, its slot and account, the usage of
+    /// that account, its model and effort, its context size, and how long ago
+    /// it was last started or put on its slot.
+    #[command(verbatim_doc_comment)]
+    Ls,
+    /// put a seat on a slot; takes effect at its next start
+    ///
+    /// Then the seats are listed. (kfk swap moves a node that is running.)
+    Set {
+        /// the seat: cos, or an orchestrator (o1, o2, ...)
+        seat: String,
+        /// the slot to put it on; it must hold a token (kfk accounts)
+        ///
+        /// One that is off is not kept: the node is put on another account
+        /// as it starts.
+        #[arg(verbatim_doc_comment)]
+        slot: i64,
+    },
+}
+
+#[cfg_attr(test, derive(Debug, PartialEq))]
+#[derive(Subcommand)]
+pub enum OrchCmd {
+    /// start an orchestrator; prints its name
+    ///
+    /// The lowest name from o1 on that no orchestrator has had; once all have
+    /// been used, the lowest that is stopped. With a new conversation, on the
+    /// account with the most headroom. No more orchestrators are up at once than
+    /// the setting max_orchestrators (7). The fleet has to be up. Normally cos
+    /// does this.
+    #[command(verbatim_doc_comment)]
+    Start {
+        /// its model; default: the setting orch_model (opus)
+        ///
+        /// Given to claude --model as it is: an alias (haiku, sonnet, opus,
+        /// fable) or a full model id.
+        #[arg(short, long, verbatim_doc_comment)] model: Option<String>,
+        /// its effort; default: the setting orch_effort (high)
+        ///
+        /// Given to claude --effort as it is; the ladders use low, medium,
+        /// high, xhigh and max.
+        #[arg(short, long, verbatim_doc_comment)] effort: Option<String>,
+    },
+    /// stop an orchestrator that owns no open tasks
+    ///
+    /// Refused while it owns open tasks (kfk task ls --owner <seat> --open).
+    Stop {
+        /// the orchestrator: o1, o2, ... (kfk orch ls)
+        #[arg(value_name = "SEAT")]
+        name: String,
+    },
+    /// every seat and its account, as kfk seat ls
+    Ls,
+}
+
+/// run a command on a seat's or slot's account
+///
+/// The command gets the account's token (CLAUDE_CODE_OAUTH_TOKEN) and its
+/// slot (KFK_SLOT) in its environment; the Claude Code settings and keys of
+/// the session that calls (CLAUDE_CODE_*, ANTHROPIC_API_KEY) are not passed
+/// on. kfk becomes the command: its exit status is the command's.
+#[cfg_attr(test, derive(Debug, PartialEq))]
+#[derive(Args)]
+#[command(after_help = EX_AS, verbatim_doc_comment)]
+pub struct AsArgs {
+    /// a slot number, or a seat (cos, o1, ...) for the account it is on
+    ///
+    /// A seat on the saved login gives the command no token: it runs on
+    /// that login.
+    #[arg(value_name = "SLOT|SEAT", verbatim_doc_comment)]
+    pub who: String,
+    /// the command and its arguments, passed on as they are
+    ///
+    /// All that follows the name of the command is the command's: no --
+    /// is needed before its options.
+    #[arg(trailing_var_arg = true, required = true, value_name = "COMMAND", verbatim_doc_comment)]
+    pub argv: Vec<String>,
+}

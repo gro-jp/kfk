@@ -1,0 +1,121 @@
+//! the account pool: kfk auth, kfk check, kfk off, kfk on, kfk label, kfk rm (kfk accounts takes nothing, and is
+//! said in the list itself)
+use clap::Args;
+
+const EX_AUTH: &str = "\
+Examples:
+  kfk auth                       # a browser sign-in, into the next free slot
+  kfk auth 2                     # sign in again, or replace, what slot 2 holds
+  kfk auth -l you@example.com    # the label is given: kfk does not ask
+  kfk auth 3 -p                  # into slot 3, a token from standard input";
+
+/// sign in an account and store its token
+///
+/// In the next free slot, or in the slot named, replacing what is there:
+/// that is how an account is signed in again, or another put in its place.
+/// A browser sign-in follows (claude setup-token). kfk reads the token back,
+/// verifies it with one small call, asks for the account's label and keeps
+/// the token in the Keychain.
+#[cfg_attr(test, derive(Debug, PartialEq))]
+#[derive(Args)]
+#[command(after_help = EX_AUTH, verbatim_doc_comment)]
+pub struct AuthArgs {
+    /// one slot, a list (3,12) or a range (10-20); none: the next free slot
+    ///
+    /// Slots are numbered from 0 to 99. The next free one is the lowest
+    /// that holds no account and no token. Every slot that is named gets
+    /// the account, whatever it holds.
+    #[arg(verbatim_doc_comment)]
+    pub slots: Option<String>,
+    /// take a token from standard input; no browser sign-in
+    ///
+    /// For a token that `claude setup-token` has given already: kfk asks
+    /// for it and reads one line.
+    #[arg(short, long, verbatim_doc_comment)] pub paste: bool,
+    /// take the token from the transcript of a sign-in
+    ///
+    /// kfk keeps the transcript of a sign-in whose token it did not
+    /// store, and names it then, with the command that takes it up
+    /// again. Not looked at with --paste.
+    #[arg(short, long, value_name = "FILE", verbatim_doc_comment)] pub from_log: Option<String>,
+    /// the account's label, its email; without it kfk asks
+    ///
+    /// A word of letters, digits and . _ % + @ -. For a slot that is
+    /// named and holds an account, the label it has is on offer when
+    /// kfk asks, and Enter keeps it.
+    #[arg(short, long, value_name = "EMAIL", verbatim_doc_comment)] pub label: Option<String>,
+}
+
+/// one small call per slot: does its token still work
+///
+/// Says ok, REJECTED or `call failed` for each, and takes in what the answer
+/// says of the usage windows. Exit status 1 when one of them is not ok.
+#[cfg_attr(test, derive(Debug, PartialEq))]
+#[derive(Args)]
+#[command(verbatim_doc_comment)]
+pub struct CheckArgs {
+    /// a slot, a list (3,12) or a range (10-20); none, or all: the pool
+    ///
+    /// With no account in the pool, the saved login is checked.
+    pub slots: Option<String>,
+}
+
+/// never choose this account for a new agent or seat
+///
+/// A node that runs on it stays there until its next start. kfk on <slot>
+/// puts the account back. With every account off, new agents and nodes run
+/// on the login that Claude Code itself has saved.
+#[cfg_attr(test, derive(Debug, PartialEq))]
+#[derive(Args)]
+#[command(verbatim_doc_comment)]
+pub struct OffArgs {
+    /// the slot of the account: its number in the pool (kfk accounts)
+    pub slot: i64,
+}
+
+/// choose this account again for new agents and seats
+///
+/// For an account that kfk off took out of the choice.
+#[cfg_attr(test, derive(Debug, PartialEq))]
+#[derive(Args)]
+pub struct OnArgs {
+    /// the slot of the account: its number in the pool (kfk accounts)
+    pub slot: i64,
+}
+
+/// give the account in a slot another label (its email)
+///
+/// For a label that was mistyped at the sign-in: no new sign-in is needed.
+/// Its token and what is known of its usage stay. A node that runs on the
+/// account has the new label from its next start.
+#[cfg_attr(test, derive(Debug, PartialEq))]
+#[derive(Args)]
+#[command(verbatim_doc_comment)]
+pub struct LabelArgs {
+    /// the slot of the account
+    pub slot: i64,
+    /// its label from now on: the email of the account
+    ///
+    /// Or any word of letters, digits and . _ % + @ -
+    #[arg(value_name = "EMAIL")]
+    pub label: String,
+}
+
+/// remove an account from the pool
+///
+/// Its token is deleted from the Keychain; the token itself stays valid
+/// until it expires. Seats on the account are moved to the account with the
+/// most headroom among the others (to the saved login when no other is left
+/// that is not off), and a node that is running is restarted there with its
+/// session kept. When no other account is below the setting node_max_util
+/// (95), in per cent, the account is removed all the same and the command
+/// ends with an error: its seats get an account at their next start.
+#[cfg_attr(test, derive(Debug, PartialEq))]
+#[derive(Args)]
+#[command(verbatim_doc_comment)]
+pub struct RmArgs {
+    /// the slot of the account: its number in the pool (kfk accounts)
+    pub slot: i64,
+    /// do not ask; without it kfk waits for the word yes
+    #[arg(short, long)] pub yes: bool,
+}

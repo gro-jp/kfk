@@ -41,6 +41,51 @@ sqlite3 "$KFK_HOME/kfk.db" "insert into accounts(slot,label,minted) values(0,'a@
 ok "accounts lists both slots" '[ "$($K accounts | grep -c "@x")" = 2 ]'
 ok "--version prints the release number" '$K --version | grep -qE "^kfk [0-9]{1,2}\.[0-9]{1,2}\.[0-9]{1,2}$"'
 
+# The command line: every option has a letter beside its long form, the version is -V, and every command has a help.
+# No fleet is started for these. What needs a store gets a data home of its own, so that the tickets and settings made
+# here shift no label and no file that the checks below count on; and nothing here has a standard input, because a
+# -h that kfk did not take would run the command itself (kfk up would ask, and fail).
+cl() { KFK_HOME="$T/cli" "$K" "$@" < /dev/null; }
+ok "-V prints the version as --version does, and -v is refused as a command line kfk does not accept" '[ "$($K -V)" = "$($K --version)" ] && $K -V | grep -qE "^kfk [0-9]+\.[0-9]+\.[0-9]+$" && { $K -v > "$T/v.out" 2>&1; [ $? = 2 ]; } && grep -q "^error: unexpected argument .-v. found" "$T/v.out"'
+ok "kfk alone prints its help on standard error, as kfk -h prints it, and exits with 2" '$K > "$T/alone.out" 2> "$T/alone.err"; [ $? = 2 ] && [ ! -s "$T/alone.out" ] && $K -h | cmp -s - "$T/alone.err" && grep -qx "Usage: kfk <COMMAND>" "$T/alone.err"'
+# Every command that people see, however deep, as the help of the one above lists it (a hidden one is in no list):
+# a line for each, and one for each help of it that does not exit 0 with its own usage. The tree is walked from the
+# help itself, so a command that is added is checked too (and counts one more), and one that drops out of the lists
+# is missed by the count, which is exact.
+helps() {
+  local f c
+  echo "kfk${*:+ $*}"
+  for f in -h --help; do
+    cl "$@" $f > "$T/help.out" 2>&1 && grep -qE "^Usage: kfk${*:+ $*}( |$)" "$T/help.out" || echo "NOT kfk${*:+ $*} $f"
+  done
+  for c in $(cl "$@" -h 2>/dev/null | sed -n '/^Commands:$/,/^$/p' | awk '/^  [a-z]/ && $1 != "help" { print $1 }'); do helps "$@" "$c"; done
+}
+helps > "$T/helps.out"
+ok "-h and --help of every command that people see, however deep, exit 0 and give its usage" '! grep "^NOT " "$T/helps.out" && [ "$(grep -c "^kfk" "$T/helps.out")" = 43 ] && grep -qx "kfk task add" "$T/helps.out" && grep -qx "kfk orch start" "$T/helps.out" && grep -qx "kfk seat set" "$T/helps.out"'
+# (the paragraph under an option is in the long help only: two short ones, or two that are empty, are not the same)
+ok "kfk help task add says what kfk task add --help says" '$K help task add > "$T/help-add.out" && $K task add --help | cmp -s - "$T/help-add.out" && grep -q "Exit status 75 says not yet" "$T/help-add.out"'
+# A ticket that is added with the letters is the one that is added with the long forms: kfk task show --json says the
+# same of the two, but for what tells two tickets apart. A letter that went to another option would make them differ,
+# and one that went nowhere would add nothing; that they are the same by being empty is ruled out by their values.
+shown() { cl task show "$1" --json | python3 -c 'import json, sys; t = json.load(sys.stdin); [t.pop(k) for k in ("id", "label", "num", "key", "created", "updated")]; print(json.dumps(t, sort_keys=True))' 2>/dev/null; }
+given() { cl task show "$1" --json | python3 -c 'import json, sys; t = json.load(sys.stdin); sys.exit(any(t[k] != v for k, v in json.loads(sys.argv[1]).items()))' "$2" 2>/dev/null; }
+said() { cl task show "$1" --json | python3 -c 'import json, sys; print(json.load(sys.stdin)[sys.argv[1]])' "$2" 2>/dev/null; }
+cl task add "the milestone" -k milestone > /dev/null; cl task add "done first" -p M-1 > /dev/null
+SHORT=$(cl task add "both ways" -p M-1 -k task -o o1 -s "the spec" -d "the dod" -c "make test" -t "the cases" -E "the criteria" -r "$T/repo" -b HEAD -C hard -m opus -e high -T 600 -a 2 -D T-1)
+LONG=$(cl task add "both ways" --parent M-1 --kind task --owner o1 --spec "the spec" --dod "the dod" --check "make test" --tests "the cases" --eval "the criteria" --repo "$T/repo" --base HEAD --class hard --model opus --effort high --timeout 600 --max-attempts 2 --dep T-1)
+ok "a ticket added with the letters is the same as one added with the long forms" '[ -n "$SHORT" ] && [ -n "$LONG" ] && [ "$SHORT" != "$LONG" ] && [ "$(shown "$SHORT")" = "$(shown "$LONG")" ] && given "$SHORT" "{\"parent\": \"M-1\", \"kind\": \"task\", \"owner\": \"o1\", \"spec\": \"the spec\", \"dod\": \"the dod\", \"chk\": \"make test\", \"tests\": \"the cases\", \"eval\": \"the criteria\", \"repo\": \"$REPO\", \"base\": \"HEAD\", \"class\": \"hard\", \"model\": \"opus\", \"effort\": \"high\", \"timeout_s\": 600, \"max_attempts\": 2, \"deps\": \"T-1\"}"'
+# The value of an option that begins with a dash is joined to it: with = to the long form, and at once to the letter.
+DLONG=$(cl task add "a dash, long" --spec=-x --dod=-y | cut -d" " -f1); DSHORT=$(cl task add "a dash, short" -s-x -d-y | cut -d" " -f1)
+ok "a value that begins with a dash is taken when it is joined to its option, the long form or the letter" '[ "$(said "$DLONG" spec) $(said "$DLONG" dod) $(said "$DSHORT" spec) $(said "$DSHORT" dod)" = "-x -y -x -y" ]'
+# Letters may be written together, and a value may follow its letter at once. Six tickets are open by now, and one more
+# is not: what both forms say is five of the open ones, as JSON, and a form that lost one of its parts would say more
+# of them (6 6), one that is not open (5 4), or no JSON.
+cl task cancel "$(cl task add "not open" | cut -d" " -f1)" > /dev/null
+counted() { python3 -c 'import json, sys; v = json.load(open(sys.argv[1])); print(len(v), sum(t["status"] in ("todo", "running", "blocked") for t in v))' "$1" 2>/dev/null; }
+ok "letters written together, with a value joined to the last, mean what the long forms mean (kfk task ls -Ojn5)" 'cl task ls -Ojn5 > "$T/ls-short.out" && cl task ls --open --json --limit 5 | cmp -s - "$T/ls-short.out" && [ "$(counted "$T/ls-short.out")" = "5 5" ]'
+ok "kfk status -j says what kfk status --json says" 'cl status -j > "$T/status-short.out" && cl status --json | cmp -s - "$T/status-short.out" && grep -q "^{.*\"fleet_up\":false" "$T/status-short.out"'
+ok "kfk config <key> -u does what --unset does" 'cl config max_agents 5 > /dev/null && cl config max_agents -u > "$T/unset-short.out" && [ "$(KFK_HOME="$T/cli" named max_agents)" = null ] && cl config max_agents 5 > /dev/null && [ "$(KFK_HOME="$T/cli" named max_agents)" = 5 ] && cl config max_agents --unset | cmp -s - "$T/unset-short.out" && [ "$(KFK_HOME="$T/cli" named max_agents)" = null ] && grep -qx "max_agents = [0-9]* (the default)" "$T/unset-short.out"'
+
 # Settings are a file in the data home, settings.json. It names what was set and nothing else: every other key is
 # at the default of the kfk that reads it, so a default that a later kfk changes reaches a home that never set it.
 ok "the settings file names what was set, and nothing else" '[ "$(named)" = "diwan_every${PGBIN:+ pg_bin} web_addr" ] && [ "$(named diwan_every)" = 1 ] && [ "$(named web_addr)" = "\"127.0.0.1:$PORT\"" ]'

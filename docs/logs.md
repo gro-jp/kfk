@@ -44,7 +44,7 @@ From then on diwan archives new lines every round. By hand:
 ```sh
 kfk logs sync       # archive what is new, starting the server if needed
 kfk logs            # status
-kfk logs stop       # stop the server (kfk logs sync starts it again)
+kfk logs stop       # stop the server (kfk logs sync, or a running diwan after its next round, starts it again)
 ```
 
 ```

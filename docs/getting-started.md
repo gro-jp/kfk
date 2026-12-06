@@ -90,12 +90,13 @@ talk to cos: kfk attach   (orchestrators appear as cos starts them)
 
 `1` takes the directory you called kfk from. Instead of a number you can type the path of another directory, in
 any of the forms below; quotes around it and a backslash before a space are read as a shell reads them, so a
-folder dragged into the terminal works. Enter alone asks again.
+folder dragged into the terminal works. Enter alone asks again. After five answers that name no directory, kfk
+starts nothing and says so.
 
 The directory is saved as the default (`project_dir` in the settings file), so from then on a plain `kfk up`
 starts there, from wherever you call it, and asks nothing.
 
-To say where without being asked, name the directory:
+To say where without being asked, name the directory with `--dir`, or `-d` for short:
 
 ```sh
 kfk up --dir ~/code/my-repo
@@ -206,7 +207,7 @@ agents running: 2 of 8
 ```
 
 ```sh
-kfk task ls --open       # every open ticket
+kfk task ls --open       # every open ticket (-O for short)
 kfk task show T-4        # one task: brief, attempts, the tail of a failing check
 kfk report               # what passed, what it cost, how much was coordination
 ```
@@ -228,6 +229,9 @@ kfk task add "fizzbuzz script" --class mech --repo . \
 ```
 T-1
 ```
+
+The options have short forms as well (`-C, --class`, `-r, --repo`, `-s, --spec`, `-d, --dod`, `-c, --check`);
+`kfk task add -h` lists them all.
 
 ```sh
 kfk run 1
@@ -257,7 +261,9 @@ kfk down         # stops diwan and every node; tasks, accounts and history are u
 kfk web stop     # the web view is a separate service and keeps running until you stop it
 ```
 
-Next time, `kfk up` resumes cos's conversation where it left off. `kfk up --fresh` gives cos a new one.
+Next time, `kfk up` starts cos and resumes its conversation where it left off. It starts cos alone: the
+orchestrators that `kfk down` stopped stay stopped, and cos starts new ones as work comes. `kfk up --fresh` (`-F`)
+gives cos a new conversation.
 
 ## Where to go next
 
