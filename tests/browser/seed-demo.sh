@@ -41,4 +41,25 @@ q "insert into runs(task,attempt,slot,model,effort,pid,status,started,dir,wd,in_
 q "insert into runs(task,attempt,slot,model,effort,status,started,ended,check_rc,note,in_tok,cw_tok,cr_tok,out_tok,turns) select id,1,-1,'haiku','low','pass',strftime('%s','now')-3600,strftime('%s','now')-3500,0,'check passed',900,4000,22000,700,6 from tasks where label='T-1'"
 q "insert into runs(task,attempt,slot,model,effort,status,started,ended,check_rc,note,in_tok,out_tok,turns) select id,n,-1,'opus','high','fail',strftime('%s','now')-2000+n*300,strftime('%s','now')-1900+n*300,1,'check exit 1',5000,1500,9 from tasks, (select 1 n union select 2 union select 3) where label='T-6'"
 "$K" task pause M-4 >/dev/null
+# Give the node, account, terminal and transcript pages something to show without starting a node.
+q "insert into accounts(slot,label,minted,asof) values(0,'you@example.com','2026-01-01',strftime('%s','now'))"
+q "insert into seats(seat,role,slot,model,effort,state) values('cos','cos',0,'sonnet','medium','stopped')"
+python3 - "$H" <<'PYDEMO'
+import json, pathlib, sqlite3, sys, time
+home = pathlib.Path(sys.argv[1])
+lines = [{"type": "user", "message": {"content": "Review the landing page."}},
+         {"type": "assistant", "message": {"content": [{"type": "thinking", "thinking": "Reviewing the brief."}]}},
+         {"type": "result", "result": "The review is complete."}]
+log = home / "demo.jsonl"
+log.write_text("".join(json.dumps(line) + "\n" for line in lines))
+with sqlite3.connect(home / "kfk.db") as db:
+    db.execute("update accounts set windows=? where slot=0", (json.dumps({"five_hour": {"util": 42, "reset": time.time()+3600}}),))
+    db.execute("insert into sessions(sid,seat,role,slot,model,effort,started,ended,path) values('demo','cos','cos',0,'sonnet','medium',?,?,?)",
+               (time.time() - 200, time.time() - 60, str(log)))
+    db.execute("insert into spend(sid,hour,in_tok,out_tok,turns) values('demo',?,1200,400,3)", (int(time.time()) // 3600,))
+    run_dir = home / "runs" / "3"
+    run_dir.mkdir(parents=True, exist_ok=True)
+    (run_dir / "stream.jsonl").write_bytes(log.read_bytes())
+    db.execute("update runs set dir=? where id=3", (str(run_dir),))
+PYDEMO
 "$K" web start | tail -1

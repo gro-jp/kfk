@@ -96,6 +96,13 @@ fn a_time_out_of_range_is_a_dash() {
 }
 
 #[test]
+fn a_timestamp_is_read_with_its_zone() {
+    assert_eq!(kfk_util::epoch("2001-09-09T01:46:40Z"), Some(1e9));
+    assert_eq!(kfk_util::epoch("2001-09-09T10:46:40.250+09:00"), Some(1e9 + 0.25));
+    assert_eq!((kfk_util::epoch(""), kfk_util::epoch("10:46:40")), (None, None));
+}
+
+#[test]
 fn the_data_home_is_the_env_then_the_pointer_then_the_default() {
     use kfk_util::{home_pointer, resolve_home};
     assert_eq!(resolve_home(Some("/e"), Some("/p"), "/u"), "/e");

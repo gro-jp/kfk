@@ -1,5 +1,6 @@
 //! changing something from a page (pausing and resuming a ticket): only from this machine, and only from kfk's
 //! own pages
+use crate::i18n::{lang, msg, number, tr, Lang};
 use anyhow::{anyhow, Result};
 use kfk_store::{How, Store};
 use kfk_term::guard::loopback_host;
@@ -18,12 +19,12 @@ pub enum Refuse {
 
 impl Refuse {
     pub fn why(self) -> &'static str {
-        match self {
+        tr(match self {
             Refuse::Off => "Changing tickets from the web view is turned off (kfk config web_actions on).",
             Refuse::Network => "Tickets can be paused and resumed only when the web view listens on this machine (web_addr 127.0.0.1); it listens on a network address, so the pages only show.",
             Refuse::Host => "Tickets are changed only through this machine's own address (127.0.0.1 or localhost).",
             Refuse::Origin => "Tickets are changed only from kfk's own pages.",
-        }
+        })
     }
 }
 
@@ -67,9 +68,38 @@ pub fn act(s: &Store, typed: &str, verb: &str) -> Result<String> {
         "pause" => How::IfIdle,
         "pause-finish" => How::Finish,
         "pause-stop" => How::Stop,
-        "resume" => return kfk_engine::resume(s, t.id),
+        "resume" => {
+            s.resume(t.id)?;
+            return Ok(match s.held_by(t.id)? {
+                Some(above) => msg("{label} resumed, but {above} above it is still paused (kfk task resume {above})", &[("label", &t.label), ("above", &above.label)]),
+                None => msg("{label} resumed", &[("label", &t.label)]),
+            });
+        }
         _ => return Err(anyhow!("no such action {verb:?}")),
     };
     let did = kfk_engine::pause(s, t.id, how)?;
-    Ok(if did.paused { did.says } else { format!("Agents are at work under {}: choose below whether to stop them now or let them finish.", t.label) })
+    Ok(pause_notice(&t.label, how, &did))
+}
+
+/// Describe a completed pause in the language of the web request.
+pub fn pause_notice(label: &str, how: How, did: &kfk_engine::Did) -> String {
+    let (agents, started) = (did.at_work.len(), did.started);
+    let count = if how == How::Stop { started } else { agents };
+    let key = match (did.paused, agents, how, count) {
+        (false, ..) => "Agents are working under {label}. Choose whether to stop them now or let them finish.",
+        (_, 0, ..) => "{label} paused",
+        (_, _, How::Stop, 1) => "{label} paused. One agent stopped. Its attempt does not count.",
+        (_, _, How::Stop, _) => "{label} paused. {count} agents stopped. Their attempts do not count.",
+        (_, _, _, 1) => "{label} paused. One agent will finish its current attempt.",
+        _ => "{label} paused. {count} agents will finish their current attempts.",
+    };
+    let mut sentences = vec![msg(key, &[("label", label), ("count", &number(count as i64))])];
+    if how == How::Stop && started < agents {
+        sentences.push(msg("Pending attempts will wait ({count}).", &[("count", &number((agents - started) as i64))]));
+    }
+    if !did.still_running.is_empty() {
+        sentences.push(msg("These processes are still running after the stop request: {pids}.", &[("pids", &did.still_running)]));
+    }
+    // Japanese sentences follow one another without a space after their 。
+    sentences.join(if lang() == Lang::Ja { "" } else { " " })
 }

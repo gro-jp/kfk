@@ -7,11 +7,12 @@ It is one process inside the `kfk` binary (Axum, Maud and HTMX); there is nothin
 step. The pages are checked in Chrome on every change ([`tests/browser.sh`](development.md#four-layers)); other
 browsers are not part of the checks.
 
-They are built to be read without seeing them and used without a mouse: one top heading per page and headings in
-order, a name for every table, button, link and field, a visible focus, the order of the page for the Tab key, and
-text that keeps its contrast in the light and the dark scheme. An automated pass checks this in Chrome
-(accessibility tree, keyboard, contrast) and `cargo test` keeps the structure; nobody has listened to the pages
-with a screen reader yet.
+The interface is available in English, Japanese and Turkish. Open the language menu in the navigation and
+choose **English**, **日本語** or **Türkçe**. Your choice keeps the current page and its filters and sets a
+cookie for later visits. A link with `?lang=ja`, `?lang=tr` or `?lang=en` takes priority. Without a choice,
+kfk uses the first supported language the browser prefers, then falls back to English. Live updates and terminal controls
+use the language of their tab. Ticket titles, prompts, commands and output keep their original text.
+The command line stays in English.
 
 ```sh
 kfk web start       # also started by `kfk up`
@@ -35,15 +36,26 @@ kfk web stop && kfk web start
 
 ## Pages
 
-The top of every page links to each of them: Overview, Goals, Board, Grid, Agents, Nodes, Accounts, History.
+The navigation sits on the left on wide screens and above the content on smaller ones. It links to Overview,
+Goals, Board, Grid, Agents, Nodes, Accounts and History. **Pause updates** holds automatic refreshes while you
+read. While they are held, the button reads **Resume updates** in amber, and a notice above the page's title says
+so, with its own **Resume updates** button. The setting lasts for the tab, not for a new one. Ticket actions still
+work.
+
+When a refresh changes something, the change is tinted for about two seconds and a changed count ticks to its new
+value. Only what you need to hear is announced to a screen reader: a question that now waits for you (or no longer
+does), and a ticket that is now stuck or done. At most one announcement comes every ten seconds; what happens in
+between is announced then. The routine refresh of a node's page, its context and usage meters, is never announced.
 
 ### Overview `/`
 
-Refreshes itself every 4 seconds.
+Refreshes itself every 4 seconds. While agents are at work, a dot beside their count pulses slowly. **Pause
+updates** stops it, together with the refreshes.
 
 - **Needs you.** Milestones blocked on a decision that only you can make, and nodes waiting on a dialog. When this is
   empty, nothing is waiting for you.
-- **Goals and milestones.** How many stand in each lane; the numbers lead to the board.
+- **Goals and milestones.** A bar shows each lane's share, in the lane's colour, and under it the count of each
+  lane; the counts lead to the board.
 - **Last 24 hours.** Tasks passed, weighted tokens, tokens per passed task, and the coordination share.
 
 ### Goals `/goals`
@@ -118,9 +130,9 @@ of the last failing check. The drawer keeps itself up to date, except while you 
 for a few seconds after you pressed a button, so that what the button did can be read. Close it with × or Escape.
 Hold Command or Control while you click to open the ticket's own page in a new tab instead.
 
-When a ticket opens in the drawer the keyboard focus goes to the drawer, which is named after the ticket, so that
-a screen reader says what opened and the next Tab is inside it; Escape gives the focus back to the link the ticket
-was opened from.
+Opening a ticket moves focus into a dialog named after the ticket. Tab and Shift+Tab stay inside it. Escape
+returns focus to the link that opened it. The copy button beside a text block copies its contents and reports
+the result.
 
 ### A ticket `/task/<label>`
 
@@ -154,7 +166,11 @@ If agents are at work under the ticket, the drawer lists them and offers two but
 
 - **Pause and stop them now** ends those agents immediately. Their attempts are not counted, and their tasks wait,
   paused, with whatever the agents had written still in their worktrees.
-- **Pause when they finish** lets each agent finish the attempt it is on. Nothing new starts.
+- **Pause when they finish** lets each agent finish the attempt it is on. Nothing new starts. Until they are done,
+  the drawer lists the agents still at work.
+
+A task that a runner has taken but not yet begun an attempt on is listed too. Under a paused ticket it is not at
+work: its line says which paused ticket it waits for.
 
 A paused ticket, and what it holds, moves to the Paused lane. A ticket held by a paused ticket above it says which
 one. A ticket that was finished while paused keeps a **Resume** button, since it still holds what is under it.
@@ -173,6 +189,7 @@ you type goes to it, and what it prints comes back.
 - **Full screen** fills the window with the terminal. In Chrome and Edge it also goes to real full screen with
   Escape still reaching the node. In Safari and Firefox it fills the window only, because there Escape would leave
   full screen instead of interrupting Claude.
+- **Keyboard:** Choose **Type in terminal** to send keystrokes to the node. Ctrl+Shift+Enter returns to its controls.
 - **Scrolling:** the mouse wheel scrolls back through the node's history. Scroll back down to the bottom, or press
   `q`, to type again.
 - **Selecting text:** hold Option (macOS) or Shift while dragging. Paste works as usual.
@@ -216,7 +233,8 @@ period applies to the numbers above it, not to the event log.
 
 Transcripts are shown as a conversation: prompts, Claude's text, tool calls, results. Long or noisy entries
 (thinking, tool results, system lines) are folded; click to open. They are paged, 150 lines per page, newest page
-first. "Show bookkeeping lines too" adds the lines Claude Code writes for its own use.
+first. "Show bookkeeping lines too" adds the lines Claude Code writes for its own use. Times are in this machine's
+time zone, like every other time in the web view.
 
 A transcript is read from disk while its file exists and from the [log archive](logs.md) after that, so history
 outlives Claude Code's own clean-up.
@@ -226,10 +244,19 @@ outlives Claude Code's own clean-up.
 - Every page can be read without JavaScript, and every ticket link then leads to the ticket's own page. Scripting
   adds the periodic refresh, the drawer, sorting and filtering in the grid, the memory of what is open in the
   goals, and the buttons.
-- Semantic landmarks, a skip link, table headers with scope, labelled meters.
-- State is never shown by colour alone: every badge carries a word and a mark.
-- Follows the system light or dark setting, and reduced-motion.
-- Keyboard focus is always visible.
+- The layout targets WCAG 2.2 AA in all three languages. Each page has one main heading, a skip link and
+  keyboard focus indicators. Tables have captions and scoped headers. On small screens, wide data tables
+  scroll inside the page.
+- Each state has a word and an icon. Meters expose their values, and node spend has an hourly breakdown that
+  can be opened by keyboard.
+- Light and dark colors follow the system. Live updates are announced politely, and only what you need to hear
+  (see [Pages](#pages)). With reduced motion, nothing moves: no transitions, no pulse, no ticking counts. A change
+  is still tinted for about two seconds, without fading in or out. The only thing that moves by itself, the pulse
+  beside the agents at work, stops when you press **Pause updates**.
+- The browser checks exercise names, headings, landmarks, table structure, the language menu, keyboard focus (also
+  that nothing covers it), dialog behavior, text contrast, narrow layouts, what moves with and without reduced
+  motion, and what a live update announces, in English, Japanese and Turkish. Automated checks cover only part of
+  WCAG. A screen-reader usability review is still needed.
 
 ## Machine-readable
 

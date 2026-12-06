@@ -1,0 +1,30 @@
+Overview	概要	Genel bakış
+Goals	目標	Hedefler
+Board	ボード	Pano
+Grid	グリッド	Tablo
+Agents	エージェント	Ajanlar
+Nodes	ノード	Düğümler
+Accounts	アカウント	Hesaplar
+History	履歴	Geçmiş
+kfk: {page}	kfk：{page}	kfk: {page}
+Skip to content	本文へ移動	İçeriğe geç
+Main	メイン	Ana
+Language: {name}	表示言語：{name}	Dil: {name}
+Ticket detail	チケットの詳細	Kayıt ayrıntıları
+Ticket detail: {ticket} {title}	チケットの詳細：{ticket} {title}	Kayıt ayrıntıları: {ticket} {title}
+Talk to cos in your terminal.	ターミナルで cos と対話できます。	Terminalde cos ile konuşun.
+Copy	コピー	Kopyala
+Copy {field}	{field}をコピー	{field} alanını kopyala
+Copied	コピーしました	Kopyalandı
+Could not copy. Select the text to copy it.	コピーできませんでした。テキストを選択してコピーしてください。	Kopyalanamadı. Metni seçip kopyalayın.
+Needs you now: {items}	判断待ちになりました：{items}	Artık kararınızı bekliyor: {items}
+No longer waiting for you: {items}	判断待ちではなくなりました：{items}	Artık kararınızı beklemiyor: {items}
+Stuck now: {items}	要対応になりました：{items}	Artık müdahale gerekiyor: {items}
+Done now: {items}	完了しました：{items}	Tamamlandı: {items}
+Not here	ページを表示できません	Sayfa açılamadı
+Not found	見つかりませんでした	Bulunamadı
+Something failed	エラーが発生しました	Bir hata oluştu
+Back to the overview	概要に戻る	Genel bakışa dön
+Pause updates	自動更新を一時停止	Güncellemeleri duraklat
+Resume updates	自動更新を再開	Güncellemeleri sürdür
+Updates are paused in this tab. What you see may be out of date.	このタブでは自動更新を一時停止しています。表示が最新でない場合があります。	Bu sekmede güncellemeler duraklatıldı. Gördükleriniz güncel olmayabilir.

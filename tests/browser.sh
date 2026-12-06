@@ -50,13 +50,18 @@ pass() { # pass <name> <script> : run one check against the data home that is be
   echo "== $1"
   if python3 "$B/$2" "$W" "$T/out-$1" > "$T/$1.out" 2>&1; then grep -E '^  .* [0-9]+ ms' "$T/$1.out"; tail -n 2 "$T/$1.out"; else fails=$((fails+1)); cat "$T/$1.out"; echo "FAILED: $1"; fi
 }
+address() {
+  local n
+  n=$(port) || { echo "FAILED: cannot allocate a loopback test port"; fails=$((fails+1)); return 1; }
+  W=http://127.0.0.1:$n
+}
 demo() {
-  stop; export KFK_HOME=$T/demo; W=http://127.0.0.1:$(port)
+  stop; export KFK_HOME=$T/demo; address || return 1
   bash "$B/seed-demo.sh" "${W#http://}" > "$T/seed-demo.out" 2>&1 && up "$W" && return 0
   cat "$T/seed-demo.out"; echo "FAILED: the demo data home could not be made"; fails=$((fails+1)); return 1
 }
 big() {
-  stop; export KFK_HOME=$T/scale; W=http://127.0.0.1:$(port); mkdir -p "$KFK_HOME"
+  stop; export KFK_HOME=$T/scale; address || return 1; mkdir -p "$KFK_HOME"
   "$K" config web_addr "${W#http://}" >/dev/null && python3 "$B/seed-scale.py" 5000 2> "$T/seed-scale.out" > "$T/seed-scale.sql" && sqlite3 "$KFK_HOME/kfk.db" < "$T/seed-scale.sql" && "$K" web start >/dev/null && up "$W" && return 0
   cat "$T/seed-scale.out"; echo "FAILED: the data home with 5,000 tickets could not be made"; fails=$((fails+1)); return 1
 }

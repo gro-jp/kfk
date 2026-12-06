@@ -10,7 +10,9 @@ fn one(line: &str) -> Entry {
 #[test]
 fn lines_become_readable_entries() {
     let e = one(r#"{"type":"user","timestamp":"2026-11-22T10:11:12.000Z","message":{"content":"do it"}}"#);
-    assert_eq!((e.kind, e.body.as_str(), clock(&e.ts)), (Kind::User, "do it", "10:11:12"));
+    // the time in the zone of this machine, as every time on the pages is said
+    let local = kfk_util::stamp(kfk_util::epoch("2026-11-22T10:11:12Z").unwrap(), "%H:%M:%S");
+    assert_eq!((e.kind, e.body.as_str(), clock(&e.ts)), (Kind::User, "do it", local));
     assert_eq!(one(r#"{"type":"assistant","message":{"content":"plain"}}"#).kind, Kind::Assistant);
     let v = entries(r#"{"type":"assistant","message":{"content":[{"type":"thinking","thinking":"hm"},{"type":"thinking","thinking":" "},{"type":"text","text":"  "},{"type":"text","text":"Done."},{"type":"tool_use","name":"Bash","input":{"command":"ls -la"}},{"type":"tool_use","name":"Read","input":{"file_path":"/a/b.rs"}},{"type":"tool_use","name":"Grep","input":{"pattern":"x"}},{"type":"image"}]}}"#);
     assert_eq!(v.iter().map(|e| (e.kind, e.title.as_str())).collect::<Vec<_>>(), [(Kind::Thinking, ""), (Kind::Assistant, ""), (Kind::Tool, "Bash"), (Kind::Tool, "Read"), (Kind::Tool, "Grep"), (Kind::Other, "image")]);
@@ -56,4 +58,54 @@ fn the_newest_page_is_the_default() {
     assert_eq!(paging(250, 100, Some(99)).page, 3);
     assert_eq!(paging(250, 100, Some(0)).page, 1);
     assert_eq!(paging(5, 0, None), Paging { page: 5, pages: 5, from: 4, to: 5, total: 5 });
+}
+
+#[test]
+fn transcript_sources_labels_and_counts_follow_the_page_language() {
+    use kfk_web::i18n::Lang;
+    use kfk_web::page::log_part;
+    use kfk_web::source::Log;
+
+    for (lang, word, from_disk, from_archive) in [(Lang::En, "prompt", "disk", "archive"), (Lang::Ja, "プロンプト", "ディスク", "アーカイブ"), (Lang::Tr, "istem", "Diskten", "Arşivden")] {
+        lang.with(|| {
+            for total in [1, 2] {
+                for (origin, expected) in [("disk", from_disk), ("archive", from_archive)] {
+                    let entries = entries(r#"{"type":"user","message":{"content":"原文 {count} Türkçe"}}"#);
+                    let view = Log { entries, origin: origin.into(), all: false, paging: paging(total, 150, None) };
+                    let page = log_part(&view, "/session/test").into_string();
+                    assert!(page.contains(word) && page.contains(expected) && page.contains("原文 {count} Türkçe"), "{page}");
+                }
+            }
+        });
+    }
+    Lang::Tr.with(|| {
+        assert_eq!(one("bozuk JSON").title, "JSON biçiminde değil");
+        assert_eq!(one(r#"{"type":"user","message":{"content":[{"type":"tool_result","content":[{}]}]}}"#).body, "[blok]");
+        assert!(clip(&"é".repeat(MAX_BODY)).ends_with("(20.000 bayt daha var)"));
+    });
+}
+
+#[test]
+fn a_missing_transcript_distinguishes_an_offline_archive_from_a_missing_file() {
+    use kfk_web::i18n::Lang;
+    use kfk_web::page::log_part;
+    use kfk_web::source::Log;
+
+    // each says which file, or why it could not be read
+    for (reason, expected) in [("/Users/you/demo.jsonl is not on disk and the log archive is not running (kfk logs sync)", "/Users/you/demo.jsonl diskte yok ve arşiv çevrimdışı. Arşivi kfk logs sync ile başlatın."),
+                               ("/Users/you/demo.jsonl is neither on disk nor in the log archive", "/Users/you/demo.jsonl diskte de arşivde de yok."),
+                               ("database unavailable", "Döküm okunamadı: database unavailable")] {
+        let empty = Log { entries: vec![], origin: reason.into(), all: false, paging: paging(0, 150, None) };
+        let page = Lang::Tr.with(|| log_part(&empty, "/session/test").into_string());
+        assert!(page.contains(expected), "{page}");
+    }
+    // In Japanese no space follows the 。 that ends a sentence before the link; after an error's own words, one does.
+    let read = Log { entries: vec![], origin: "disk".into(), all: false, paging: paging(120, 150, None) };
+    let page = Lang::Ja.with(|| log_part(&read, "/session/test").into_string());
+    assert!(page.contains("ディスクから120行を読み込みました。<a href="), "{page}");
+    let failed = Log { entries: vec![], origin: "database unavailable".into(), all: false, paging: paging(0, 150, None) };
+    let page = Lang::Ja.with(|| log_part(&failed, "/session/test").into_string());
+    assert!(page.contains("database unavailable <a href="), "{page}");
+    // and in English a space follows the full stop
+    assert!(log_part(&read, "/session/test").into_string().contains("120 lines, read from disk. <a href="));
 }

@@ -51,3 +51,23 @@ fn a_refused_request_gets_a_status_and_a_reason() {
     w.s.set_cfg("web_shell", "off").unwrap();
     assert_eq!(code(&open("cos", None)), (403, "Terminals are turned off (kfk config web_shell on).".to_string()));
 }
+
+#[test]
+fn terminal_controls_and_connection_errors_use_the_selected_language() {
+    use kfk_web::i18n::Lang;
+    use kfk_web::page::shell_page;
+    let (w, probe) = (world(), Fake::default());
+    for (lang, connected, keyboard, denied) in [
+        (Lang::En, "Connected to cos.", "Press Ctrl+Shift+Enter", "own pages"),
+        (Lang::Ja, "cos に接続しました。", "Ctrl+Shift+Enter で", "kfk のページ"),
+        (Lang::Tr, "cos bağlantısı kuruldu.", "Ctrl+Shift+Enter tuşlarına", "kfk sayfalarından"),
+    ] {
+        lang.with(|| {
+            let shell = shell_page(&shell_view(&w.s, &probe, true, "cos").unwrap()).into_string();
+            assert!(shell.contains(&format!("lang=\"{}\"", lang.code())) && shell.contains(connected) && shell.contains(keyboard));
+            assert_eq!(shell.matches("<h1").count(), 1);
+            let (_, why) = shell_open(&w.s, &probe, &open("cos", Some("https://example.com"))).unwrap_err();
+            assert!(why.contains(denied));
+        });
+    }
+}

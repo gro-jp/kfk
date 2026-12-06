@@ -42,15 +42,31 @@ fn a_button_does_what_the_command_does() {
     assert_eq!(act(&w.s, "m3", "resume").unwrap(), "M-3 resumed");
     assert!(!paused("M-3"));
     // an agent is at work under M-1: a plain pause changes nothing and says to choose
-    assert!(act(&w.s, "M-1", "pause").unwrap().starts_with("Agents are at work under M-1: choose"));
+    assert!(act(&w.s, "M-1", "pause").unwrap().starts_with("Agents are working under M-1. Choose"));
     assert!(!paused("M-1"));
-    assert_eq!(act(&w.s, "M-1", "pause-finish").unwrap(), "M-1 paused; 1 agent(s) finish the attempt they are on, then nothing new starts");
+    assert_eq!(act(&w.s, "M-1", "pause-finish").unwrap(), "M-1 paused. One agent will finish its current attempt.");
     assert_eq!((paused("M-1"), w.s.task(w.kid).unwrap().status.as_str()), (true, "running"));
     act(&w.s, "M-1", "resume").unwrap();
-    assert_eq!(act(&w.s, "M-1", "pause-stop").unwrap(), "M-1 paused; 1 agent(s) stopped, their attempts are not counted");
+    assert_eq!(act(&w.s, "M-1", "pause-stop").unwrap(), "M-1 paused. One agent stopped. Its attempt does not count.");
     assert_eq!((paused("M-1"), w.s.task(w.kid).unwrap().status.as_str(), w.s.runs_of(w.kid).unwrap()[0].status.as_str()), (true, "todo", "paused"));
     // a ticket under a paused one says what still holds it
     assert_eq!(act(&w.s, "T-1", "resume").unwrap(), "T-1 resumed, but M-1 above it is still paused (kfk task resume M-1)");
     assert_eq!(act(&w.s, "M-1", "delete").unwrap_err().to_string(), "no such action \"delete\"");
     assert_eq!(act(&w.s, "M-99", "pause").unwrap_err().to_string(), "no ticket M-99");
+}
+
+#[test]
+fn the_pause_notice_accounts_for_each_attempt_and_any_remaining_processes() {
+    let mut did = kfk_engine::Did {
+        paused: true, at_work: vec![String::new(); 3], says: String::new(), started: 2, still_running: "123".into(),
+    };
+    let stopped = pause_notice("T-1", kfk_store::How::Stop, &did);
+    assert!(stopped.contains("2 agents stopped") && stopped.contains("Pending attempts will wait (1).") && stopped.contains("123."));
+    did.still_running.clear();
+    let finishing = pause_notice("T-1", kfk_store::How::Finish, &did);
+    assert_eq!(finishing, "T-1 paused. 3 agents will finish their current attempts.");
+    // Japanese sentences are not joined with a space
+    did.still_running = "123".into();
+    let ja = kfk_web::i18n::Lang::Ja.with(|| pause_notice("T-1", kfk_store::How::Stop, &did));
+    assert_eq!(ja, "T-1 を一時停止し、エージェント2件を停止しました。停止した試行は回数に含みません。開始前のエージェント1件は待機します。停止要求後もプロセス 123 が実行中です。");
 }

@@ -29,6 +29,14 @@ fn the_overview_sorts_work_into_lanes_and_lists_what_needs_the_owner() {
     assert_eq!(later.needs.iter().map(|n| n.who.as_str()).collect::<Vec<_>>(), ["cos", "T-5", "M-5"]);
     assert_eq!(later.lanes.iter().find(|l| l.0 == Lane::NeedsYou).unwrap().1, 3);
     w.s.set_status(lone, "cancelled", None).unwrap();
+    // a goal that asks the owner itself is listed too, as the lane counts it
+    let goal = w.s.add_task(&kfk_store::Task { title: "a goal that asks".into(), kind: "goal".into(), class: "impl".into(), ..Default::default() }).unwrap();
+    w.s.set_status(goal, "blocked", Some("needs owner: may the disk be chowned?")).unwrap();
+    let asked = overview(&w.s, &Fake::default()).unwrap();
+    let g = asked.needs.iter().find(|n| n.href.starts_with("/task/G-")).expect("the goal is listed");
+    assert_eq!(g.what, "needs owner: may the disk be chowned?");
+    assert_eq!(asked.needs.len(), 3, "cos, the goal and M-5: the goal under which M-5 asks is not listed again");
+    w.s.set_status(goal, "cancelled", None).unwrap();
     assert_eq!(o.needs[1].what, "needs owner: which region?");
     assert!(o.day.nodes > 0);
     assert_eq!(account_label(&w.s, None), "saved login");
@@ -170,4 +178,26 @@ fn history_shows_events_a_page_at_a_time_newest_first() {
     let last = history(&w.s, 1.0, Some(9999)).unwrap();
     assert_eq!((last.paging.page, last.events.len()), (last.paging.pages, total - (last.paging.pages - 1) * EVENTS_PER_PAGE));
     assert_eq!(history(&w.s, 1.0, Some(0)).unwrap().paging.page, 1);
+}
+
+#[test]
+fn what_diwan_noted_on_a_node_is_said_in_the_readers_language() {
+    use kfk_diwan::Wait;
+    use kfk_web::i18n::Lang;
+    let held = format!("{}; diwan restarted it 3 times in the last hour, and does not move it before Wed 18:00", Wait::Limit.note());
+    // English is the note as diwan wrote it
+    assert_eq!(Lang::En.with(|| node_note(&held)), held);
+    assert_eq!(Lang::En.with(|| node_note(Wait::Trust.note())), Wait::Trust.note());
+    // every note diwan writes has its Japanese and Turkish
+    for w in [Wait::Trust, Wait::Bypass, Wait::Login, Wait::Limit] {
+        for l in [Lang::Ja, Lang::Tr] {
+            assert_ne!(l.with(|| node_note(w.note())), w.note(), "{w:?} in {l:?}");
+        }
+    }
+    assert_eq!(Lang::Ja.with(|| node_note(Wait::Limit.note())), "アカウントが使用上限に達しました");
+    // the time stays as it was written
+    assert!(Lang::Tr.with(|| node_note(&held)).contains("Wed 18:00 öncesinde"));
+    assert!(Lang::Ja.with(|| node_note(&held)).contains("Wed 18:00まで"));
+    // a note this view does not know is shown as it is
+    assert_eq!(Lang::Ja.with(|| node_note("something new")), "something new");
 }

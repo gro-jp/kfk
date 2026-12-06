@@ -1,4 +1,5 @@
 //! the account pool and who is on it
+use crate::i18n::tr;
 use anyhow::Result;
 use kfk_store::{Account, Store};
 use kfk_usage::{win_parts, Span};
@@ -22,7 +23,7 @@ pub struct AccountRow {
 /// parts are the ones the command line's short names are made of (`kfk_usage::win_parts`). Any other name is shown
 /// as it is, in words.
 pub fn window_name(key: &str) -> String {
-    let long = |span: Span| if span == Span::Week { "week" } else { "5 hours" };
+    let long = |span: Span| if span == Span::Week { tr("week") } else { tr("5 hours") };
     match win_parts(key) {
         Some((span, "")) => long(span).to_string(),
         Some((span, fam)) => format!("{} · {fam}", long(span)),

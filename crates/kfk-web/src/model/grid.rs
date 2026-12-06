@@ -1,7 +1,8 @@
 //! the grid: every ticket and every field, filtered, sorted and cut to a page by the server
 use super::{label_key, level, Forest, Item};
 use crate::lane::Lane;
-use kfk_util::{ktok, stamp};
+use crate::i18n::{number, tr};
+use crate::i18n::format::{date, qty};
 use std::collections::HashMap;
 
 /// (heading, numeric): the columns, in order; a numeric column is right-aligned
@@ -98,15 +99,15 @@ fn deps(i: &Item, labels: &HashMap<i64, &str>) -> String {
 /// in the order of the board, text without regard to case
 fn key(col: usize, i: &Item, labels: &HashMap<i64, &str>) -> Key {
     let t = &i.task;
-    let text = |s: &str| Key::Text(s.to_lowercase());
+    let text = |s: &str| Key::Text(fold(s));
     let label = |l: &Option<String>| Key::Text(l.as_deref().map(label_key).unwrap_or_default());
     match col {
         0 => Key::Text(label_key(&t.label)),
         1 => Key::Num(level(&t.kind) as i64),
         2 => text(&t.title),
         3 => Key::Num(i.lane as i64),
-        4 => text(&t.status),
-        5 => text(held(i)),
+        4 => text(tr(&t.status)),
+        5 => text(tr(held(i))),
         6 => text(&t.owner),
         7 => label(&i.parent),
         8 => label(&i.goal),
@@ -131,26 +132,32 @@ fn key(col: usize, i: &Item, labels: &HashMap<i64, &str>) -> Key {
 
 /// when a ticket was made or changed, as the grid writes it
 pub fn written(ts: f64) -> String {
-    if ts > 0.0 { stamp(ts, "%Y-%m-%d %H:%M") } else { String::new() }
+    if ts > 0.0 { date(ts) } else { String::new() }
+}
+
+/// Text as the filter and the sort compare it: in lower case, with the four letters I, İ, ı and i as one, whatever
+/// the language of the page. Turkish pairs I with ı and İ with i, English pairs I with i, and ticket titles come in
+/// either: so `ci` finds "Fix CI", and `işik` and `IŞIK` find "Işık".
+fn fold(value: &str) -> String {
+    value.chars().flat_map(|c| match c { 'I' | 'İ' | 'ı' => 'i'.to_lowercase(), c => c.to_lowercase() }).filter(|c| *c != '\u{307}').collect()
 }
 
 /// Everything a row says, as the grid shows it, in lower case: what the filter looks in. Every column is in it:
 /// the numbers and the dates too, written as the cells write them.
 fn words(i: &Item, labels: &HashMap<i64, &str>) -> String {
     let (t, opt) = (&i.task, |l: &Option<String>| l.clone().unwrap_or_default());
-    let holds = if i.total > 0 { format!("{}/{}", i.done, i.total) } else { String::new() };
-    let weighted = if i.weighted > 0 { ktok(i.weighted) } else { String::new() };
-    [t.label.as_str(), kfk_store::kind_name(&t.kind), &t.title, i.lane.label(), &t.status, held(i), &t.owner, &opt(&i.parent), &opt(&i.goal), &opt(&i.milestone), &t.class, &t.model, &t.effort,
-     &t.attempts.to_string(), &i.runs.to_string(), &weighted, &holds, &deps(i, labels), &written(t.created), &written(t.updated), &t.spec, &t.dod, &t.tests, &t.eval, &t.chk]
-        .join("\n")
-        .to_lowercase()
+    let holds = if i.total > 0 { format!("{}/{}", number(i.done as i64), number(i.total as i64)) } else { String::new() };
+    let weighted = if i.weighted > 0 { qty(i.weighted) } else { String::new() };
+    fold(&[t.label.as_str(), tr(kfk_store::kind_name(&t.kind)), &t.title, tr(i.lane.label()), tr(&t.status), tr(held(i)), &t.owner, &opt(&i.parent), &opt(&i.goal), &opt(&i.milestone), &t.class, &t.model, &t.effort,
+     &number(t.attempts), &number(i.runs), &weighted, &holds, &deps(i, labels), &written(t.created), &written(t.updated), &t.spec, &t.dod, &t.tests, &t.eval, &t.chk]
+        .join("\n"))
 }
 
 /// The grid as it was asked for: the tickets of the lane, if one was named, that hold every word of the filter;
 /// sorted; and of those the first `n`.
 pub fn grid<'a>(f: &'a Forest, ask: &Ask) -> GridView<'a> {
     let labels: HashMap<i64, &str> = f.items.iter().map(|i| (i.task.id, i.task.label.as_str())).collect();
-    let want: Vec<String> = ask.q.to_lowercase().split_whitespace().map(str::to_string).collect();
+    let want: Vec<String> = fold(&ask.q).split_whitespace().map(str::to_string).collect();
     let mut rows: Vec<&Item> = f.items.iter().filter(|i| ask.only.map(|l| i.lane == l).unwrap_or(true)).collect();
     if !want.is_empty() {
         rows.retain(|i| {

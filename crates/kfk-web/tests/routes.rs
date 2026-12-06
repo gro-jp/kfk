@@ -38,7 +38,7 @@ async fn every_page_renders_and_drills_down() {
     let app = App { kh: w.s.kh.clone(), probe: Arc::new(Fake::default()), local: true };
     let (st, home) = get(&app, "/").await;
     assert_eq!(st, StatusCode::OK);
-    for needle in ["<!DOCTYPE html>", "<html lang=\"en\">", "Skip to content", "aria-current=\"page\"", "hx-get=\"/part/overview\"", "Needs you", "accept the folder trust dialog", "needs owner: which region?", "Goals and milestones", "In flight", "Paused", "Stuck", "Planned", "Queued", "2 of 3</span> nodes up", "1 of 8</span> agents at work", "coordination share", "id=\"drawer\"", "src=\"/assets/app.js\""] {
+    for needle in ["<!DOCTYPE html>", "<html lang=\"en\">", "Skip to content", "aria-current=\"page\"", "hx-get=\"/part/overview\"", "Needs you", "accept the folder trust dialog", "needs owner: which region?", "Goals and milestones", "In flight", "Paused", "Stuck", "Planned", "Queued", "2 of 3 nodes up", "1 of 8 agents at work", "coordination share", "id=\"drawer\"", "src=\"/assets/app.js\""] {
         assert!(home.contains(needle), "overview lacks {needle:?}");
     }
     // the nodes, the agents and the board have pages of their own, each in the top navigation
@@ -50,6 +50,14 @@ async fn every_page_renders_and_drills_down() {
     }
     let (st, part) = get(&app, "/part/overview").await;
     assert!(st == StatusCode::OK && !part.contains("<html") && part.contains("Goals and milestones"));
+    // the lanes as one bar over their counts, hidden from screen readers; a pulse while an agent is at work; each
+    // question watched by itself; and the words the page script says, and shows while the updates are held
+    for needle in ["<div class=\"lanebar\" aria-hidden=\"true\">", "<span class=\"lb-flight\" style=\"flex-grow:", "<span class=\"pulse\" aria-hidden=\"true\"></span>1 of 8 agents at work", "<section class=\"needs\" aria-labelledby=\"h-needs\">", "#icon-needs",
+        "data-need=\"cos\" data-value=\"waiting for the owner: accept the folder trust dialog (kfk attach)\"", "data-need=\"M-5\"", "data-needs=\"Needs you now: {items}\"", "data-stuck=\"Stuck now: {items}\"", "data-done=\"Done now: {items}\"",
+        "data-answered=\"No longer waiting for you: {items}\"", "<p class=\"paused-note\" hidden>", "Updates are paused in this tab.", "data-resume-updates"] {
+        assert!(home.contains(needle), "overview lacks {needle:?}");
+    }
+    assert!(!home.contains("lb-paused") && !home.contains("data-updated")); // a lane with nothing in it has no part of the bar
 
     let (st, t) = get(&app, "/task/T-2").await;
     assert_eq!(st, StatusCode::OK);
@@ -112,9 +120,10 @@ async fn an_empty_home_explains_itself_and_a_broken_one_is_an_error_page() {
     let app = App { kh: s.kh.clone(), probe: Arc::new(Fake { up: false, ..Default::default() }), local: true };
     let (st, home) = get(&app, "/").await;
     assert_eq!(st, StatusCode::OK);
-    for needle in ["Nothing is waiting for you.", "0 of 0</span> nodes up", "No goal yet. Give cos a goal."] {
+    for needle in ["Nothing is waiting for you.", "0 of 0 nodes up", "No goal yet. Give cos a goal.", "<section class=\"needs calm\"", "#icon-done"] {
         assert!(home.contains(needle), "{needle:?}");
     }
+    assert!(!home.contains("class=\"pulse\"") && !home.contains("lanebar"));
     assert!(get(&app, "/goals").await.1.contains("No goal yet. Give cos a goal."));
     assert!(get(&app, "/board").await.1.contains("Nothing on the board yet."));
     assert!(get(&app, "/grid").await.1.contains("No ticket yet."));
@@ -138,7 +147,10 @@ async fn every_page_can_be_read_without_seeing_it() {
     for path in ["/".to_string(), "/goals?open=*".into(), "/board?levels=4".into(), "/grid".into(), "/grid?q=nothing-has-this".into(), "/agents".into(), "/nodes".into(), "/node/cos".into(), "/accounts".into(), "/history".into(), "/task/M-1".into(), "/task/T-2".into(), format!("/run/{run}"), "/session/sid-cos".into(), "/no-such-page".into()] {
         let page = get(&app, &path).await.1;
         assert!(page.contains("<html lang=\"en\">") && page.contains("<a class=\"skip\" href=\"#main\">Skip to content</a>") && page.contains("<main id=\"main\" tabindex=\"-1\">") && page.contains("<nav aria-label=\"Main\">"), "{path}: the frame");
-        assert!(page.contains("<aside class=\"drawer\" id=\"drawer\" aria-label=\"Ticket detail\" tabindex=\"-1\" hidden>"), "{path}: the drawer");
+        let drawer = page.split_once("<dialog ").unwrap().1.split('>').next().unwrap();
+        for attr in ["id=\"drawer\"", "aria-modal=\"true\"", "role=\"dialog\"", "aria-label=\"Ticket detail\""] {
+            assert!(drawer.contains(attr), "{path}: the drawer lacks {attr}");
+        }
         let levels: Vec<u32> = page.match_indices("<h").filter_map(|(at, _)| page[at + 2..].chars().next().and_then(|c| c.to_digit(10)).filter(|_| matches!(page[at + 3..].chars().next(), Some(' ' | '>')))).collect();
         assert_eq!(levels.iter().filter(|l| **l == 1).count(), 1, "{path}: one top heading, got {levels:?}");
         assert!(levels[0] == 1 && levels.windows(2).all(|p| p[1] <= p[0] + 1), "{path}: headings go down one level at a time, got {levels:?}");
@@ -249,13 +261,16 @@ async fn goals_board_grid_agents_and_nodes_each_have_a_page() {
     }
     assert!(!g.contains("milestone in flight") && !g.contains("n-M-1") && !g.contains(" open ")); // nothing is open, so nothing beneath a goal is sent
     assert!(g.find("the goal").unwrap() < g.find("Not under a goal").unwrap());
+    // how to place it under a goal is one sentence, with the command in it where each language puts it
+    assert!(g.contains("To place a milestone under a goal, run <code>kfk task set M-3 parent=G-1</code>."), "{g}");
+    assert!(get_with(&app, "/goals?lang=tr", &[]).await.1.contains("almak için <code>kfk task set M-3 parent=G-1</code> komutunu çalıştırın."));
     // the tickets the address names are open, and what they hold is there; a link to open one more keeps the others
     let g = get(&app, "/goals?open=G-1,M-1,nonsense%3Cb%3E").await.1;
     for needle in ["<details data-keep open id=\"n-G-1\">", "<details data-keep open id=\"n-M-1\">", "milestone in flight", "a failed child", "kind-milestone", "kind-task", "hx-get=\"/part/item/T-2\"", "id=\"gl-T-2\"", "id=\"gt-T-2\"",
         "<details data-keep id=\"n-M-3\">", "<ul class=\"tree\" data-kids=\"M-3\">", "href=\"/goals?open=G-1,M-1,M-3#n-M-3\">Show what is under M-3 (1)</a>"] {
         assert!(g.contains(needle), "the opened goals lack {needle:?}");
     }
-    assert!(!g.contains("milestone dropped") && !g.contains("n-T-2\"") && !g.contains("waiting child") && !g.contains("nonsense")); // a task that holds nothing does not open
+    assert!(!g.contains("milestone dropped") && !g.contains("n-T-2\"") && !g.contains("waiting child") && !g.contains("id=\"n-nonsense")); // a task that holds nothing does not open
     // everything open but one
     let g = get(&app, "/goals?open=*&shut=M-1").await.1;
     assert!(g.contains("<details data-keep open id=\"n-M-3\">") && g.contains("waiting child") && g.contains("<details data-keep id=\"n-M-1\">") && g.contains("href=\"/goals?open=*#n-M-1\"") && !g.contains("a failed child"));
@@ -281,6 +296,9 @@ async fn goals_board_grid_agents_and_nodes_each_have_a_page() {
     assert!(b.contains("the goal") && b.contains("milestone in flight") && !b.contains("a running child") && !b.contains("milestone dropped"));
     assert!(b.contains("id=\"bl-M-1\"") && b.contains("id=\"bt-M-1\"")); // links are named, so focus survives a refresh
     assert!(b.contains("it broke") && b.contains("in <a class=\"id\" href=\"/task/G-1\""));
+    assert!(b.contains("<li class=\"card lane-stuck\" data-watch=\"M-4\" data-lane=\"stuck\"") && b.contains("<span class=\"muted\">o1</span>"));
+    let stuck = &b[b.find("data-watch=\"M-4\"").unwrap()..];
+    assert!(!stuck[..stuck.find("</li>").unwrap()].contains("–")); // a card with no owner shows no dash for one
     let one = get(&app, "/board?levels=1").await.1;
     assert!(one.contains("the goal") && !one.contains("milestone in flight") && one.contains("href=\"/board?levels=1\" aria-current=\"true\""));
     let all = get(&app, "/part/board?levels=4").await.1;
@@ -295,13 +313,13 @@ async fn goals_board_grid_agents_and_nodes_each_have_a_page() {
         task(&w.s, &format!("planned {i}"), Some(w.goal), "o1");
     }
     let many = get(&app, "/part/board?levels=2").await.1;
-    assert!(many.contains("2 more; the <a href=\"/grid?lane=planned\">grid</a> has this lane whole.") && many.contains("planned 30") && !many.contains("planned 0<"));
+    assert!(many.contains("href=\"/grid?lane=planned\">2 more in the grid</a>") && many.contains("planned 30") && !many.contains("planned 0<"));
     // and there the lane is whole, and nothing else is shown; the lane stays when the filter is typed in
     let rows = |page: &str| page.matches("<tr data-label=").count();
     let all = w.s.all_tasks().unwrap().len();
     let lane = get(&app, "/grid?lane=planned").await.1;
     assert!(rows(&lane) == 32 && lane.contains("Only what stands in") && lane.contains("planned 0<") && !lane.contains("milestone done"));
-    for needle in [format!("<span class=\"count\" id=\"grid-count\" role=\"status\">32 of {all} tickets</span>"), format!("<span hidden data-count=\"32 of {all} tickets\"></span>"), "id=\"grid-reload\" class=\"btn\" href=\"/grid?lane=planned\" hx-get=\"/part/grid?lane=planned\">Reload<".into(), "<input type=\"hidden\" form=\"gridform\" name=\"lane\" value=\"planned\">".into(), "href=\"/grid\">Show every ticket<".into()] {
+    for needle in [format!("<span class=\"count\" id=\"grid-count\" role=\"status\">32 of {all} tickets</span>"), format!("<span hidden data-count=\"32 of {all} tickets\"></span>"), "id=\"grid-reload\" class=\"btn\" href=\"/grid?lane=planned\" hx-get=\"/part/grid?lane=planned\">".into(), "<input type=\"hidden\" form=\"gridform\" name=\"lane\" value=\"planned\">".into(), "href=\"/grid\">Show every ticket<".into()] {
         assert!(lane.contains(&needle), "the lane in the grid lacks {needle:?}");
     }
     let empty = get(&app, "/grid?lane=paused").await.1;
@@ -314,7 +332,8 @@ async fn goals_board_grid_agents_and_nodes_each_have_a_page() {
     assert_eq!(st, StatusCode::OK);
     for needle in ["<h1>Grid</h1>", "<form class=\"toolbar\" id=\"gridform\" method=\"get\" action=\"/grid\" role=\"search\"", "id=\"grid-q\" type=\"search\" name=\"q\" value=\"\"", "hx-trigger=\"input changed delay:250ms, search\"", "<div id=\"grid-part\" hx-target=\"#grid-part\" hx-swap=\"innerHTML\" hx-sync=\"#grid-part:replace\">",
         "<table class=\"grid\" aria-label=\"Tickets\">", "Depends on", "Eval criteria", "milestone dropped", "<tr data-label=\"T-2\">", "the test cases", "what it is judged on", "title=\"the spec\"", "sub task", "<tr data-label=\"T-2.1\">", "0/2",
-        "<th scope=\"col\" aria-sort=\"none\"><a id=\"gh-0\" href=\"/grid?sort=0\" hx-get=\"/part/grid?sort=0\">Ticket</a>", "<th scope=\"col\" class=\"num\" aria-sort=\"none\"><a id=\"gh-13\"", &format!("role=\"status\">{all} tickets</span>")] {
+        "<th scope=\"col\"><a id=\"gh-0\" href=\"/grid?sort=0\" hx-get=\"/part/grid?sort=0\">Ticket</a>", "<th scope=\"col\" class=\"num\"><a id=\"gh-13\"", &format!("role=\"status\">{all} tickets</span>"),
+        "<div class=\"grid-head\"><p class=\"hint\">Select a heading to sort", "</p><a id=\"grid-reload\" class=\"btn\""] {
         assert!(grid.contains(needle), "grid lacks {needle:?}");
     }
     assert!(rows(&grid) == all && rows(&get(&app, "/grid?lane=junk&sort=99&n=0&dir=sideways").await.1) == all); // what makes no sense is not asked
@@ -369,7 +388,7 @@ async fn goals_board_grid_agents_and_nodes_each_have_a_page() {
     // the agents at work, and the nodes with their terminals
     let (st, a) = get(&app, "/agents").await;
     assert!(st == StatusCode::OK && a.contains("<h1>Agents</h1>") && a.contains("a running child") && a.contains("1 of 8") && a.contains("hx-get=\"/part/agents\""));
-    assert!(get(&app, "/part/agents").await.1.contains("in <a class=\"id\" href=\"/task/M-1\""));
+    assert!(get(&app, "/part/agents").await.1.contains("<td><a class=\"id\" href=\"/task/M-1\""));
     let n = get(&app, "/nodes").await.1;
     assert!(n.contains("hx-get=\"/part/nodes\"") && n.contains("one@x") && n.contains("All time") && n.contains("context used before compaction"));
     assert!(!get(&app, "/part/nodes").await.1.contains("<html"));
@@ -386,13 +405,13 @@ async fn a_click_on_a_ticket_shows_it_in_the_drawer_with_its_buttons() {
     let (st, d) = get(&app, "/part/item/t2").await;
     assert_eq!(st, StatusCode::OK);
     for needle in ["data-label=\"T-2\"", "hx-get=\"/part/item/T-2\"", "every 5s", "<button class=\"x\" id=\"d-close\" type=\"button\" data-drawer-close aria-label=\"Close\">", "kind-task", "a failed child", "href=\"/task/G-1\"", "href=\"/task/M-1\"", "the spec", "the dod", "the test cases", "what it is judged on",
-        "check still failing", "check said no", "last words", &format!("/run/{}", w.run), "Open its page", "hx-post=\"/item/T-2/pause\"", "hx-target=\"#drawer-body\"", ">Pause</button>"] {
+        "check still failing", "check said no", "last words", &format!("/run/{}", w.run), "Open ticket history", "hx-post=\"/item/T-2/pause\"", "hx-target=\"#drawer-body\"", " Pause</button>"] {
         assert!(d.contains(needle), "drawer lacks {needle:?}");
     }
     assert!(!d.contains("<html") && !d.contains("Resume"));
     // agents at work beneath it: it says which, and offers both ways to pause
     let busy = get(&app, "/part/item/M-1").await.1;
-    for needle in ["1 agent(s) at work here", "T-1 run ", "hx-post=\"/item/M-1/pause-stop\"", "Pause and stop them now", "hx-post=\"/item/M-1/pause-finish\"", "Pause when they finish", "Holds", "0/2 done"] {
+    for needle in ["Agents at work here: 1", "T-1 run ", "hx-post=\"/item/M-1/pause-stop\"", "Pause and stop them now", "hx-post=\"/item/M-1/pause-finish\"", "Pause when they finish", "Holds", "0 of 2 done"] {
         assert!(busy.contains(needle), "{needle:?}");
     }
     assert!(!busy.contains("hx-post=\"/item/M-1/pause\""));
@@ -442,8 +461,14 @@ async fn a_ticket_is_paused_and_resumed_from_a_page_and_from_nowhere_else() {
     assert!(!post(&app, "/item/M-99/pause?to=page", &OURS).await.1.contains("data-drawer-close"));
     // with an agent at work a plain pause asks; the two ways do what they say
     let (st, body) = post(&app, "/item/M-1/pause", &OURS).await;
-    assert!(st == StatusCode::OK && body.contains("choose below") && body.contains("pause-stop") && !paused("M-1"));
-    assert!(post(&app, "/item/M-1/pause-stop", &OURS).await.1.contains("1 agent(s) stopped"));
+    assert!(st == StatusCode::OK && body.contains("Choose whether") && body.contains("pause-stop") && !paused("M-1"));
+    // let them finish: it says so once, and then, for as long as they are at work, which agents they are
+    let body = post(&app, "/item/M-1/pause-finish", &OURS).await.1;
+    let still = "These agents are still at work here. Nothing new starts until it is resumed.";
+    assert!(body.contains("M-1 paused. One agent will finish its current attempt.") && body.contains(still) && body.contains("<li class=\"num\">T-1 run ") && body.contains("hx-post=\"/item/M-1/resume\""), "{body}");
+    assert!(get(&app, "/part/item/M-1").await.1.contains(still) && get_with(&app, "/part/item/M-1?lang=ja", &[]).await.1.contains("以下のエージェントはまだ作業中です。"));
+    assert!(post(&app, "/item/M-1/resume", &OURS).await.1.contains("M-1 resumed"));
+    assert!(post(&app, "/item/M-1/pause-stop", &OURS).await.1.contains("One agent stopped"));
     assert_eq!((paused("M-1"), w.s.task(w.kid).unwrap().status.as_str()), (true, "todo"));
     assert!(post(&app, "/item/M-1/resume", &OURS).await.1.contains("M-1 resumed"));
     // a ticket or an action that does not exist
@@ -466,8 +491,222 @@ async fn a_ticket_is_paused_and_resumed_from_a_page_and_from_nowhere_else() {
     w.s.set_cfg("web_actions", "off").unwrap();
     let (st, body) = post(&app, "/item/M-3/pause", &OURS).await;
     assert!(st == StatusCode::FORBIDDEN && body.contains("turned off") && !paused("M-3"));
+    // an action that runs into an error says so with the error, and says to look at the ticket: it may be done in part
+    w.s.set_cfg("web_actions", "on").unwrap();
+    w.s.c.execute_batch("create trigger full before update on tasks begin select raise(fail, 'the disk is full'); end").unwrap();
+    let (st, body) = post(&app, "/item/M-3/pause", &OURS).await;
+    assert!(st == StatusCode::INTERNAL_SERVER_ERROR && body.contains("An error stopped the action: the disk is full. Reload to see whether the ticket changed.") && body.contains("data-drawer-close"), "{body}");
+    let mut ja = OURS.to_vec();
+    ja.push(("x-kfk-language", "ja"));
+    assert!(post(&app, "/item/M-3/pause?to=page", &ja).await.1.contains("操作中にエラーが発生しました：the disk is full。"));
+    w.s.c.execute_batch("drop trigger full").unwrap();
     // reading the address of a button does nothing
     assert_eq!(get_with(&app, "/item/M-3/pause", &OURS).await.0, StatusCode::METHOD_NOT_ALLOWED);
     // a home that cannot be opened is an error, not a pause
     assert_eq!(post(&App { kh: "/dev/null/nope".into(), ..app.clone() }, "/item/M-3/pause", &OURS).await.0, StatusCode::INTERNAL_SERVER_ERROR);
+}
+
+#[tokio::test]
+async fn the_language_follows_the_request_through_pages_fragments_and_actions() {
+    let w = world();
+    let app = App { kh: w.s.kh.clone(), probe: Arc::new(Fake::default()), local: true };
+    for (language, goals, close) in [("en", "Goals", "Close"), ("ja", "目標", "閉じる"), ("tr", "Hedefler", "Kapat")] {
+        let cookie = format!("kfk_lang={language}");
+        let headers = [("cookie", cookie.as_str()), ("accept-language", "de")];
+        for path in ["/", "/goals", "/board", "/grid", "/agents", "/nodes", "/node/cos", "/shell/o1", "/accounts", "/history", "/session/sid-cos", "/run/1", "/task/T-2", "/missing"] {
+            let (status, page) = get_with(&app, path, &headers).await;
+            assert_eq!(status, if path == "/missing" { StatusCode::NOT_FOUND } else { StatusCode::OK }, "{path} {language}");
+            assert!(page.contains(&format!("<html lang=\"{language}\">")) && page.contains(goals), "{path} {language}");
+            assert_eq!(page.matches("<h1").count(), 1, "{path} {language}");
+            assert_eq!(page.matches("<table").count(), page.matches("<caption").count(), "{path} {language}");
+        }
+        let part = get_with(&app, "/part/item/T-2", &[("cookie", "kfk_lang=en"), ("hx-request", "true"), ("x-kfk-language", language)]).await.1;
+        assert!(part.contains("a failed child") && part.contains(&format!("aria-label=\"{close}\"")) && !part.contains("<html"));
+    }
+    // the language menu: the button names the language of the page; each language is named in itself, in its own
+    // language, and the page's is the current one
+    let ja = get(&app, "/?lang=ja").await.1;
+    for needle in ["<summary aria-label=\"表示言語：日本語\">", "hreflang=\"en\" lang=\"en\">English</a>", "hreflang=\"ja\" lang=\"ja\" aria-current=\"true\">日本語</a>", "hreflang=\"tr\" lang=\"tr\">Türkçe</a>"] {
+        assert!(ja.contains(needle), "the language menu lacks {needle:?}");
+    }
+    assert_eq!(ja.matches("aria-current=\"true\">").count(), 1);
+    let req = Request::builder().uri("/grid?q=two%20words&n=10&lang=ja")
+        .header("cookie", "other=1; kfk_lang=tr").header("accept-language", "en").body(Body::empty()).unwrap();
+    let response = router(app.clone()).oneshot(req).await.unwrap();
+    assert_eq!(response.headers()["content-language"], "ja");
+    assert!(response.headers()["set-cookie"].to_str().unwrap().starts_with("kfk_lang=ja; Path=/;"));
+    let html = String::from_utf8(response.into_body().collect().await.unwrap().to_bytes().to_vec()).unwrap();
+    assert!(html.contains("href=\"?lang=tr&amp;n=10&amp;q=two%20words\""));
+    let (ja, tr) = tokio::join!(get_with(&app, "/goals?lang=invalid", &[("accept-language", "de,ja-JP;q=0.9,tr;q=0.3")]),
+                                 get_with(&app, "/goals", &[("cookie", "ignored=1; kfk_lang=tr"), ("accept-language", "ja")]));
+    assert!(ja.1.contains("<h1>目標</h1>") && tr.1.contains("<h1>Hedefler</h1>"));
+    let response = router(app.clone()).oneshot(Request::builder().uri("/part/goals?lang=ja").body(Body::empty()).unwrap()).await.unwrap();
+    assert!(!response.headers().contains_key("set-cookie"));
+    let mut headers = OURS.to_vec();
+    headers.extend([("cookie", "kfk_lang=en"), ("x-kfk-language", "ja")]);
+    let (_, body) = post(&app, "/item/M-3/pause", &headers).await;
+    assert!(body.contains("M-3 を一時停止しました。"));
+    assert!(get_with(&app, "/task/T-9999?lang=tr", &[]).await.1.contains("T-9999 kaydı bulunamadı."));
+    // a label that is not written as one is answered with how a label is written
+    for (language, hint) in [("en", ": a ticket is written G-1, M-2, T-3 or T-3.1"), ("ja", "チケットは G-1、M-2、T-3、T-3.1 の形式で指定します。"), ("tr", "Kayıtlar G-1, M-2, T-3 veya T-3.1 biçiminde yazılır.")] {
+        let (status, body) = get(&app, &format!("/task/nine?lang={language}")).await;
+        assert!(status == StatusCode::NOT_FOUND && body.contains("nine") && body.contains(hint), "{language}: {body}");
+    }
+    let (status, body) = get(&app, "/task/%FF?lang=ja").await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(body.contains("<html lang=\"ja\">") && body.contains("アドレスが正しくありません。"));
+    let (status, body) = get(&app, "/item/M-3/pause?lang=tr&to=page").await;
+    assert_eq!(status, StatusCode::METHOD_NOT_ALLOWED);
+    assert!(body.contains("Bu adreste bu istek yöntemi kullanılamaz.") && !body.contains("<html"));
+}
+
+/// What a reader sees or hears of a page: its text, and the attributes that a screen reader says or that hand
+/// words to the page script. Scripts, styles and preformatted blocks (transcripts, briefs, terminal lines) are
+/// data or code, and are left out.
+fn said(html: &str) -> String {
+    let mut html = html.to_string();
+    for tag in ["script", "style", "pre"] {
+        while let Some(at) = html.find(&format!("<{tag}")) {
+            let end = html[at..].find(&format!("</{tag}>")).map_or(html.len(), |e| at + e + tag.len() + 3);
+            html.replace_range(at..end, " ");
+        }
+    }
+    const SPOKEN: [&str; 24] = ["aria-label", "title", "placeholder", "alt", "aria-valuetext", "data-pause", "data-play", "data-name", "data-named", "data-needs", "data-answered", "data-stuck", "data-done", "data-copied", "data-copy",
+        "data-failed", "data-connected", "data-connecting", "data-disconnected", "data-refused", "data-unreachable", "data-input", "data-too-fast", "data-count"];
+    let mut out = String::new();
+    let mut rest = html.as_str();
+    while let Some((text, after)) = rest.split_once('<') {
+        out.push_str(text);
+        out.push('\n');
+        let (tag, after) = after.split_once('>').unwrap_or((after, ""));
+        for name in SPOKEN {
+            if let Some((_, value)) = tag.split_once(&format!(" {name}=\"")) {
+                out.push_str(value.split('"').next().unwrap_or_default());
+                out.push('\n');
+            }
+        }
+        rest = after;
+    }
+    out.push_str(rest);
+    out.replace("&quot;", "\"").replace("&lt;", "<").replace("&gt;", ">").replace("&#39;", "'").replace("&amp;", "&")
+}
+
+/// a message without its placeholders (`{count}`): their names are not words a reader sees
+fn unslotted(t: &str) -> String {
+    t.split('{').enumerate().map(|(i, part)| if i == 0 { part } else { part.split_once('}').map_or(part, |p| p.1) }).collect::<Vec<_>>().join(" ")
+}
+
+/// the commands that pages and messages quote, which stay as they are typed in every language
+const COMMANDS: [&str; 10] = ["kfk config web_actions on", "kfk config web_shell on", "kfk task resume", "kfk task set", "parent=", "kfk logs sync", "kfk attach", "kfk auth", "kfk up", "web_addr"];
+
+/// Every page, part, answer and error in Japanese and in Turkish holds no English word of kfk's own: only the data
+/// of the store (ticket titles, briefs, notes, names, models, paths), and the words that stay as they are in every
+/// language on purpose (kfk, cos, diwan, token, the commands to type, the keys to press).
+#[tokio::test]
+async fn japanese_and_turkish_pages_have_no_english_left_in_them() {
+    // The data of the store as whole phrases, read again at each page (an action writes events and notes): free
+    // text, names with an @ or a /, and what an event says. A single word is data only where it is named below, so
+    // that "running" or "paused" left in English is still found.
+    let data = |store: &str| -> Vec<String> {
+        let s = kfk_store::Store::open(store).unwrap();
+        let mut data: Vec<String> = s.c.prepare("select data from events").unwrap().query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect();
+        let tables: Vec<String> = s.c.prepare("select name from sqlite_master where type='table'").unwrap().query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect();
+        for table in tables {
+            let mut q = s.c.prepare(&format!("select * from \"{table}\"")).unwrap();
+            let n = q.column_count();
+            let mut rows = q.query([]).unwrap();
+            while let Some(row) = rows.next().unwrap() {
+                data.extend((0..n).filter_map(|i| row.get::<_, String>(i).ok()).filter(|v| v.contains([' ', '@', '/', '_'])));
+            }
+        }
+        // the fixture's models, efforts, class, check and session ids; the probe's screen and the transcripts'
+        // tool and system lines; what the requests below ask for
+        data.extend(["sonnet", "opus", "fable", "high", "medium", "impl", "true", "sid-", "Bash", "init", "working on T1", "cos | Fable | ctx 10k", "I did <it>", "make test", "rate_limit_event",
+            "nothing-is-called-this", "zzz", "nine", "nobody", "none", "the disk is full"].map(String::from));
+        // kept as they are in every language: each language named in itself, kfk's name, and the commands to type
+        data.extend(["English", "Türkçe", "kun fayakoon"].map(String::from));
+        data.extend(COMMANDS.map(String::from));
+        let mut data: Vec<String> = data.iter().flat_map(|v| v.lines()).filter(|l| !l.trim().is_empty()).map(str::to_string).collect();
+        data.sort_by_key(|p| std::cmp::Reverse(p.len()));
+        data
+    };
+    // Latin words: in Japanese any run of them, in Turkish a whole word that is written in them alone
+    let words = |language: &str, text: &str| -> Vec<String> {
+        text.split(|c: char| if language == "ja" { !c.is_ascii_alphabetic() } else { !c.is_alphabetic() }).filter(|w| w.len() > 1 && w.chars().all(|c| c.is_ascii_alphabetic())).map(str::to_string).collect()
+    };
+    // What a translation keeps in Latin letters is kept on purpose (kfk, cos, JSON, Ctrl, and Turkish itself); not
+    // the names of its placeholders, nor the words of the commands it quotes, which are English words too.
+    let catalog = [include_str!("../src/i18n/routes.tsv"), include_str!("../src/i18n/layout.tsv"), include_str!("../src/i18n/tickets.tsv"), include_str!("../src/i18n/fleet.tsv")].concat();
+    let kept = |language: &str| -> std::collections::BTreeSet<String> {
+        let column = if language == "ja" { 1 } else { 2 };
+        let prose = |t: &str| COMMANDS.iter().fold(unslotted(t), |text, command| text.replace(command, " "));
+        catalog.lines().filter_map(|row| row.split('\t').nth(column)).flat_map(|t| words(language, &prose(t))).collect()
+    };
+    // and Turkish words that the formats write: "12 bin" (thousand), "1,5 Mn" (million)
+    let kept = [("ja", kept("ja")), ("tr", kept("tr").into_iter().chain(["bin", "Mn"].map(String::from)).collect())];
+    let mut found = std::collections::BTreeMap::<String, std::collections::BTreeSet<String>>::new();
+    let mut look = |language: &str, store: &str, what: &str, html: &str| {
+        // (the templates handed to the page script keep their placeholders, which it fills)
+        let mut text = unslotted(&said(html));
+        for phrase in data(store) {
+            text = text.replace(phrase.as_str(), " ");
+        }
+        let kept = &kept.iter().find(|k| k.0 == language).unwrap().1;
+        for word in words(language, &text).into_iter().filter(|w| !kept.contains(w)) {
+            found.entry(word).or_default().insert(format!("{language} {what}"));
+        }
+    };
+    // each language from the same start: a fleet with an agent at work, which the actions below pause and stop
+    for language in ["ja", "tr"] {
+        let w = world();
+        let app = App { kh: w.s.kh.clone(), probe: Arc::new(Fake::default()), local: true };
+        let mut look = |what: &str, html: &str| look(language, &w.s.kh, what, html);
+        let run = format!("/run/{}", w.run);
+        let pages = ["/", "/goals", "/goals?open=*", "/board", "/board?levels=4", "/grid", "/grid?q=nothing-is-called-this", "/grid?lane=flight&sort=3&dir=desc", "/agents", "/nodes", "/node/cos", "/node/o2", "/shell/o1", "/shell/o2",
+            "/accounts", "/history", "/history?days=7", "/session/sid-cos", "/session/sid-o1", &run, &format!("{run}?all=1"), "/task/T-2", "/task/M-1", "/task/G-1", "/task/M-6", "/missing", "/task/nine", "/task/T-99", "/run/x", "/node/nobody", "/session/none", "/task/%FF",
+            "/part/overview", "/part/goals", "/part/kids/G-1", "/part/kids/X-1", "/part/board", "/part/grid?q=zzz", "/part/agents", "/part/nodes", "/part/node/cos", "/part/task/T-2", "/part/item/T-2", "/part/item/M-1", "/part/item/G-1", "/part/item/T-99"];
+        let cookie = format!("kfk_lang={language}");
+        let with = [("cookie", cookie.as_str())];
+        for path in pages {
+            look(path, &get_with(&app, path, &with).await.1);
+        }
+        look("GET /item/M-3/pause", &get_with(&app, "/item/M-3/pause", &with).await.1);
+        let mut ours = OURS.to_vec();
+        ours.push(("cookie", cookie.as_str()));
+        for (path, what) in [("/item/M-3/pause", "pause"), ("/item/M-3/resume?to=page", "resume"), ("/item/M-1/pause", "pause, agents at work"), ("/item/M-1/pause-finish", "pause-finish"), ("/part/item/M-1", "paused with an agent at work")] {
+            let html = if what.starts_with("paused") { get_with(&app, path, &with).await.1 } else { post(&app, path, &ours).await.1 };
+            look(what, &html);
+        }
+        look("/task/M-1 paused", &get_with(&app, "/task/M-1", &with).await.1);
+        look("resume M-1", &post(&app, "/item/M-1/resume", &ours).await.1);
+        look("pause-stop", &post(&app, "/item/M-1/pause-stop", &ours).await.1);
+        look("resume under a paused one", &post(&app, "/item/T-1/resume", &ours).await.1);
+        post(&app, "/item/M-1/resume", &ours).await;
+        look("refused: no origin", &post(&app, "/item/M-3/pause", &[("host", "127.0.0.1:7878"), ("hx-request", "true"), ("cookie", cookie.as_str())]).await.1);
+        look("refused: host", &post(&app, "/item/M-3/pause", &[("host", "kfk.example.com"), ("origin", "http://kfk.example.com"), ("hx-request", "true"), ("cookie", cookie.as_str())]).await.1);
+        let net = App { local: false, ..app.clone() };
+        for path in ["/task/T-2", "/part/item/T-2", "/node/cos", "/shell/o1"] {
+            look(&format!("network {path}"), &get_with(&net, path, &with).await.1);
+        }
+        look("network pause", &post(&net, "/item/M-3/pause", &ours).await.1);
+        w.s.set_cfg("web_actions", "off").unwrap();
+        w.s.set_cfg("web_shell", "off").unwrap();
+        for path in ["/task/T-2", "/part/item/T-2", "/node/cos", "/shell/o1"] {
+            look(&format!("off {path}"), &get_with(&app, path, &with).await.1);
+        }
+        look("off pause", &post(&app, "/item/M-3/pause", &ours).await.1);
+        w.s.set_cfg("web_actions", "on").unwrap();
+        w.s.set_cfg("web_shell", "on").unwrap();
+        w.s.c.execute_batch("create trigger full before update on tasks begin select raise(fail, 'the disk is full'); end").unwrap();
+        look("failed pause", &post(&app, "/item/M-3/pause", &ours).await.1);
+        w.s.c.execute_batch("drop trigger full").unwrap();
+        let empty = kfk_store::Store::temp();
+        let bare = App { kh: empty.kh.clone(), probe: Arc::new(Fake { up: false, ..Default::default() }), local: true };
+        for path in ["/", "/goals", "/board", "/grid", "/agents", "/nodes", "/accounts", "/history"] {
+            look(&format!("empty {path}"), &get_with(&bare, path, &with).await.1);
+        }
+        look("broken home", &get_with(&App { kh: "/dev/null/nope".into(), ..app.clone() }, "/", &with).await.1);
+    }
+    let left: Vec<String> = found.iter().map(|(word, places)| format!("{word}: {}", places.iter().cloned().collect::<Vec<_>>().join(" | "))).collect();
+    assert!(left.is_empty(), "English words in Japanese or Turkish pages:\n{}", left.join("\n"));
 }
