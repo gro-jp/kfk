@@ -36,17 +36,25 @@ kfk web stop && kfk web start
 
 ## Pages
 
-The navigation sits on the left on wide screens and above the content on small screens. It links to Overview,
+The navigation sits on the left on wide screens and above the content on smaller ones. It links to Overview,
 Goals, Board, Grid, Agents, Nodes, Accounts and History. **Pause updates** holds automatic refreshes while you
-read. **Resume updates** turns them back on. The setting lasts for the tab. Ticket actions still work.
+read. While they are held, the button reads **Resume updates** in amber, and a notice above the page's title says
+so, with its own **Resume updates** button. The setting lasts for the tab, not for a new one. Ticket actions still
+work.
+
+When a refresh changes something, the change is tinted for about two seconds and a changed count ticks to its new
+value. Only what you need to hear is announced to a screen reader: a question that now waits for you (or no longer
+does), and a ticket that is now stuck or done. At most one announcement comes every ten seconds; what happens in
+between is announced then. The routine refresh of a node's page, its context and usage meters, is never announced.
 
 ### Overview `/`
 
-Refreshes itself every 4 seconds.
+Refreshes itself every 4 seconds. While agents are at work, a dot beside their count pulses slowly.
 
 - **Needs you.** Milestones blocked on a decision that only you can make, and nodes waiting on a dialog. When this is
   empty, nothing is waiting for you.
-- **Goals and milestones.** How many stand in each lane; the numbers lead to the board.
+- **Goals and milestones.** A bar shows each lane's share, in the lane's colour, and under it the count of each
+  lane; the counts lead to the board.
 - **Last 24 hours.** Tasks passed, weighted tokens, tokens per passed task, and the coordination share.
 
 ### Goals `/goals`
@@ -237,11 +245,13 @@ outlives Claude Code's own clean-up.
   scroll inside the page.
 - Each state has a word and an icon. Meters expose their values, and node spend has an hourly breakdown that
   can be opened by keyboard.
-- Light and dark colors follow the system. Changes to live data are announced politely. Reduced motion turns
-  off the short change highlights and transitions.
-- The browser checks exercise names, headings, landmarks, table structure, keyboard focus, dialog behavior,
-  text contrast and narrow layouts in English, Japanese and Turkish. Automated checks cover only part of WCAG.
-  A screen-reader usability review is still needed.
+- Light and dark colors follow the system. Live updates are announced politely, and only what you need to hear
+  (see [Pages](#pages)). With reduced motion, nothing moves: no transitions, no pulse, no ticking counts. A change
+  is still tinted for about two seconds, without fading in or out.
+- The browser checks exercise names, headings, landmarks, table structure, the language menu, keyboard focus (also
+  that nothing covers it), dialog behavior, text contrast, narrow layouts, what moves with and without reduced
+  motion, and what a live update announces, in English, Japanese and Turkish. Automated checks cover only part of
+  WCAG. A screen-reader usability review is still needed.
 
 ## Machine-readable
 

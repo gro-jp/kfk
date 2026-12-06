@@ -50,6 +50,14 @@ async fn every_page_renders_and_drills_down() {
     }
     let (st, part) = get(&app, "/part/overview").await;
     assert!(st == StatusCode::OK && !part.contains("<html") && part.contains("Goals and milestones"));
+    // the lanes as one bar over their counts, hidden from screen readers; a pulse while an agent is at work; each
+    // question watched by itself; and the words the page script says, and shows while the updates are held
+    for needle in ["<div class=\"lanebar\" aria-hidden=\"true\">", "<span class=\"lb-flight\" style=\"flex-grow:", "<span class=\"pulse\" aria-hidden=\"true\"></span>1 of 8 agents at work", "<section class=\"needs\" aria-labelledby=\"h-needs\">", "#icon-needs",
+        "data-need=\"cos\" data-value=\"waiting for the owner: accept the folder trust dialog (kfk attach)\"", "data-need=\"M-5\"", "data-needs=\"Needs you now: {items}\"", "data-stuck=\"Stuck now: {items}\"", "data-done=\"Done now: {items}\"",
+        "data-answered=\"No longer waiting for you: {items}\"", "<p class=\"paused-note\" hidden>", "Updates are paused in this tab.", "data-resume-updates"] {
+        assert!(home.contains(needle), "overview lacks {needle:?}");
+    }
+    assert!(!home.contains("lb-paused") && !home.contains("data-updated")); // a lane with nothing in it has no part of the bar
 
     let (st, t) = get(&app, "/task/T-2").await;
     assert_eq!(st, StatusCode::OK);
@@ -112,9 +120,10 @@ async fn an_empty_home_explains_itself_and_a_broken_one_is_an_error_page() {
     let app = App { kh: s.kh.clone(), probe: Arc::new(Fake { up: false, ..Default::default() }), local: true };
     let (st, home) = get(&app, "/").await;
     assert_eq!(st, StatusCode::OK);
-    for needle in ["Nothing is waiting for you.", "0 of 0 nodes up", "No goal yet. Give cos a goal."] {
+    for needle in ["Nothing is waiting for you.", "0 of 0 nodes up", "No goal yet. Give cos a goal.", "<section class=\"needs calm\"", "#icon-done"] {
         assert!(home.contains(needle), "{needle:?}");
     }
+    assert!(!home.contains("class=\"pulse\"") && !home.contains("lanebar"));
     assert!(get(&app, "/goals").await.1.contains("No goal yet. Give cos a goal."));
     assert!(get(&app, "/board").await.1.contains("Nothing on the board yet."));
     assert!(get(&app, "/grid").await.1.contains("No ticket yet."));
@@ -284,6 +293,9 @@ async fn goals_board_grid_agents_and_nodes_each_have_a_page() {
     assert!(b.contains("the goal") && b.contains("milestone in flight") && !b.contains("a running child") && !b.contains("milestone dropped"));
     assert!(b.contains("id=\"bl-M-1\"") && b.contains("id=\"bt-M-1\"")); // links are named, so focus survives a refresh
     assert!(b.contains("it broke") && b.contains("in <a class=\"id\" href=\"/task/G-1\""));
+    assert!(b.contains("<li class=\"card lane-stuck\" data-watch=\"M-4\" data-lane=\"stuck\"") && b.contains("<span class=\"muted\">o1</span>"));
+    let stuck = &b[b.find("data-watch=\"M-4\"").unwrap()..];
+    assert!(!stuck[..stuck.find("</li>").unwrap()].contains("–")); // a card with no owner shows no dash for one
     let one = get(&app, "/board?levels=1").await.1;
     assert!(one.contains("the goal") && !one.contains("milestone in flight") && one.contains("href=\"/board?levels=1\" aria-current=\"true\""));
     let all = get(&app, "/part/board?levels=4").await.1;
@@ -317,7 +329,8 @@ async fn goals_board_grid_agents_and_nodes_each_have_a_page() {
     assert_eq!(st, StatusCode::OK);
     for needle in ["<h1>Grid</h1>", "<form class=\"toolbar\" id=\"gridform\" method=\"get\" action=\"/grid\" role=\"search\"", "id=\"grid-q\" type=\"search\" name=\"q\" value=\"\"", "hx-trigger=\"input changed delay:250ms, search\"", "<div id=\"grid-part\" hx-target=\"#grid-part\" hx-swap=\"innerHTML\" hx-sync=\"#grid-part:replace\">",
         "<table class=\"grid\" aria-label=\"Tickets\">", "Depends on", "Eval criteria", "milestone dropped", "<tr data-label=\"T-2\">", "the test cases", "what it is judged on", "title=\"the spec\"", "sub task", "<tr data-label=\"T-2.1\">", "0/2",
-        "<th scope=\"col\"><a id=\"gh-0\" href=\"/grid?sort=0\" hx-get=\"/part/grid?sort=0\">Ticket</a>", "<th scope=\"col\" class=\"num\"><a id=\"gh-13\"", &format!("role=\"status\">{all} tickets</span>")] {
+        "<th scope=\"col\"><a id=\"gh-0\" href=\"/grid?sort=0\" hx-get=\"/part/grid?sort=0\">Ticket</a>", "<th scope=\"col\" class=\"num\"><a id=\"gh-13\"", &format!("role=\"status\">{all} tickets</span>"),
+        "<div class=\"grid-head\"><p class=\"hint\">Select a heading to sort", "</p><a id=\"grid-reload\" class=\"btn\""] {
         assert!(grid.contains(needle), "grid lacks {needle:?}");
     }
     assert!(rows(&grid) == all && rows(&get(&app, "/grid?lane=junk&sort=99&n=0&dir=sideways").await.1) == all); // what makes no sense is not asked
@@ -507,6 +520,13 @@ async fn the_language_follows_the_request_through_pages_fragments_and_actions() 
         let part = get_with(&app, "/part/item/T-2", &[("cookie", "kfk_lang=en"), ("hx-request", "true"), ("x-kfk-language", language)]).await.1;
         assert!(part.contains("a failed child") && part.contains(&format!("aria-label=\"{close}\"")) && !part.contains("<html"));
     }
+    // the language menu: the button names the language of the page; each language is named in itself, in its own
+    // language, and the page's is the current one
+    let ja = get(&app, "/?lang=ja").await.1;
+    for needle in ["<summary aria-label=\"表示言語：日本語\">", "hreflang=\"en\" lang=\"en\">English</a>", "hreflang=\"ja\" lang=\"ja\" aria-current=\"true\">日本語</a>", "hreflang=\"tr\" lang=\"tr\">Türkçe</a>"] {
+        assert!(ja.contains(needle), "the language menu lacks {needle:?}");
+    }
+    assert_eq!(ja.matches("aria-current=\"true\">").count(), 1);
     let req = Request::builder().uri("/grid?q=two%20words&n=10&lang=ja")
         .header("cookie", "other=1; kfk_lang=tr").header("accept-language", "en").body(Body::empty()).unwrap();
     let response = router(app.clone()).oneshot(req).await.unwrap();
@@ -548,7 +568,7 @@ fn said(html: &str) -> String {
             html.replace_range(at..end, " ");
         }
     }
-    const SPOKEN: [&str; 21] = ["aria-label", "title", "placeholder", "alt", "aria-valuetext", "data-pause", "data-play", "data-name", "data-named", "data-updated", "data-copied", "data-copy",
+    const SPOKEN: [&str; 24] = ["aria-label", "title", "placeholder", "alt", "aria-valuetext", "data-pause", "data-play", "data-name", "data-named", "data-needs", "data-answered", "data-stuck", "data-done", "data-copied", "data-copy",
         "data-failed", "data-connected", "data-connecting", "data-disconnected", "data-refused", "data-unreachable", "data-input", "data-too-fast", "data-count"];
     let mut out = String::new();
     let mut rest = html.as_str();

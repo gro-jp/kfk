@@ -11,23 +11,34 @@
   // link and left the page. No wait: what is new works from the moment it is shown.
   htmx.config.defaultSettleDelay = 0;
 
-  // Hold automatic GETs for this tab. User requests, including pause/resume actions, still go through.
-  var paused = false, liveToggle = document.querySelector('.refresh-toggle');
+  // Hold automatic GETs for this tab (not for a new one). User requests, including pause/resume actions, still go
+  // through. While they are held the toggle reads as on, and a notice above the page's title says so, with a button
+  // that resumes them.
+  var paused = false, liveToggle = document.querySelector('.refresh-toggle'), pausedNote = document.querySelector('.paused-note');
+  var polling = !!document.querySelector('[hx-trigger*="every"]');
   try { paused = sessionStorage.getItem('kfk-pause-updates') === '1'; } catch (_) { /* private mode */ }
   function updateToggle(button) {
     button.querySelector('span').textContent = paused ? button.dataset.play : button.dataset.pause;
     button.querySelector('use').setAttribute('href', paused ? '#icon-flight' : '#icon-paused');
   }
-  if (document.querySelector('[hx-trigger*="every"]')) liveToggle.hidden = false;
-  updateToggle(liveToggle);
+  function showPause() {
+    document.querySelectorAll('.refresh-toggle').forEach(updateToggle);
+    document.documentElement.classList.toggle('updates-paused', paused);
+    pausedNote.hidden = !(paused && polling);
+  }
+  if (polling) liveToggle.hidden = false;
+  showPause();
   function automatic(cfg) {
     return !cfg.triggeringEvent && cfg.elt && (cfg.elt.getAttribute('hx-trigger') || '').includes('every');
   }
   document.addEventListener('click', function (e) {
-    if (!e.target.closest('.refresh-toggle')) return;
-    paused = !paused;
+    var resume = e.target.closest('[data-resume-updates]');
+    if (!resume && !e.target.closest('.refresh-toggle')) return;
+    paused = !resume && !paused;
     try { sessionStorage.setItem('kfk-pause-updates', paused ? '1' : '0'); } catch (_) { /* private mode */ }
-    document.querySelectorAll('.refresh-toggle').forEach(updateToggle);
+    showPause();
+    // the notice's button is gone with the notice: the keyboard goes on from the toggle that does the same
+    if (resume) liveToggle.focus();
   });
 
   // ---- a click with Command, Control, Shift or Option held belongs to the browser (a new tab, a new window, a
@@ -75,7 +86,12 @@
     }
   }
   drawer.addEventListener('cancel', function (e) { e.preventDefault(); close(); });
+  // The language menu closes when a click lands elsewhere, and when the keyboard moves on to something outside it:
+  // open, it would cover what the focus went to.
   var languages = document.querySelector('.languages');
+  languages.addEventListener('focusout', function (e) {
+    if (languages.open && e.relatedTarget && !languages.contains(e.relatedTarget)) languages.open = false;
+  });
   document.addEventListener('click', function (e) {
     if (languages.open && !languages.contains(e.target)) languages.open = false;
     var link = e.target.closest('a[hx-target="#drawer-body"]');
@@ -141,7 +157,11 @@
     }
   });
 
-  // Polling replaces nodes. Compare small summaries, never a second copy of the expanded tree.
+  // ---- What a refresh changed. Polling replaces nodes: small summaries are compared, never a second copy of the
+  // expanded tree. Whatever changed is tinted for about two seconds, and a count ticks to its new value. Only what
+  // the reader needs to hear is said: a question that now waits for them (or no longer does), a ticket that is now
+  // stuck or done. At most once in ten seconds; what comes in between is kept and said then. The meters of a node
+  // move on every turn: they are shown, never said.
   var snapshots = new WeakMap();
   // On long trees, sample the rows around the viewport. A reader at ticket 4,000 gets the same
   // update feedback as a reader at the top, without reading the content of every expanded row.
@@ -158,17 +178,56 @@
     var start = Math.max(0, index - 40);
     return Array.prototype.slice.call(items, start, start + 256);
   }
-  function changeLabel(el) {
-    var name = el.querySelector('.stat-l, .strip-label, th[scope=row], a.id') || (el.classList.contains('count') && el.closest('h2')) || el;
-    return name.textContent.trim();
-  }
+  // the number a watched element shows in large, if it has one: a lane's count, a card's figure
+  function figure(el) { return el.matches('.count') ? el : el.querySelector(':scope > .stat-v'); }
   function remember(part) {
-    var values = new Map(), disclosures = [];
-    watched(part).forEach(function (el) {
-      values.set(el.dataset.watch, { text: el.dataset.value || el.textContent, label: changeLabel(el), bars: Array.from(el.querySelectorAll('.bar'), function (bar) { return bar.style.transform; }) });
+    var values = new Map(), disclosures = [], items = watched(part);
+    Array.prototype.forEach.call(items, function (el) {
+      var n = figure(el);
+      values.set(el.dataset.watch, { text: el.dataset.value || el.textContent, lane: el.dataset.lane, need: el.dataset.need, figure: n ? n.textContent.trim() : null,
+        bars: Array.from(el.querySelectorAll('.bar'), function (bar) { return bar.style.transform; }) });
     });
     part.querySelectorAll('details[id][open]:not([data-keep])').forEach(function (el) { disclosures.push(el.id); });
-    snapshots.set(part, {values: values, disclosures: disclosures});
+    // `whole`: every watched element was looked at, so one that is gone now is really gone
+    snapshots.set(part, {values: values, disclosures: disclosures, whole: items.length === part.querySelectorAll('[data-watch]').length});
+  }
+  function mark(el) {
+    var parts = el.matches('tr') ? Array.from(el.children) : [el];
+    parts.forEach(function (p) { p.classList.add('changed'); });
+    setTimeout(function () { parts.forEach(function (p) { p.classList.remove('changed'); }); }, motion.matches ? 2100 : 2000);
+  }
+  // A whole number written as the page writes it (1,234 or 1.234), not a short form (55k, 1.2万) nor a share.
+  function integer(text) { return /^\d[\d.,\s]*$/.test(text) ? parseInt(text.replace(/\D/g, ''), 10) : NaN; }
+  function tick(holder, was) {
+    var to = holder.textContent.trim(), from = integer(was), end = integer(to);
+    if (isNaN(from) || isNaN(end) || from === end) return;
+    var format = new Intl.NumberFormat(document.documentElement.lang), began = performance.now();
+    (function step(now) {
+      var k = Math.min(1, (now - began) / 280);
+      if (k < 1 && holder.isConnected) {
+        holder.textContent = format.format(Math.round(from + (end - from) * (1 - Math.pow(1 - k, 3))));
+        requestAnimationFrame(step);
+      } else {
+        holder.textContent = to; // as the page wrote it
+      }
+    })(began);
+  }
+  var news = new Map(), spoken = -1e9, speaking = 0, SAID = { needs: 1, stuck: 1, done: 1 };
+  function tell(label, kind) {
+    news.delete(label);
+    news.set(label, kind); // the latest word on a ticket is the one said
+    if (!speaking) speaking = setTimeout(speak, Math.max(0, spoken + 10000 - Date.now()));
+  }
+  function speak() {
+    speaking = 0;
+    var region = document.getElementById('live-status'), by = {}, list = new Intl.ListFormat(document.documentElement.lang);
+    news.forEach(function (kind, label) { (by[kind] = by[kind] || []).push(label); });
+    news.clear();
+    var text = ['needs', 'answered', 'stuck', 'done'].filter(function (k) { return by[k]; }).map(function (k) { return fill(region.dataset[k], {items: list.format(by[k])}); }).join(' ');
+    if (!text) return;
+    // with the drawer open, the rest of the page is out of reach (also for a screen reader): it is said in there
+    (drawer.open ? document.getElementById('drawer-status') : region).textContent = text;
+    spoken = Date.now();
   }
   function changes(part) {
     var before = snapshots.get(part);
@@ -178,28 +237,27 @@
       var el = document.getElementById(id);
       if (el && part.contains(el)) el.open = true;
     });
-    var changed = [];
-    watched(part).forEach(function (el) {
+    Array.prototype.forEach.call(watched(part), function (el) {
       var key = el.dataset.watch, old = before.values.get(key);
       before.values.delete(key);
       if (old && old.text === (el.dataset.value || el.textContent)) return;
-      changed.push(changeLabel(el));
-      if (!motion.matches) return;
-      el.classList.add('changed');
-      if (old) el.querySelectorAll('.bar').forEach(function (bar, index) {
+      mark(el);
+      if (old && el.dataset.lane && el.dataset.lane !== old.lane && SAID[el.dataset.lane]) tell(key, el.dataset.lane);
+      if (!old && el.dataset.need) tell(el.dataset.need, 'needs');
+      if (!old || !motion.matches) return;
+      var n = figure(el);
+      if (n && old.figure !== null) tick(n, old.figure);
+      el.querySelectorAll('.bar').forEach(function (bar, index) {
         if (old.bars[index] && old.bars[index] !== bar.style.transform) {
           bar.animate([{transform: old.bars[index]}, {transform: bar.style.transform}], {duration: 160, easing: 'ease-out'});
         }
       });
     });
-    before.values.forEach(function (old) { changed.push(old.label); });
-    if (changed.length && (!drawer.open || part === body)) {
-      var region = document.getElementById('live-status');
-      var output = part === body ? document.getElementById('drawer-status') : region;
-      // A short sample of the affected labels identifies a change without reading a whole table.
-      output.textContent = fill(region.dataset.updated, {items: new Intl.ListFormat(document.documentElement.lang).format(changed.slice(0, 3))});
-    }
+    if (before.whole) before.values.forEach(function (old) { if (old.need) tell(old.need, 'answered'); });
   }
+  // the pulse beside the agents at work keeps its beat when a refresh puts a new one in its place
+  function beat(part) { part.querySelectorAll('.pulse').forEach(function (p) { p.style.setProperty('--beat', -(Date.now() % 2400) + 'ms'); }); }
+  beat(document);
 
   var swaps = new WeakMap(), last = {};
   // what the keyboard can be on, in the order of the page
@@ -249,6 +307,7 @@
     var into = e.detail.target, previous = swaps.get(e.detail.xhr) || {};
     swaps.delete(e.detail.xhr);
     changes(into);
+    beat(into);
     copyControls(into);
     if (previous.began) {
       var since = previous.began;

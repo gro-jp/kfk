@@ -9,6 +9,8 @@
   --off: #485954; --off-bg: #e8eeeb; --plan: #64468c; --plan-bg: #efeaf7;
   --shadow: 0 1px 2px rgb(24 45 38 / .06), 0 4px 14px rgb(24 45 38 / .03);
   --elevated: 0 12px 36px rgb(12 34 27 / .18);
+  --lift: 0 2px 4px rgb(24 45 38 / .06), 0 10px 24px rgb(24 45 38 / .09);
+  --changed: rgb(0 160 120 / .13); --queued: #66766f;
   --sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "Hiragino Sans", "Yu Gothic", "Noto Sans JP", sans-serif;
   --mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, "Hiragino Kaku Gothic ProN", "Yu Gothic", "Noto Sans JP", monospace;
   --xs: .75rem; --sm: .875rem; --base: 1rem; --section: 1.2rem; --title: clamp(1.8rem, 3vw, 2.55rem);
@@ -24,6 +26,8 @@
     --warn: #ffd393; --warn-bg: #3e3020; --bad: #ffb4bc; --bad-bg: #462b2f;
     --off: #c1d0c8; --off-bg: #2c3c36; --plan: #d6c1fb; --plan-bg: #352e44;
     --shadow: 0 1px 4px rgb(0 0 0 / .14); --elevated: 0 14px 40px rgb(0 0 0 / .4);
+    --lift: 0 2px 6px rgb(0 0 0 / .2), 0 10px 26px rgb(0 0 0 / .26);
+    --changed: rgb(152 243 213 / .13); --queued: #9fb2a9;
   }
 }
 *, *::before, *::after { box-sizing: border-box; }
@@ -58,7 +62,14 @@ header.top { --focus: var(--mint); display: grid; grid-template-columns: 1fr aut
 .preferences { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: .45rem; min-width: 0; }
 .refresh-toggle { display: inline-flex; align-items: center; gap: .45rem; padding: .35rem .55rem; border: 1px solid var(--control); border-radius: var(--radius-sm); background: var(--panel); color: var(--ink); font-size: var(--xs); font-weight: 600; min-height: 2rem; cursor: pointer; }
 .preferences .refresh-toggle { color: var(--rail-ink); border-color: #789187; background: transparent; }
-.preferences .refresh-toggle:hover { background: var(--rail-on); }
+.refresh-toggle { text-align: start; }
+.refresh-toggle:hover { border-color: var(--link); background: var(--subtle); }
+.preferences .refresh-toggle:hover { border-color: #789187; background: var(--rail-on); }
+html.updates-paused .refresh-toggle, html.updates-paused .preferences .refresh-toggle { color: var(--warn); background: var(--warn-bg); border-color: var(--warn); }
+html.updates-paused .refresh-toggle:hover { background: color-mix(in srgb, var(--warn) 10%, var(--warn-bg)); }
+.paused-note { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .75rem; width: fit-content; max-width: 100%; margin: 0 0 1rem; padding: .4rem .5rem .4rem .8rem;
+  border: 1px solid color-mix(in srgb, var(--warn) 45%, var(--warn-bg)); border-radius: var(--radius-sm); background: var(--warn-bg); color: var(--warn); font-size: var(--sm); font-weight: 600; }
+.paused-note .btn { min-height: 1.85rem; padding-block: .2rem; }
 .item-head .refresh-toggle { margin-inline-start: auto; }
 .item-head .refresh-toggle + .x { margin-inline-start: 0; }
 .languages { position: relative; justify-self: end; font-size: var(--sm); }
@@ -76,7 +87,8 @@ main:focus-visible { outline-offset: -4px; }
 footer { font-size: var(--sm); color: var(--muted); display: flex; align-items: center; flex-wrap: wrap; gap: .35rem .65rem; padding-block: 1rem 2rem; }
 footer .icon { color: var(--link); }
 footer code { padding: .1rem .35rem; background: var(--subtle); border-radius: .25rem; }
-@media (min-width: 72rem) {
+/* The rail only where the seven lanes of the board still fit beside it; below that the navigation is on top. */
+@media (min-width: 90rem) {
   body { padding-inline-start: var(--rail-size); }
   header.top { position: fixed; z-index: 6; inset: 0 auto 0 0; width: var(--rail-size); grid-template-columns: 1fr; grid-template-rows: auto 1fr auto; align-items: start; gap: 1.8rem; padding: 1.75rem .85rem 1rem; overflow-y: auto; }
   .brand { margin: 0 .45rem; display: grid; grid-template-columns: auto 1fr; gap: .23rem .65rem; }
@@ -106,9 +118,9 @@ h1 { margin-bottom: 1.1rem; line-height: 1.12; font-weight: 690; font-size: var(
 h2 { font-size: var(--section); line-height: 1.35; letter-spacing: -.022em; margin: 1.8rem 0 .7rem; }
 h3 { font-size: var(--base); margin: 1.2rem 0 .5rem; }
 section > h2:first-child { margin-top: 1.85rem; }
-code, pre, .num, .id, .count { font-family: var(--mono); }
+code, pre, .num, .id { font-family: var(--mono); }
 code, pre { font-size: .875em; }
-.num, .count, .id { font-variant-numeric: tabular-nums; }
+.num, .count, .id, .running { font-variant-numeric: tabular-nums; }
 .num { font-size: .9em; white-space: nowrap; }
 .id { font-size: .86em; font-weight: 650; white-space: nowrap; }
 .muted, .count { color: var(--muted); }
@@ -120,6 +132,9 @@ code, pre { font-size: .875em; }
 .strip { margin: .4rem 0 1rem; }
 .crumbs { display: block; margin-bottom: .7rem; color: var(--muted); font-size: var(--sm); }
 .crumbs a, .pager a, .plain a, .needlist a, .events a, td a, th a, .row a, .card-top a, .card-title a, .card-in a, .meta a, .term-bar a { display: inline-block; min-height: 24px; min-width: 24px; }
+/* A short link keeps its 24px target, with its words in the middle of it: on the line of the words beside it. */
+.crumbs a, .pager a, .plain a.id, .needlist a, .events a, td a, th a, .row a.id, .card-top a, .card-in a, .meta a, .term-bar a { display: inline-flex; align-items: center; gap: .35rem; }
+.nowrap { white-space: nowrap; }
 .badge, .kind { display: inline-flex; gap: .3em; align-items: center; vertical-align: baseline; font-weight: 650; line-height: 1.35; }
 .badge { font-size: var(--xs); white-space: nowrap; padding: .22em .58em; border-radius: .36rem; color: var(--off); background: var(--off-bg); }
 .badge .icon { width: 1em; height: 1em; stroke-width: 2; }
@@ -138,8 +153,9 @@ code, pre { font-size: .875em; }
 .btn.primary, .btn[aria-current] { color: var(--active-ink); border-color: var(--active); background: var(--active); }
 .btn.danger { border-color: var(--bad); color: var(--bad); }
 .toolbar, .pager { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem .65rem; margin: .6rem 0; }
-.toolbar label { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .5rem; max-width: 100%; font-weight: 600; }
-.toolbar input[type=search] { font-size: var(--sm); padding: .45rem .65rem; border: 1px solid var(--control); border-radius: var(--radius-sm); background: var(--panel); color: var(--ink); width: min(20rem, 100%); min-width: 0; }
+.toolbar label { display: inline-flex; align-items: center; gap: .5rem; max-width: 100%; font-weight: 600; }
+.toolbar input[type=search] { font-size: var(--sm); padding: .45rem .65rem; border: 1px solid var(--control); border-radius: var(--radius-sm); background: var(--panel); color: var(--ink); width: 20rem; max-width: 100%; min-width: 0; }
+.toolbar .count { margin-inline-start: .2rem; }
 input::placeholder { color: var(--muted); opacity: 1; }
 .seg { display: inline-flex; flex-wrap: wrap; gap: .2rem; border: 1px solid var(--line); padding: .2rem; border-radius: var(--radius-sm); background: var(--subtle); }
 .seg a { display: inline-flex; align-items: center; min-height: 2rem; border-radius: .25rem; padding: .3rem .75rem; color: var(--muted); font-size: var(--sm); font-weight: 600; text-decoration: none; }
@@ -170,7 +186,11 @@ tbody tr:hover { background: var(--subtle); }
 .strip-label { color: var(--muted); font-weight: 600; }
 .needs { position: relative; overflow: hidden; background: var(--warn-bg); border: 1px solid color-mix(in srgb, var(--warn) 40%, var(--warn-bg)); border-inline-start: 4px solid var(--warn); border-radius: var(--radius); padding: 1rem 1.2rem; }
 .needs h2, .needs > h2:first-child { margin: 0 0 .4rem; color: var(--warn); }
-.needs .empty { padding: 0; margin: 0; border: 0; background: transparent; color: var(--warn); }
+.needs .empty { padding: 0; margin: 0; border: 0; background: transparent; color: var(--muted); }
+/* nothing waiting: a quiet panel with a green edge, not the alarm colour */
+.needs.calm { background: var(--panel); border-color: var(--line); border-inline-start-color: var(--ok); box-shadow: var(--shadow); }
+.needs.calm h2, .needs.calm > h2:first-child { color: var(--ink); }
+.needs.calm h2 .icon { color: var(--ok); }
 .needlist { margin: 0; padding-left: 1.2rem; }
 .needlist li::marker { color: var(--warn); }
 .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: .65rem; }
@@ -179,29 +199,52 @@ tbody tr:hover { background: var(--subtle); }
 .stat-v .num { font: inherit; }
 .stat-l { font-size: var(--sm); font-weight: 600; }
 .stat-n { color: var(--muted); font-size: var(--xs); }
-.stats.lanes { gap: 0; overflow: hidden; grid-template-columns: repeat(auto-fit, minmax(min(100%, 7.1rem), 1fr)); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); background: var(--subtle); }
-.lanes .stat { border: 0; border-radius: 0; border-inline-end: 1px solid var(--line); box-shadow: none; padding: .9rem .7rem; color: inherit; text-decoration: none; }
-.lanes .stat:last-child { border-inline-end: 0; }
+/* The lane totals as one strip: the 1px gaps draw the lines between them, however they wrap. */
+.stats.lanes { display: flex; flex-wrap: wrap; gap: 1px; overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); background: var(--line); }
+.lanes .stat { flex: 1 1 7.1rem; border: 0; border-radius: 0; box-shadow: none; padding: .9rem .7rem; color: inherit; text-decoration: none; }
 .lanes .stat:hover { background: var(--subtle); }
 .lanes .stat:focus-visible { outline-offset: -3px; }
 .lanes .stat-l { order: -1; margin-bottom: .3rem; }
+/* All the tickets counted below, as one bar: each lane as wide as its share, its mark where there is room. */
+.lanebar { display: flex; gap: 2px; height: 1.35rem; margin: 0 0 .7rem; padding: 2px; overflow: hidden; border-radius: var(--radius-sm); background: var(--panel); border: 1px solid var(--line); box-shadow: var(--shadow); }
+.lanebar > span { flex: 1 1 0; min-width: 4px; container-type: inline-size; display: grid; place-items: center; border-radius: .22rem; color: var(--panel); }
+.lanebar .icon { width: .85rem; height: .85rem; stroke-width: 2.2; }
+@container (max-width: 1.4rem) { .lanebar .icon { display: none; } }
+.lb-planned { background: var(--plan); }
+.lb-queued { background: var(--queued); }
+.lb-flight { background: var(--go); }
+.lb-paused { background: repeating-linear-gradient(135deg, var(--off) 0 5px, color-mix(in srgb, var(--off) 70%, var(--panel)) 5px 8px); }
+.lb-stuck { background: var(--bad); }
+.lb-needs { background: var(--warn); }
+.lb-done { background: var(--ok); }
+/* agents at work: a dot beside their count, which breathes slowly where motion is welcome */
+.pulse { position: relative; display: inline-block; flex: none; width: .55rem; height: .55rem; border-radius: 50%; background: var(--go); }
+.pulse::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: var(--go); opacity: 0; }
 
-.board { display: grid; grid-template-columns: repeat(7, minmax(9.5rem, 1fr)); align-items: start; gap: .6rem; overflow-x: auto; padding: .85rem .15rem .75rem; }
-.col { --lane: var(--off); min-width: 0; background: var(--subtle); border-radius: var(--radius); border: 1px solid var(--line); padding: .65rem; }
+/* Each lane spans the board's rows (heading, hint, cards, more), so that the first cards of all lanes start on
+   one line however long a hint is in a language. */
+.board { display: grid; grid-template-columns: repeat(7, minmax(9rem, 1fr)); grid-template-rows: auto auto 1fr auto; column-gap: .6rem; overflow-x: auto; padding: .85rem .15rem .75rem; }
+.col { display: grid; grid-row: span 4; grid-template-rows: subgrid; row-gap: 0; align-content: start; min-width: 0; background: var(--subtle); border-radius: var(--radius); border: 1px solid var(--line); padding: .65rem; }
+.col > .cards, .col > .empty { align-self: start; }
 .col h2, .col > h2:first-child { display: flex; align-items: center; justify-content: space-between; gap: .3rem; margin: 0; font-size: var(--base); }
 .col h2 .count { font-size: var(--xs); font-weight: 650; }
 .col .hint { font-size: var(--xs); margin: .5rem 0; }
 .col .empty { padding: .5rem; font-size: var(--xs); }
 .cards, .plain, .events, .entries { list-style: none; padding: 0; margin: 0; }
-.card { min-width: 0; margin-top: .5rem; padding: .62rem .7rem; border: 1px solid var(--line); border-radius: .5rem; background: var(--panel); box-shadow: var(--shadow); }
-.card:focus-within, .card:hover { border-color: var(--control); }
+.card { min-width: 0; margin-top: .5rem; padding: .62rem .7rem; border: 1px solid var(--line); border-inline-start: 3px solid var(--lane, var(--line)); border-radius: .5rem; background: var(--panel); box-shadow: var(--shadow); }
+.card:focus-within, .card:hover { border-color: var(--control); border-inline-start-color: var(--lane, var(--control)); box-shadow: var(--lift); }
+/* a card keeps the colour of its lane where the lane's heading is out of sight; a paused one has a dashed edge */
+.card.lane-planned { --lane: var(--plan); } .card.lane-queued { --lane: var(--queued); } .card.lane-flight { --lane: var(--go); }
+.card.lane-paused { --lane: var(--off); border-inline-start-style: dashed; } .card.lane-stuck { --lane: var(--bad); }
+.card.lane-needs { --lane: var(--warn); } .card.lane-done { --lane: var(--ok); }
 .card-top { display: flex; align-items: center; gap: .08rem .35rem; flex-wrap: wrap; font-size: var(--xs); }
-.card-when { color: var(--muted); }
+.card-when { color: var(--muted); margin-inline-start: auto; white-space: nowrap; }
 .card-title { margin: .15rem 0; line-height: 1.4; }
 .card-title a, .t-title { color: var(--ink); text-decoration: none; font-size: var(--sm); font-weight: 650; overflow-wrap: anywhere; }
 .card-title a:hover, .t-title:hover, table.grid td.title a:hover { text-decoration: underline; }
 .card-why, .card-in, .card-held, .progress { font-size: var(--xs); margin: .3rem 0 0; color: var(--muted); }
 .card-why { color: var(--bad); }
+.card.lane-needs .card-why { color: var(--warn); }
 .progress .meter { width: 2.5rem; }
 
 .tree { list-style: none; margin: 0; padding-inline-start: 1.35rem; }
@@ -215,24 +258,44 @@ tbody tr:hover { background: var(--subtle); }
 .tree summary::before { content: ""; flex: none; width: .47rem; height: .47rem; margin: .42rem .08rem 0 .18rem; border: solid var(--muted); border-width: 0 1.75px 1.75px 0; transform: rotate(-45deg); }
 .tree details[open] > summary::before { transform: rotate(45deg); }
 .tree summary:hover, .tree .leaf:hover { background: var(--subtle); }
-.row { min-width: 0; display: inline-flex; flex: 1; align-items: center; flex-wrap: wrap; gap: .2rem .6rem; }
-.t-title { margin-inline-end: auto; }
+/* A line of the tree: the state, the progress and the owner stand in columns at the right edge, which every depth
+   shares, so that the eye can run down them. */
+.row { min-width: 0; flex: 1; display: grid; grid-template-columns: auto auto minmax(0, 1fr) 9.5rem 11rem 3rem; align-items: center; column-gap: .6rem; }
+.row > .kind { grid-column: 1; justify-self: start; }
+.row > a.id { grid-column: 2; }
+.row > .t-title { grid-column: 3; justify-self: start; }
+.row > .badge { grid-column: 4; justify-self: start; }
+.row > .t-prog { grid-column: 5; }
+.row > .t-owner { grid-column: 6; justify-self: end; overflow-wrap: anywhere; }
 .t-prog { font-size: var(--xs); }
 .t-prog .meter { width: 3.8rem; }
 .t-owner, .tree .more { font-size: var(--sm); }
 .tree .more { padding: .4rem .75rem; }
 .tree ul[data-loading] .more a { color: var(--muted); }
 
-.gridwrap { max-height: max(12rem, calc(100dvh - 16rem)); }
+/* how the grid is used, and the button that reloads it, on one line above the table */
+.grid-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .3rem 1rem; margin: .2rem 0 .6rem; }
+.grid-head .hint { margin: 0; }
+/* The table scrolls inside the page, its bottom edge and its scroll bar in view. The keyboard's focus is kept clear
+   of the sticky headings and first column (scroll padding). A shadow at the right edge says there is more. */
+.gridwrap { max-height: max(12rem, calc(100dvh - 13.5rem)); scroll-padding: 2.6rem 0 0 5.5rem;
+  background: linear-gradient(to left, var(--panel) 35%, transparent) right / 2.5rem 100% no-repeat local,
+              radial-gradient(farthest-side at 100% 50%, rgb(0 0 0 / .16), transparent) right / .9rem 100% no-repeat scroll, var(--panel); }
+.gridwrap > table.grid { background: transparent; }
 table.grid { width: max-content; min-width: 100%; font-size: var(--sm); }
 table.grid th, table.grid td { border-inline-end: 1px solid var(--line); white-space: nowrap; padding: .25rem .65rem; }
 table.grid thead th { position: sticky; top: 0; z-index: 2; padding: 0; background: var(--subtle); }
 table.grid thead a { display: block; font: 640 var(--xs)/1.35 var(--sans); color: var(--muted); text-decoration: none; padding: .55rem .65rem; }
 table.grid thead a:focus-visible, table.grid tbody th a:focus-visible { outline-offset: -2px; }
-table.grid th[aria-sort=ascending] a::after { content: " ▲"; }
-table.grid th[aria-sort=descending] a::after { content: " ▼"; }
+table.grid thead a .icon { width: .85rem; height: .85rem; vertical-align: -.12em; stroke-width: 2.2; }
+table.grid th[aria-sort=ascending] a .icon { transform: rotate(180deg); }
 table.grid th[aria-sort=ascending] a, table.grid th[aria-sort=descending] a { color: var(--link); background: var(--panel); }
 table.grid tbody th { position: sticky; left: 0; z-index: 1; background: var(--panel); }
+table.grid tbody tr:hover > th { background: var(--subtle); }
+table.grid tbody th, table.grid thead th:first-child { box-shadow: 6px 0 8px -6px rgb(0 0 0 / .22); }
+/* many links in a row: a quieter underline, still there, full again under the pointer */
+:is(td, th) a { text-decoration-color: color-mix(in srgb, currentColor 45%, transparent); }
+:is(td, th) a:hover { text-decoration-color: currentColor; }
 table.grid thead th:first-child { left: 0; z-index: 3; }
 table.grid .num { text-align: right; }
 table.grid td.clip, table.grid td.title { max-width: 22rem; overflow: hidden; text-overflow: ellipsis; }
@@ -277,7 +340,9 @@ figcaption, .hourly-values { color: var(--muted); margin-block-start: .5rem; fon
 .term-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem .75rem; padding-block: .4rem .6rem; }
 .term-bar h1, .term-bar h2 { margin: 0; }
 .term-status { color: var(--muted); font-size: var(--sm); margin-right: auto; }
-.term-screen { height: min(68vh, 42rem); border: 1px solid var(--control); padding: .5rem; overflow: hidden; border-radius: var(--radius); background: #14151a; }
+.term-keys { margin: 0 0 .5rem; }
+/* the same colours as the last lines of a node's screen (pre.pane): one screen, one look (term.js sets them too) */
+.term-screen { height: min(68vh, 42rem); border: 1px solid var(--control); padding: .5rem; overflow: hidden; border-radius: var(--radius); background: #13201d; }
 /* The bundled terminal stylesheet loads after this file and gives its fading scrollbar 800ms. */
 .term-screen .xterm .xterm-scrollable-element > .scrollbar:is(.visible, .invisible.fade) { transition: opacity 120ms linear; }
 @media (prefers-reduced-motion: reduce) {
@@ -289,7 +354,7 @@ figcaption, .hourly-values { color: var(--muted); margin-block-start: .5rem; fon
 .term.shell-alone, .shell-alone .term { position: static; margin: 0; padding: 0; height: max(18rem, calc(100dvh - 9rem)); }
 html.term-open { overflow: hidden; }
 
-.drawer { position: fixed; inset: 0 0 0 auto; margin: 0; padding: 0 1.25rem 1.5rem; width: min(35rem, 100vw); height: 100dvh; max-height: none; max-width: 100%; border: 0; border-inline-start: 1px solid var(--control); box-shadow: var(--elevated); background: var(--bg); color: var(--ink); overflow: auto; overflow-wrap: anywhere; }
+.drawer { position: fixed; inset: 0 0 0 auto; margin: 0; padding: 0 1.25rem 1.5rem; width: min(35rem, 100vw); height: 100dvh; max-height: none; max-width: 100%; border: 0; border-inline-start: 1px solid var(--control); box-shadow: var(--elevated); background: var(--bg); color: var(--ink); overflow: auto; overflow-wrap: anywhere; scroll-padding-top: 4.5rem; }
 .drawer:focus-visible { outline-offset: -3px; }
 .drawer::backdrop { background: rgb(7 26 21 / .44); }
 html.drawer-open { overflow: hidden; }
@@ -299,31 +364,48 @@ html.drawer-open { overflow: hidden; }
 .item pre { max-height: 18rem; }
 .error-page { max-width: 36rem; margin: 4vh auto; padding: var(--s6); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); background: var(--panel); }
 .error-code { display: inline-flex; align-items: center; gap: .4rem; font: 600 var(--sm) var(--mono); color: var(--bad); margin-bottom: 1rem; }
+/* What a live update changed is tinted for about two seconds; the page script takes the mark off again. Where
+   motion is welcome the tint fades in and out; where it is not, it comes and goes without any movement. The tint
+   lies under the words, not over them. */
+:where(.changed) { position: relative; }
+.changed { isolation: isolate; }
+.changed::after { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; border-radius: inherit; background: var(--changed); }
+.count.changed::after { inset: -.1rem -.35rem; border-radius: .3rem; }
+.stats:not(.lanes) .stat:hover { box-shadow: var(--lift); }
+@media (max-width: 60rem) {
+  .row { display: flex; flex-wrap: wrap; gap: .2rem .6rem; }
+  .row > .t-title { margin-inline-end: auto; }
+}
 @media (max-width: 40rem) {
-  .board { display: grid; grid-template-columns: 1fr; }
+  .board { grid-template-columns: 1fr; grid-template-rows: none; }
+  .col { display: block; grid-row: auto; }
   .gridwrap { max-height: 65dvh; }
-  .stats.lanes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .lanes .stat { border-bottom: 1px solid var(--line); }
   .tree .tree { margin-inline-start: .25rem; padding-inline-start: .25rem; }
   th, td { padding: .4rem .55rem; }
   .drawer { padding-inline: .9rem; }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .btn, .copy, .term-bar button, .item-head .x, .languages summary svg:last-child { transition: transform 110ms ease-out; }
-  .btn:active, .copy:active, .term-bar button:active, .item-head .x:active { transform: translateY(1px); }
-  .drawer[open] { animation: drawer-in 150ms ease-out; }
-  .drawer::backdrop { animation: fade-in 150ms ease-out; }
+  .btn, .copy, .term-bar button, .item-head .x, .refresh-toggle, .languages summary, .seg a, .lanes .stat, .languages summary svg:last-child { transition: transform 110ms ease-out; }
+  .tree summary::before { transition: transform 120ms ease-out; }
+  .btn:active, .copy:active, .term-bar button:active, .item-head .x:active, .refresh-toggle:active, .languages summary:active, .seg a:active, .lanes .stat:active { transform: translateY(1px); }
+  /* the cards lift a little under the pointer */
+  .stats:not(.lanes) .stat, .card { transition: transform 140ms ease-out, box-shadow 140ms ease-out; }
+  .stats:not(.lanes) .stat:hover, .card:hover { transform: translateY(-1px); }
+  .drawer[open] { animation: drawer-in 160ms ease-out; }
+  .drawer::backdrop { animation: fade-in 160ms ease-out; }
   .drawer.closing { animation: drawer-out 120ms ease-in forwards; }
   .drawer.closing::backdrop { animation: fade-out 120ms ease-in forwards; }
-  .changed { position: relative; }
-  .changed::after { content: ""; position: absolute; inset: 0; pointer-events: none; border: 2px solid var(--focus); border-radius: inherit; opacity: 0; animation: changed 180ms ease-out; }
-  @keyframes drawer-in { from { transform: translateX(1.4rem); } }
-  @keyframes drawer-out { to { transform: translateX(1.4rem); } }
+  .changed::after { animation: changed-in 160ms ease-out, changed-out 200ms ease-in 1.8s forwards; }
+  .pulse::after { animation: pulse 2.4s ease-out var(--beat, 0ms) infinite; }
+  @keyframes drawer-in { from { transform: translateX(1.4rem); opacity: 0; } }
+  @keyframes drawer-out { to { transform: translateX(1.4rem); opacity: 0; } }
   @keyframes fade-in { from { opacity: 0; } }
   @keyframes fade-out { to { opacity: 0; } }
-  @keyframes changed { from { opacity: .8; } to { opacity: 0; } }
+  @keyframes changed-in { from { opacity: 0; } }
+  @keyframes changed-out { to { opacity: 0; } }
+  @keyframes pulse { from { transform: scale(1); opacity: .6; } 70%, to { transform: scale(2.8); opacity: 0; } }
 }
 @media (forced-colors: active) {
-  .badge, .kind, .bar, .brand-mark { border: 1px solid CanvasText; }
+  .badge, .kind, .bar, .brand-mark, .lanebar > span, .pulse { border: 1px solid CanvasText; }
   .top nav a[aria-current] { border-inline-start: 3px solid Highlight; }
 }

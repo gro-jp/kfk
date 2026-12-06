@@ -22,7 +22,7 @@
       fontFamily: FONT,
       fontSize: 13,
       macOptionClickForcesSelection: true,
-      theme: { background: '#14151a', foreground: '#e8e6df', cursor: '#e8e6df' }
+      theme: { background: '#13201d', foreground: '#e6f2e9', cursor: '#e6f2e9' }
     });
     var fit = new FitAddon.FitAddon();
     var enc = new TextEncoder();

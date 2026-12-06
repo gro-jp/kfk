@@ -1,5 +1,6 @@
 mod common;
 use common::*;
+use kfk_web::lane::Lane;
 use kfk_web::page::parts::*;
 use kfk_web::model::{history, EVENTS_PER_PAGE};
 use kfk_web::page::{history_page, log_part, shell_page, term_part};
@@ -15,6 +16,11 @@ fn small_pieces_say_what_they_mean() {
         assert!(h.contains(class) && h.contains(state), "{h}");
     }
     assert!(state_badge("paused").into_string().contains("#icon-paused")); // an attempt stopped by a pause has its own mark
+    // a node or an account that wants attention has a mark of its own: Needs you is the owner's alone
+    for state in ["limit", "blocked", "down"] {
+        let h = state_badge(state).into_string();
+        assert!(h.contains("st-warn") && h.contains(&format!("#icon-{state}")) && !h.contains("#icon-needs"), "{h}");
+    }
     assert!(meter(None, "x").into_string().contains("unknown"));
     for (pct, class, shown) in [(12.4, "m-ok", "12%"), (85.0, "m-warn", "85%"), (99.0, "m-bad", "99%"), (250.0, "m-bad", "100%")] {
         let h = meter(Some(pct), "usage").into_string();
@@ -22,12 +28,21 @@ fn small_pieces_say_what_they_mean() {
     }
     assert!(when(None).into_string().contains("–") && when(Some(0.0)).into_string().contains("–"));
     assert!(when(Some(kfk_util::now() - 120.0)).into_string().contains("2m ago"));
+    // where the exact time matters it is written out, not left to a tooltip
+    assert!(when_full(None).into_string().contains("–") && when_full(Some(0.0)).into_string().contains("–"));
+    let full = when_full(Some(kfk_util::now() - 120.0)).into_string();
+    assert!(full.contains("2m ago (") && full.contains(&date(kfk_util::now() - 120.0)) && !full.contains("title="), "{full}");
+    assert_eq!(running(3).into_string(), "<span class=\"running\">3 running</span>");
     assert!(clock(None).into_string().contains("–") && clock(Some(86400.0 * 400.0)).into_string().contains("<time datetime=\"1971-"));
     assert!(tok(1500).into_string().contains("1,500 weighted tokens"));
     assert_eq!(block("Spec", "  ").into_string(), "");
     assert!(block("Spec", " a<b ").into_string().contains("<pre>a&lt;b</pre>"));
     assert!(!stat("l", maud::html! { "v" }, "").into_string().contains("stat-n"));
     assert!(stat("l", maud::html! { "v" }, "n").into_string().contains("stat-n"));
+    assert!(stat("l", maud::html! { "1,234" }, "n").into_string().contains("data-watch=\"l\" data-value=\"1,234\"")); // the number, not its note
+    // the lanes as one bar: as wide as each lane's count, the empty ones left out, hidden from screen readers
+    let bar = kfk_web::page::lane_bar(&[(Lane::Planned, 2), (Lane::Done, 0), (Lane::Stuck, 1)]).into_string();
+    assert!(bar.starts_with("<div class=\"lanebar\" aria-hidden=\"true\">") && bar.contains("<span class=\"lb-planned\" style=\"flex-grow:2\">") && bar.contains("lb-stuck\" style=\"flex-grow:1\"") && bar.contains("#icon-stuck") && !bar.contains("lb-done"), "{bar}");
     // a ticket link leads to the ticket's page, and with the page script opens it in the drawer instead
     assert_eq!(task_link("T-7.1").into_string(), "<a class=\"id\" href=\"/task/T-7.1\" hx-get=\"/part/item/T-7.1\" hx-target=\"#drawer-body\" hx-swap=\"innerHTML\" hx-sync=\"#drawer-body:replace\">T-7.1</a>");
     assert!(opens("M-2", maud::html! { "the title" }, "t-title", Some("gt-M-2".into())).into_string().contains("<a id=\"gt-M-2\" class=\"t-title\" href=\"/task/M-2\""));
@@ -80,9 +95,11 @@ fn the_history_pager_walks_from_newest_to_oldest_and_keeps_the_period() {
 #[test]
 fn the_terminal_component_says_what_it_is_and_how_to_use_it() {
     let t = term_part("o1", true, false).into_string();
-    for needle in ["data-term=\"o1\"", "data-auto=\"1\"", "role=\"status\"", "Full screen", "href=\"/shell/o1\"", "mouse wheel scrolls", "/assets/xterm.js", "/assets/term.js", "needs JavaScript"] {
+    for needle in ["data-term=\"o1\"", "data-auto=\"1\"", "role=\"status\"", "Full screen", "#icon-fullscreen", "href=\"/shell/o1\"", "mouse wheel scrolls", "/assets/xterm.js", "/assets/term.js", "needs JavaScript"] {
         assert!(t.contains(needle), "{needle:?}");
     }
+    // the way back from the terminal is always in sight, not folded away with the rest of the controls
+    assert!(t.find("id=\"term-keys\"").unwrap() < t.find("<details").unwrap() && t.contains("Ctrl+Shift+Enter"));
     assert!(!t.contains("term-max"));
     let alone = term_part("cos", false, true).into_string();
     assert!(alone.contains("term-max") && alone.contains("data-auto=\"0\"") && alone.contains("Back to cos") && !alone.contains("data-term-full aria-pressed"));

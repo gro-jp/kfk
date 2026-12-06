@@ -1,5 +1,6 @@
 //! the overview: what needs the owner, where the work stands, the day's numbers
 use super::parts::*;
+use crate::lane::Lane;
 use crate::model::{NodeRow, Overview};
 use kfk_report::Summary;
 use crate::i18n::{msg, number, percent, tr};
@@ -20,23 +21,43 @@ pub fn overview_part(o: &Overview) -> Markup {
             span data-watch="fleet" { span.strip-label { (tr("Fleet")) } " " (state_badge(if o.fleet_up { "up" } else { "down" })) }
             span data-watch="diwan" { span.strip-label { "diwan" } " " (state_badge(if o.diwan { "on" } else { "off" })) }
             a href="/nodes" data-watch="nodes" { (msg("{up} of {total} nodes up", &[("up", &number(up as i64)), ("total", &number(o.nodes.len() as i64))])) }
-            a href="/agents" data-watch="agents" { (msg("{busy} of {total} agents at work", &[("busy", &number(o.agents.len() as i64)), ("total", &number(o.max_agents))])) }
+            a href="/agents" data-watch="agents" {
+                // a slow pulse while agents are at work: the one thing on the page that moves by itself
+                @if !o.agents.is_empty() { span.pulse aria-hidden="true" {} }
+                (msg("{busy} of {total} agents at work", &[("busy", &number(o.agents.len() as i64)), ("total", &number(o.max_agents))]))
+            }
             span { span.strip-label { (tr("Project")) } " " code { (dash(&o.project)) } }
         }
-        section.needs data-watch="attention" aria-labelledby="h-needs" {
-            h2 #h-needs { (icon("needs")) " " (tr("Needs you")) }
+        // each question is watched by itself, so that a new one is named when it comes
+        section.needs.calm[o.needs.is_empty()] aria-labelledby="h-needs" {
+            h2 #h-needs { (icon(if o.needs.is_empty() { "done" } else { "needs" })) " " (tr("Needs you")) }
             @if o.needs.is_empty() { (empty(tr("Nothing is waiting for you."))) }
-            @else { ul.needlist { @for n in &o.needs { li { @if n.href.starts_with("/task/") { (task_link(&n.who)) } @else { a.id href=(n.href) { (n.who) } } " " (n.what) } } } }
+            @else { ul.needlist { @for n in &o.needs { li data-watch=(format!("need-{}", n.who)) data-need=(n.who) data-value=(n.what) {
+                @if n.href.starts_with("/task/") { (task_link(&n.who)) } @else { a.id href=(n.href) { (n.who) } } " " (n.what)
+            } } } }
         }
         section aria-labelledby="h-lanes" {
             h2 #h-lanes { (tr("Goals and milestones")) }
             @if o.lanes.iter().all(|l| l.1 == 0) { (empty(tr("No goal yet. Give cos a goal."))) }
             @else {
+                (lane_bar(&o.lanes))
                 div.stats.lanes { @for (lane, n) in &o.lanes { a.stat href=(format!("/board#lane-{}", lane.slug())) data-watch=(lane.slug()) { div.stat-v { (number(*n as i64)) } div.stat-l { (lane_badge(*lane)) } } } }
                 p.toolbar { a href="/goals" { (tr("Goals")) } " · " a href="/board" { (tr("Board")) } " · " a href="/grid" { (tr("Grid")) } }
             }
         }
         section aria-labelledby="h-day" { h2 #h-day { (tr("Last 24 hours")) } (numbers(&o.day)) }
+    }
+}
+
+/// The lanes as one bar, each as wide as its share of the tickets counted below it, in its colour and with its mark
+/// where there is room for one. The counts under it say the same in words, so the bar is hidden from screen readers.
+pub fn lane_bar(lanes: &[(Lane, usize)]) -> Markup {
+    html! {
+        div.lanebar aria-hidden="true" {
+            @for (lane, n) in lanes.iter().filter(|l| l.1 > 0) {
+                span.{"lb-" (lane.slug())} style=(format!("flex-grow:{n}")) { (icon(lane.slug())) }
+            }
+        }
     }
 }
 
@@ -48,7 +69,8 @@ pub fn nodes_table<'a>(nodes: impl Iterator<Item = &'a NodeRow>) -> Markup {
             div.tablewrap { table aria-label=(tr("Nodes")) {
                 caption.sr-only { (tr("Nodes")) }
                 thead { tr { th scope="col" { (tr("Node")) } th scope="col" { (tr("State")) } th scope="col" { (tr("Model")) } th scope="col" { (tr("Account")) } th scope="col" { (tr("Account usage")) } th scope="col" { (tr("Context")) } th scope="col" { (tr("Running")) } th scope="col" { (tr("Queued")) } th scope="col" { (tr("Blocked")) } th scope="col" { (tr("Terminal")) } } }
-                tbody { @for n in nodes { tr data-watch=(n.seat.seat) {
+                // a row is marked as changed when what it says of the node changes, not on every turn of its meters
+                tbody { @for n in nodes { tr data-watch=(n.seat.seat) data-value=(format!("{}:{}/{}:{}:{}:{}:{}", n.state, n.seat.model, n.seat.effort, n.account, n.running, n.todo, n.blocked)) {
                     th scope="row" { a.id href=(format!("/node/{}", n.seat.seat)) { (n.seat.seat) } }
                     td { (state_badge(&n.state)) @if !n.seat.note.is_empty() && n.state == "up" { " " span.note { (n.seat.note) } } }
                     td { (n.seat.model) "/" (n.seat.effort) }

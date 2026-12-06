@@ -54,12 +54,21 @@ pub fn layout(title: &str, here: &str, body: Markup) -> Markup {
                         (languages())
                     }
                 }
-                main #main tabindex="-1" { (body) }
+                main #main tabindex="-1" {
+                    // shown by the page script while this tab holds its updates, above the page's title
+                    p.paused-note hidden {
+                        (icon("paused")) span { (tr("Updates are paused in this tab. What you see may be out of date.")) }
+                        button.btn type="button" data-resume-updates { (icon("refresh")) (tr("Resume updates")) }
+                    }
+                    (body)
+                }
                 dialog #drawer.drawer role="dialog" aria-modal="true" aria-label=(tr("Ticket detail")) tabindex="-1" hidden
                     data-name=(tr("Ticket detail")) data-named=(tr("Ticket detail: {ticket} {title}")) {
                     div #drawer-body {} span #drawer-status .sr-only role="status" aria-live="polite" {}
                 }
-                div #live-status .sr-only role="status" aria-live="polite" data-updated=(tr("Updated: {items}")) {}
+                // What a live update says: only what the reader needs to hear, at most once in ten seconds (app.js)
+                div #live-status .sr-only role="status" aria-live="polite" data-needs=(tr("Needs you now: {items}")) data-answered=(tr("No longer waiting for you: {items}"))
+                    data-stuck=(tr("Stuck now: {items}")) data-done=(tr("Done now: {items}")) {}
                 template #copy-control {
                     button.copy type="button" data-copy=(tr("Copy {field}")) data-copied=(tr("Copied")) data-failed=(tr("Could not copy. Select the text to copy it.")) {
                         (icon("copy")) span { (tr("Copy")) }

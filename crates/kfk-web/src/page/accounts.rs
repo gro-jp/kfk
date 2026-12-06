@@ -27,7 +27,7 @@ pub fn accounts_page(v: &[AccountRow]) -> Markup {
                             @if a.agents > 0 { span.num { (msg(if a.agents == 1 { "{count} agent" } else { "{count} agents" }, &[("count", &number(a.agents as i64))])) } }
                             @if a.seats.is_empty() && a.agents == 0 { span.muted { "–" } }
                         }
-                        td { (when(a.account.asof)) }
+                        td { (when_full(a.account.asof)) }
                     } } }
                 }
             }

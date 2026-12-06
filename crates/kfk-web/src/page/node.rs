@@ -28,10 +28,10 @@ pub fn nodes_part(v: &[(NodeRow, Spend)]) -> Markup {
                     table aria-labelledby="h-spend" {
                         caption.sr-only { (tr("All time")) }
                         thead { tr { @for label in ["Node", "Role", "State", "Model", "Account", "Turns", "Weighted", "Since"] { th scope="col" { (tr(label)) } } } }
-                        tbody { @for (n, sp) in v { tr data-watch=(format!("spend-{}", n.seat.seat)) data-value=(sp.weighted()) {
+                        tbody { @for (n, sp) in v { tr data-watch=(format!("spend-{}", n.seat.seat)) data-value=(format!("{}:{}/{}:{}", n.state, n.seat.model, n.seat.effort, n.account)) {
                             th scope="row" { a.id href=(format!("/node/{}", n.seat.seat)) { (n.seat.seat) } }
                             td { (role(&n.seat.role)) } td { (state_badge(&n.state)) } td { (n.seat.model) "/" (n.seat.effort) } td { (n.account) }
-                            td.num { (number(sp.turns)) } td { (tok(sp.weighted())) } td { (when(n.seat.since)) }
+                            td.num { (number(sp.turns)) } td { (tok(sp.weighted())) } td { (when_full(n.seat.since)) }
                         } } }
                     }
                 }

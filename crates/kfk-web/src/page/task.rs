@@ -43,7 +43,7 @@ pub fn runs_table(runs: &[Run]) -> Markup {
 pub(super) fn status(v: &TaskView) -> Markup {
     let t = &v.card.task;
     html! {
-        p.strip data-watch=(t.label) data-value=(format!("{}:{}:{}", t.updated, v.card.lane.slug(), t.status)) {
+        p.strip data-watch=(t.label) data-lane=(v.card.lane.slug()) data-value=(format!("{}:{}:{}", t.updated, v.card.lane.slug(), t.status)) {
             (lane_badge(v.card.lane)) " · "
             span.muted { (msg("Status: {status}", &[("status", tr(&t.status))])) } " · "
             span { (with_markup("Updated {when}", "{when}", when(Some(t.updated)))) }
@@ -81,7 +81,7 @@ pub fn task_part(v: &TaskView) -> Markup {
                 div.tablewrap { table aria-labelledby="h-kids" {
                     caption.sr-only { (tr("Holds")) }
                     thead { tr { th scope="col" { (tr("Task")) } th scope="col" { (tr("State")) } th scope="col" { (tr("Title")) } th scope="col" { (tr("Class")) } th scope="col" { (tr("Tries")) } th scope="col" { (tr("Updated")) } th scope="col" { (tr("Result")) } } }
-                    tbody { @for k in &v.kids { tr data-watch=(k.task.label) data-value=(format!("{}:{}", k.task.updated, k.lane.slug())) {
+                    tbody { @for k in &v.kids { tr data-watch=(k.task.label) data-lane=(k.lane.slug()) data-value=(format!("{}:{}", k.task.updated, k.lane.slug())) {
                         th scope="row" { (task_link(&k.task.label)) }
                         td { (lane_badge(k.lane)) }
                         td { a href=(format!("/task/{}", k.task.label)) { (k.task.title) } }

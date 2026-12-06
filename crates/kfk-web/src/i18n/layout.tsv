@@ -17,10 +17,14 @@ Copy	コピー	Kopyala
 Copy {field}	{field}をコピー	{field} alanını kopyala
 Copied	コピーしました	Kopyalandı
 Could not copy. Select the text to copy it.	コピーできませんでした。テキストを選択してコピーしてください。	Kopyalanamadı. Metni seçip kopyalayın.
-Updated: {items}	更新：{items}	Güncellendi: {items}
+Needs you now: {items}	判断待ちになりました：{items}	Artık kararınızı bekliyor: {items}
+No longer waiting for you: {items}	判断待ちではなくなりました：{items}	Artık kararınızı beklemiyor: {items}
+Stuck now: {items}	要対応になりました：{items}	Artık müdahale gerekiyor: {items}
+Done now: {items}	完了しました：{items}	Tamamlandı: {items}
 Not here	ページを表示できません	Sayfa açılamadı
 Not found	見つかりませんでした	Bulunamadı
 Something failed	エラーが発生しました	Bir hata oluştu
 Back to the overview	概要に戻る	Genel bakışa dön
 Pause updates	自動更新を一時停止	Güncellemeleri duraklat
 Resume updates	自動更新を再開	Güncellemeleri sürdür
+Updates are paused in this tab. What you see may be out of date.	このタブでは自動更新を一時停止しています。表示が最新でない場合があります。	Bu sekmede güncellemeler duraklatıldı. Gördükleriniz güncel olmayabilir.

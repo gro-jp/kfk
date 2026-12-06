@@ -24,7 +24,7 @@ pub fn run_page(v: &RunView) -> Markup {
             dt { (tr("Account")) } dd { (account_label_short(r.slot)) }
             dt { (tr("Duration")) } dd { (dur(r.ended.unwrap_or_else(now) - r.started)) }
             dt { (tr("Turns")) } dd { (number(r.turns)) }
-            dt { (tr("Weighted tokens")) } dd { (tok(r.weighted())) }
+            dt { (tr("Weighted tokens")) } dd.num { (number(r.weighted())) }
             dt { (tr("Started")) } dd { (clock(Some(r.started))) }
             dt { (tr("Ended")) } dd { (clock(r.ended)) }
             dt { (tr("Check exit")) } dd.num { @match r.check_rc { Some(rc) => (rc), None => "–" } }
@@ -48,7 +48,7 @@ pub fn session_page(v: &SessionView) -> Markup {
         dl.meta {
             dt { (tr("Account")) } dd { (account_label_short(s.slot.unwrap_or(-1))) }
             dt { (tr("Turns")) } dd { (number(v.spend.turns)) }
-            dt { (tr("Weighted tokens")) } dd { (tok(v.spend.weighted())) }
+            dt { (tr("Weighted tokens")) } dd.num { (number(v.spend.weighted())) }
             dt { (tr("Started")) } dd { (clock(Some(s.started))) }
             dt { (tr("Ended")) } dd { (clock(s.ended)) }
             dt { (tr("Tokens")) } dd { (tokens(v.spend.in_tok, v.spend.cw_tok, v.spend.cr_tok, v.spend.out_tok)) }

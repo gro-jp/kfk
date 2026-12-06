@@ -10,9 +10,9 @@ use maud::{html, Markup};
 fn row(i: &Item) -> Markup {
     let t = &i.task;
     html! {
-        span.row data-watch=(t.label) {
+        span.row data-watch=(t.label) data-lane=(i.lane.slug()) {
             (kind_tag(&t.kind)) " " (opens(&t.label, html! { (t.label) }, "id", Some(format!("gl-{}", t.label)))) " " (opens(&t.label, html! { (t.title) }, "t-title", Some(format!("gt-{}", t.label)))) " "
-            (lane_badge(i.lane)) " " @if i.total > 0 { span.t-prog { (progress(i.done, i.total)) @if i.running > 0 { " · " span.num { (msg("{count} running", &[("count", &number(i.running as i64))])) } } } }
+            (lane_badge(i.lane)) " " @if i.total > 0 { span.t-prog { span.nowrap { (progress(i.done, i.total)) } @if i.running > 0 { " " span.nowrap { "· " (running(i.running)) } } } }
             span.muted.t-owner { (dash(&t.owner)) }
         }
     }

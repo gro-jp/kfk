@@ -17,7 +17,7 @@ pub fn state_badge(state: &str) -> Markup {
         "up" | "pass" | "done" | "on" => ("ok", "done"),
         "running" => ("go", "flight"),
         "fail" | "failed" | "dead" | "error" | "lost" => ("bad", "stuck"),
-        "limit" | "blocked" | "down" => ("warn", "needs"),
+        "limit" | "blocked" | "down" => ("warn", state),
         "paused" => ("off", "paused"),
         "todo" => ("wait", "queued"),
         _ => ("off", "off"),
@@ -48,6 +48,17 @@ pub fn when(ts: Option<f64>) -> Markup {
         Some(t) => {
             let (ago, full) = (relative((now() - t) as i64), date(t));
             html! { time datetime=(stamp(t, "%Y-%m-%dT%H:%M:%S%z")) title=(full) aria-label=(msg("{relative} ({date})", &[("relative", &ago), ("date", &full)])) { (ago) } }
+        }
+    }
+}
+
+/// `when`, with the full date written out too: where the exact time matters, it must not need a mouse to be read
+pub fn when_full(ts: Option<f64>) -> Markup {
+    match ts.filter(|t| *t > 0.0) {
+        None => html! { span.muted { "–" } },
+        Some(t) => {
+            let text = msg("{relative} ({date})", &[("relative", &relative((now() - t) as i64)), ("date", &date(t))]);
+            html! { time datetime=(stamp(t, "%Y-%m-%dT%H:%M:%S%z")) { (text) } }
         }
     }
 }
@@ -99,6 +110,11 @@ pub fn kind_tag(kind: &str) -> Markup {
     html! { span.kind.{"kind-" (kind)} { (tr(kfk_store::kind_name(kind))) } }
 }
 
+/// how many agents are at work beneath a ticket: a phrase, set in the text face, not in the one for figures
+pub fn running(count: usize) -> Markup {
+    html! { span.running { (msg("{count} running", &[("count", &number(count as i64))])) } }
+}
+
 /// how far a ticket that holds others is: a bar and `done/total`
 pub fn progress(done: usize, total: usize) -> Markup {
     html! {
@@ -123,8 +139,10 @@ pub fn block_under(title: &str, text: &str) -> Markup {
     html! { @if !text.trim().is_empty() { section.block { h3 { (title) } pre { (text.trim()) } } } }
 }
 
+/// A number with its label. A live update marks the card only when the number changes, not its note.
 pub fn stat(label: &str, value: Markup, note: &str) -> Markup {
-    html! { div.stat data-watch=(label) { div.stat-v { (value) } div.stat-l { (label) } @if !note.is_empty() { div.stat-n { (note) } } } }
+    let shown = value.clone().into_string();
+    html! { div.stat data-watch=(label) data-value=(shown) { div.stat-v { (value) } div.stat-l { (label) } @if !note.is_empty() { div.stat-n { (note) } } } }
 }
 
 pub fn empty(text: &str) -> Markup {

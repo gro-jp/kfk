@@ -19,14 +19,15 @@ pub fn term_part(seat: &str, up: bool, alone: bool) -> Markup {
                 button type="button" data-term-type disabled { (icon("terminal")) (tr("Type in terminal")) }
                 @if alone { a href=(format!("/node/{seat}")) { (msg("Back to {seat}", &[("seat", seat)])) } }
                 @else {
-                    button type="button" data-term-full aria-pressed="false" { (icon("expand")) span { (tr("Full screen")) } }
-                    a href=(format!("/shell/{seat}")) { (icon("open")) (tr("Open alone")) }
+                    button type="button" data-term-full aria-pressed="false" { (icon("fullscreen")) span { (tr("Full screen")) } }
+                    a href=(format!("/shell/{seat}")) { (icon("open")) " " (tr("Open alone")) }
                 }
             }
+            // the way out of the terminal is always in sight: Tab and Escape belong to the node while it has the keys
+            p #term-keys.hint.term-keys { (tr("Type directly into the node. Press Ctrl+Shift+Enter to return to the terminal controls.")) }
             div.term-screen {}
             details.term-help {
                 summary { (tr("Terminal controls")) }
-                p #term-keys.hint { (tr("Type directly into the node. Press Ctrl+Shift+Enter to return to the terminal controls.")) }
                 p.hint { (tr("For keyboard scrollback, press your tmux prefix and then [. Use the arrow keys to scroll and q to return.")) }
                 p.hint { (tr("The mouse wheel scrolls through history. Scroll to the bottom or press q to resume typing. To select text, hold Option (macOS) or Shift while dragging.")) }
             }

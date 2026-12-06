@@ -79,12 +79,17 @@ pub fn grid_part(v: &GridView) -> Markup {
         @if a.down { input type="hidden" form="gridform" name="dir" value="desc"; }
         span hidden data-count=(count(v)) {}
         @if !v.rows.is_empty() {
-            p.toolbar { (to("grid-reload", a, "btn", html! { (icon("refresh")) " " (tr("Reload")) })) }
+            // how the grid is used, and beside it the button that reloads this view (it says the order and the filter)
+            div.grid-head {
+                p.hint { (msg("Select a heading to sort or reverse the order. Select a ticket for details. The grid shows {count} rows at a time and refreshes on request.", &[("count", &number(STEP as i64))])) }
+                (to("grid-reload", a, "btn", html! { (icon("refresh")) " " (tr("Reload")) }))
+            }
             div.gridwrap {
                 table.grid aria-label=(tr("Tickets")) {
                     caption.sr-only { (tr("Tickets")) }
                     thead { tr { @for (c, (name, num)) in COLUMNS.iter().enumerate() {
-                        th scope="col" class=[num.then_some("num")] aria-sort=[(a.sort == Some(c)).then_some(if a.down { "descending" } else { "ascending" })] { (to(&format!("gh-{c}"), &a.by(c), "", html! { (tr(name)) })) }
+                        @let sorted = (a.sort == Some(c)).then_some(if a.down { "descending" } else { "ascending" });
+                        th scope="col" class=[num.then_some("num")] aria-sort=[sorted] { (to(&format!("gh-{c}"), &a.by(c), "", html! { (tr(name)) @if sorted.is_some() { " " (icon("chevron")) } })) }
                     } } }
                     tbody { @for i in &v.rows { (line(&v.labels, i)) } }
                 }
@@ -112,7 +117,6 @@ pub fn grid_page(v: &GridView) -> Markup {
             " " span.count #grid-count role="status" { (count(v)) }
         }
         @if let Some(l) = a.only { p.strip { (with_markup("Only what stands in {lane}.", "{lane}", lane_badge(l))) } }
-        p.hint { (msg("Select a heading to sort or reverse the order. Select a ticket for details. The grid shows {count} rows at a time and refreshes on request.", &[("count", &number(STEP as i64))])) }
         div #grid-part hx-target="#grid-part" hx-swap="innerHTML" hx-sync="#grid-part:replace" { (grid_part(v)) }
     }
 }

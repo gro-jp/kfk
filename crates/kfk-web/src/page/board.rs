@@ -12,11 +12,16 @@ const LEVELS: [&str; 4] = ["Goals", "+ Milestones", "+ Tasks", "+ Sub tasks"];
 pub fn card(i: &Item) -> Markup {
     let t = &i.task;
     html! {
-        li.card.{"lane-" (i.lane.slug())} data-watch=(t.label) data-value=(format!("{}:{}:{}:{}:{}:{}", t.updated, i.lane.slug(), i.done, i.total, i.running, i.asks)) {
-            div.card-top { (kind_tag(&t.kind)) " " (opens(&t.label, html! { (t.label) }, "id", Some(format!("bl-{}", t.label)))) " " span.muted { (dash(&t.owner)) } " " span.card-when { (when(Some(t.updated))) } }
+        li.card.{"lane-" (i.lane.slug())} data-watch=(t.label) data-lane=(i.lane.slug()) data-value=(format!("{}:{}:{}:{}:{}:{}", t.updated, i.lane.slug(), i.done, i.total, i.running, i.asks)) {
+            div.card-top {
+                (kind_tag(&t.kind)) " " (opens(&t.label, html! { (t.label) }, "id", Some(format!("bl-{}", t.label))))
+                @if !t.owner.trim().is_empty() { " " span.muted { (t.owner) } }
+                " " span.card-when { (when(Some(t.updated))) }
+            }
             div.card-title { (opens(&t.label, html! { (t.title) }, "", Some(format!("bt-{}", t.label)))) }
-            @if let Some(p) = &i.parent { div.card-in { (with_markup("in {parent}", "{parent}", task_link(p))) @if let Some(g) = i.goal.as_ref().filter(|g| *g != p) { " · " (task_link(g)) } } }
-            @if i.total > 0 { div.progress { (progress(i.done, i.total)) @if i.running > 0 { " · " span.num { (msg("{count} running", &[("count", &number(i.running as i64))])) } } } }
+            // a separator stays on the line of what it leads to
+            @if let Some(p) = &i.parent { div.card-in { (with_markup("in {parent}", "{parent}", task_link(p))) @if let Some(g) = i.goal.as_ref().filter(|g| *g != p) { " " span.nowrap { "· " (task_link(g)) } } } }
+            @if i.total > 0 { div.progress { span.nowrap { (progress(i.done, i.total)) } @if i.running > 0 { " " span.nowrap { "· " (running(i.running)) } } } }
             @if i.lane == Lane::Stuck || i.asks { @if !t.result.is_empty() { p.card-why { (t.result) } } }
             @if i.lane == Lane::Paused && !t.paused { p.card-held { (tr("held by a paused ticket above it")) } }
         }

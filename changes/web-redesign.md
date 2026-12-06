@@ -1,3 +1,5 @@
 - The web view speaks English, Japanese and Turkish. Choose a language in the navigation or follow your browser setting. Live updates keep the language of their tab.
 - Fleet pages have a new light and dark design, a keyboard-accessible ticket dialog, and copy buttons on ticket details. Status icons, table captions and reduced-motion support make the fleet easier to follow.
 - Transcript times are in your time zone, like the other times in the web view. A pause or resume that fails says why, and a ticket label that is not written as one is answered with how to write it.
+- The overview shows the lanes as one bar and a slow pulse while agents are at work. A change after a refresh is tinted for about two seconds, also with reduced motion. Paused updates are shown above the page title, with a button to resume them.
+- Live updates tell a screen reader only what matters: a new or answered question, and a ticket that is now stuck or done, at most once every ten seconds.
