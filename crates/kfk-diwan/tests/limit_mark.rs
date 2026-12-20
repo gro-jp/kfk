@@ -99,9 +99,18 @@ fn a_mark_never_lasts_more_than_eight_days() {
     assert_eq!(CAP_S, 8 * 86400);
 }
 
-fn pane(model: &str) -> String {
+/// a node's screen ending in the notice for `model`, with the reset in `resets`
+fn pane(model: &str, resets: &str) -> String {
     let rule = "─".repeat(60);
-    format!("⏺ Reading the queue.\n  ⎿  You've hit your {model} {} · resets Dec 9 at 6pm (Asia/Tokyo)\n\n{rule}\n❯ \n{rule}\n", ["lim", "it"].concat())
+    format!("⏺ Reading the queue.\n  ⎿  You've hit your {model} {} · resets {resets}\n\n{rule}\n❯ \n{rule}\n", ["lim", "it"].concat())
+}
+
+/// The store chooses an account by the real clock, so what goes through it cannot stand on NOW: the notice names the
+/// full hour 12 hours from now, as Claude Code writes it in Tokyo, and that hour in unix seconds comes with it.
+fn in_12_hours(t: f64) -> (String, f64) {
+    let hour = (t as i64 + TOKYO) / 3600 + 12;
+    let half = if hour % 24 < 12 { "am" } else { "pm" };
+    (format!("{}{half} (Asia/Tokyo)", (hour + 11) % 12 + 1), (hour * 3600 - TOKYO) as f64)
 }
 
 fn fleet() -> Store {
@@ -120,13 +129,14 @@ fn fleet() -> Store {
 fn a_seat_at_a_model_notice_leaves_its_account_marked_for_its_family() {
     let s = fleet();
     let (cos, o1) = (s.seat("cos").unwrap().unwrap(), s.seat("o1").unwrap().unwrap());
-    let t = NOW as f64;
+    let t = kfk_util::now();
+    let (resets, at) = in_12_hours(t);
     mark_left(&s, &cos, "❯ ", t, TOKYO).unwrap();
     assert!(s.account(1).unwrap().unwrap().wins.is_empty());
-    let p = pane("Fable");
+    let p = pane("Fable", &resets);
     mark_left(&s, &cos, &p, t, TOKYO).unwrap();
     let wins = s.account(1).unwrap().unwrap().wins;
-    assert_eq!(wins.get("notice@fable").and_then(|w| w.reset), Some(1_796_806_800.0));
+    assert_eq!(wins.get("notice@fable").and_then(|w| w.reset), Some(at));
     // a fable seat is not put back on it
     let spread = std::collections::HashMap::new();
     assert_eq!(kfk_usage::pick(&[kfk_usage::Cand { slot: 1, off: false, wins: wins.clone() }], "fable", &[], 80.0, &spread, t), None);
@@ -140,8 +150,9 @@ fn a_seat_at_a_model_notice_leaves_its_account_marked_for_its_family() {
 fn the_general_notice_marks_the_account_for_every_family() {
     let s = fleet();
     let o1 = s.seat("o1").unwrap().unwrap();
-    let p = pane("").replace("your  ", "your ");
-    mark_left(&s, &o1, &p, NOW as f64, TOKYO).unwrap();
+    let t = kfk_util::now();
+    let p = pane("", &in_12_hours(t).0).replace("your  ", "your ");
+    mark_left(&s, &o1, &p, t, TOKYO).unwrap();
     let spread = std::collections::HashMap::new();
     for m in ["fable", "opus", "haiku"] {
         assert_eq!(s.pick_slot(m, &[2], 80.0, &spread).unwrap(), None, "{m}");
@@ -154,7 +165,7 @@ fn an_account_that_answered_since_the_notice_is_not_marked() {
     let s = fleet();
     let cos = s.seat("cos").unwrap().unwrap();
     let marked = |t: f64| {
-        mark_left(&s, &cos, &pane("Fable"), t, TOKYO).unwrap();
+        mark_left(&s, &cos, &pane("Fable", "Dec 9 at 6pm (Asia/Tokyo)"), t, TOKYO).unwrap();
         s.account(1).unwrap().unwrap().wins.contains_key("notice@fable")
     };
     let before = kfk_util::now() - 10.0;
@@ -173,7 +184,7 @@ fn an_account_that_answered_since_the_notice_is_not_marked() {
 fn an_answer_replaces_the_marks_of_its_family_and_of_the_general_notice() {
     let s = fleet();
     let t = NOW as f64;
-    for (seat, p) in [("cos", pane("Fable")), ("o1", pane("Opus 4.1")), ("o1", pane("").replace("your  ", "your "))] {
+    for (seat, p) in [("cos", pane("Fable", "Dec 9 at 6pm (Asia/Tokyo)")), ("o1", pane("Opus 4.1", "Dec 9 at 6pm (Asia/Tokyo)")), ("o1", pane("", "Dec 9 at 6pm (Asia/Tokyo)").replace("your  ", "your "))] {
         mark_left(&s, &s.seat(seat).unwrap().unwrap(), &p, t, TOKYO).unwrap();
     }
     let keys = || s.account(1).unwrap().unwrap().wins.into_keys().collect::<Vec<_>>();
