@@ -13,8 +13,22 @@ pub struct Win {
 }
 pub type Wins = BTreeMap<String, Win>;
 
+pub const FAMILIES: [&str; 4] = ["fable", "opus", "sonnet", "haiku"];
+
 pub fn fam(model: &str) -> &str {
-    ["fable", "opus", "sonnet", "haiku"].into_iter().find(|f| model.contains(f)).unwrap_or(model)
+    FAMILIES.into_iter().find(|f| model.contains(f)).unwrap_or(model)
+}
+
+/// The window diwan records on an account a node leaves at a limit notice: `notice@<family>`, or `notice@` for the
+/// general notice. No Claude window is named "notice", and the empty scope of `notice@` is one `util` counts for
+/// every model.
+pub fn notice_key(family: Option<&str>) -> String {
+    format!("notice@{}", family.unwrap_or(""))
+}
+
+/// whom a notice mark holds back, in words ("fable", "every model"); None for any other window
+pub fn notice_scope(key: &str) -> Option<&str> {
+    key.strip_prefix("notice@").map(|f| if f.is_empty() { "every model" } else { f })
 }
 
 pub fn parse(json: &str) -> Wins {
@@ -130,6 +144,9 @@ pub fn fmt(w: &Wins, now: f64) -> String {
         .iter()
         .filter(|(_, x)| !x.reset.map(|r| r < now).unwrap_or(false))
         .map(|(k, x)| {
+            if let Some(f) = notice_scope(k) {
+                return format!("full for {f} until {}", kfk_util::until(x.reset));
+            }
             let u = if x.status.as_deref() == Some("rejected") { "FULL".to_string() } else { x.util.map(|u| format!("{}%", u as i64)).unwrap_or_else(|| "?".into()) };
             format!("{} {}", win_name(k), u)
         })

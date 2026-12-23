@@ -92,7 +92,8 @@ impl Store {
             let mut util = None;
             if state.answered() {
                 let mut w = usage::parse(&windows.unwrap_or_default());
-                w.retain(|k, _| k.split_once('@').map(|scope| scope.1) != Some(fam));
+                // (the mark a general notice left goes too: the account would not answer if it still stood)
+                w.retain(|k, _| k.split_once('@').map(|scope| scope.1) != Some(fam) && *k != usage::notice_key(None));
                 usage::merge(&mut w, wins, model);
                 util = usage::util(&w, model, at).0;
                 self.c.execute("update accounts set windows=?1, asof=?2 where slot=?3", params![serde_json::to_string(&w)?, at, slot])?;

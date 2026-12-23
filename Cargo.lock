@@ -807,6 +807,7 @@ dependencies = [
 name = "kfk-usage"
 version = "0.0.17"
 dependencies = [
+ "kfk-util",
  "serde",
  "serde_json",
 ]

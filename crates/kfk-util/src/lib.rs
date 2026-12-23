@@ -39,6 +39,11 @@ pub fn epoch(ts: &str) -> Option<f64> {
     chrono::DateTime::parse_from_rfc3339(ts).ok().map(|d| d.timestamp_millis() as f64 / 1000.0)
 }
 
+/// this machine's offset from UTC at `ts`, in seconds east
+pub fn utc_offset(ts: f64) -> i64 {
+    chrono::Local.timestamp_opt(ts as i64, 0).single().map(|d| d.offset().local_minus_utc() as i64).unwrap_or(0)
+}
+
 pub fn until(ts: Option<f64>) -> String {
     ts.map(|t| stamp(t, "%a %H:%M")).unwrap_or_else(|| "-".into())
 }

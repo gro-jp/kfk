@@ -489,6 +489,34 @@ a move restarts it. A node that starts keeps its account unless another has at l
 other nodes on it. A pinned node (`kfk seat ls` shows `pinned` beside its slot) stays while its account has room;
 `kfk seat auto <seat>` lets kfk choose again from its next start.
 
+### A node at a model limit
+
+Claude Code says that an account has reached a limit with a notice at the end of the node's transcript: "You've hit
+your ... limit", with the model's name where the limit is one model's, and " · resets" with a time. The node then
+stands still. The notice can come while every window kfk knows of is well under `node_max_util`: the status line of
+a node names no window of a single model.
+
+diwan reads the notice off the node's screen, with any model name in it. It then
+
+1. asks the account the node runs on about the node's model. When the account answers, its answer is what counts: the
+   node is moved if the account is at the limit for nodes, and stays if it has room;
+2. when the account gives no answer, moves the node on the screen alone, and marks the account full for that model
+   family (for every family, when the notice names no model), until the time the notice names. When that time cannot
+   be read safely the mark holds for an hour, and it never holds longer than eight days. No node or agent of that
+   family is put on the account meanwhile. A node of another family on the same account stays where it is;
+3. restarts a node it moves with its session kept, at most three times an hour. For a node that has had three, the
+   account is not asked and the node is not moved: the account is marked as in 2.
+
+A later answer of the account replaces the mark (that of a general notice too).
+
+`kfk accounts` shows the mark in the `usage` column as `full for fable until Wed 18:00` (or `full for every model
+until ...`), and the web view's Accounts page as `notice: full for fable`, a full bar. The mark ends by itself.
+
+A node that only prints such words is not moved: the notice counts only when it starts its line, is the last thing
+in the transcript (after it come only the hint and auto-compact lines), is not the output of a tool call, and the
+node is not working. The old notice that Claude Code draws again after a restart, above kfk's restart message, does
+not count either.
+
 **A node did not move off a full account**
 diwan moves a node only to an account that answered with room (below 80%, 15 points under `node_max_util`), and
 moves a node at most three times an hour. When the screen of a node shows a limit but its account, asked, says it

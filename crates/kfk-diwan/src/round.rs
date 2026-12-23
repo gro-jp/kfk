@@ -56,7 +56,8 @@ fn tend(s: &Store, vault: &dyn Vault, seat: &Seat) -> Result<Vec<String>> {
     if let Some(act) = idle(s, seat)? {
         return Ok(vec![act]);
     }
-    let wait = pane_wait(&capture(s, &seat.seat));
+    let pane = capture(s, &seat.seat);
+    let wait = pane_wait(&pane);
     // (no more than three restarts an hour: one that has had them is not asked about either until the oldest of the
     // three is an hour old, and a limit that comes on its screen meanwhile is noted in words that say so)
     let (t, mut hist) = (now(), recent(seat, now()));
@@ -69,11 +70,19 @@ fn tend(s: &Store, vault: &dyn Vault, seat: &Seat) -> Result<Vec<String>> {
     if note != seat.note {
         s.seat_note(&seat.seat, &note)?;
     }
+    // (a limit that is new on the screen marks the account it came from, unless that one answers for itself)
+    let new = wait == Some(Wait::Limit) && note != seat.note && seat.note != Wait::Limit.note();
     if held.is_some() {
+        if new {
+            mark_left(s, seat, &pane, t, utc_offset(t))?;
+        }
         return Ok(vec![]);
     }
     // (what was asked about it is said, also when it stays)
     let off = off_limit(s, vault, seat, wait == Some(Wait::Limit))?;
+    if new {
+        mark_left(s, seat, &pane, t, utc_offset(t))?;
+    }
     let mut acts: Vec<String> = off.said.into_iter().collect();
     let Some((why, p)) = off.moved else { return Ok(acts) };
     hist.push(t);

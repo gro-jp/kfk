@@ -87,7 +87,7 @@ slot  account          minted      state  usage           resets     seen  seats
 | Column | Meaning |
 | --- | --- |
 | `state` | `ok`; `off` (you took it out of the choice); `NO TOKEN` (the Keychain entry is gone: `kfk auth <slot>`). |
-| `usage` | Each live usage window: `5h` is the five-hour window, `wk` the weekly one; a window of one model family has the family beside it (`wk fable`). `FULL` means the server rejected a request. |
+| `usage` | Each live usage window: `5h` is the five-hour window, `wk` the weekly one; a window of one model family has the family beside it (`wk fable`). `FULL` means the server rejected a request. `full for <family> until <time>` is diwan's mark from a limit notice on a node's screen. |
 | `resets` | When the fullest window resets. |
 | `seen` | How long ago kfk last learned anything about this account (from a session, or an answer when it asked). |
 | `seats`, `agents` | Which nodes and how many agents are on it now. |
@@ -97,7 +97,9 @@ slot  account          minted      state  usage           resets     seen  seats
 kfk reads what the sessions say while they work, and it asks.
 
 - Every agent's output stream carries rate-limit events with the utilisation and reset time of each window.
-- Every node's status line carries the general windows of its account (`5h`, `wk`).
+- Every node's status line carries the general windows of its account (`5h`, `wk`), and none of a single model.
+- A limit notice on a node's screen, when its account does not answer for itself, marks the account full for the
+  notice's model family until its reset (see [a node at a model limit](troubleshooting.md#a-node-at-a-model-limit)).
 - Before kfk places a node it **asks** every account that is on and holds a token, with one small request on the
   node's model, and keeps what comes back. While nodes run, diwan asks again ([below](#while-nodes-run)).
 
@@ -268,7 +270,8 @@ start once there is one, and stays on the saved login only while no account in t
   first shows on the screen; after that, when the answer it has is older than `probe_fresh_s` if it was served
   while the limit was on the screen, or served at `node_max_util` or above (a served request costs tokens), and
   older than a minute if it was anything else (a refusal costs nothing). The words on a screen are no proof (a node
-  may quote them): they move the node only when its account gives no answer. A limit counts only while it is the
+  may quote them): they move the node only when its account gives no answer. The account is then
+  also marked full for the model family the notice names, until its reset ([a node at a model limit](troubleshooting.md#a-node-at-a-model-limit)). A limit counts only while it is the
   last thing on the screen, or the question after it stands below it before anything else: a node that is resumed
   draws its old conversation again, an old limit included, and goes on below it. The node goes to an account that
   answered with room (tier 1 or 2) and is restarted there with `claude --resume`, so its conversation continues.

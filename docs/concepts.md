@@ -160,8 +160,8 @@ tokens), whose answer has the windows of that model, its own window among them
 - puts tasks whose runner died back in the queue;
 - restarts a node whose process or window is gone, resuming its session;
 - stops an orchestrator that has owned no open task for 30 minutes;
-- moves a node to another account when its account passes 95% of a usage window for its model, keeping its
-  session (it asks the account first, and goes by the answer);
+- moves a node to another account when its account passes 95% of a usage window for its model, or the node
+  stands at a limit notice, keeping its session (it asks the account first, and goes by the answer);
 - asks the accounts how full they are while nodes run, so that the next node to start is placed on what is true;
 - notes when a node is stuck on a dialog only you can answer;
 - adds up the tokens each node spent, from its transcript;

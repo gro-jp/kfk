@@ -219,7 +219,8 @@ The full transcript of one node session.
 
 ### Accounts `/accounts`
 
-The pool: each account's usage windows as bars, when they reset, and who is on it.
+The pool: each account's usage windows as bars, when they reset, and who is on it. A bar named `notice: full for
+<family>` is diwan's mark from a limit notice on a node's screen.
 
 ### History `/history`
 

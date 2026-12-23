@@ -141,3 +141,5 @@ waiting for the owner: accept bypass-permissions mode (kfk attach)	オーナー�
 its account needs a new sign-in (kfk auth <slot>, then kfk swap)	アカウントの再ログインが必要です（kfk auth <slot> のあと kfk swap）	hesabı için yeniden oturum açılması gerekiyor (kfk auth <slot>, ardından kfk swap)
 its account hit a usage limit	アカウントが使用上限に達しました	hesabı kullanım sınırına ulaştı
 its account hit a usage limit; diwan restarted it 3 times in the last hour, and does not move it before {time}	アカウントが使用上限に達しました。diwan は直近1時間に3回再起動したため、{time}まではほかのアカウントへ移しません	hesabı kullanım sınırına ulaştı; diwan onu son bir saatte 3 kez yeniden başlattığı için {time} öncesinde başka hesaba taşımayacak
+notice: full for {model}	通知：{model} は上限	bildirim: {model} için dolu
+every model	全モデル	tüm modeller
