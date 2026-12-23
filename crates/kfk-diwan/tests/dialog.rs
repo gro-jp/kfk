@@ -223,3 +223,13 @@ fn a_notice_from_before_a_restart_is_over() {
     let new = format!("{again}\n⏺ Reading.\n  ⎿  You've hit your Opus limit · resets 9pm");
     assert_eq!(pane_wait(&idle(&new)), Some(Wait::Limit));
 }
+
+#[test]
+fn without_the_input_frame_the_question_below_a_limit_counts_before_anything_else_comes() {
+    let limit = "  ⎿  You've hit your Fable limit\n";
+    let asked = format!("{limit}  What do you want to do?\n  1. Stop and wait for limit to reset\n⏺ Done.\n");
+    assert_eq!(pane_wait(&asked), Some(Wait::Limit));
+    // the same words only after the node went on are what it writes, not the question
+    assert_eq!(pane_wait(&format!("{limit}⏺ It asked: What do you want to do?\n")), None);
+    assert_eq!(pane_wait(&format!("{limit}❯ what do you want to do?\n")), None);
+}

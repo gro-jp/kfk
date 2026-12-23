@@ -7,9 +7,9 @@ use kfk_usage::{pick_node, Need, NodeCand, Said, Tier};
 /// a request on fable, on an account with room
 const FABLE_ROOM: &str = r#"{"type":"rate_limit_event","rate_limit_info":{"status":"allowed","resetsAt":1796990400,"rateLimitType":"seven_day","overageStatus":"rejected","overageDisabledReason":"org_level_disabled","isUsingOverage":false,"unifiedWindows":{"seven_day":{"utilization":0.29,"resetsAt":1796990400,"status":"allowed"},"seven_day_overage_included":{"utilization":0.32,"resetsAt":1796990400,"status":"allowed"}}}}"#;
 /// a request on fable, on an account whose window for fable is full
-const FABLE_FULL: &str = r#"{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","resetsAt":1797066000,"rateLimitType":"seven_day_overage_included","overageStatus":"rejected","overageDisabledReason":"org_level_disabled","isUsingOverage":false,"unifiedWindows":{"seven_day":{"utilization":0.62,"resetsAt":1797066000,"status":"allowed"},"seven_day_overage_included":{"utilization":1,"resetsAt":1797066000,"status":"rejected","surpassedThreshold":1}}}}"#;
+const FABLE_FULL: &str = r#"{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","resetsAt":4102444800,"rateLimitType":"seven_day_overage_included","overageStatus":"rejected","overageDisabledReason":"org_level_disabled","isUsingOverage":false,"unifiedWindows":{"seven_day":{"utilization":0.62,"resetsAt":4102444800,"status":"allowed"},"seven_day_overage_included":{"utilization":1,"resetsAt":4102444800,"status":"rejected","surpassedThreshold":1}}}}"#;
 /// a request on opus, on that same account: fable's window is not reported, and does not bind it
-const OPUS_ROOM: &str = r#"{"type":"rate_limit_event","rate_limit_info":{"status":"allowed_warning","resetsAt":1797066000,"rateLimitType":"seven_day","utilization":0.62,"overageStatus":"rejected","overageDisabledReason":"org_level_disabled","isUsingOverage":false,"unifiedWindows":{"seven_day":{"utilization":0.62,"resetsAt":1797066000,"status":"allowed"}}}}"#;
+const OPUS_ROOM: &str = r#"{"type":"rate_limit_event","rate_limit_info":{"status":"allowed_warning","resetsAt":4102444800,"rateLimitType":"seven_day","utilization":0.62,"overageStatus":"rejected","overageDisabledReason":"org_level_disabled","isUsingOverage":false,"unifiedWindows":{"seven_day":{"utilization":0.62,"resetsAt":4102444800,"status":"allowed"}}}}"#;
 
 fn reported(line: &str) -> Wins {
     kfk_stream::parse(line).wins
@@ -51,7 +51,7 @@ fn an_answer_takes_the_place_of_what_was_known_for_its_family() {
     s.record_probe(2, "fable", Said::Full, &reported(FABLE_FULL)).unwrap();
     assert_eq!(on_record(&s, 2), [row("five_hour", 10.0, false), row("seven_day", 62.0, false), row("seven_day_of_its_own@opus", 7.0, false), row("seven_day_overage_included@fable", 100.0, true)]);
     let a = s.account(2).unwrap().unwrap();
-    assert_eq!((a.probed["fable"].state, kfk_usage::util(&a.wins, "fable", 0.0)), (Said::Full, (Some(100.0), Some(1797066000.0))));
+    assert_eq!((a.probed["fable"].state, kfk_usage::util(&a.wins, "fable", 0.0)), (Said::Full, (Some(100.0), Some(4102444800.0))));
     // opus is served on the same account: each family has its own answer, and fable's window stays full
     s.record_probe(2, "opus", Said::Ok, &reported(OPUS_ROOM)).unwrap();
     assert_eq!(on_record(&s, 2), [row("five_hour", 10.0, false), row("seven_day", 62.0, false), row("seven_day_overage_included@fable", 100.0, true)]);
@@ -147,7 +147,7 @@ fn a_database_of_the_released_version_opens_and_its_seats_stay_where_they_were()
         r#"create table accounts(slot integer primary key, label text, minted text, off integer default 0, windows text default '{}', asof real);
         create table seats(seat text primary key, role text, slot integer, sid text, pid integer, since real, ctx integer, model text default '', effort text default '', state text default 'stopped', restarts text default '[]', idle_since real, note text default '');
         insert into accounts(slot,label,minted) values(0,'a@example.com','2026-11-22'),(1,'b@example.com','2026-11-22');
-        update accounts set windows='{"seven_day":{"util":62.0,"reset":1797066000.0,"status":null}}', asof=1796990000.5 where slot=0;
+        update accounts set windows='{"seven_day":{"util":62.0,"reset":4102444800.0,"status":null}}', asof=1796990000.5 where slot=0;
         insert into seats(seat,role,model,effort) values('cos','cos','fable','high'),('o1','orch','opus','high');
         update seats set slot=0, since=1796990000.0, sid='sid-cos', state='up' where seat='cos';
         update seats set slot=1 where seat='o1';"#,
@@ -174,7 +174,7 @@ fn a_database_of_the_released_version_opens_and_its_seats_stay_where_they_were()
     s.record_probe(1, "opus", Said::Ok, &Wins::new()).unwrap();
     let t = kfk_util::now();
     let c = pick_node(&places(&s, &cos), &Need { model: &cos.model, ..need(&cos, t) }).unwrap();
-    assert_eq!((c.slot, c.kept, c.tier, c.was.map(|w| (w.tier, w.reset))), (1, false, Tier::Own, Some((Tier::Full, Some(1797066000.0)))));
+    assert_eq!((c.slot, c.kept, c.tier, c.was.map(|w| (w.tier, w.reset))), (1, false, Tier::Own, Some((Tier::Full, Some(4102444800.0)))));
     let c = pick_node(&places(&s, &o1), &Need { model: &o1.model, ..need(&o1, t) }).unwrap();
     assert_eq!((c.slot, c.kept, c.tier), (1, true, Tier::Own));
     // A kfk of the released version that is still running goes on reading and writing: it finds its columns by
