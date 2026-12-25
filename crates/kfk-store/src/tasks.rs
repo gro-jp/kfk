@@ -132,14 +132,22 @@ impl Store {
         self.c.execute(&format!("update tasks set {col}=?1, updated=?2 where id=?3"), params![val, now(), id])?;
         Ok(())
     }
+    /// The ticket is given another status by hand, and a result with it or none. What it had asked its owner
+    /// (`Task::asks_owner`) is over once it is blocked no more: unless a new result comes with the new status, the
+    /// question is taken off the ticket, and stays in its history as a note. Any other result stays as it is.
     pub fn set_status(&self, id: i64, status: &str, result: Option<&str>) -> Result<()> {
-        self.task(id)?;
+        let was = self.task(id)?;
+        let asked = result.is_none() && status != "blocked" && was.asks_owner();
+        let result = if asked { Some("") } else { result };
         self.c.execute(&format!("update tasks set status=?1, result=coalesce(?2, {}), runner=null, runner_born=null, deaths=0, updated=?3 where id=?4", crate::STILL_SAID), params![status, result, now(), id])?;
         if status == "todo" {
             self.c.execute("update tasks set attempts=0 where id=?1", [id])?;
         }
         if status == "cancelled" {
             self.c.execute(&format!("{BELOW} update tasks set status='cancelled', updated=?2 where id in (select id from d) and status in ('todo','blocked')"), params![id, now()])?;
+        }
+        if asked {
+            self.event(Some(id), "note", &format!("it had asked: {}", was.result));
         }
         self.event(Some(id), status, result.unwrap_or(""));
         Ok(())

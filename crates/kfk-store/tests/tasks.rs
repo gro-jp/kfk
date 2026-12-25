@@ -86,6 +86,40 @@ fn tasks_crud_and_filters() {
     assert_eq!(s.events(None, &["add"], 1).unwrap().len(), 1);
 }
 
+/// What a ticket asked its owner belongs to the ticket while it is blocked. Reopened or closed by hand, it has the
+/// question no more, and its history has it: a ticket that is to do does not look as if it still waited.
+#[test]
+fn what_a_ticket_asked_its_owner_is_taken_off_once_it_is_blocked_no_more() {
+    let s = temp();
+    let notes = |id: i64| s.events(Some(id), &["note"], 10).unwrap().into_iter().map(|e| e.3).collect::<Vec<_>>();
+    for (status, left) in [("todo", ""), ("done", ""), ("cancelled", ""), ("failed", "")] {
+        let t = add(&s, "which region", "", None).id;
+        s.set_status(t, "blocked", Some("needs owner: which region?")).unwrap();
+        assert!(s.task(t).unwrap().asks_owner() && notes(t).is_empty());
+        s.set_status(t, status, None).unwrap();
+        assert_eq!((s.task(t).unwrap().status.as_str(), s.task(t).unwrap().result.as_str(), notes(t)), (status, left, vec!["it had asked: needs owner: which region?".to_string()]), "{status}");
+    }
+    // a result that comes with the new status is the ticket's result, and the question is not noted: it is
+    // answered by what is said
+    let t = add(&s, "which region", "", None).id;
+    s.set_status(t, "blocked", Some("needs owner: which region?")).unwrap();
+    s.set_status(t, "done", Some("eu-west, as the owner said")).unwrap();
+    assert_eq!((s.task(t).unwrap().result.as_str(), notes(t).len()), ("eu-west, as the owner said", 0));
+    // blocked once more without a word, it still asks
+    s.set_status(t, "blocked", Some("needs owner: and which zone?")).unwrap();
+    s.set_status(t, "blocked", None).unwrap();
+    assert_eq!((s.task(t).unwrap().result.as_str(), notes(t).len()), ("needs owner: and which zone?", 0));
+    // What was never the owner's stays on the ticket: another reason to be blocked, why it failed, and what a
+    // check said when it set the task aside.
+    let aside = format!("set aside: {CHECK_UNUSABLE} (exit 69): needs owner: sign in first");
+    for (from, said) in [("blocked", "waits for the vendor's answer"), ("failed", "needs owner: the upstream API is gone"), ("blocked", aside.as_str())] {
+        let t = add(&s, "another", "", None).id;
+        s.set_status(t, from, Some(said)).unwrap();
+        s.set_status(t, "todo", None).unwrap();
+        assert_eq!((s.task(t).unwrap().result.as_str(), notes(t).len()), (said, 0), "{said}");
+    }
+}
+
 #[test]
 fn a_ticket_waits_for_the_owner_when_a_node_said_so_and_not_when_a_check_did() {
     let t = |status: &str, result: &str| Task { status: status.into(), result: result.into(), ..Default::default() };
@@ -93,7 +127,7 @@ fn a_ticket_waits_for_the_owner_when_a_node_said_so_and_not_when_a_check_did() {
     for said in ["needs owner: which region?", "Needs owner", "the copy waits; needs owner: may it start?"] {
         assert!(t("blocked", said).asks_owner(), "{said}");
     }
-    // not while it is not blocked (the question was answered, and the ticket reopened with its result still on it)
+    // not while it is not blocked (a ticket that an older kfk reopened still has the question as its result)
     for status in ["todo", "running", "done", "failed", "cancelled"] {
         assert!(!t(status, "needs owner: which region?").asks_owner(), "{status}");
     }
