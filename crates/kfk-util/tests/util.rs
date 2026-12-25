@@ -114,6 +114,13 @@ fn the_data_home_is_the_env_then_the_pointer_then_the_default() {
     assert_eq!(home_pointer(None, "/u"), "/u/.config/kfk/home");
 }
 
+#[test]
+fn the_machine_was_started_before_every_process_that_runs_on_it() {
+    let up = booted().expect("macOS says when it was started");
+    assert!(up > 0 && (up as f64) / 1e6 < now());
+    assert!(started(std::process::id() as i64).unwrap() > up);
+}
+
 /// a process id is given out again; together with when the process started it names one process for good
 #[test]
 fn a_process_is_known_by_its_id_and_its_start() {

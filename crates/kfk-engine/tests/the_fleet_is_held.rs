@@ -1,6 +1,6 @@
 mod common;
 use common::*;
-use kfk_store::How;
+use kfk_store::{Gate, How};
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -31,6 +31,13 @@ fn a_loop(s: &Store, task: i64, jobs: i64) -> std::process::Child {
     until("the loop is there", || kfk_util::started(p.id() as i64).is_some());
     s.exec_loop_put(task, p.id() as i64, kfk_util::started(p.id() as i64), jobs).unwrap();
     p
+}
+
+/// a runner that has left: the process id of a process that has ended
+fn one_that_left() -> i64 {
+    let mut p = Command::new("true").spawn().unwrap();
+    p.wait().unwrap();
+    p.id() as i64
 }
 
 const OK: &str = "echo '{\"type\":\"result\",\"result\":\"ok\",\"usage\":{}}'";
@@ -140,21 +147,102 @@ fn the_loops_that_run_are_ended_with_their_records_left_and_started_again_from_t
     assert!(first.wait().is_ok() && second.wait().is_ok());
     assert_eq!(s.exec_loops().unwrap().iter().map(|l| l.task).collect::<Vec<_>>(), [open.id, closed.id, 9999]);
     assert_eq!(end_loops(&s, 5).unwrap(), (vec![], vec![])); // (what is gone is not asked again)
+    // (each is marked as one that this ended; the record that named no process is not)
+    assert_eq!(s.exec_loops().unwrap().iter().map(|l| l.down).collect::<Vec<_>>(), [true, true, false]);
     // Started again: the loop of the ticket that is open, for as many runners as it was asked for. The record of a
     // ticket that was closed since is taken off, and so is one whose ticket is not there. A loop that runs is left.
     s.set_status(closed.id, "done", None).unwrap();
     let mut third = a_loop(&s, running.id, 0);
     let mut asked = vec![];
-    let started = start_loops(&s, &mut |t, jobs| {
+    let booted = kfk_util::booted();
+    let (started, left) = start_loops(&s, booted, &mut |t, jobs| {
         asked.push((t.id, jobs));
         Ok(())
     })
     .unwrap();
-    assert_eq!((started, asked), (vec![open.label.clone()], vec![(open.id, 3)]));
+    assert_eq!((started, left, asked), (vec![open.label.clone()], vec![], vec![(open.id, 3)]));
     assert_eq!(s.exec_loops().unwrap().iter().map(|l| l.task).collect::<Vec<_>>(), [open.id, running.id]);
     // a loop that cannot be started says so, and its record stays for the next time
-    assert!(start_loops(&s, &mut |_, _| Err(anyhow::anyhow!("no kfk to start"))).unwrap_err().to_string().contains("no kfk to start"));
+    assert!(start_loops(&s, booted, &mut |_, _| Err(anyhow::anyhow!("no kfk to start"))).unwrap_err().to_string().contains("no kfk to start"));
     assert_eq!(s.exec_loops().unwrap().len(), 2);
     third.kill().unwrap();
     third.wait().unwrap();
+}
+
+#[test]
+fn a_loop_that_neither_kfk_down_nor_a_restart_of_the_machine_ended_is_not_started_again() {
+    let s = Store::temp();
+    let by_hand = add(&s, "its loop was ended by hand", "milestone", None, "s", "true");
+    let by_restart = add(&s, "its loop went with the machine", "milestone", None, "s", "true");
+    let unknown = add(&s, "when its loop started is not on record", "milestone", None, "s", "true");
+    for t in [&by_hand, &by_restart] {
+        let mut p = a_loop(&s, t.id, 2);
+        p.kill().unwrap();
+        p.wait().unwrap();
+    }
+    s.exec_loop_put(unknown.id, 0, None, 0).unwrap();
+    let born = s.exec_loops().unwrap()[1].born.unwrap();
+    // The machine has been up since before all three: none of them went with it, and kfk down ended none. Nobody
+    // asked for them back, so none is started, and their records are taken off: left, they would be started after
+    // the next restart.
+    let mut asked = vec![];
+    let (started, left) = start_loops(&s, kfk_util::booted(), &mut |t, _| {
+        asked.push(t.id);
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!((started, left, asked), (vec![], vec![by_hand.label.clone(), by_restart.label.clone(), unknown.label.clone()], vec![]));
+    assert!(s.exec_loops().unwrap().is_empty());
+    // One whose process started before the machine did went with a restart of the machine: it is started again,
+    // for as many runners as it was asked for. Where the system does not say when the machine started, or the
+    // record does not say when the loop did, that cannot be told.
+    s.exec_loop_put(by_restart.id, 999_999_999, Some(born), 2).unwrap();
+    s.exec_loop_put(unknown.id, 999_999_998, None, 0).unwrap();
+    let mut asked = vec![];
+    let (started, left) = start_loops(&s, None, &mut |_, _| unreachable!("nothing says that it went with the machine")).unwrap();
+    assert_eq!((started, left), (vec![], vec![by_restart.label.clone(), unknown.label.clone()]));
+    s.exec_loop_put(by_restart.id, 999_999_999, Some(born), 2).unwrap();
+    s.exec_loop_put(unknown.id, 999_999_998, None, 0).unwrap();
+    let (started, left) = start_loops(&s, Some(born + 1), &mut |t, jobs| {
+        asked.push((t.id, jobs));
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!((started, left, asked), (vec![by_restart.label.clone()], vec![unknown.label.clone()], vec![(by_restart.id, 2)]));
+}
+
+#[test]
+fn a_task_is_let_go_once_its_runner_has_given_its_last_word_on_an_attempt_that_just_ended() {
+    let s = Store::temp();
+    let t = add(&s, "its attempt hit a usage limit", "", None, "x", "true");
+    let runner = one_that_left(); // (so that nobody is waited for to leave, once its task is let go)
+    assert!(s.claim(t.id, runner).unwrap());
+    let Gate::Started { run, .. } = s.begin_run(t.id, runner, 1, "sonnet", "medium", &[]).unwrap() else { panic!("no attempt") };
+    hold_fleet(&s, How::Finish).unwrap();
+    s.run_end(run, "limit", None, "").unwrap();
+    // its runner still has its word to give: the task is not let go of, and one look does not wait for it
+    let at = Instant::now();
+    assert_eq!(release(&s, 0).unwrap(), 0);
+    assert!(at.elapsed() < Duration::from_secs(2));
+    assert_eq!(s.task(t.id).unwrap().status, "running");
+    // within the time it is given, it is looked at again: let go once the moment has passed
+    let (kh, id) = (s.kh.clone(), run);
+    let later = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(700));
+        Store::open(&kh).unwrap().c.execute("update runs set ended=ended-60 where id=?1", [id]).unwrap();
+    });
+    assert_eq!(release(&s, 20).unwrap(), 1);
+    later.join().unwrap();
+    assert!(at.elapsed() < Duration::from_secs(15));
+    let now = s.task(t.id).unwrap();
+    assert_eq!((now.status.as_str(), now.runner), ("todo", None));
+    // and where that time runs out first, it is left as it is: its runner has it
+    let u = add(&s, "another", "", None, "x", "true");
+    s.lift_hold().unwrap();
+    assert!(s.claim(u.id, runner).unwrap());
+    let Gate::Started { run, .. } = s.begin_run(u.id, runner, 1, "sonnet", "medium", &[]).unwrap() else { panic!("no attempt") };
+    hold_fleet(&s, How::Finish).unwrap();
+    s.run_end(run, "error", None, "x").unwrap();
+    assert_eq!(release(&s, 1).unwrap(), 0);
+    assert_eq!(s.task(u.id).unwrap().status, "running");
 }

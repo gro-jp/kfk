@@ -39,11 +39,20 @@ fn within(secs: u64, gone: &dyn Fn() -> bool) {
 }
 
 /// Let go of every task that a runner holds with no attempt running (see `Store::release_claimed`), and wait up to
-/// `grace` seconds for those runners to find it out and leave. Returns how many tasks went back to the queue.
+/// `grace` seconds for those runners to find it out and leave. A task that is left to its runner for a moment more
+/// (the runner still has its word to give on it) is looked at again within that time. Returns how many tasks went
+/// back to the queue.
 pub fn release(s: &Store, grace: u64) -> Result<usize> {
-    let claimed = s.release_claimed()?;
-    within(grace, &|| !claimed.iter().any(|t| t.runner.is_some_and(|p| kfk_util::alive_as(p, t.runner_start))));
-    Ok(claimed.len())
+    let (end, mut n) = (Instant::now() + Duration::from_secs(grace), 0);
+    loop {
+        let (claimed, left) = s.release_claimed()?;
+        n += claimed.len();
+        within(end.saturating_duration_since(Instant::now()).as_secs(), &|| !claimed.iter().any(|t| t.runner.is_some_and(|p| kfk_util::alive_as(p, t.runner_start))));
+        if left == 0 || Instant::now() >= end {
+            return Ok(n);
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    }
 }
 
 /// End every loop of `kfk exec` that is running: each is asked to stop, and they are waited for up to `grace`
@@ -54,26 +63,42 @@ pub fn release(s: &Store, grace: u64) -> Result<usize> {
 /// that runs, also when its id was given out again since.
 pub fn end_loops(s: &Store, grace: u64) -> Result<(Vec<i64>, Vec<i64>)> {
     let live: Vec<_> = s.exec_loops()?.into_iter().filter(|l| l.pid > 1 && l.pid <= i32::MAX as i64 && kfk_util::alive_as(l.pid, l.born)).collect();
-    live.iter().for_each(|l| unsafe { libc::kill(l.pid as i32, libc::SIGTERM); });
+    for l in &live {
+        // (marked first: a loop that is found gone with its mark is one that this ended)
+        s.exec_loop_down(l.task, l.pid)?;
+        unsafe { libc::kill(l.pid as i32, libc::SIGTERM) };
+    }
     let there = || live.iter().filter(|l| kfk_util::alive_as(l.pid, l.born)).map(|l| l.pid).collect::<Vec<i64>>();
     within(grace, &|| there().is_empty());
     Ok((live.iter().map(|l| l.task).collect(), there()))
 }
 
-/// Start again every loop on record whose process is gone: it was ended by `kfk down`, or went with a machine that
-/// was restarted. `start` launches the loop of one ticket, for so many runners at a time; the loop puts itself on
-/// record. A record whose ticket is closed, or is not there, is taken off instead: nothing is left to run under it.
-/// Returns the labels of the tickets whose loops were started.
-pub fn start_loops(s: &Store, start: &mut dyn FnMut(&Task, i64) -> Result<()>) -> Result<Vec<String>> {
-    let mut started = vec![];
+/// Start again the loops on record whose process is gone, where kfk knows why it is gone: `kfk down` ended it (its
+/// record is marked), or it went with a machine that was restarted (its process started before the machine did,
+/// `booted`; `None`: the system does not say when that was). `start` launches the loop of one ticket, for so many
+/// runners at a time; the loop puts itself on record.
+///
+/// A loop that is gone for neither reason was killed, or it crashed: whoever ended it did not ask for it back, so
+/// it is not started again, and its record is taken off (left there, it would be started after the next restart of
+/// the machine). So is a record whose ticket is closed, or is not there: nothing is left to run under it.
+///
+/// Returns the labels of the tickets whose loops were started, and of those whose loops were not.
+pub fn start_loops(s: &Store, booted: Option<i64>, start: &mut dyn FnMut(&Task, i64) -> Result<()>) -> Result<(Vec<String>, Vec<String>)> {
+    let (mut started, mut left) = (vec![], vec![]);
     for l in s.exec_loops()?.into_iter().filter(|l| !kfk_util::alive_as(l.pid, l.born)) {
+        let went_with_the_machine = matches!((l.born, booted), (Some(born), Some(up)) if born < up);
         match s.task(l.task) {
-            Ok(t) if !matches!(t.status.as_str(), "done" | "cancelled") => {
+            Ok(t) if matches!(t.status.as_str(), "done" | "cancelled") => s.exec_loop_drop(t.id)?,
+            Ok(t) if l.down || went_with_the_machine => {
                 start(&t, l.jobs)?;
                 started.push(t.label);
             }
-            _ => s.exec_loop_drop(l.task)?,
+            Ok(t) => {
+                s.exec_loop_drop(t.id)?;
+                left.push(t.label);
+            }
+            Err(_) => s.exec_loop_drop(l.task)?,
         }
     }
-    Ok(started)
+    Ok((started, left))
 }

@@ -129,6 +129,21 @@ pub fn process(pid: i64) -> Proc {
     if alive(pid) { Proc::Hidden } else { Proc::Gone }
 }
 
+/// When the machine was started, in microseconds since 1970, where the system says it (macOS). A process on record
+/// that started before then did not outlive a restart of the machine.
+#[cfg(target_os = "macos")]
+pub fn booted() -> Option<i64> {
+    let mut at: libc::timeval = unsafe { std::mem::zeroed() };
+    let mut size = std::mem::size_of::<libc::timeval>();
+    let rc = unsafe { libc::sysctlbyname(c"kern.boottime".as_ptr(), &mut at as *mut libc::timeval as *mut libc::c_void, &mut size, std::ptr::null_mut(), 0) };
+    (rc == 0 && at.tv_sec > 0).then(|| at.tv_sec as i64 * 1_000_000 + at.tv_usec as i64)
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn booted() -> Option<i64> {
+    None
+}
+
 /// when the process started, where that can be told (see `process`)
 pub fn started(pid: i64) -> Option<i64> {
     match process(pid) {

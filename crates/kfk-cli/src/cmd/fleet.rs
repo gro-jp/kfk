@@ -88,9 +88,13 @@ pub fn up(c: &Ctx, dir: Option<String>, fresh: bool) -> Result<i32> {
         if let Some(hold) = c.s.lift_hold()? {
             println!("kfk: the fleet was held since {} (kfk down); the hold is lifted", kfk_util::stamp(hold.since, "%m-%d %H:%M"));
         }
-        let loops = kfk_engine::start_loops(&c.s, &mut |t, jobs| kfk_engine::launch(&["_exec".into(), t.id.to_string(), jobs.to_string()], &format!("exec-{}", t.slug()), false).map(|_| ()))?;
+        let (loops, left) = kfk_engine::start_loops(&c.s, kfk_util::booted(), &mut |t, jobs| kfk_engine::launch(&["_exec".into(), t.id.to_string(), jobs.to_string()], &format!("exec-{}", t.slug()), false).map(|_| ()))?;
         if !loops.is_empty() {
             println!("kfk: the work under {} goes on: {} started again", loops.join(", "), if loops.len() == 1 { "its loop was" } else { "their loops were" });
+        }
+        // (a loop that neither kfk down nor a restart of the machine ended is not brought back unasked)
+        for label in left {
+            println!("kfk: the loop of kfk exec under {label} had ended, and neither kfk down nor a restart of the machine ended it (it was killed, or it crashed): it is not started again. kfk exec {label} starts it.");
         }
     }
     for seat in go {

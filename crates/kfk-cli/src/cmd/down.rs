@@ -80,7 +80,8 @@ pub fn down(c: &Ctx, a: DownArgs) -> Result<i32> {
     // A runner that holds a task with no attempt waits for the hold to be lifted; and so does every loop. Neither
     // would outlive a restart of the machine, and a task whose runner died is counted as one. So they are let go
     // here: the tasks are queued and nobody's, and the loops stay on record, by which kfk up starts them again.
-    kfk_engine::release(&c.s, 5)?;
+    // (long enough for a runner whose attempt has just ended to give its last word on its task first)
+    kfk_engine::release(&c.s, 5 + kfk_store::SETTLE_S as u64)?;
     let (ended, left) = kfk_engine::end_loops(&c.s, 5)?;
     still("loop process", &left);
     let _ = kfk_engine::recover(&c.s);

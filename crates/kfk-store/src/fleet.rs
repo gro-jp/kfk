@@ -6,6 +6,10 @@ use anyhow::Result;
 use kfk_util::now;
 use rusqlite::{params, OptionalExtension};
 
+/// For how long after an attempt ended as an error, or at a usage limit, its task is left to its runner
+/// (`Store::release_claimed`), in seconds: longer than the runner takes to stop what the attempt left at work.
+pub const SETTLE_S: f64 = 10.0;
+
 /// the hold on the fleet: since when, and what was said of the agents that were at work (`stop`, `finish`, or
 /// `idle` when there were none)
 #[derive(Debug, Clone, PartialEq)]
@@ -70,17 +74,27 @@ impl Store {
     /// Only while the fleet is held, which is looked at in the same transaction: once the hold is lifted (`kfk up`,
     /// while a `kfk down` still waits), a runner that has claimed a task is about to begin its attempt, and nothing
     /// is taken from it.
-    pub fn release_claimed(&self) -> Result<Vec<Task>> {
+    ///
+    /// A task whose last attempt ended a moment ago (`SETTLE_S`) as an error, or at a usage limit, is left for now:
+    /// its runner still has its word to give on it (that kfk could not run it, which sets it aside; that the attempt
+    /// at a limit is not to be counted), and a task taken from it first would lose that word. The second number
+    /// says how many were left so: whoever asked looks again.
+    pub fn release_claimed(&self) -> Result<(Vec<Task>, usize)> {
         self.tx(|| {
             if self.fleet_hold()?.is_none() {
-                return Ok(vec![]);
+                return Ok((vec![], 0));
             }
-            let claimed = self.list("select * from tasks where status='running' and not exists (select 1 from runs where task=tasks.id and status='running') order by id", [], rows::task)?;
+            let held = self.list("select * from tasks where status='running' and not exists (select 1 from runs where task=tasks.id and status='running') order by id", [], rows::task)?;
+            let settling = |t: &Task| -> Result<bool> { Ok(self.c.query_row("select count(*) from runs where task=?1 and status in ('error','limit') and ended>?2", params![t.id, now() - SETTLE_S], |r| r.get::<_, i64>(0))? > 0) };
+            let (mut claimed, mut left) = (vec![], 0);
+            for t in held {
+                if settling(&t)? { left += 1 } else { claimed.push(t) }
+            }
             for t in &claimed {
                 self.c.execute(&format!("update tasks set status='todo', result={}, runner=null, runner_born=null, updated=?1 where id=?2", crate::STILL_SAID), params![now(), t.id])?;
                 self.event(Some(t.id), "requeued", "the fleet was taken down");
             }
-            Ok(claimed)
+            Ok((claimed, left))
         })
     }
 

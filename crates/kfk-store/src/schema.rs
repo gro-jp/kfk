@@ -120,6 +120,9 @@ pub const ADDED: &[&str] = &[
     // work: what the session has grown by is measured from there (v0.0.21).
     "alter table seats add column cap integer",
     "alter table seats add column acted_ctx integer",
+    // A loop that `kfk down` ended is marked (v0.0.21): by that `kfk up` knows it from one that was killed, or that
+    // crashed, which it does not start again.
+    "alter table loops add column down integer",
 ];
 
 /// Settings renamed after the first release, each as (the name before, the name now). It is one list, written out

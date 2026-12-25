@@ -589,6 +589,23 @@ ok "the task of that attempt is done, the one after it is not begun, and both lo
 ($K up > "$T/up-finish.out" 2>&1 < /dev/null) & drawn $!
 for i in $(seq 160); do [ "$(db "select status from tasks where label=\"$F2\"")" = done ] && [ "$(db "select count(*) from loops where task=$FINID")" = 0 ] && break; sleep 0.25; done
 ok "kfk up starts both loops again, and the task that waited is run to its end" 'grep -qx "kfk: the work under $MS, $FIN goes on: their loops were started again" "$T/up-finish.out" && [ "$(db "select status from tasks where label=\"$F2\"")" = done ] && [ "$(db "select count(*) from loops where task=$FINID")" = 0 ] && [ "$(pgrep -f "$K _exec $MSID " | wc -l | tr -d " ")" = 1 ]'
+# A loop that is gone though neither `kfk down` nor a restart of the machine ended it (it is killed by hand here)
+# is not started again by `kfk up`: nobody asked for it back. One whose process started before the machine did
+# went with the machine, and is started again.
+MSLOOP=$(db "select pid from loops where task=$MSID"); kill -9 "$MSLOOP"; for i in $(seq 40); do kill -0 "$MSLOOP" 2>/dev/null || break; sleep 0.1; done
+($K up > "$T/up-killed.out" 2>&1 < /dev/null) & drawn $!
+ok "kfk up does not start again a loop that was killed by hand, says so, and takes its record off" 'grep -qx "kfk: the loop of kfk exec under $MS had ended, and neither kfk down nor a restart of the machine ended it (it was killed, or it crashed): it is not started again. kfk exec $MS starts it." "$T/up-killed.out" && ! grep -q "goes on: " "$T/up-killed.out" && [ "$(db "select count(*) from loops where task=$MSID")" = 0 ] && ! pgrep -f "$K _exec $MSID " > /dev/null'
+db "insert into loops(task,pid,born,jobs) values($MSID, $MSLOOP, 1, 0)"
+($K up > "$T/up-boot.out" 2>&1 < /dev/null) & drawn $!
+for i in $(seq 40); do [ "$(db "select count(*) from loops where task=$MSID and pid != $MSLOOP")" = 1 ] && break; sleep 0.25; done
+ok "a loop whose process started before the machine did went with it, and is started again" 'grep -qx "kfk: the work under $MS goes on: its loop was started again" "$T/up-boot.out" && ! grep -q "had ended" "$T/up-boot.out" && [ "$(pgrep -f "$K _exec $MSID " | wc -l | tr -d " ")" = 1 ] && [ "$(db "select count(*) from loops where task=$MSID and pid != $MSLOOP and down is null")" = 1 ]'
+# A task that cannot run yet (it has no spec, no definition of done and no check) does not end the loop that meets
+# it: it is passed over, and run once it is whole.
+STUB=$($K task add "to be filled in" --parent "$MS" --class mech | awk '{print $1}'); sleep 2
+ok "a loop passes over a task that cannot run yet, and goes on" '[ "$(pgrep -f "$K _exec $MSID " | wc -l | tr -d " ")" = 1 ] && [ "$(db "select status || \":\" || coalesce(runner, \"nobody\") from tasks where label=\"$STUB\"")" = "todo:nobody" ] && [ "$(db "select count(*) from loops where task=$MSID")" = 1 ]'
+$K task set "$STUB" spec="write good" dod=d check=true > /dev/null
+for i in $(seq 160); do [ "$(db "select status from tasks where label=\"$STUB\"")" = done ] && break; sleep 0.25; done
+ok "and runs it once it is whole" '[ "$(db "select status from tasks where label=\"$STUB\"")" = done ] && [ "$(pgrep -f "$K _exec $MSID " | wc -l | tr -d " ")" = 1 ]'
 # (left as it was found: the milestones closed or dropped, the two orchestrators stopped)
 $K task done "$FIN" > /dev/null; $K task cancel "$MS" > /dev/null; for i in $(seq 40); do pgrep -f "$K _exec $MSID " > /dev/null || break; sleep 0.25; done
 ok "the loop ends when nothing is left for it, and is on record no longer" '! pgrep -f "$K _exec $MSID " > /dev/null && [ "$(db "select count(*) from loops where task=$MSID")" = 0 ]'

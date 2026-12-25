@@ -36,8 +36,11 @@ kfk (tickets, notes, attempts, hand-offs), not in the processes that are stopped
    waits for the check, for up to `check_wait_s`, and `--stop` ends it, so that its task is run again from the
    agent, which finds its work in the worktree.
 5. **Runners that hold a task and have no attempt running let go of it** (one that waits for an account with
-   room, say). The task is `todo` again, with nothing counted against it.
-6. **The loops of `kfk exec` are ended.** Their records stay in the store: `kfk up` starts them again by those.
+   room, say). The task is `todo` again, with nothing counted against it. A runner whose attempt has ended a moment
+   ago as an error, or at a usage limit, is given ten seconds to say its last word on the task first: that the task
+   is set aside (kfk could not run it), or that the attempt at the limit is not counted.
+6. **The loops of `kfk exec` are ended.** Their records stay in the store, marked as ended by `kfk down`: `kfk up`
+   starts them again by those.
 7. With `--all`, the web view and the PostgreSQL of the log archive are stopped too. Without it they keep running,
    so history stays browsable while the fleet is down.
 
@@ -53,9 +56,13 @@ held since 12-25 11:33 (kfk down): no agent starts and no attempt begins; kfk up
 ## What `kfk up` does about it
 
 1. **It lifts the hold.**
-2. **It starts again every loop on record whose process is gone**, for as many runners at a time as it was asked
-   for. The tasks under those tickets go on without any node having to ask for it: what was stopped is run again on
-   the same rung of its ladder, and what was waiting is started.
+2. **It starts again the loops that `kfk down` ended, and those that went with the machine** (a loop on record
+   whose process started before the machine did), each for as many runners at a time as it was asked for. The
+   tasks under those tickets go on without any node having to ask for it: what was stopped is run again on the
+   same rung of its ladder, and what was waiting is started. A loop that is gone for another reason (it was killed
+   by hand, or it crashed) is not started again, since nobody asked for it back: kfk says so and takes its record
+   off, and `kfk exec <ticket>` starts it. So with a loop whose ticket was closed meanwhile: its record is taken
+   off, and nothing is said.
 3. **It starts cos and every orchestrator that was stopped while it owned open work.** A node takes its session up
    again while that is small, and is told what happened: it was restarted, its session is kept, and what it had
    running in the background is gone. A node whose session has grown starts with a new one and picks its work up
@@ -65,7 +72,13 @@ held since 12-25 11:33 (kfk down): no agent starts and no attempt begins; kfk up
 ```
 kfk: the fleet was held since 12-25 11:33 (kfk down); the hold is lifted
 kfk: the work under M-12, M-14 goes on: their loops were started again
+kfk: the loop of kfk exec under M-9 had ended, and neither kfk down nor a restart of the machine ended it (it was
+killed, or it crashed): it is not started again. kfk exec M-9 starts it.
 ```
+
+A loop that is started this way runs what can run under its ticket. A task there that cannot run yet, because it
+has no spec, no definition of done or no check, is passed over and stays `todo`: the loop does not stop on it.
+`kfk exec <ticket>` names such tasks when a node asks for the ticket to be run.
 
 A task that was run by `kfk run` alone, under no loop, waits in the queue as `todo`: the node that owns it sees it
 there and runs it again.
@@ -107,8 +120,8 @@ loop that runs a ticket). Read `kfk status` and `kfk task ls --owner o3 --open`,
 ## A machine that went down without `kfk down`
 
 The power went, or the machine was restarted while the fleet was up. `kfk up` does the same as above, without a
-hold to lift: every loop on record whose process is gone is started again, and cos and the orchestrators whose
-nodes are gone are started. What differs is what the interruption cost:
+hold to lift: every loop that went with the machine is started again, and cos and the orchestrators whose nodes
+are gone are started. What differs is what the interruption cost:
 
 | | after `kfk down --stop` | after `kfk down --finish` | without `kfk down` |
 | --- | --- | --- | --- |
