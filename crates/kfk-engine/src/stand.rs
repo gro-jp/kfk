@@ -13,7 +13,8 @@ pub enum Stand {
     AtWork,
     /// a task beneath it could begin now
     CanStart,
-    /// what is to do beneath it waits for a ticket that is to do or at work
+    /// what is to do beneath it waits for a ticket that is to do or at work; or nothing is beneath it yet, and it
+    /// waits for such a ticket itself
     Waits,
     /// it is paused, or a ticket over it is, or what is to do beneath it is
     Paused,
@@ -23,7 +24,7 @@ pub enum Stand {
     Stuck,
     /// nothing beneath it is left to run or to mend, and it is not closed
     Finished,
-    /// nothing is beneath it yet
+    /// nothing is beneath it yet, and it waits for no other ticket
     NotCut,
 }
 
@@ -136,11 +137,13 @@ impl Standing {
 /// cancelled or gone, else one that is to do, else one that is at work.
 ///
 /// A milestone is at work while an agent is on a task beneath it. Else it is paused where it or a ticket over it
-/// is. Else a task beneath it can start. Else it is set aside where it is blocked or failed itself, and not cut
-/// where nothing is beneath it. Else it stands as the best of what is to do beneath it does: waiting for a ticket
-/// that can still be done, then paused, then stuck; and stuck too where nothing is to do and a ticket beneath it
-/// is blocked or failed (unless a closed ticket is over that one: then nobody waits for it). What is left is
-/// finished beneath: every ticket there is closed, or only waits to be closed itself.
+/// is. Else a task beneath it can start. Else it is set aside where it is blocked or failed itself. Where nothing
+/// is beneath it, it stands as a task would that waited for what the milestone and the tickets over it wait for:
+/// its turn has not come while one of those is not done, and only else is it not cut yet. Else it stands as the
+/// best of what is to do beneath it does: waiting for a ticket that can still be done, then paused, then stuck;
+/// and stuck too where nothing is to do and a ticket beneath it is blocked or failed (unless a closed ticket is
+/// over that one: then nobody waits for it). What is left is finished beneath: every ticket there is closed, or
+/// only waits to be closed itself.
 ///
 /// A fleet that is held (`kfk down`) is not looked at: what could start is said to, as if the fleet were up.
 pub fn standing(s: &Store, alive: &dyn Fn(i64, Option<i64>) -> bool) -> Result<Standing> {
@@ -157,22 +160,32 @@ pub fn standing(s: &Store, alive: &dyn Fn(i64, Option<i64>) -> bool) -> Result<S
         let over = |k: &Task| std::iter::successors(k.parent, |p| by.get(p).and_then(|a| a.parent)).take(below.len() + 1).collect::<Vec<i64>>();
         // how a ticket that is waited for stands, wherever it is; one that is gone is never done
         let status = |id: i64| by.get(&id).map(|k| k.status.clone()).or_else(|| s.task(id).ok().map(|t| t.status)).unwrap_or_default();
+        // behind which of the tickets it waits for a ticket stands: the worst of those that are not done, if any
+        let behind = |deps: &[i64]| {
+            let unmet: Vec<String> = deps.iter().map(|d| status(*d)).filter(|st| st != "done").collect();
+            if unmet.is_empty() {
+                None
+            } else if unmet.iter().any(|st| st != "todo" && st != "running") {
+                Some(Why::BehindStuck)
+            } else if unmet.iter().any(|st| st == "todo") {
+                Some(Why::BehindTodo)
+            } else {
+                Some(Why::BehindWork)
+            }
+        };
         let mut todo = vec![];
         for l in leaves(&below, &above).iter().filter(|l| l.task.status == "todo") {
-            let unmet: Vec<String> = l.deps.iter().map(|d| status(*d)).filter(|st| st != "done").collect();
             todo.push(if l.held {
                 Why::Paused
             } else if !l.task.runnable() {
                 Why::NotWhole
-            } else if unmet.is_empty() {
+            } else if let Some(why) = behind(&l.deps) {
+                why
+            } else if above.iter().map(|a| a.id).chain(over(l.task)).any(|id| loops.contains(&id)) {
                 // a loop runs it where one is alive for the milestone, a ticket over that, or a task it is a part of
-                if above.iter().map(|a| a.id).chain(over(l.task)).any(|id| loops.contains(&id)) { Why::Ready } else { Why::NoLoop }
-            } else if unmet.iter().any(|st| st != "todo" && st != "running") {
-                Why::BehindStuck
-            } else if unmet.iter().any(|st| st == "todo") {
-                Why::BehindTodo
+                Why::Ready
             } else {
-                Why::BehindWork
+                Why::NoLoop
             });
         }
         let has = |any: &[Why]| todo.iter().any(|w| any.contains(w));
@@ -186,7 +199,11 @@ pub fn standing(s: &Store, alive: &dyn Fn(i64, Option<i64>) -> bool) -> Result<S
         } else if m.status == "blocked" || m.status == "failed" {
             Stand::SetAside
         } else if below.is_empty() {
-            Stand::NotCut
+            match behind(&above.iter().flat_map(|a| a.dep_ids()).collect::<Vec<_>>()) {
+                None => Stand::NotCut,
+                Some(Why::BehindStuck) => Stand::Stuck,
+                Some(_) => Stand::Waits,
+            }
         } else if has(&[Why::BehindWork, Why::BehindTodo]) {
             Stand::Waits
         } else if has(&[Why::Paused]) {

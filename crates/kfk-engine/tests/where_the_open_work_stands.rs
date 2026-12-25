@@ -133,8 +133,10 @@ fn an_open_milestone_stands_by_what_is_beneath_it() {
     task(aside, "done");
     s.set_status(aside, "blocked", Some("needs owner: the merge")).unwrap();
     s.set_status(failed, "failed", Some("it cannot be done so")).unwrap();
-    // Nothing is beneath it yet.
+    // Nothing is beneath it yet. One that waits for another ticket (itself, or a goal over it does) is not there
+    // to be cut yet: its turn has not come; and behind a ticket that failed it does not come as things are.
     let uncut = mile("not cut yet");
+    let (turn, under, never) = (add(&s, "milestone", "after the one that can start", None, &[start]), add(&s, "milestone", "under a goal that waits", Some(add(&s, "goal", "after the one at work", None, &[work])), &[]), add(&s, "milestone", "after the one that failed", None, &[failed]));
     // What is to do waits for a ticket that can still be done, though another task beneath it is blocked.
     let waits = mile("waits");
     add(&s, "", "after a task of another milestone", Some(waits), &[first]);
@@ -166,10 +168,11 @@ fn an_open_milestone_stands_by_what_is_beneath_it() {
     assert_eq!([start, asked].map(stand), [Some(Stand::CanStart); 2]);
     assert_eq!([aside, failed].map(stand), [Some(Stand::SetAside); 2]);
     assert_eq!((stand(uncut), stand(waits)), (Some(Stand::NotCut), Some(Stand::Waits)));
-    assert_eq!([stuck, behind, bare].map(stand), [Some(Stand::Stuck); 3]);
+    assert_eq!([turn, under].map(stand), [Some(Stand::Waits); 2]);
+    assert_eq!([stuck, behind, bare, never].map(stand), [Some(Stand::Stuck); 4]);
     assert_eq!([finished, parts, over].map(stand), [Some(Stand::Finished); 3]);
-    assert_eq!(all.miles.len(), 17);
-    assert_eq!(all.line(), "open milestones: 17 | 3 at work | 2 with a task that can start | 1 waiting for another ticket | 2 paused | 2 blocked or failed themselves | 3 with only blocked or failed work left | 3 finished beneath and not closed | 1 not cut into tasks yet");
+    assert_eq!(all.miles.len(), 20);
+    assert_eq!(all.line(), "open milestones: 20 | 3 at work | 2 with a task that can start | 3 waiting for another ticket | 2 paused | 2 blocked or failed themselves | 4 with only blocked or failed work left | 3 finished beneath and not closed | 1 not cut into tasks yet");
     // How long it has stood still is counted from the last change of it or of a ticket beneath it, and of those
     // that stand one way the one that has stood still the longest comes first.
     for (m, t) in [(finished, 500.0), (parts, 100.0), (over, 300.0)] {
@@ -182,5 +185,5 @@ fn an_open_milestone_stands_by_what_is_beneath_it() {
     let all = standing(&s, &none).unwrap();
     let last = all.by_stand().into_iter().find(|(st, _)| *st == Stand::Finished).unwrap().1;
     assert_eq!(last.iter().map(|x| (x.task.id, x.still)).collect::<Vec<_>>(), [(over, 300.0), (finished, 500.0), (parts, 900.0)]);
-    assert_eq!(all.by_stand().iter().map(|(st, v)| (*st, v.len())).collect::<Vec<_>>(), [(Stand::AtWork, 3), (Stand::CanStart, 2), (Stand::Waits, 1), (Stand::Paused, 2), (Stand::SetAside, 2), (Stand::Stuck, 3), (Stand::Finished, 3), (Stand::NotCut, 1)]);
+    assert_eq!(all.by_stand().iter().map(|(st, v)| (*st, v.len())).collect::<Vec<_>>(), [(Stand::AtWork, 3), (Stand::CanStart, 2), (Stand::Waits, 3), (Stand::Paused, 2), (Stand::SetAside, 2), (Stand::Stuck, 4), (Stand::Finished, 3), (Stand::NotCut, 1)]);
 }

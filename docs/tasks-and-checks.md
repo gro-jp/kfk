@@ -324,9 +324,9 @@ ways that holds:
 | paused | it is paused, or a ticket over it is (and, further down this list, where all that is to do beneath it is paused) |
 | with a task that can start | a task beneath it is to do, whole, and waits for nothing |
 | blocked or failed itself | its own status says so: what it waits for is in its result |
-| not cut into tasks yet | nothing is beneath it |
-| waiting for another ticket | what is to do beneath it waits for a ticket that is to do or at work, under it or elsewhere |
-| with only blocked or failed work left | what is open beneath it is blocked or failed, or waits behind such a ticket: its orchestrator's to mend, or to ask about |
+| not cut into tasks yet | nothing is beneath it, and neither it nor a ticket over it waits for another: it is its orchestrator's to cut |
+| waiting for another ticket | what is to do beneath it waits for a ticket that is to do or at work, under it or elsewhere; or nothing is beneath it yet, and it (or a ticket over it) waits for such a ticket: its turn has not come |
+| with only blocked or failed work left | what is open beneath it is blocked or failed, or waits behind such a ticket (as does a milestone with nothing beneath it yet): its orchestrator's to mend, or to ask about |
 | finished beneath and not closed | every ticket beneath it is closed, or waits only to be closed itself: it waits for its orchestrator, or for what its notes say (a merge, a date, an answer) |
 
 A task that is to do has not begun for the first of these reasons that holds: it is paused (or a ticket over it
