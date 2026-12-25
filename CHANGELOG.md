@@ -3,6 +3,51 @@
 Versions are `v<0-99>.<0-99>.<0-99>`, counting up by one with every release. Newest first. The release job writes
 this file, from what the pull requests say under [`changes/`](changes/README.md).
 
+## v0.0.25 (2026-12-25)
+
+- **Agents start with the built-in tools a task is done with.** Claude Code describes every built-in tool to the
+  model at every step. On one fleet, over 200 runs, 95 of 100 tool calls of agents were Bash, and ten of the
+  twenty-one built-in tools were not called once: the ones that message other sessions, schedule a wake-up, move to
+  another worktree, edit notebooks. An agent now starts with Bash, Read, Edit, Write, WebFetch, WebSearch and Skill
+  (new setting `agent_tools`, given to Claude Code as `--tools`): measured there in an empty directory, 12,200
+  tokens a step where it was 17,500. `kfk config agent_tools default` gives every tool back, and so does
+  `agent_background on`, since the work in the background has tools of its own; where `agent_flags` says `--tools`,
+  those are the ones. Without `Skill` it is 3,600 tokens less again, and a task whose spec asks for a skill can
+  then not call it ([what an agent starts with](docs/configuration.md#what-an-agent-starts-with)). Nodes are not
+  changed.
+- **Orchestrators start with a short list of skills and without workflows.** An orchestrator's session lasts for
+  hours, and what it starts with is sent again with every step. On one fleet, in a month and 61,000 tool calls,
+  the orchestrators had called a skill nine times and a workflow never. An orchestrator is now shown the skills by
+  name (new setting `orch_skills_list`, 1000 characters; each can still be called) and has no workflows, which
+  start agents that kfk neither places nor counts (new setting `orch_workflows`, off). Measured there in an empty
+  directory: 21,500 tokens a step where it was 29,000. Its MCP servers, its work in the background and its
+  scheduled tasks are left as they are, and so is cos altogether
+  ([what an orchestrator starts with](docs/configuration.md#what-an-orchestrator-starts-with)). An orchestrator
+  that is up has the new start from its next session on (`kfk fresh <seat>` gives it one at once).
+- **kfk says where the open work stands.** `kfk status` has two new lines: how many milestones are open and how
+  they stand (at work, with a task that can start, waiting for another ticket, paused, blocked or failed
+  themselves, with only blocked or failed work left, finished beneath and not closed, not cut into tasks yet), and
+  how many tasks are to do beneath them and why they have not begun (they can start and a loop is there, they can
+  start and no loop runs them, they wait for a ticket that is at work, to do, or blocked, they are paused, they
+  have no check). `kfk report` says which milestones stand each way, who owns them and which has stood still the
+  longest, and names the milestones under which a task can start and no loop runs. No model reads the tickets for
+  it: it is the rule by which a loop starts tasks, asked of every open milestone at once
+  ([Where the work stands](docs/tasks-and-checks.md#where-the-work-stands)). On one fleet 28 of 57 open
+  milestones were finished beneath and not closed, each waiting for something outside the fleet, and no task that
+  could start was without a loop: nothing there said so before.
+- `kfk status` says how many orchestrators are up, of how many at the most (`max_orchestrators`).
+- `kfk report` says how many agents were at work at once in the period, on average and at the most, beside how
+  many may be (`max_agents`).
+- **The worktrees of closed tasks can be removed.** kfk left every task's worktree in the data home for good: on
+  one fleet that was 4,600 worktrees and more than a terabyte after a month, growing by a hundred a day. `kfk tidy`
+  says how many are due (their task was closed, done or cancelled, three days ago or longer, and no open review
+  reads it) and why the others stay; `kfk tidy --yes` asks git to remove those, one after the other and at low
+  priority. It is `git worktree remove`, never forced: git refuses a worktree with changes or files that were not
+  committed, and kfk keeps one at a commit that is on no branch. What git ignores in a worktree (what was installed and
+  built) goes with it; the task's branch stays, so nothing that was committed goes, and a task that is opened
+  again gets its worktree back from its branch. With `kfk config tidy on`, diwan starts a tidy once a day
+  (`tidy_after_days`, 3, says how long a task has to be closed). It is off until you turn it on.
+
 ## v0.0.24 (2026-12-25)
 
 - **diwan can tell you when the fleet as a whole is in trouble.** `kfk notify slack` asks for a Slack webhook of
