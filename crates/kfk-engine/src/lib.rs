@@ -12,6 +12,7 @@ mod proc;
 mod prompt;
 mod runner;
 mod tally;
+mod tidy;
 mod workdir;
 mod worktree;
 
@@ -28,6 +29,7 @@ pub use proc::*;
 pub use prompt::*;
 pub use runner::*;
 pub use tally::*;
+pub use tidy::*;
 pub use workdir::*;
 pub use worktree::*;
 

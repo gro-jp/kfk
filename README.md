@@ -280,6 +280,7 @@ A task runs once it has a spec, a definition of done and a check.
 | --- | --- |
 | `kfk diwan [start\|stop\|status\|once]` | The process that keeps the nodes up; without an action, `status` |
 | `kfk notify [status\|slack\|test\|off]` | One line to your Slack webhook when the fleet as a whole is in trouble; off until you turn it on |
+| `kfk tidy [-y]` | Say which worktrees of closed tasks are due, and with `-y` have git remove them (never forced; the branches stay) |
 | `kfk web [start\|stop\|status\|run]` | The web view; without an action, `status` |
 | `kfk logs [init\|sync\|status\|stop]` | The PostgreSQL log archive; without an action, `status` |
 | `kfk logs cat <PATH>` | An archived file, back on standard output |

@@ -67,6 +67,39 @@ Examples:
   kfk notify          # whether notices are on, and the last ones
   kfk notify off";
 
+/// remove the worktrees of closed tasks; without --yes, say which
+///
+/// A task works in a git worktree of its own under the data home (wt/T12),
+/// and kfk leaves it there when the task is closed. kfk tidy says how many
+/// of them are due: the worktrees of tasks that were closed (done or
+/// cancelled) the days of the setting tidy_after_days (3) ago or longer,
+/// that no review still reads. With --yes it asks git to remove those, one
+/// after the other and at low priority (git worktree remove, never forced).
+///
+/// Git refuses a worktree with changes or files that were not committed,
+/// and kfk keeps one whose HEAD is on no branch: those stay, and are named.
+/// What git ignores in a worktree (what was installed and built there) goes
+/// with it. The task's branch stays, so nothing that was committed goes,
+/// and a task that is opened again gets its worktree back from its branch.
+///
+/// With the setting tidy on, diwan starts a tidy once a day (its log is
+/// log/tidy.log in the data home).
+#[cfg_attr(test, derive(Debug, PartialEq))]
+#[derive(Args)]
+#[command(after_help = EX_TIDY, verbatim_doc_comment)]
+pub struct TidyArgs {
+    /// remove them; without it kfk only says what is due
+    #[arg(short, long)] pub yes: bool,
+    /// closed that long ago, this once (else tidy_after_days)
+    #[arg(short, long)] pub days: Option<f64>,
+}
+
+const EX_TIDY: &str = "\
+Examples:
+  kfk tidy               # how many worktrees are due, and why the others stay
+  kfk tidy --yes         # remove what is due
+  kfk config tidy on     # diwan does it once a day";
+
 /// the PostgreSQL log archive: init | sync | status | stop | cat
 ///
 /// Every transcript that Claude Code keeps under ~/.claude/projects (or under

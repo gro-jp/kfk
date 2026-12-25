@@ -136,7 +136,8 @@ rm ~/.local/bin/kfk ~/.config/kfk/home
 rm -rf ~/.kfk                                                  # your data home: this deletes all history
 ```
 
-Task branches (`kfk/T*`) and worktrees remain in your repositories; remove them with git.
+Task branches (`kfk/T*`) and worktrees remain in your repositories; remove them with git. (While you use kfk,
+`kfk tidy --yes` has git remove the worktrees of closed tasks, and `kfk config tidy on` makes that daily.)
 
 ### The coordination share in `kfk report` is high. Is that bad?
 

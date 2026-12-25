@@ -128,6 +128,7 @@ pub enum Cmd {
     // the services (services.rs)
     Diwan(services::DiwanArgs),
     Notify(services::NotifyArgs),
+    Tidy(services::TidyArgs),
     Logs(services::LogsArgs),
     Web(services::WebArgs),
     // the settings (config.rs)

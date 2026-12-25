@@ -34,6 +34,19 @@ pub fn round(s: &Store, vault: &dyn Vault) -> Result<Vec<String>> {
             Err(e) => acts.push(format!("notice not sent: {e}")),
         }
     }
+    // The day's tidy, where it is turned on: a process of its own, which a round does not wait for. (That it was
+    // started is on record before it is: one that cannot start is not tried again in every round.)
+    match kfk_engine::tidy_due(s, now()) {
+        Ok(true) => {
+            s.event(None, "tidy", "started by diwan");
+            match kfk_engine::launch(&["tidy".to_string(), "--yes".to_string()], "tidy", false) {
+                Ok(tidy) => acts.push(format!("started the day's tidy (pid {}; its log is {}/log/tidy.log)", tidy.pid, s.kh)),
+                Err(e) => acts.push(format!("the day's tidy was not started: {e}")),
+            }
+        }
+        Ok(false) => {}
+        Err(e) => acts.push(format!("whether a tidy is due could not be told: {e}")),
+    }
     Ok(acts)
 }
 
