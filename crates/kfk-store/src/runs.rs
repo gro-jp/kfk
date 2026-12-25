@@ -85,7 +85,7 @@ impl Store {
         })
     }
     pub fn run_usage(&self, id: i64, p: &kfk_stream::Parsed) -> Result<()> {
-        self.c.execute("update runs set in_tok=?1, cw_tok=?2, cr_tok=?3, out_tok=?4, cost=?5, turns=?6 where id=?7", params![p.input, p.cw, p.cr, p.out, p.cost, p.turns, id])?;
+        self.c.execute("update runs set in_tok=?1, cw_tok=?2, cr_tok=?3, out_tok=?4, cost=?5, turns=?6, compactions=?7 where id=?8", params![p.input, p.cw, p.cr, p.out, p.cost, p.turns, p.compactions, id])?;
         Ok(())
     }
     /// the end of an attempt; one that has already ended (paused, lost) keeps the end it has

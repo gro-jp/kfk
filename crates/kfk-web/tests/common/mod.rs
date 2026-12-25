@@ -78,7 +78,7 @@ pub fn world() -> World {
         s.seat_started(name, &format!("sid-{name}"), 1).unwrap();
         s.session_open(&format!("sid-{name}"), name, role, 1, model, "high").unwrap();
     }
-    s.seat_ctx("cos", 50_000).unwrap();
+    s.seat_ctx("cos", 50_000, 0).unwrap();
     s.seat_note("cos", "waiting for the owner: accept the folder trust dialog (kfk attach)").unwrap();
     s.seat_state("o2", "stopped").unwrap();
     s.session_end("sid-o2").unwrap();

@@ -23,8 +23,10 @@ Examples:
 ///
 /// A session is a cache of the work, not its record. kfk replaces one by
 /// itself once it has grown: as a turn ends with its context at the setting
-/// node_fresh (120000), in tokens, or after a compaction. This asks for it
-/// by hand. As the node's turn ends it is asked for its hand-off
+/// node_fresh (350000), in tokens, after a compaction in the middle of a
+/// turn, or after it has run for the setting node_age_h (24), in hours.
+/// This asks for it by hand. As the node's turn ends it is asked for its
+/// hand-off
 /// (kfk handoff); diwan then starts the node again with a new session,
 /// which reads kfk brief and goes on. A node that is doing nothing gets
 /// there when its next turn ends: --now does not wait.

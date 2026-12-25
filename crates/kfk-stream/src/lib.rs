@@ -18,6 +18,8 @@ pub struct Parsed {
     pub limited: bool,
     pub auth: bool,
     pub wins: Wins,
+    /// how often the session was compacted
+    pub compactions: i64,
 }
 
 fn n(v: &Value, k: &str) -> i64 {
@@ -62,6 +64,7 @@ pub fn parse(text: &str) -> Parsed {
                     *was = [0, 1, 2, 3].map(|i| was[i].max(now[i]));
                 }
             }
+            Some("system") if d.get("subtype").and_then(Value::as_str) == Some("compact_boundary") => o.compactions += 1,
             Some("rate_limit_event") => {
                 let info = d.get("rate_limit_info").cloned().unwrap_or(Value::Null);
                 o.wins.extend(wins_from_event(&info));

@@ -13,9 +13,9 @@ fn a_session_that_starts_has_nothing_counted_against_it_and_one_taken_up_again_k
     let o = node(&s);
     assert_eq!((o.compactions, o.renew, o.renew_why, o.handoff.as_str(), o.handoff_at, o.said.as_str(), o.said_at), (0, stage::NONE, None, "", None, "", None));
     assert_eq!((o.told.as_str(), o.told_at), ("", None));
-    assert_eq!(s.seat_compacted("o1").unwrap(), 1);
-    assert_eq!(s.seat_compacted("o1").unwrap(), 2);
-    assert!(s.seat_compacted("o9").is_err()); // no such seat
+    assert_eq!(s.seat_compacted("o1", false).unwrap(), 1);
+    assert_eq!(s.seat_compacted("o1", false).unwrap(), 2);
+    assert!(s.seat_compacted("o9", false).is_err()); // no such seat
     s.seat_renew("o1", stage::ASKED, Some("its context had reached 123k")).unwrap();
     s.seat_renew("o1", stage::READY, None).unwrap(); // (the reason stays when none is given)
     let had = |s: &Store| s.seat("o1").unwrap().map(|o| (o.compactions, o.renew, o.renew_why)).unwrap();
@@ -23,7 +23,7 @@ fn a_session_that_starts_has_nothing_counted_against_it_and_one_taken_up_again_k
     // a turn of its node begins or ends: what it was compacted up to here is not the next turn's
     assert_eq!(s.seat("o1").unwrap().unwrap().compactions_seen, 0);
     s.seat_turn("o1").unwrap();
-    s.seat_compacted("o1").unwrap();
+    s.seat_compacted("o1", false).unwrap();
     let o = s.seat("o1").unwrap().unwrap();
     assert_eq!((o.compactions, o.compactions_seen), (3, 2));
     // the node is started again on the same session: it is the session it was
@@ -85,7 +85,7 @@ fn a_hand_off_is_an_older_one_once_a_session_was_replaced_that_wrote_none() {
 fn a_session_whose_turn_had_ended_is_given_up_only_while_that_still_holds() {
     let s = temp();
     node(&s);
-    s.seat_ctx("o1", 130_000).unwrap();
+    s.seat_ctx("o1", 130_000, 0).unwrap();
     s.seat_renew("o1", stage::READY, Some("its context had reached 130k")).unwrap();
     // a turn began in the node since it was looked at: nothing is changed
     s.seat_renew("o1", stage::ASKED, None).unwrap();
@@ -136,8 +136,8 @@ fn a_seat_whose_session_is_replaced_keeps_its_account_and_what_was_left_for_it()
     node(&s);
     s.seat_slot("o1", 4).unwrap();
     s.seat_pin("o1", true).unwrap();
-    s.seat_ctx("o1", 130_000).unwrap();
-    s.seat_compacted("o1").unwrap();
+    s.seat_ctx("o1", 130_000, 0).unwrap();
+    s.seat_compacted("o1", false).unwrap();
     s.seat_handoff("o1", "left for the next", Some("it had been compacted once")).unwrap();
     s.seat_said("o1", "waiting for M-1").unwrap();
     s.seat_told("o1", "M-1 is yours").unwrap();
@@ -195,4 +195,26 @@ fn the_tickets_of_a_kind_that_closed_since_a_moment_are_listed_last_one_first() 
     assert_eq!(labels(0.0, 1), [b.label.as_str()]);
     assert_eq!(labels(kfk_util::now() + 5.0, 10), [b.label.as_str()]);
     assert!(labels(kfk_util::now() + 60.0, 10).is_empty());
+}
+
+#[test]
+fn a_compaction_between_turns_is_on_record_with_the_session_and_not_counted_against_it() {
+    let s = temp();
+    node(&s);
+    s.session_open("A", "o1", "orch", 1, "opus", "high").unwrap();
+    let counts = |s: &Store| (s.seat("o1").unwrap().unwrap().compactions, s.session("A").unwrap().map(|x| (x.compactions, x.idle_compactions)).unwrap());
+    // between turns: the session goes on, and nothing is counted against it
+    assert_eq!(s.seat_compacted("o1", true).unwrap(), 0);
+    assert_eq!(counts(&s), (0, (0, 1)));
+    // in the middle of a turn: counted, with the seat (what its session is replaced for) and with the session
+    assert_eq!(s.seat_compacted("o1", false).unwrap(), 1);
+    assert_eq!(s.seat_compacted("o1", true).unwrap(), 1);
+    assert_eq!(counts(&s), (1, (1, 2)));
+    assert!(s.seat_compacted("o9", true).is_err()); // no such seat
+    // the session after it starts with none against it, and what the one before had stays on record with that one
+    s.session_open("B", "o1", "orch", 1, "opus", "high").unwrap();
+    s.seat_started("o1", "B", 2).unwrap();
+    assert_eq!(s.seat_compacted("o1", true).unwrap(), 0);
+    assert_eq!(counts(&s), (0, (1, 2)));
+    assert_eq!(s.session("B").unwrap().unwrap().idle_compactions, 1);
 }

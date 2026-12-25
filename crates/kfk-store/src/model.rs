@@ -70,6 +70,24 @@ pub struct Seat {
     pub turn: Option<f64>,
     /// the hold on the fleet that its node was told of in the middle of a turn, by when that hold was set
     pub wound: Option<f64>,
+    /// what the model of its node takes at most, in tokens, as the node's status line says; `None` until it has
+    pub window: Option<i64>,
+    /// how large the context of the session it has was when it was first seen: what the session has grown by is
+    /// measured from it (`Store::seat_ctx`)
+    pub ctx0: Option<i64>,
+}
+
+impl Seat {
+    /// The size at which the session of its node compacts, in tokens: `set` (the setting `cos_compact` or
+    /// `orch_compact`; 0: none is set), or what its model takes at most where that is less. Claude Code compacts no
+    /// later than there, whatever it is asked for. 0: neither is known.
+    pub fn compacts_at(&self, set: i64) -> i64 {
+        match (set > 0, self.window.filter(|w| *w > 0)) {
+            (true, Some(w)) => set.min(w),
+            (true, None) => set,
+            (false, w) => w.unwrap_or(0),
+        }
+    }
 }
 
 /// one Claude session of a node; a seat has many over time
@@ -86,6 +104,15 @@ pub struct Session {
     pub path: String,
     pub bytes_done: i64,
     pub last: String,
+    /// how large its context was when it was first seen, and when it first wrote to a ticket (a task it added, a
+    /// note) and how large its context was then: the difference is what picking the work up cost it. All three are
+    /// on record from that first write on (`Store::event`).
+    pub ctx0: Option<i64>,
+    pub acted: Option<f64>,
+    pub acted_ctx: Option<i64>,
+    /// how often it was compacted in the middle of a turn, and how often between turns (`Store::seat_compacted`)
+    pub compactions: i64,
+    pub idle_compactions: i64,
 }
 
 /// token spend of the nodes of one seat over a period
@@ -184,6 +211,8 @@ pub struct Run {
     pub out_tok: i64,
     pub cost: f64,
     pub turns: i64,
+    /// how often the session of its agent was compacted
+    pub compactions: i64,
     pub note: String,
 }
 

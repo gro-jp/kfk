@@ -4,6 +4,9 @@ use anyhow::Result;
 use kfk_util::now;
 use rusqlite::{params, OptionalExtension};
 
+/// for how long after a session started the size its status line gives is taken as what it started with
+pub const SEEN_START_S: f64 = 600.0;
+
 /// every ticket above each ticket of an owner that has a given status (`union`: a loop of parents ends)
 const ABOVE: &str = "with recursive above(leaf, id) as (select id, parent from tasks where owner=?1 and status=?2 and parent is not null union select above.leaf, t.parent from above join tasks t on t.id=above.id where t.parent is not null)";
 
@@ -62,8 +65,8 @@ impl Store {
         let kept = |col: &str, same: &str, none: &str| format!("{col}=case when sid is ?1 then {same} else {none} end");
         let asked_again = format!("case when renew={} then {} else renew end", crate::stage::ASKED, crate::stage::DUE);
         let sql = format!(
-            "update seats set {}, {}, {}, {}, {}, sid=?1, pid=?2, since=?3, ctx=null, state='up', idle_since=null, note='', stuck=null, turn=null where seat=?4",
-            kept("compactions", "compactions", "0"), kept("compactions_seen", "compactions_seen", "0"), kept("renew", &asked_again, "0"), kept("renew_why", "renew_why", "null"), kept("handoff_old", "handoff_old", crate::renew::OLDER)
+            "update seats set {}, {}, {}, {}, {}, {}, sid=?1, pid=?2, since=?3, ctx=null, state='up', idle_since=null, note='', stuck=null, turn=null where seat=?4",
+            kept("compactions", "compactions", "0"), kept("compactions_seen", "compactions_seen", "0"), kept("renew", &asked_again, "0"), kept("renew_why", "renew_why", "null"), kept("handoff_old", "handoff_old", crate::renew::OLDER), kept("ctx0", "ctx0", "null")
         );
         self.c.execute(&sql, params![sid, pid, now(), name])?;
         Ok(())
@@ -76,8 +79,21 @@ impl Store {
         self.c.execute("update seats set state=?1, pid=case when ?1='up' then pid else null end where seat=?2", [state, name])?;
         Ok(())
     }
-    pub fn seat_ctx(&self, name: &str, ctx: i64) -> Result<()> {
-        self.c.execute("update seats set ctx=?1 where seat=?2", params![ctx, name])?;
+    /// How large the context of the seat's node is now, and what its model takes at most (`window`; 0: not said),
+    /// as its status line says. The first size seen of a session is kept, with the seat and with the session: what
+    /// the session has grown by is measured from it.
+    pub fn seat_ctx(&self, name: &str, ctx: i64, window: i64) -> Result<()> {
+        self.c.execute("update seats set ctx=?1, ctx0=coalesce(ctx0, nullif(?1, 0)), window=case when ?2>0 then ?2 else window end where seat=?3", params![ctx, window, name])?;
+        // (with the session only where it is seen as it starts: a session that was running before kfk kept this did
+        // not start with what it holds now)
+        self.c.execute("update sessions set ctx0=?1 where ctx0 is null and ?1>0 and ?2-started<?3 and sid=(select sid from seats where seat=?4)", params![ctx, now(), SEEN_START_S, name])?;
+        Ok(())
+    }
+    /// The seat's node takes a step on the work itself (it writes to a ticket, or starts or waits for work). The
+    /// first one of a session is put on record: when, and how large the context was by then. Against what the
+    /// session started with, that is what picking the work up cost it.
+    pub fn seat_acted(&self, name: &str) -> Result<()> {
+        self.c.execute("update sessions set acted=?1, acted_ctx=(select ctx from seats where seat=?2) where acted is null and sid=(select sid from seats where seat=?2)", params![now(), name])?;
         Ok(())
     }
     pub fn seat_restarts(&self, name: &str, r: &[f64]) -> Result<()> {

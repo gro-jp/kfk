@@ -47,7 +47,7 @@ pub fn handoff(c: &Ctx, text: Option<String>, seat: Option<String>) -> Result<i3
     } else if seat.renew >= stage::DUE {
         Some(seat.renew_why.clone().unwrap_or_else(|| "a new session was asked for".into()))
     } else {
-        kfk_diwan::spent(&seat, c.s.cfgi("node_fresh"))
+        kfk_diwan::spent(&c.s, &seat, kfk_util::now())?
     };
     c.s.seat_handoff(name, &text, ends.as_deref())?;
     c.s.event(None, "handoff", &format!("{name}: {text}"));

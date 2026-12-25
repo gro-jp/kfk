@@ -14,12 +14,12 @@ pub fn statusline(c: &Ctx) -> Result<i32> {
     let mut j = String::new();
     std::io::stdin().read_to_string(&mut j)?;
     let seat = std::env::var("KFK_SEAT").unwrap_or_default();
-    let (wins, used, model, line) = kfk_diwan::statusline(&j, &seat);
+    let (wins, used, window, model, line) = kfk_diwan::statusline(&j, &seat);
     if let Some(slot) = std::env::var("KFK_SLOT").ok().and_then(|x| x.parse::<i64>().ok()) {
         let _ = c.s.record_windows(slot, &wins, &model);
     }
     if !seat.is_empty() {
-        let _ = c.s.seat_ctx(&seat, used);
+        let _ = c.s.seat_ctx(&seat, used, window);
     }
     println!("{line}");
     Ok(0)

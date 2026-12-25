@@ -99,6 +99,20 @@ pub const ADDED: &[&str] = &[
     "alter table seats add column turn real",
     "alter table seats add column wound real",
     "alter table loops add column jobs integer default 0",
+    // Each role has its own rule for its context (v0.0.20, docs/sessions.md). What the model of the seat's node
+    // takes at most, as its status line says, and how large the context of the session it has was when it was first
+    // seen. Of every session: that first size, when it first wrote to a ticket and how large its context was then
+    // (the difference is what picking the work up cost it), and how often it was compacted in the middle of a turn
+    // and how often between turns. Of an attempt: how often its agent's session was compacted. A kfk from before
+    // reads none of them.
+    "alter table seats add column window integer",
+    "alter table seats add column ctx0 integer",
+    "alter table sessions add column ctx0 integer",
+    "alter table sessions add column acted real",
+    "alter table sessions add column acted_ctx integer",
+    "alter table sessions add column compactions integer default 0",
+    "alter table sessions add column idle_compactions integer default 0",
+    "alter table runs add column compactions integer default 0",
 ];
 
 /// Settings renamed after the first release, each as (the name before, the name now). It is one list, written out

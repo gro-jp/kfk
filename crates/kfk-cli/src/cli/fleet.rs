@@ -22,9 +22,10 @@ Examples:
 ///
 /// A node that is started takes its session up again while that is small.
 /// One whose session has grown (its context has reached the setting
-/// node_fresh (120000), in tokens, or it was compacted) starts with a new
-/// one, and kfk says so: the work is on record in kfk, and the new session
-/// picks it up from kfk brief.
+/// node_fresh (350000), in tokens, or it was compacted in the middle of a
+/// turn) or has run for the setting node_age_h (24), in hours, starts with
+/// a new one, and kfk says so: the work is on record in kfk, and the new
+/// session picks it up from kfk brief.
 ///
 /// Before a node starts, every account that is on and holds a token is asked
 /// about the node's model with one small call (answers younger than the

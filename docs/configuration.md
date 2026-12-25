@@ -261,17 +261,25 @@ A node's session is replaced by a new one before it grows old ([Sessions](sessio
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `node_fresh` | `120000` | The session of cos or an orchestrator is replaced once its context has reached this many tokens, or it was compacted: the node writes a hand-off (`kfk handoff`), and a new session picks the work up from `kfk brief`. `0`: no session is replaced for what it has grown to. Keep it well below `cos_compact` and `orch_compact`, so that a node has room to hand over. |
+| `node_fresh` | `350000` | The session of cos or an orchestrator is replaced once its context has reached this many tokens, or it was compacted in the middle of a turn: the node writes a hand-off (`kfk handoff`), and a new session picks the work up from `kfk brief`. kfk takes less where the session compacts sooner: at most the size at which it compacts less three tenths of that, and less 80000 at least, so that a node has room to hand over (120000 for a model that takes 200000). `0`: no session is replaced for what it has grown to. |
+| `node_age_h` | `24` | The session of cos or an orchestrator is replaced once it has run for this many hours, as a turn ends, however small it is. `0`: a session is kept for any time. |
 | `node_compactions` | `3` | A session that was compacted this many times in one turn is replaced in the middle of that turn, without a hand-off. Compactions of earlier turns do not count. `0`: never for that; and with `node_fresh` at `0` no session is replaced for its compactions at all. |
 
-Sessions compact their context when it reaches this many tokens. For a node that is the brake behind `node_fresh`,
-not part of how it works; an agent is too short-lived for it to matter in most tasks.
+Sessions compact their context when it reaches this many tokens. kfk gives the number to each Claude Code it starts
+(`CLAUDE_CODE_AUTO_COMPACT_WINDOW`), and Claude Code compacts no later than where its model ends: a model that
+takes 200000 tokens compacts there, whatever is set here. For a node this is the brake behind `node_fresh`, not
+part of how it works; for an agent it is room enough that a task of the right size never gets there. A node reads
+its number as it starts: after a change, `kfk fresh <seat>` gives it a session that has it. `kfk report` counts
+the compactions of the nodes and of the agents ([Sessions](sessions.md#what-the-numbers-say)).
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `cos_compact` | `200000` | cos. |
-| `orch_compact` | `200000` | Orchestrators. |
-| `agent_compact` | `150000` | Agents. |
+| `cos_compact` | `500000` | cos. |
+| `orch_compact` | `500000` | Orchestrators. |
+| `agent_compact` | `500000` | Agents. |
+
+Up to v0.0.19 these were 200000, 200000 and 150000, and `node_fresh` 120000. A fleet that set none of them moves
+to the new numbers with the upgrade; a value in `settings.json` stays as it is.
 
 ### Accounts and limits
 

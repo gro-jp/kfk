@@ -16,11 +16,27 @@ mod task;
 mod task_show;
 mod web;
 
-use crate::cli::Cmd;
+use crate::cli::{Cmd, OrchCmd, TaskCmd};
 use crate::ctx::Ctx;
 use anyhow::Result;
 
+/// Whether a command is a step on the work itself: it writes to a ticket, or starts or waits for work. What a node
+/// runs before the first of these in a session (`kfk brief`, `kfk status`, `kfk task show`) is how it picks the
+/// work up.
+fn acts(cmd: &Cmd) -> bool {
+    match cmd {
+        Cmd::Task { cmd } => !matches!(cmd, None | Some(TaskCmd::Ls(_)) | Some(TaskCmd::Show { .. })),
+        Cmd::Orch { cmd } => !matches!(cmd, OrchCmd::Ls),
+        Cmd::Run(_) | Cmd::Exec(_) | Cmd::Wait(_) => true,
+        _ => false,
+    }
+}
+
 pub fn dispatch(c: &Ctx, cmd: Cmd) -> Result<i32> {
+    // (the first step a node takes on its work in a session is put on record: `kfk report` says what it read first)
+    if let Some(seat) = std::env::var("KFK_SEAT").ok().filter(|n| !n.is_empty() && acts(&cmd)) {
+        let _ = c.s.seat_acted(&seat);
+    }
     match cmd {
         Cmd::Up(a) => fleet::up(c, a.dir, a.fresh),
         Cmd::Down(a) => down::down(c, a),

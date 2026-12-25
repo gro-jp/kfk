@@ -98,16 +98,24 @@ no longer be resumed (`kfk down && kfk up --fresh`).
 
 **A node started with a new session, and says it runs `kfk brief`**
 
-That is how kfk keeps a node from growing old: a session whose context has reached `node_fresh` (120000 tokens), or
-that was compacted, is replaced by a new one, and the new one picks the work up from the store
+That is how kfk keeps a node from growing old: a session whose context has reached `node_fresh` (350000 tokens),
+that was compacted in the middle of a turn, or that has run for `node_age_h` (24) hours is replaced by a new one,
+and the new one picks the work up from the store
 ([Sessions](sessions.md)). `kfk diwan` lists it with the reason (`renew cos: new session (its context had reached
 123k)`), and `kfk brief <seat>` shows what the new session was given. Nothing of the work is in a session alone;
 what a node knew that no ticket holds is in its hand-off (`kfk handoff -s <seat>` prints it).
 
 **A node keeps compacting, or spends minutes on "Compacting conversation"**
 
-It should not: a session is replaced before it gets there. Check, in this order:
+It should not: a session is replaced before it gets there. One compaction of a node that had waited for an hour
+is as it should be (Claude Code does that, and the session goes on: [Sessions](sessions.md#compaction)). For one
+in the middle of its work, check, in this order:
 
+- `kfk report`: how often each node was compacted in a turn, and how much a new session reads before its first
+  step. A node that reads more than the room it has left is replaced too late: lower `node_fresh`.
+- `kfk config cos_compact`, `kfk config orch_compact`: where a session compacts (500000). A value from an older
+  kfk in `settings.json` (200000) stays until you take it out: `kfk config orch_compact --unset`, then
+  `kfk fresh <seat>` for each node.
 - `kfk seat ls`: the context of the node. Far above `node_fresh` means the node was not asked for its hand-off.
 - `kfk config node_fresh`: `0` turns the replacement off.
 - `<data home>/nodes/<seat>.settings.json` names six hooks (`Stop`, `StopFailure`, `UserPromptSubmit`,
