@@ -109,7 +109,7 @@ pub struct AddArgs {
     /// the ticket whose work this task reviews
     ///
     /// kfk counts the rounds of review of that work, and says when it has
-    /// had its two full reviews, or was sent back three times. The check
-    /// of a review says 0 when it approves, 69 when it asks for changes.
+    /// its two full reviews, or was sent back three times. The check of
+    /// a review says 0 when it approves, and 69 when it asks for changes.
     #[arg(short = 'R', long, value_name = "ID", verbatim_doc_comment)] pub reviews: Option<String>,
 }

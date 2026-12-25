@@ -117,6 +117,7 @@ fn a_check_that_never_settles_sets_its_task_aside() {
     assert_eq!((x.status.as_str(), x.attempts), ("blocked", 0));
     assert!(x.result.starts_with("changes asked (exit 69): CHANGES: 2 blocking"), "{}", x.result);
     assert!(x.asked_changes() && !x.asks_owner());
+    assert_eq!(s.reviews_of(t.id).unwrap().iter().map(|r| (r.id, r.verdicts, r.asked)).collect::<Vec<_>>(), [(review.id, 1, 1)]);
 }
 
 /// While a check only waits, its attempt holds no place among the agents: another task runs meanwhile.

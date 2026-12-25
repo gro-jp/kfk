@@ -138,7 +138,12 @@ pub fn task(c: &Ctx, cmd: Option<TaskCmd>) -> Result<i32> {
         Some(TaskCmd::Fail { id, result }) => mark(&id, "failed", result),
         Some(TaskCmd::Block { id, result }) => mark(&id, "blocked", result),
         Some(TaskCmd::Cancel { id, result }) => mark(&id, "cancelled", result),
-        Some(TaskCmd::Reopen { id }) => mark(&id, "todo", None),
+        Some(TaskCmd::Reopen { id }) => {
+            // (a review that is run once more is one more round of review of what it reads)
+            let t = c.s.find(&id)?;
+            kfk_engine::review_notes(&c.s, &t)?.iter().for_each(|d| eprintln!("kfk: note: {}: {d}", t.label));
+            mark(&id, "todo", None)
+        }
         Some(TaskCmd::NewWorktree { id }) => {
             println!("{}", kfk_engine::new_worktree(&c.s, &c.s.find(&id)?)?);
             Ok(0)

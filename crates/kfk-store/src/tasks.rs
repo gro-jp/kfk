@@ -86,10 +86,6 @@ impl Store {
         v.reverse();
         Ok(v)
     }
-    /// the reviews of a ticket's work, in the order they were added; not those that were dropped
-    pub fn reviews_of(&self, piece: i64) -> Result<Vec<Task>> {
-        self.list(&format!("select {} from tasks where reviews=?1 and status!='cancelled' order by id", rows::TASK.join(",")), [piece], rows::task_in_order)
-    }
     /// the tickets of a kind that were closed (done, failed or dropped) after `since`, the last one first
     pub fn closed_since(&self, kind: &str, since: f64, limit: i64) -> Result<Vec<Task>> {
         self.list("select * from tasks where kind=?1 and status in ('done','failed','cancelled') and updated>?2 order by updated desc, id desc limit ?3", params![kind, since, limit], rows::task)
@@ -120,6 +116,11 @@ impl Store {
                 ("parent", p.id.to_string())
             }
             "reviews" => {
+                // (with no value it is no review any more)
+                if val.trim().is_empty() {
+                    self.c.execute("update tasks set reviews=null, updated=?1 where id=?2", params![now(), id])?;
+                    return Ok(());
+                }
                 let piece = self.find(val)?;
                 if piece.id == id {
                     bail!("{} cannot review itself: reviews=<the ticket whose work it reads>", t.label);

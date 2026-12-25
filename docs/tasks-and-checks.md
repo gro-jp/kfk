@@ -246,12 +246,18 @@ kfk task add "review of the importer" --parent M-3 --reviews T-12 --class hard \
   --spec "..." --dod "..." --check 'bash review-in-form.sh'     # 0: it approves; 69: it asks for changes
 ```
 
-A review whose check says 69 is set `blocked` at once with `changes asked` and the check's last lines, uncounted
-and with no dearer model: that is its verdict, and its orchestrator's to act on. As a third review of the same
-ticket is added, kfk says on stderr that it only checks the findings before it; once changes were asked three
-times, that there is no further round. It refuses nothing: what happens then is decided by cos or by you, and may
-be one more round. `kfk task show` says which review of its piece a review is, and `kfk report` what the reviews
-of the period took, the piece with the most rounds, and the pieces that were sent back three times or more.
+A round of review is a verdict: an attempt of a review that ended with the word of its check. A review whose check
+says 69 is set `blocked` at once with `changes asked` and the check's last lines, uncounted and with no dearer
+model: that is its verdict, and its orchestrator's to act on. A review that is opened again after the mend
+(`kfk task reopen`) and run once more gives one more verdict: one more round, as a new review would be.
+
+As a review is added or opened again, kfk says on stderr where the work stands, once that matters: that this one
+only checks the findings before it, when the work has its two full reviews (had, or added and still to run); and
+that there is no further round, once changes were asked three times. It refuses nothing: what happens then is
+decided by cos or by you, and may be one more round. `kfk task show` says of a review what it reads, of a ticket
+by which tasks it is reviewed, and of both how many rounds there were and in how many of them changes were asked.
+`kfk report` says what the reviews of the period took, the piece of work with the most rounds, and the pieces that
+were sent back three times or more. A review that does not say what it reads is not counted.
 
 ## Finishing a stream
 

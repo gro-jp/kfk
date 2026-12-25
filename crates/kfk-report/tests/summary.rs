@@ -67,28 +67,33 @@ fn the_reviews_of_a_period_are_summed_up_with_the_rounds_their_pieces_of_work_ha
     let s = Store::temp();
     let (quiet, busy) = (task(&s, "reviewed once", None, "impl"), task(&s, "reviewed over and over", None, "impl"));
     let review = |title: &str, piece: i64| s.add_task(&Task { title: title.into(), reviews: Some(piece), class: "hard".into(), ..Default::default() }).unwrap();
+    // an attempt of a review that ended with the word of its check: 0, it approves; 69, it asks for changes
+    let verdict = |id: i64, rc: i64| {
+        run(&s, id, 1, "opus", if rc == 0 { "pass" } else { "fail" }, 30);
+        s.c.execute("update runs set check_rc=?1 where id=(select max(id) from runs)", [rc]).unwrap();
+    };
     run(&s, quiet, 1, "sonnet", "pass", 10);
-    run(&s, review("review of the quiet one", quiet), 1, "opus", "pass", 20);
-    // four reviews of the other, three of which asked for changes; the one that was dropped is no round
-    let rounds: Vec<i64> = (1..=4).map(|n| review(&format!("review {n}"), busy)).collect();
-    for (n, id) in rounds.iter().enumerate() {
-        run(&s, *id, 1, "opus", if n < 3 { "fail" } else { "pass" }, 30);
-        if n < 3 {
-            s.set_status(*id, "blocked", Some("changes asked (exit 69): two findings")).unwrap();
-        }
+    verdict(review("review of the quiet one", quiet), 0);
+    // The other is reviewed by two tasks. The first asks for changes twice (it was opened again after the mend),
+    // the second asks once more and then approves: four rounds, changes asked in three. An attempt of a review
+    // that ended without the word of its check is in what the reviews took, and is no round.
+    let (first, second) = (review("review 1", busy), review("review 2", busy));
+    for (id, rc) in [(first, 69), (first, 69), (second, 69), (second, 0)] {
+        verdict(id, rc);
     }
-    s.set_status(review("dropped", busy), "cancelled", None).unwrap();
+    run(&s, second, 1, "opus", "limit", 0);
     let now = kfk_util::now();
     let r = summarise(&s, now - 3600.0, now).unwrap();
     let w = |out: i64| kfk_util::weighted(100, 0, 0, out);
     let piece = |id: i64| s.task(id).unwrap().label;
-    assert_eq!(r.reviews, Reviews { runs: 5, weighted: w(20) + 4 * w(30), pieces: 2, most: Some((piece(busy), 4)), sent_back: vec![piece(busy)] });
-    assert_eq!((r.runs, r.agents), (6, w(10) + w(20) + 4 * w(30)));
-    // A period in which only the quiet one was reviewed says nothing of the other; and while changes were asked
-    // fewer than three times on a piece, it is not among those that were sent back.
+    assert_eq!(r.reviews, Reviews { runs: 6, weighted: 5 * w(30) + w(0), pieces: 2, most: Some((piece(busy), 4)), sent_back: vec![piece(busy)] });
+    assert_eq!((r.runs, r.agents), (7, w(10) + 5 * w(30) + w(0)));
+    // A period in which only the quiet one was reviewed says nothing of the other. A piece whose review has given
+    // no verdict yet was reviewed in the period, and has no round to name.
     s.c.execute("update runs set started=started-7200 where task in (select id from tasks where reviews=?1)", [busy]).unwrap();
-    let r = summarise(&s, now - 3600.0, now + 1.0).unwrap();
-    assert_eq!(r.reviews, Reviews { runs: 1, weighted: w(20), pieces: 1, most: Some((piece(quiet), 1)), sent_back: vec![] });
+    run(&s, review("still at it", task(&s, "new", None, "impl")), 1, "opus", "limit", 0);
+    let r = summarise(&s, now - 3600.0, kfk_util::now()).unwrap();
+    assert_eq!(r.reviews, Reviews { runs: 2, weighted: w(30) + w(0), pieces: 2, most: Some((piece(quiet), 1)), sent_back: vec![] });
 }
 
 #[test]

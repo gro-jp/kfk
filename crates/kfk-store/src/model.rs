@@ -186,7 +186,8 @@ pub struct Task {
     /// which worktree of its own the task is on, counted from none (`tree_name` in kfk-engine)
     pub tree: i64,
     /// The ticket whose work this task reviews, where it is a review: by it kfk counts the rounds of review that one
-    /// piece of work has had. The check of a review says 0 when it approves, and 69 when it asks for changes.
+    /// piece of work has had (`Review`). The check of a review says 0 when it approves, and 69 when it asks for
+    /// changes.
     pub reviews: Option<i64>,
     pub result: String,
     pub created: f64,
@@ -267,10 +268,6 @@ pub struct TaskFilter {
 pub const CHECK_UNUSABLE: &str = "its check says what it needs is not there";
 /// and of a review whose check did: that is its verdict
 pub const CHANGES_ASKED: &str = "changes asked";
-/// How many full reviews one piece of work gets, and how often changes may be asked on it before no further round
-/// is planned: what orchestrators and cos are told (`roles/`), and what kfk says as a review is added.
-pub const FULL_REVIEWS: usize = 2;
-pub const ROUNDS: usize = 3;
 
 impl Task {
     pub fn runnable(&self) -> bool {

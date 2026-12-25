@@ -27,9 +27,17 @@ pub fn show(c: &Ctx, t: &Task, json: bool) -> Result<i32> {
     };
     println!("{} [{}{held}] {}\n{} | owner {} | class {} | tries {} | in {} | deps {} | repo {}", t.label, t.status, t.title, t.kind_name(), dash(&t.owner), t.class, t.attempts, t.parent.map(label).unwrap_or_else(|| "-".into()),
              dash(&t.dep_ids().into_iter().map(label).collect::<Vec<_>>().join(",")), dash(&t.repo));
+    // a review says what it reads, and a ticket that is reviewed by which tasks: both with how its rounds stand
+    let stand = |piece: i64| -> Result<String> {
+        let (had, asked) = kfk_store::rounds(&c.s.reviews_of(piece)?);
+        Ok(format!("rounds of review so far: {had}, changes asked in {asked}"))
+    };
     if let Some(piece) = t.reviews {
-        let nth = c.s.reviews_of(piece)?.iter().position(|r| r.id == t.id).map(|i| format!(" (review {} of it)", i + 1)).unwrap_or_default();
-        println!("REVIEWS: {}{nth}", label(piece));
+        println!("REVIEWS: {} | {}", label(piece), stand(piece)?);
+    }
+    let by: Vec<String> = c.s.reviews_of(t.id)?.into_iter().filter(|r| r.verdicts > 0 || r.to_come()).map(|r| r.label).collect();
+    if !by.is_empty() {
+        println!("REVIEWED BY: {} | {}", by.join(","), stand(t.id)?);
     }
     for (head, v) in [("SPEC", &t.spec), ("DONE WHEN", &t.dod), ("TEST CASES", &t.tests), ("EVAL CRITERIA", &t.eval), ("CHECK", &t.chk), ("RESULT", &t.result)] {
         if !v.trim().is_empty() {
