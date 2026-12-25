@@ -3,6 +3,64 @@
 Versions are `v<0-99>.<0-99>.<0-99>`, counting up by one with every release. Newest first. The release job writes
 this file, from what the pull requests say under [`changes/`](changes/README.md).
 
+## v0.0.22 (2026-12-25)
+
+- **`kfk up` in another terminal ends a `kfk down` that still waits.** A `kfk down` that was waiting (for a node to
+  end its turn, or with `--finish` for the attempts in flight) went on after the hold had been lifted: it took
+  tasks from runners that were about to begin, ended every loop, and said the fleet was down while it was up. Now
+  it looks at the hold before each step, takes nothing more down once the hold is gone, says so, and ends with exit
+  status 1. `kfk up` waits for it to end, and starts again what it took down in the moment before it saw so: a
+  node that it stopped, a loop that it ended.
+- **`kfk down --stop` does not hold a fleet that `kfk up` has just brought up.** A `kfk down --stop` whose hold was
+  lifted in the moment before it ended the agents held the fleet anew and ended them: the fleet was up and held,
+  and nothing said so. It now ends the agents only under the hold that it set itself.
+- **`kfk up` starts no agent while the token store cannot be read.** After a restart with the Keychain still locked
+  it refused to start the nodes, as before, but lifted the hold and started the loops of `kfk exec`, whose agents
+  would have run without their tokens. Now the fleet stays held and no loop is started until a `kfk up` can read
+  the store.
+- `kfk up` is refused when a node runs it while the fleet is held: it would stop the node that runs it before the
+  hold is lifted.
+- A node is no longer counted as in the middle of a turn because an agent it started in the background is still at
+  work after its turn has ended. `kfk down` waited `down_wait_s` for such a node and said it was stopped in the
+  middle of a turn.
+- **`kfk up` starts again only the loops it should.** It started every loop of `kfk exec` on record whose process
+  was gone, whatever ended it: one that you had killed by hand came back with the next `kfk up`, however long
+  after. Now `kfk down` marks the loops it ends, and `kfk up` starts again those, the ones that went with the
+  machine (a loop whose process started before the machine did), and the ones that went with the whole fleet
+  (nothing took the fleet down and nothing of it is left, no node, keeper or loop: a logout ends everything, and
+  is no restart of the machine). A loop that ended by itself is not started again: kfk says so, names the ticket,
+  and takes its record off; `kfk exec <ticket>` starts it. `kfk down` on a fleet that went as a whole keeps its
+  loops for `kfk up` too. After a `kfk down` of v0.0.19 to v0.0.21, which marked nothing, every loop that is gone
+  is started again, as before.
+- **`kfk down` lets a runner say its last word.** A runner whose attempt had just ended as an error, or at a usage
+  limit, could have its task taken from it before it had set the task aside or taken the attempt off the count:
+  the task went back to the queue as if nothing had happened, and was run again after `kfk up` although kfk could
+  not run it. Such a task is now left to its runner for up to ten seconds, and `kfk down` waits that long for it.
+- **A loop passes over a task that cannot run yet.** A task with no spec, no definition of done or no check ended
+  the loop that met it, and with it the work on every other task under the ticket. `kfk exec` refuses to start a
+  loop over such a task, but one could be added while the loop ran, and a loop that `kfk up` starts again is not
+  checked. The loop now leaves it as `todo` and runs the rest; it is run once it is whole.
+- **A session that has only aged is taken up again when its node starts.** Since v0.0.20 a node that started
+  (`kfk up`, or diwan after its Claude Code had exited) gave up a session that had run for `node_age_h` hours,
+  without the hand-off that a session is asked for, and the hours a fleet was down counted. Now it is taken up,
+  and asked for its hand-off as its next turn ends.
+- **A node that runs is replaced by where it compacts, not by where the setting says.** A setting that is changed
+  reaches a node at its next start, so after `cos_compact` or `orch_compact` was raised (by the upgrade to v0.0.20,
+  say) a node that still ran compacted in the middle of a turn before kfk asked for its hand-off. A node now says
+  with its status line what its Claude Code was started to compact at, and kfk goes by that.
+- **A compaction of a conversation that was left alone is known as one also where a turn was interrupted.** A turn
+  that is interrupted with Esc has no end that Claude Code tells kfk of, so the node counted as in a turn, and the
+  compaction as one of a full context: the session was replaced. kfk now also looks at how large the context was.
+- **A session is taken up only where it fits.** kfk keeps what each model takes on each account, as the account
+  said it when it was asked about the model, or a node's status line did, and looks once more as a node starts: a
+  session that would leave no room in what the seat's model takes there starts new. That was not needed while
+  every session was replaced at 120000 tokens; it is with sessions of 350000, where a seat is given another model
+  or an account gives a model less. Where nobody has said yet what the model takes there, as at the first `kfk up`
+  after this upgrade, what the session's own node said stands: the sessions that the upgrade finds are kept.
+- **A session is not replaced before it has done some work.** What it has grown by is measured from its first step
+  on the work, and no longer from when kfk first saw it: on a model that takes 200000 tokens a new session read
+  75000 to pick its work up, was replaced for that, and left the same reading to the next one.
+
 ## v0.0.21 (2026-12-25)
 
 - **Agents start with what a task needs.** An agent's session started with everything your Claude Code is set up
