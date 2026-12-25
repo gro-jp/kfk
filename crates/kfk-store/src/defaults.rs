@@ -23,6 +23,8 @@ pub const DEFAULTS: &[(&str, &str)] = &[
     ("check_retry_s", "120"),
     ("check_wait_s", "3600"),
     ("agent_background", "off"),
+    ("agent_mcp", "off"),
+    ("agent_skills_list", "1000"),
     ("agent_max_util", "97"),
     ("capacity_wait_s", "0"),
     ("worktree_wait_s", "600"),
