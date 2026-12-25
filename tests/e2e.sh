@@ -69,7 +69,7 @@ helps() {
   for c in $(cl "$@" -h 2>/dev/null | sed -n '/^Commands:$/,/^$/p' | awk '/^  [a-z]/ && $1 != "help" { print $1 }'); do helps "$@" "$c"; done
 }
 helps > "$T/helps.out"
-ok "-h and --help of every command that people see, however deep, exit 0 and give its usage" '! grep "^NOT " "$T/helps.out" && [ "$(grep -c "^kfk" "$T/helps.out")" = 47 ] && grep -qx "kfk task add" "$T/helps.out" && grep -qx "kfk orch start" "$T/helps.out" && grep -qx "kfk seat set" "$T/helps.out" && grep -qx "kfk seat auto" "$T/helps.out"'
+ok "-h and --help of every command that people see, however deep, exit 0 and give its usage" '! grep "^NOT " "$T/helps.out" && [ "$(grep -c "^kfk" "$T/helps.out")" = 48 ] && grep -qx "kfk task add" "$T/helps.out" && grep -qx "kfk orch start" "$T/helps.out" && grep -qx "kfk seat set" "$T/helps.out" && grep -qx "kfk seat auto" "$T/helps.out"'
 # (the paragraph under an option is in the long help only: two short ones, or two that are empty, are not the same)
 ok "kfk help task add says what kfk task add --help says" '$K help task add > "$T/help-add.out" && $K task add --help | cmp -s - "$T/help-add.out" && grep -q "Exit status 75 says not yet" "$T/help-add.out"'
 # A ticket that is added with the letters is the one that is added with the long forms: kfk task show --json says the
@@ -674,6 +674,20 @@ logged_out; gone_loop; $K down > "$T/down-gone.out" 2>&1
 ($K up > "$T/up-down-gone.out" 2>&1 < /dev/null) & drawn $!
 ok "kfk down on a fleet that is gone as a whole keeps its loops for kfk up" 'grep -q "^down: nodes stopped; " "$T/down-gone.out" && grep -q "the hold is lifted$" "$T/up-down-gone.out" && grep -qx "kfk: the work under $LM goes on: its loop was started again" "$T/up-down-gone.out" && ! grep -q "had ended" "$T/up-down-gone.out"'
 $K task cancel "$LM" > /dev/null; no_loop
+# Notices: a line to a Slack webhook when the fleet as a whole is in trouble. They are off until their owner turns
+# them on. The webhook is read from standard input, kept with the tokens and in no file of the data home, and given
+# to curl on its standard input: what curl is started with does not name it.
+export KFK_CURL="$T/curl"; printf '#!/bin/bash\necho "$*" > %s/curl.args\ncat > %s/curl.stdin\n' "$T" "$T" > "$KFK_CURL"; chmod +x "$KFK_CURL"
+HOOK=https://hooks.slack.com/services/T0/B0/secret123
+ok "notices are off until they are turned on, and only a webhook of Slack is taken" '$K notify | grep -qx "notices: off (kfk notify slack turns them on)" && ! echo https://example.com/x | $K notify slack 2> "$T/notify-bad.err" && grep -q "^kfk: that is not a Slack webhook" "$T/notify-bad.err" && [ "$($K config notify)" = off ] && ! $K notify test 2> /dev/null'
+ok "kfk notify slack reads the webhook from standard input, keeps it with the tokens and sends a line to try it" 'echo $HOOK | $K notify slack > "$T/notify.out" && grep -qx "a test line was sent" "$T/notify.out" && [ "$($K config notify)" = on ] && grep -q "$HOOK" "$KFK_TOKEN_FILE" && [ "$(cat "$T/curl.args")" = "--config -" ] && grep -qxF "url = \"$HOOK\"" "$T/curl.stdin" && grep -q "kfk: notices are on" "$T/curl.stdin" && ! grep -rq secret123 "$KFK_HOME"'
+# (diwan is stopped and the tmux session killed while cos is to run: the fleet is gone, and nobody took it down;
+# only then is a trouble due at once, so that no round of the diwan that is being stopped says it first)
+logged_out; rm -f "$T/curl.stdin"; $K config notice_after_s 0 > /dev/null
+ok "a fleet whose tmux session is gone is said at the webhook once, by its seats" '$K diwan once | grep -q "^said to the owner: kfk: the fleet is down: its tmux session is gone, and its nodes with it (cos" && grep -q "kfk: the fleet is down" "$T/curl.stdin" && rm "$T/curl.stdin" && ! $K diwan once | grep -q "to the owner" && [ ! -e "$T/curl.stdin" ] && $K notify | grep -q "kfk: the fleet is down" && $K diwan status | grep -q " notice kfk: the fleet is down" && ! grep -rq secret123 "$KFK_HOME"'
+ok "kfk notify off forgets the webhook" '$K notify off | grep -qx "notices are off, and the webhook is forgotten" && ! grep -q "$HOOK" "$KFK_TOKEN_FILE" && [ "$($K config notify)" = off ] && ! $K notify test 2> /dev/null'
+$K config notice_after_s --unset > /dev/null; unset KFK_CURL
+($K up > "$T/up-noticed.out" 2>&1 < /dev/null) & drawn $!
 # Nothing is at work now: `kfk down` needs no word about agents. With --all the web view and the PostgreSQL of the
 # archive are stopped too. A fleet that is down already is taken down again without harm, and stays held since when
 # it first was.

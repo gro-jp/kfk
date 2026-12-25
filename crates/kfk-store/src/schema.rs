@@ -27,6 +27,7 @@ create table if not exists loops(task integer primary key, pid integer, born int
 create table if not exists hold(one integer primary key, since real, how text);
 create table if not exists model_windows(model text not null, slot integer not null, window integer not null,
   primary key(model, slot));
+create table if not exists notices(what text primary key, since real, seen real, sent real, tried real);
 create index if not exists tasks_parent on tasks(parent, status);
 create index if not exists runs_task on runs(task);
 ";

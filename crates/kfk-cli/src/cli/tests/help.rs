@@ -33,9 +33,9 @@ fn kfk_alone_says_its_help_and_every_command_has_one() {
         n += 1;
     }
     // (as many as there are: one that drops out of the lists is missed here; a command that is added counts one more)
-    assert_eq!(n, 47, "commands that people see");
+    assert_eq!(n, 48, "commands that people see");
     // commands that do something when nothing more is said still do it
-    for line in ["kfk task", "kfk seat", "kfk config", "kfk diwan", "kfk logs", "kfk web", "kfk accounts", "kfk ls"] {
+    for line in ["kfk task", "kfk seat", "kfk config", "kfk diwan", "kfk notify", "kfk logs", "kfk web", "kfk accounts", "kfk ls"] {
         assert!(parse(line).is_ok(), "{line}");
     }
 }

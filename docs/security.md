@@ -60,6 +60,9 @@ pre-accepts it. It tells you a node is waiting (`kfk status`, the web view) and 
   nothing else of it. The token is not written: it is read before and after, only to see that it is the same.
 - `kfk rm <slot>` deletes the Keychain entry. It does **not** revoke the token: revoke it from the account's own
   settings if it may have leaked.
+- The Slack webhook of the notices, if you set one (`kfk notify slack`), is kept the same way, in an entry of
+  its own (account `slot9000000`): read from standard input, never in an argument list, a file or a log.
+  `kfk notify off` deletes the entry.
 - Any process running as you can ask the Keychain for these entries, and any session on an account holds that
   account's token in its environment. A session that can run shell commands can therefore read its own token.
 - `KFK_TOKEN_FILE` stores tokens in a clear-text JSON file. It exists for the test suite. Do not use it for real
@@ -102,7 +105,12 @@ Using several accounts is your responsibility: make sure it is allowed by the te
 
 ## What leaves your machine
 
-kfk itself makes no network requests. The Claude Code sessions it starts talk to Anthropic's service exactly as
+kfk itself makes no network requests, with one exception that is off until you turn it on: once you have given it
+a Slack webhook (`kfk notify slack`), diwan posts a line there when the fleet as a whole is in trouble
+([Notices](diwan.md#notices)). Such a line names seats and what stands in the way, and never a ticket. The webhook
+is kept in the Keychain like a token, and is given to `curl` on its standard input.
+
+The Claude Code sessions kfk starts talk to Anthropic's service exactly as
 they would if you ran them by hand, and whatever tools an agent runs can reach whatever your network allows. To
 learn how full an account is, kfk starts Claude Code for one small call of its own:
 `claude -p "Reply with the single word OK."` with a one-line system prompt, no tools, in an empty directory of its

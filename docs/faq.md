@@ -79,7 +79,8 @@ fails, and the orchestrator reads why. Questions for you come only from cos.
 
 ### Is my code sent anywhere new?
 
-kfk makes no network requests of its own. The Claude Code sessions it starts behave as they would if you ran them
+kfk makes no network requests of its own, unless you turn on its notices to a Slack webhook
+([Notices](diwan.md#notices)). The Claude Code sessions it starts behave as they would if you ran them
 yourself. The one call kfk makes through Claude Code for itself, to ask an account how full it is, sends a one-line
 prompt and nothing of your code. See [Security](security.md).
 

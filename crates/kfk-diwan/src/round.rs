@@ -27,7 +27,21 @@ pub fn round(s: &Store, vault: &dyn Vault) -> Result<Vec<String>> {
     if let Err(e) = fold_sessions(s) {
         acts.push(format!("node spend not read: {e}"));
     }
+    // what is wrong with the fleet as a whole is said to the owner, where they have set a place for it
+    if s.cfg("notify") == "on" {
+        match said(s, vault) {
+            Ok(said) => acts.extend(said),
+            Err(e) => acts.push(format!("notice not sent: {e}")),
+        }
+    }
     Ok(acts)
+}
+
+/// the troubles of the fleet as this round leaves it, said where they are due (`notify`)
+fn said(s: &Store, vault: &dyn Vault) -> Result<Option<String>> {
+    let seats: Vec<(Seat, &str)> = s.seats()?.into_iter().map(|seat| (node_state(s, &seat), seat)).map(|(st, seat)| (seat, st)).collect();
+    let t = now();
+    notify(s, vault, &curl_bin(), &troubles(session_up(s), s.fleet_hold()?.is_some(), &seats, t), t)
 }
 
 fn recent(seat: &Seat, t: f64) -> Vec<f64> {

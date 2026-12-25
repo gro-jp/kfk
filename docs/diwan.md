@@ -120,6 +120,47 @@ kfk orch ls           # every seat and its account, cos included, as kfk seat ls
 kfk orch stop o2      # refused while it still owns open tasks
 ```
 
+## Notices
+
+When the fleet as a whole is in trouble, nobody in it can tell you: cos cannot say that cos is down. diwan can say
+it to a Slack webhook of yours, one line per trouble. It is off until you turn it on:
+
+```sh
+kfk notify slack      # asks for the webhook without showing it, keeps it, and sends a line to try it
+kfk notify            # whether notices are on, and the last five that were said
+kfk notify test       # one line now
+kfk notify off        # turns them off and forgets the webhook
+```
+
+What a round looks for:
+
+| Trouble | What the line says |
+| --- | --- |
+| The tmux session is gone while nodes were to run, and nobody took the fleet down. | `kfk: the fleet is down: its tmux session is gone, and its nodes with it (cos, o1). kfk up starts them again.` |
+| A node is at a usage limit, and diwan found no other account with room for it. | `kfk: at a usage limit, and no other account has room: cos, o3. kfk accounts says when one resets.` |
+| A node that is to run is not up: it keeps exiting, or diwan could not start it. | `kfk: o2 is not running (dead), after 3 restart(s) within the hour. kfk status shows it, kfk diwan status what was tried.` |
+| A node waits for what only you can give: a trust dialog, bypass-permissions mode, a sign-in. | `kfk: cos cannot work: waiting for the owner: accept the folder trust dialog (kfk attach).` |
+
+The rules, which call no model:
+
+- A trouble is said once it has lasted `notice_after_s` (180 seconds), round after round, so a node that diwan
+  starts again in its next round is not one. It is said once, however long it lasts. A trouble that a round no
+  longer sees has ended, and so has one that no round looked at for ten minutes (diwan was not running): when it
+  comes back it has to last again, and it is not said twice within an hour.
+- A line names seats and what stands in the way. It never carries a ticket's title, spec, notes or result. Questions
+  about tickets reach you through cos, as ever.
+- Nothing is said while the fleet is held (`kfk down` is your doing), and nothing of a node that was stopped.
+- What could not be sent is in diwan's log (`notice not sent: ...`, without the webhook) and is tried again five
+  minutes later.
+
+The webhook is a secret: whoever has it can post to your channel. kfk reads it from standard input (or asks for it
+without echo), keeps it where it keeps the account tokens (the macOS Keychain, service `kfk`), and gives it to
+`curl` on its standard input, so it is in no argument list, no file of kfk and no log. Only an address that begins
+with `https://hooks.slack.com/services/` is taken. This is the one request to a network that kfk makes itself.
+
+What it cannot do: diwan cannot say that the machine went down, or that diwan itself was stopped. A notice comes
+from a diwan that runs.
+
 ## What diwan does not do
 
 - It does not decide what to work on, cut goals into milestones, or judge results. Those belong to cos, the orchestrators and

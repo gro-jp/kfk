@@ -217,7 +217,7 @@ pub fn diwan(c: &Ctx, action: &str) -> Result<i32> {
         }
         "status" => {
             println!("diwan: {}", dw::diwan_pid(&c.s.kh).map(|p| format!("running, pid {p}")).unwrap_or_else(|| "not running".into()));
-            for (ts, _, kind, data) in c.s.events(None, &["rotate", "renew", "compact", "requeued", "node-start", "node-stop", "swap", "settings"], 10)? {
+            for (ts, _, kind, data) in c.s.events(None, &["rotate", "renew", "compact", "requeued", "node-start", "node-stop", "swap", "settings", "notice"], 10)? {
                 println!("  {} {kind} {data}", kfk_util::stamp(ts, "%m-%d %H:%M"));
             }
         }
