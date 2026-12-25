@@ -318,6 +318,7 @@ to the new numbers with the upgrade; a value in `settings.json` stays as it is.
 | `agent_background` | `off` | `on` lets agents run commands and subagents in the background, schedule tasks and start workflows. Off (`CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1`, `CLAUDE_CODE_DISABLE_CRON=1`, `CLAUDE_CODE_DISABLE_WORKFLOWS=1`), an agent is not woken again after it has answered, and starts no agents that kfk neither places nor counts; a command that outlives Bash's time limit is stopped instead of moved to the background. Nodes are not affected. |
 | `agent_mcp` | `off` | `on` gives agents the MCP servers your Claude Code is set up with. Off (`--strict-mcp-config`), an agent starts with none, or with those that `agent_flags` names (`--mcp-config <file>`). Nodes are not affected. |
 | `agent_skills_list` | `1000` | How many characters the list of skills that an agent is shown may take (`SLASH_COMMAND_TOOL_CHAR_BUDGET`). In a short list every skill is still named, and an agent can call it; the descriptions are cut. `0`: the list as Claude Code makes it. Nodes are not affected. |
+| `agent_tools` | `Bash,Read,Edit,Write,WebFetch,WebSearch,Skill` | The built-in tools an agent starts with (`--tools`), with commas between them. `default`: every tool your Claude Code has. With `agent_background` `on` it is every tool too, since the work in the background has tools of its own; and where `agent_flags` says `--tools`, those are the ones. A name your Claude Code does not know is passed over by it. Nodes are not affected. |
 
 #### What an agent starts with
 
@@ -329,15 +330,20 @@ kfk starts an agent with what a task needs, and not with all that your Claude Co
 | No MCP server | `agent_mcp` `off` | `kfk config agent_mcp on`, or name the servers a task needs: `kfk config agent_flags -- "--dangerously-skip-permissions --mcp-config /path/servers.json"` |
 | A short list of skills (each can still be called by its name) | `agent_skills_list` `1000` | `kfk config agent_skills_list 0` |
 | No work in the background, no scheduled tasks, no workflows | `agent_background` `off` | `kfk config agent_background on` |
+| The built-in tools a task is done with: Bash, Read, Edit, Write, WebFetch, WebSearch and Skill | `agent_tools` | `kfk config agent_tools default`, or name the ones your tasks need beside these: `kfk config agent_tools Bash,Read,Edit,Write,WebFetch,WebSearch,Skill,NotebookEdit` |
 
-Your `CLAUDE.md` files, your plugins' hooks and every built-in tool are left as they are. On the fleet this was
-measured on (2026-12: eight plugins, three MCP servers, 58 skills) a step of an agent carried 48,300 tokens before
-its task had said a word, and 33,000 with these defaults; over 869 runs its agents had called no MCP tool, and a
-skill five times. To see what your agents start with, look at the first line of a run's `stream.jsonl`
-(`"subtype":"init"`: its tools, MCP servers and skills) and at the `usage` of its first answer.
+Your `CLAUDE.md` files and your plugins' hooks are left as they are. On the fleet this was measured on (2026-12:
+eight plugins, three MCP servers, 58 skills) a step of an agent carried 48,300 tokens before its task had said a
+word, and 33,000 without MCP servers, the long list of skills and the work in the background; over 869 runs its
+agents had called no MCP tool, and a skill five times. Each built-in tool is described to the model at every step
+too: over 200 runs there, 95 of 100 tool calls were Bash, and ten of the twenty-one built-in tools were not called
+once (those that message other sessions, schedule a wake-up, move to another worktree, edit notebooks). In an empty
+directory a step started at 17,500 tokens with every built-in tool and at 12,200 with the seven above. To see what
+your agents start with, look at the first line of a run's `stream.jsonl` (`"subtype":"init"`: its tools, MCP
+servers and skills) and at the `usage` of its first answer.
 
-To take the skills away altogether, add `--disable-slash-commands` to `agent_flags` (3,700 tokens less a step on
-that fleet).
+To take the skills away altogether, leave `Skill` out of `agent_tools` (3,600 tokens less a step there; a task
+whose spec asks for a skill can then not call it). WebFetch and WebSearch together are 1,000.
 
 With the defaults, sessions run tools without asking. Read [Security](security.md) before you use kfk on anything
 you care about, and narrow these if you need to, for example:

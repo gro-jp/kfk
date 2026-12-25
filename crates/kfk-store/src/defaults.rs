@@ -25,6 +25,7 @@ pub const DEFAULTS: &[(&str, &str)] = &[
     ("agent_background", "off"),
     ("agent_mcp", "off"),
     ("agent_skills_list", "1000"),
+    ("agent_tools", "Bash,Read,Edit,Write,WebFetch,WebSearch,Skill"),
     ("agent_max_util", "97"),
     ("capacity_wait_s", "0"),
     ("worktree_wait_s", "600"),
