@@ -54,7 +54,8 @@ Refreshes itself every 4 seconds. While agents are at work, a dot beside their c
 updates** stops it, together with the refreshes.
 
 - **Needs you.** Milestones blocked on a decision that only you can make, and nodes waiting on a dialog. When this is
-  empty, nothing is waiting for you.
+  empty, nothing is waiting for you. A task that its check set aside is not here, but under Stuck: it is its
+  orchestrator's to mend or to ask about.
 - **Goals and milestones.** A bar shows each lane's share, in the lane's colour, and under it the count of each
   lane; the counts lead to the board.
 - **Last 24 hours.** Tasks passed, weighted tokens, tokens per passed task, and the coordination share.

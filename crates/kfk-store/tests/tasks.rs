@@ -87,6 +87,30 @@ fn tasks_crud_and_filters() {
 }
 
 #[test]
+fn a_ticket_waits_for_the_owner_when_a_node_said_so_and_not_when_a_check_did() {
+    let t = |status: &str, result: &str| Task { status: status.into(), result: result.into(), ..Default::default() };
+    // blocked, and said to need the owner: by a node, or by the owner, in their own words
+    for said in ["needs owner: which region?", "Needs owner", "the copy waits; needs owner: may it start?"] {
+        assert!(t("blocked", said).asks_owner(), "{said}");
+    }
+    // not while it is not blocked (the question was answered, and the ticket reopened with its result still on it)
+    for status in ["todo", "running", "done", "failed", "cancelled"] {
+        assert!(!t(status, "needs owner: which region?").asks_owner(), "{status}");
+    }
+    // not for any other reason
+    assert!(!t("blocked", "no account has headroom").asks_owner() && !t("blocked", "").asks_owner());
+    // And not on the word of a check: a task that its check set aside is its orchestrator's, as kfk says it now
+    // and as it once did, and whatever the check printed.
+    for said in [
+        format!("set aside: {CHECK_UNUSABLE} (exit 69): REVIEW SAYS CHANGES"),
+        format!("needs owner: {CHECK_UNUSABLE} (exit 69): no licence"),
+        format!("set aside: {CHECK_UNUSABLE} (exit 69): needs owner: sign in first"),
+    ] {
+        assert!(!t("blocked", &said).asks_owner(), "{said}");
+    }
+}
+
+#[test]
 fn what_is_beneath_a_ticket_is_found_at_any_depth() {
     let s = temp();
     let g = add(&s, "goal", "goal", None);

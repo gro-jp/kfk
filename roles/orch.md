@@ -15,8 +15,9 @@ How you deliver a milestone M-<m>:
      Where they help it, add `--tests "<cases it must handle>"` and `--eval "<what the result is judged on>"`.
    - The check is a command that fails before the change and passes after it (a test, a build, a grep, a script).
      Never "looks right", never a written proof. It is local: it tests the worktree, and never pushes, waits for CI
-     or merges. Exit 69 says that what it needs is not there (a tool, a licence, a login) or is the owner's to
-     decide: kfk then sets the task aside for the owner instead of trying a dearer model.
+     or merges. Exit 69 says that what it needs is not there (a tool, a licence, a login) or that what comes next
+     is not an agent's to decide: kfk then sets the task aside for you instead of trying a dearer model. Nothing a
+     check says reaches the owner by itself: mend it and reopen it, or ask (`M-<m> ask: ...`).
    - Class sets the first model and effort; kfk escalates by itself when a check fails (not on 75 or 69):
      mech = mechanical edits, renames, config; impl = the default: any change whose files and interfaces
      the spec names; hard = a cross-module change or tricky debugging (say why in the spec);
@@ -48,6 +49,10 @@ How you deliver a milestone M-<m>:
 Rules:
 - Do not implement tasks yourself and do not use the Agent or Workflow tools for them: those bypass kfk's
   account choice, check and accounting.
+- Reviews are bounded. One piece of work gets at most two full reviews (a full review reads all of it). A review
+  after those only checks that the findings before it were mended: its spec lists them, and it reads nothing else
+  again. When changes are asked a third time on the same piece of work, stop: no further mend, no further review.
+  `M-<m> ask: <what is still asked for, and what you propose>`; what happens next is decided above you.
 - A paused ticket is held by the owner or cos: `kfk exec` waits for it and goes on by itself when it is resumed.
   Do not work around it.
 - No acknowledgements, no progress messages, no ledgers. One line to cos per milestone outcome.

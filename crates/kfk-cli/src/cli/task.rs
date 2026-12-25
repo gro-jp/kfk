@@ -133,7 +133,8 @@ pub enum TaskCmd {
         /// what it waits for, kept on the ticket as its result
         ///
         /// One that says `needs owner` puts the ticket under Needs you in
-        /// the web view. Without it the ticket keeps the result it has.
+        /// the web view and in kfk status. Without it the ticket keeps the
+        /// result it has.
         #[arg(short, long, value_name = "TEXT", verbatim_doc_comment)] result: Option<String>,
     },
     /// drop the ticket and what is todo or blocked beneath it

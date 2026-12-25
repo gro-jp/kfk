@@ -86,7 +86,7 @@ If agents are at work beneath the ticket when you pause it, kfk tells you which,
 
 The web view sorts tickets into lanes derived from all this, left to right: **Planned** (a goal or milestone not
 yet cut into tasks), **Queued**, **In flight**, **Paused**, **Stuck** (failed or blocked), **Needs you** (blocked
-with a result that says `needs owner`) and **Done**. A ticket that holds others takes the most urgent lane found
+by a node, or by you, with a result that says `needs owner`; not what a check set aside) and **Done**. A ticket that holds others takes the most urgent lane found
 beneath it; a paused ticket, and everything under it that is not finished, stands in Paused.
 
 ### Tickets from v0.0.1

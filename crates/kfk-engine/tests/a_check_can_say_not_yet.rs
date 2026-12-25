@@ -101,12 +101,14 @@ fn a_check_that_never_settles_sets_its_task_aside() {
     let runs = s.runs_of(t.id).unwrap();
     assert_eq!((x.status.as_str(), runs[1].attempt, runs[1].model.as_str()), ("done", 1, runs[0].model.as_str()));
     assert!(!fs::read_to_string(format!("{}/prompt.md", runs[1].dir)).unwrap().contains("previous attempt"));
-    // what it needs is not there: set aside at once, for the owner, with what the check said
-    let t = task(&s, "no Xcode licence", "x", "echo 'xcrun: error: the licence is not agreed to' >&2; exit 69", "");
+    // What it needs is not there: set aside at once, with what the check said. That is for whoever owns the task
+    // to mend or to ask about: a check does not call for the owner, whatever it prints.
+    let t = task(&s, "no Xcode licence", "x", "echo 'needs owner: xcrun: error: the licence is not agreed to' >&2; exit 69", "");
     let x = done(&s, &t, runner(&s, &t));
     let runs = s.runs_of(t.id).unwrap();
     assert_eq!((x.status.as_str(), x.attempts, runs.len(), runs[0].check_rc), ("blocked", 0, 1, Some(69)));
-    assert!(x.result.starts_with("needs owner: its check says what it needs is not there (exit 69): xcrun: error: the licence is not agreed to"), "{}", x.result);
+    assert!(x.result.starts_with("set aside: its check says what it needs is not there (exit 69): needs owner: xcrun: error: the licence is not agreed to"), "{}", x.result);
+    assert!(!x.asks_owner());
 }
 
 /// While a check only waits, its attempt holds no place among the agents: another task runs meanwhile.

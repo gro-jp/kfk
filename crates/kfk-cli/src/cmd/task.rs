@@ -25,6 +25,7 @@ pub fn json(c: &Ctx, t: &Task) -> Result<serde_json::Value> {
     v["id"] = t.label.clone().into();
     v["parent"] = t.parent.map(label).into();
     v["deps"] = t.dep_ids().into_iter().map(label).collect::<Vec<_>>().join(",").into();
+    v["asks_owner"] = t.asks_owner().into();
     Ok(v)
 }
 

@@ -158,7 +158,8 @@ pub fn attempt(s: &Store, vault: &dyn Vault, rid: i64) -> Result<()> {
     if rc == NOT_YET || rc == UNUSABLE {
         let why = match rc == NOT_YET {
             true => format!("kfk could not finish it: its check still said not yet (exit {NOT_YET}) after {}s. The agent's work is done: see what the check waits for (kfk task show {1}); once it has settled, kfk run {1} goes on, on the same rung", s.cfgi("check_wait_s"), t.label),
-            false => format!("needs owner: its check says what it needs is not there (exit {UNUSABLE}): {}", tail_lines(&fs::read_to_string(&log).unwrap_or_default(), 3, 400)),
+            // (for whoever owns it to mend or to ask about: a check does not call for the owner by itself)
+            false => format!("set aside: {} (exit {UNUSABLE}): {}", kfk_store::CHECK_UNUSABLE, tail_lines(&fs::read_to_string(&log).unwrap_or_default(), 3, 400)),
         };
         s.set_aside(rid, t.id, runner, rc, &format!("{note}check exit {rc}: set aside"), &why)?;
     } else if rc == 0 {

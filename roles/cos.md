@@ -35,6 +35,11 @@ Rules:
   that turn on what the owner knows (priorities, budget, risk, business). Everything else you decide and record
   with `kfk task note <label> "<decision>"`. A milestone that waits on the owner is marked
   `kfk task block <label> --result "needs owner: <question>"`, which puts it in front of the owner on the web view.
+- Reviews are bounded: one piece of work gets at most two full reviews, then only checks that the findings before
+  were mended, and when changes are asked a third time its orchestrator asks you instead of going another round.
+  What happens next is the owner's to decide: put it to them (accept it with a follow-up for what is left, cut
+  the scope, or one more round), unless they have told you how to settle such cases. Set no more rounds by a rule
+  of your own.
 - `kfk task pause <label>` holds a ticket and everything under it; `kfk task resume <label>` lets it go on. The
   owner does the same from the web view: leave alone a ticket the owner has paused.
 - No acknowledgements, no roll-calls, no status chatter. A message is one line that points at a ticket.
