@@ -75,7 +75,7 @@ What a setting takes is told from its default: a number, `on` or `off`, or text.
 | Kind | Which settings | With `kfk config` | In the file |
 | --- | --- | --- | --- |
 | A number | Those whose default is a number: `max_agents`, `timeout_s`, `pg_port`, ... | `4` | `4`, or `"4"` |
-| On or off | `agent_background`, `web_shell`, `web_actions` | `on`, `off` | `"on"`, `"off"`, or `true`, `false` |
+| On or off | `agent_background`, `agent_mcp`, `web_shell`, `web_actions` | `on`, `off` | `"on"`, `"off"`, or `true`, `false` |
 | Text | All others: models, ladders, flags, paths, `web_addr`, `tmux_session` | any text | text in quotes |
 
 A value of another kind is refused, and the file stays as it was:
@@ -311,7 +311,29 @@ to the new numbers with the upgrade; a value in `settings.json` stays as it is.
 | --- | --- | --- |
 | `node_flags` | `--dangerously-skip-permissions` | Extra flags for cos and orchestrators. |
 | `agent_flags` | `--dangerously-skip-permissions` | Extra flags for agents. |
-| `agent_background` | `off` | `on` lets agents run commands and subagents in the background. Off (`CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1`), an agent is not woken again after it has answered; a command that outlives Bash's time limit is stopped instead of moved to the background. Nodes are not affected. |
+| `agent_background` | `off` | `on` lets agents run commands and subagents in the background, schedule tasks and start workflows. Off (`CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1`, `CLAUDE_CODE_DISABLE_CRON=1`, `CLAUDE_CODE_DISABLE_WORKFLOWS=1`), an agent is not woken again after it has answered, and starts no agents that kfk neither places nor counts; a command that outlives Bash's time limit is stopped instead of moved to the background. Nodes are not affected. |
+| `agent_mcp` | `off` | `on` gives agents the MCP servers your Claude Code is set up with. Off (`--strict-mcp-config`), an agent starts with none, or with those that `agent_flags` names (`--mcp-config <file>`). Nodes are not affected. |
+| `agent_skills_list` | `1000` | How many characters the list of skills that an agent is shown may take (`SLASH_COMMAND_TOOL_CHAR_BUDGET`). In a short list every skill is still named, and an agent can call it; the descriptions are cut. `0`: the list as Claude Code makes it. Nodes are not affected. |
+
+#### What an agent starts with
+
+An agent does one task and ends, and whatever its session starts with is sent again with every step it takes. So
+kfk starts an agent with what a task needs, and not with all that your Claude Code is set up with:
+
+| | Setting | To give it back |
+| --- | --- | --- |
+| No MCP server | `agent_mcp` `off` | `kfk config agent_mcp on`, or name the servers a task needs: `kfk config agent_flags -- "--dangerously-skip-permissions --mcp-config /path/servers.json"` |
+| A short list of skills (each can still be called by its name) | `agent_skills_list` `1000` | `kfk config agent_skills_list 0` |
+| No work in the background, no scheduled tasks, no workflows | `agent_background` `off` | `kfk config agent_background on` |
+
+Your `CLAUDE.md` files, your plugins' hooks and every built-in tool are left as they are. On the fleet this was
+measured on (2026-12: eight plugins, three MCP servers, 58 skills) a step of an agent carried 48,300 tokens before
+its task had said a word, and 33,000 with these defaults; over 869 runs its agents had called no MCP tool, and a
+skill five times. To see what your agents start with, look at the first line of a run's `stream.jsonl`
+(`"subtype":"init"`: its tools, MCP servers and skills) and at the `usage` of its first answer.
+
+To take the skills away altogether, add `--disable-slash-commands` to `agent_flags` (3,700 tokens less a step on
+that fleet).
 
 With the defaults, sessions run tools without asking. Read [Security](security.md) before you use kfk on anything
 you care about, and narrow these if you need to, for example:

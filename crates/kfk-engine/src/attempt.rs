@@ -78,9 +78,10 @@ pub fn attempt(s: &Store, vault: &dyn Vault, rid: i64) -> Result<()> {
     fs::write(format!("{rdir}/prompt.md"), prompt(s, &t, rid, &wd))?;
     let timeout = t.timeout_s.unwrap_or_else(|| s.cfgi("timeout_s")).max(1) as u64;
     let tok = vault.get(slot);
-    let mut extra = vec![("KFK_TASK", t.env_id().to_string()), ("KFK_SLOT", slot.to_string()), (MARK, mark.clone()), ("CLAUDE_CODE_AUTO_COMPACT_WINDOW", s.cfg("agent_compact"))];
-    // (no work in the background, which would wake the agent again after it has answered, and keep it on)
-    extra.extend((s.cfg("agent_background") != "on").then(|| ("CLAUDE_CODE_DISABLE_BACKGROUND_TASKS", "1".to_string())));
+    // (what the settings give it: its flags, and with what its session starts)
+    let (flags, set) = agent_start(s);
+    let mut extra = vec![("KFK_TASK", t.env_id().to_string()), ("KFK_SLOT", slot.to_string()), (MARK, mark.clone())];
+    extra.extend(set);
     let env = clean_env(tok.as_deref(), &extra);
     let out = File::create(format!("{rdir}/stream.jsonl"))?;
     // ended from outside (a pause that stops), or asked to stop: nothing more is started, and no verdict is given
@@ -89,7 +90,7 @@ pub fn attempt(s: &Store, vault: &dyn Vault, rid: i64) -> Result<()> {
     }
     let mut p = Command::new(claude_bin())
         .args(["-p", "--model", &run.model, "--effort", &run.effort, "--output-format", "stream-json", "--verbose"])
-        .args(s.cfg("agent_flags").split_whitespace())
+        .args(&flags)
         .current_dir(&wd)
         .env_clear()
         .envs(env)

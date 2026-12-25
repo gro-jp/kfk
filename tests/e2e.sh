@@ -196,7 +196,12 @@ $K task add "no check" --parent M-1 --spec x --dod y >/dev/null
 ok "exec refuses a task without a check" '! $K exec M-1 2>/dev/null'
 $K task cancel T-3 >/dev/null
 ok "an agent is not run on a milestone" '! $K run M-1 2>/dev/null'
+# An agent does one task and ends: it is started with what a task needs, and not with all that its owner's Claude
+# Code is set up with (no MCP server, a short list of skills, nothing that wakes it again after it has answered).
+export KFK_FAKE_SEEN=$T/seen-agent
 ok "exec runs the milestone to done" '$K exec M-1 | grep -q "^M-1: 2/2 done"'
+ok "an agent is started with what a task needs" 'head -1 "$T/seen-agent" | grep -q -- "--verbose --dangerously-skip-permissions --strict-mcp-config$" && [ "$(sed 1d "$T/seen-agent" | tr "\n" " ")" = "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1 CLAUDE_CODE_DISABLE_CRON=1 CLAUDE_CODE_DISABLE_WORKFLOWS=1 SLASH_COMMAND_TOOL_CHAR_BUDGET=1000 " ] && ! $K config agent_mcp perhaps 2>/dev/null && ! $K config agent_skills_list short 2>/dev/null && [ "$($K config agent_mcp) $($K config agent_skills_list)" = "off 1000" ]'
+unset KFK_FAKE_SEEN
 ok "flaky task escalated sonnet -> opus" '$K task show T-2 | grep -q "try 2: PASS | opus/high"'
 ok "agents ran on pool accounts, not the login" '[ "$($K task show T-1 --json | python3 -c "import json,sys; d=json.load(sys.stdin); print(d[\"id\"], d[\"parent\"], d[\"runs\"][0][\"task\"], d[\"runs\"][0][\"slot\"] != -1)")" = "T-1 M-1 T-1 True" ]'
 ok "a label is accepted however it is typed" '$K task show t2 | grep -q "^T-2 " && $K task show 2 | grep -q "^T-2 " && $K task ls --kind milestone | grep -q "^M-1 "'
