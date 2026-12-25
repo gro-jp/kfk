@@ -7,7 +7,7 @@ use kfk_util::{ago, alive_as, now, table, tail_lines};
 use std::io::Read;
 
 /// text as given, `-` for stdin, `@file` for a file
-fn text(v: Option<String>) -> Result<String> {
+pub(super) fn text(v: Option<String>) -> Result<String> {
     Ok(match v.as_deref() {
         None => String::new(),
         Some("-") => { let mut s = String::new(); std::io::stdin().read_to_string(&mut s)?; s }

@@ -32,6 +32,15 @@ pub(crate) fn seat(r: &Row) -> rusqlite::Result<Seat> {
         note: r.get::<_, Option<String>>("note")?.unwrap_or_default(),
         pinned: r.get::<_, Option<i64>>("pinned")?.unwrap_or(0) != 0,
         stuck: r.get("stuck")?,
+        compactions: r.get::<_, Option<i64>>("compactions")?.unwrap_or(0),
+        renew: r.get::<_, Option<i64>>("renew")?.unwrap_or(0),
+        renew_why: r.get("renew_why")?,
+        handoff: r.get::<_, Option<String>>("handoff")?.unwrap_or_default(),
+        handoff_at: r.get("handoff_at")?,
+        said: r.get::<_, Option<String>>("said")?.unwrap_or_default(),
+        said_at: r.get("said_at")?,
+        told: r.get::<_, Option<String>>("told")?.unwrap_or_default(),
+        told_at: r.get("told_at")?,
     })
 }
 

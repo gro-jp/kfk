@@ -1,4 +1,7 @@
 //! delivery and token numbers over a period: what passed, what it cost, and how much of it was coordination
+mod brief;
+pub use brief::*;
+
 use anyhow::Result;
 use kfk_store::{Spend, Store, TaskFilter};
 use std::collections::BTreeMap;

@@ -53,8 +53,12 @@ impl Store {
         self.c.execute("update seats set state='up', pid=null, since=?1 where seat=?2", params![now(), name])?;
         Ok(())
     }
+    /// The node is up on this session. A session other than the one the seat had starts with nothing counted against
+    /// it: no compaction, and no replacement under way (`renew`); one that is taken up again keeps what it had.
     pub fn seat_started(&self, name: &str, sid: &str, pid: i64) -> Result<()> {
-        self.c.execute("update seats set sid=?1, pid=?2, since=?3, ctx=null, state='up', idle_since=null, note='', stuck=null where seat=?4", params![sid, pid, now(), name])?;
+        let kept = |col: &str, none: &str| format!("{col}=case when sid is ?1 then {col} else {none} end");
+        let sql = format!("update seats set {}, {}, {}, sid=?1, pid=?2, since=?3, ctx=null, state='up', idle_since=null, note='', stuck=null where seat=?4", kept("compactions", "0"), kept("renew", "0"), kept("renew_why", "null"));
+        self.c.execute(&sql, params![sid, pid, now(), name])?;
         Ok(())
     }
     pub fn seat_exited(&self, name: &str, pid: i64) -> Result<()> {

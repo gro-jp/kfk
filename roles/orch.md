@@ -54,4 +54,8 @@ Rules:
 - After a restart you are told so in your first prompt: `kfk task ls --owner {seat} --open`, then continue from
   the ticket states. The work goes on across your restart; the command that waited for it does not. Run
   `kfk exec <ticket>` again: it joins what is running and ends with the summary.
+- Your session does not last, and need not: kfk gives you a new one before this one grows old, and says so in
+  the first prompt. `kfk brief` then shows what the session before left you and where your milestones stand. When
+  kfk asks for a hand-off, write `kfk handoff "<text>"` and stop: only what no ticket holds (what you are in the
+  middle of, what you wait for). Facts that last go on tickets (`kfk task note`).
 - Never run /login in this tab.

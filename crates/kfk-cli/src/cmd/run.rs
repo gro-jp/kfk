@@ -107,14 +107,19 @@ pub fn exec(c: &Ctx, id: &str, jobs: Option<usize>, detach: bool) -> Result<i32>
     }
     // (none given: 0, which lets the exec loop follow max_agents, and not count a runner whose check only waits)
     let jobs = jobs.map(|j| j.max(1)).unwrap_or(0);
-    // the loop is nobody's process (`launch`): it, its runners and their agents outlive this command and whoever
-    // ran it, an orchestrator whose node is restarted among them
-    let p = launch(&["_exec".into(), t.id.to_string(), jobs.to_string()], &format!("exec-{}", t.slug()), false)?;
+    // The loop is nobody's process (`launch`): it, its runners and their agents outlive this command and whoever
+    // ran it, an orchestrator whose node is restarted among them. One loop runs a ticket: where one is at it already
+    // (an earlier `kfk exec`, of a session of this node that is gone, say), this command waits for that one and
+    // starts none of its own.
+    let pid = match c.s.exec_loop(t.id)?.filter(|(pid, born)| alive_as(*pid, *born)) {
+        Some((pid, _)) => pid,
+        None => launch(&["_exec".into(), t.id.to_string(), jobs.to_string()], &format!("exec-{}", t.slug()), false)?.pid,
+    };
     if detach {
         println!("{l} executing ({} tasks); kfk task ls --parent {l}", kids.len());
         return Ok(0);
     }
-    gone(p.pid);
+    gone(pid);
     recover(&c.s)?; // a runner that died as the loop ended: its task is back in the queue before the count
     summary(c, &t)
 }

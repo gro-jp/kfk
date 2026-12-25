@@ -4,12 +4,16 @@
 
 | | How many | Lives | Does | Never does |
 | --- | --- | --- | --- | --- |
-| **cos** (chief of staff) | 1 | As long as the fleet is up; its conversation is resumed across restarts | Talks to you. Writes goals and cuts them into milestones. Starts orchestrators. Reports results. | Implement. Launch agents. |
-| **orchestrator** (`o1`..`o7`) | 0 to 7, started on demand | While it owns open work; stopped after 30 idle minutes | Cuts one milestone into tasks, runs them with `kfk exec`, integrates the result. | Implement tasks itself. Talk to you. |
+| **cos** (chief of staff) | 1 | As long as the fleet is up; its session is replaced by a new one before it grows old, and the new one picks the work up from the store | Talks to you. Writes goals and cuts them into milestones. Starts orchestrators. Reports results. | Implement. Launch agents. |
+| **orchestrator** (`o1`..`o7`) | 0 to 7, started on demand | While it owns open work, in one session after another; stopped after 30 idle minutes | Cuts one milestone into tasks, runs them with `kfk exec`, integrates the result. | Implement tasks itself. Talk to you. |
 | **agent** | Up to 8 at once | One attempt at one task: seconds to minutes | Exactly the task in its prompt, then exits. | Ask, report, or remember. |
 
 cos and orchestrators are **nodes**: interactive Claude Code sessions in tmux windows. Agents are headless
 `claude -p` processes.
+
+A node outlives its sessions. What it knows that matters is in the store, so kfk gives it a new session once the
+one it has has grown (120k tokens of context), with a short hand-off from the old one and a page that says where
+its work stands. No node works from a conversation that was compacted over and over. See [Sessions](sessions.md).
 
 Their instructions are three short files in [`roles/`](../roles): `cos.md`, `orch.md` and `agent.md`. They are
 compiled into the binary; edit them and rebuild to change how the fleet behaves.

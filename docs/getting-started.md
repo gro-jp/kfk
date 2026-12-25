@@ -261,9 +261,11 @@ kfk down         # stops diwan and every node; tasks, accounts and history are u
 kfk web stop     # the web view is a separate service and keeps running until you stop it
 ```
 
-Next time, `kfk up` starts cos and resumes its conversation where it left off. It starts cos alone: the
-orchestrators that `kfk down` stopped stay stopped, and cos starts new ones as work comes. `kfk up --fresh` (`-F`)
-gives cos a new conversation.
+Next time, `kfk up` starts cos again, and with it every orchestrator that `kfk down` stopped while it owned open
+work. The work goes on where it was: it is on record in kfk, not in the sessions. A node takes its session up again
+while that is small, and starts with a new one once it has grown; the new one reads `kfk brief`, which says what
+the session before left and where every ticket stands ([Sessions](sessions.md)). `kfk up --fresh` (`-F`) gives cos
+a new session however small the one it had.
 
 ## Where to go next
 

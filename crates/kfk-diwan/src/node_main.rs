@@ -32,7 +32,7 @@ pub fn node_main(s: Store, vault: &dyn Vault, name: &str, resume: Option<&str>) 
     std::fs::create_dir_all(format!("{}/nodes", s.kh))?;
     let exe = std::env::current_exe()?;
     let sf = format!("{}/nodes/{name}.settings.json", s.kh);
-    std::fs::write(&sf, serde_json::json!({"statusLine": {"type": "command", "command": format!("'{}' _statusline", exe.to_string_lossy())}, "crossSessionInbound": "accept"}).to_string())?;
+    std::fs::write(&sf, node_settings(&exe.to_string_lossy()).to_string())?;
     let mut args: Vec<String> = ["-n", name, "--model", &seat.model, "--effort", &seat.effort, "--append-system-prompt", &text, "--settings", &sf].iter().map(|x| x.to_string()).collect();
     args.extend(s.cfg("node_flags").split_whitespace().map(String::from));
     let sid = match (resume, &seat.sid) {
@@ -43,6 +43,8 @@ pub fn node_main(s: Store, vault: &dyn Vault, name: &str, resume: Option<&str>) 
         _ => {
             let sid = uuid::Uuid::new_v4().to_string();
             args.extend(["--session-id".to_string(), sid.clone()]);
+            // a session that takes over from one before it is told so first, and where its work is (`renew`)
+            args.extend(seat.renew_why.as_deref().map(pickup_prompt));
             sid
         }
     };

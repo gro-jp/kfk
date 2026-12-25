@@ -12,7 +12,7 @@ Underneath sits **diwan**, a layer with no LLM in it. It chooses which Claude ac
 session to another account before a usage limit, restarts what died and stops what is idle.
 
 ```
-  you ── kfk attach ──▶ cos                 one long-lived session; plans, never implements
+  you ── kfk attach ──▶ cos                 always up; plans, never implements
                          │  kfk orch start  (0 to 7, on demand)
                          ▼
                     orchestrator            one per milestone; cuts it into tasks
@@ -36,7 +36,9 @@ re-reading long contexts, status messages and hand-off notes. kfk is built on fo
    command itself after the agent exits.
 2. **Agents are short-lived.** One task, one fresh context, then exit. Nothing accumulates.
 3. **State lives in a store, not in chat.** Tasks, attempts, results and decisions are rows in SQLite. A message
-   between sessions is one line: `M-7`.
+   between sessions is one line: `M-7`. So no session has to last: kfk replaces the session of cos or an
+   orchestrator with a new one before it grows old, and the new one picks the work up from the store
+   ([Sessions](docs/sessions.md)).
 4. **Everything that can be done without an LLM is.** Account choice, rotation, restarts, concurrency, retries and
    accounting are plain code.
 
@@ -199,14 +201,17 @@ for each argument and option, `--help` what values each one takes, its default a
 
 | Command | Does |
 | --- | --- |
-| `kfk up [-d\|--dir <DIR>] [-F\|--fresh]` | Start cos, diwan and the web view; the directory is kept as the default |
-| `kfk down [-f\|--force]` | Stop diwan and every node; tasks, accounts and history are untouched |
+| `kfk up [-d\|--dir <DIR>] [-F\|--fresh]` | Start cos, diwan and the web view, and the orchestrators that `kfk down` stopped with open work; the directory is kept as the default |
+| `kfk down [-f\|--force]` | Stop diwan and every node; tasks, accounts and history are untouched, and `kfk up` goes on from them |
 | `kfk attach` | Open the tmux session on cos (`Ctrl-b d` leaves it running) |
 | `kfk status [-j\|--json]` | Nodes, queues, running agents, the last 24 hours |
 | `kfk report [-d\|--days <DAYS>]` | Delivery and token numbers, of the last day unless `--days` says otherwise |
 | `kfk orch start [-m\|--model <MODEL>] [-e\|--effort <EFFORT>]` | Start an orchestrator and print its name (cos does this) |
 | `kfk orch stop <SEAT>` | Stop an orchestrator that owns no open tasks |
 | `kfk orch ls` | Every seat and its account, as `kfk seat ls` |
+| `kfk fresh <SEAT> [-n\|--now]` | Give a node a new session: it hands over as its turn ends, or at once with `--now` (kfk does this by itself once a session has grown) |
+| `kfk handoff [TEXT] [-s\|--seat <SEAT>]` | What a node's session leaves for the one after it; without a text, what the seat's hand-off says |
+| `kfk brief [SEAT]` | Where a seat's work stands: the page a new session starts from |
 
 **Accounts and seats**
 
@@ -298,6 +303,7 @@ A task runs once it has a spec, a definition of done and a check.
 | [Tasks and checks](docs/tasks-and-checks.md) | Writing tasks that pass first time; dependencies; escalation |
 | [Accounts](docs/accounts.md) | The pool, sign-in, usage windows, rotation |
 | [diwan](docs/diwan.md) | What the zero-LLM layer does each round |
+| [Sessions](docs/sessions.md) | How a node's session is replaced before it grows old, hand-offs, the pick-up page |
 | [Web interface](docs/web.md) | Fleet pages, keyboard controls and live terminals |
 | [Log archive](docs/logs.md) | Keeping every transcript in PostgreSQL |
 | [Commands](docs/commands.md) | Every command, option and exit status |
@@ -319,7 +325,8 @@ gaps:
 - **The web interface acts little beyond its terminals.** Each node has a live terminal in the browser, and a ticket
   can be paused and resumed there; there are no other buttons for tasks, and none for accounts, yet. Those go
   through cos or the CLI.
-- **Nothing restarts kfk after a reboot.** Run `kfk up` again; cos resumes its conversation.
+- **Nothing restarts kfk after a reboot.** Run `kfk up` again: cos and the orchestrators that own open work start
+  again and go on from the store.
 - **Coordination is still the larger share of tokens on small tasks.** In the first pilots, eight tasks all
   passed on the first attempt, at about 24k weighted tokens each for the agents, while cos and the orchestrators
   spent roughly three times that in total. Fixed coordination cost dominates tiny streams; measure your own with

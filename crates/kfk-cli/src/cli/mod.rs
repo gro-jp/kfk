@@ -10,6 +10,7 @@ mod fleet;
 mod run;
 mod seats;
 mod services;
+mod session;
 mod task;
 mod task_add;
 #[cfg(test)]
@@ -106,6 +107,10 @@ pub enum Cmd {
     /// orchestrators, started on demand
     Orch { #[command(subcommand)] cmd: OrchCmd },
     As(seats::AsArgs),
+    // a node's session (session.rs)
+    Fresh(session::FreshArgs),
+    Handoff(session::HandoffArgs),
+    Brief(session::BriefArgs),
     // tickets (task.rs, task_add.rs) and running them (run.rs)
     /// tickets: goals G-1, milestones M-2, tasks T-3, sub tasks T-3.1
     ///
@@ -130,6 +135,9 @@ pub enum Cmd {
     Node { seat: String, #[arg(long)] resume: Option<String> },
     #[command(name = "_statusline", hide = true)]
     Statusline,
+    /// what a node's Claude Code tells kfk through a hook: the end of a turn, a turn that begins, a compaction
+    #[command(name = "_hook", hide = true)]
+    Hook { event: String },
     #[command(name = "_diwan", hide = true)]
     DiwanLoop,
     #[command(name = "_web", hide = true)]

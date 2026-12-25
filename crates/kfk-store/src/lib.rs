@@ -3,8 +3,10 @@ mod accounts;
 mod claim;
 mod config;
 mod hold;
+mod loops;
 pub mod defaults;
 pub mod model;
+pub mod renew;
 mod rows;
 mod runs;
 pub mod schema;
@@ -17,6 +19,7 @@ pub mod ticket;
 pub use defaults::DEFAULTS;
 pub use hold::{How, Paused};
 pub use model::*;
+pub use renew::{stage, HANDOFF_MAX, SAID_MAX, TOLD_MAX};
 pub use ticket::{canon, kind_for, kind_name, KINDS};
 
 use anyhow::Result;

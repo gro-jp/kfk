@@ -42,3 +42,10 @@ pub fn capture(s: &Store, seat: &str) -> String {
     let o = tmux(&["capture-pane", "-p", "-t", &format!("={}:={}", s.cfg("tmux_session"), seat)]);
     String::from_utf8_lossy(&o.stdout).into_owned()
 }
+
+/// How long ago someone last typed in a node's window: the youngest activity of the terminals that show it now
+/// (`typed_ago_in` reads what tmux says). `None`: nobody has it open.
+pub fn typed_ago(s: &Store, seat: &str) -> Option<f64> {
+    let o = tmux(&["list-clients", "-t", &format!("={}", s.cfg("tmux_session")), "-F", "#{client_activity} #{window_name}"]);
+    typed_ago_in(&String::from_utf8_lossy(&o.stdout), seat, now())
+}

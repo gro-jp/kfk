@@ -271,7 +271,7 @@ start once there is one, and stays on the saved login only while no account in t
   may quote them): they move the node only when its account gives no answer. A limit counts only while it is the
   last thing on the screen, or the question after it stands below it before anything else: a node that is resumed
   draws its old conversation again, an old limit included, and goes on below it. The node goes to an account that
-  answered with room (tier 1 or 2) and is restarted there with `claude --resume`, so its conversation continues.
+  answered with room (tier 1 or 2) and is restarted there with `claude --resume`, so its session continues.
   When there is none (every other account is full, for one), it stays, and the question on its screen stays until
   you answer it (option 2 waits for the reset and goes on) or move it with `kfk swap <seat> <slot>`. Every account
   is asked for it at once. When every other account has said how it stands (it answered, or its token was

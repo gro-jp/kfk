@@ -41,6 +41,25 @@ pub struct Seat {
     /// when diwan last asked every account for its node, at its limit, and found no other place for it; `None`
     /// since the node started or moved, or its account answered that it is below the limit (`Store::seat_stuck`)
     pub stuck: Option<f64>,
+    /// how often the session it has now was compacted; a session that starts has none (`Store::seat_compacted`)
+    pub compactions: i64,
+    /// where the replacement of that session by a new one stands (`renew::stage`), and why it is replaced: said to
+    /// the new session in its first prompt, and taken off as that session starts
+    pub renew: i64,
+    pub renew_why: Option<String>,
+    /// what its last session left for the one after it (`kfk handoff`), and when; not part of `kfk status --json`
+    #[serde(skip)]
+    pub handoff: String,
+    pub handoff_at: Option<f64>,
+    /// the last thing its node said as a turn ended, and when; not part of `kfk status --json`
+    #[serde(skip)]
+    pub said: String,
+    pub said_at: Option<f64>,
+    /// the last thing its node was told as a turn began (a prompt of its owner, a message of another node), and
+    /// when; not part of `kfk status --json`
+    #[serde(skip)]
+    pub told: String,
+    pub told_at: Option<f64>,
 }
 
 /// one Claude session of a node; a seat has many over time
