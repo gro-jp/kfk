@@ -3,6 +3,9 @@ use crate::Store;
 use anyhow::Result;
 use rusqlite::{params, OptionalExtension};
 
+/// A trouble that no round has looked at for this long has ended too: diwan was not running, and what it saw
+/// before says nothing of now.
+pub const NOTICE_GAP_S: f64 = 600.0;
 /// Nothing is said of the same trouble twice within this time, however often it ends and comes back.
 pub const NOTICE_AGAIN_S: f64 = 3600.0;
 /// What could not be said is tried again no sooner than this.
@@ -24,9 +27,10 @@ impl Store {
     ///
     /// A trouble lasts from the round that first saw it for as long as every round sees it: one that a round does
     /// not see has ended, and seen again it is a new one. (So two short sightings of a node that was started
-    /// again twice are not one long trouble.) It is due once it has lasted `after` seconds, if it was not said
-    /// since it began, nothing was said of the same trouble in the last `NOTICE_AGAIN_S`, and the last try to say
-    /// it is `NOTICE_RETRY_S` old.
+    /// again twice are not one long trouble.) One that no round looked at for `NOTICE_GAP_S` has ended as well:
+    /// a diwan that was stopped for an hour does not find, in its first round, a trouble that has lasted an hour.
+    /// It is due once it has lasted `after` seconds, if it was not said since it began, nothing was said of the
+    /// same trouble in the last `NOTICE_AGAIN_S`, and the last try to say it is `NOTICE_RETRY_S` old.
     pub fn notices_seen(&self, found: &[&str], t: f64, after: f64) -> Result<Vec<String>> {
         self.tx(|| {
             let marks = vec!["?"; found.len()].join(",");
@@ -34,7 +38,7 @@ impl Store {
             let mut due = vec![];
             for what in found {
                 let was = self.notice(what)?;
-                let since = was.as_ref().and_then(|w| w.since).unwrap_or(t);
+                let since = was.as_ref().filter(|w| t - w.seen <= NOTICE_GAP_S).and_then(|w| w.since).unwrap_or(t);
                 self.c.execute("insert into notices(what, since, seen) values(?1, ?2, ?3) on conflict(what) do update set since=?2, seen=?3", params![what, since, t])?;
                 let (sent, tried) = was.map_or((None, None), |w| (w.sent, w.tried));
                 if t - since >= after && sent.is_none_or(|at| at < since && t - at >= NOTICE_AGAIN_S) && tried.is_none_or(|at| t - at >= NOTICE_RETRY_S) {

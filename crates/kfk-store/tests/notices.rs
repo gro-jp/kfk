@@ -38,7 +38,14 @@ fn a_trouble_is_due_once_it_has_lasted_and_is_said_once_while_it_lasts() {
     s.notice_sent("node:o3", 9130.0).unwrap();
     assert!(!round(false, 9160.0) && !lasts(9190.0, 9130.0 + 3599.0) && round(true, 9130.0 + 3600.0));
     s.notice_sent("node:o3", 9130.0 + 3600.0).unwrap();
+    // One that no round looked at for ten minutes has ended too (diwan was stopped): the first round after that
+    // does not find a trouble that has lasted all the while.
+    let back = 9130.0 + 3600.0 + 7200.0;
+    assert!(!lasts(back, back + 170.0) && on_record().map(|n| n.0) == Some(Some(back)));
+    let later = back + 170.0 + NOTICE_GAP_S + 1.0;
+    assert!(!round(true, later) && on_record().map(|n| n.0) == Some(Some(later)) && !lasts(later + 30.0, later + 150.0) && round(true, later + 180.0));
+    s.notice_sent("node:o3", later + 180.0).unwrap();
     // each trouble by itself, and one that need not last is due at once
-    assert_eq!(s.notices_seen(&["fleet", "node:o3", "limit"], 20_000.0, 0.0).unwrap(), ["fleet", "limit"]);
-    assert_eq!(s.notice("limit").unwrap().map(|n| n.since), Some(Some(20_000.0)));
+    assert_eq!(s.notices_seen(&["fleet", "node:o3", "limit"], later + 210.0, 0.0).unwrap(), ["fleet", "limit"]);
+    assert_eq!(s.notice("limit").unwrap().map(|n| n.since), Some(Some(later + 210.0)));
 }
