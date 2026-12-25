@@ -29,7 +29,7 @@ pub use warm::*;
 #[allow(unused_imports)]
 mod prelude {
     pub use crate::*;
-    pub use kfk_engine::{claude_bin, clean_env, spawn_detached};
+    pub use kfk_engine::{claude_bin, clean_env, orch_start, spawn_detached};
     pub use kfk_store::{Seat, Store};
     pub use kfk_token::Vault;
     pub use kfk_usage::{Win, Wins};

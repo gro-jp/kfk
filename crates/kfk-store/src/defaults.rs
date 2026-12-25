@@ -11,6 +11,8 @@ pub const DEFAULTS: &[(&str, &str)] = &[
     ("agent_flags", "--dangerously-skip-permissions"),
     ("cos_compact", "500000"),
     ("orch_compact", "500000"),
+    ("orch_skills_list", "1000"),
+    ("orch_workflows", "off"),
     ("agent_compact", "500000"),
     ("node_fresh", "350000"),
     ("node_age_h", "24"),

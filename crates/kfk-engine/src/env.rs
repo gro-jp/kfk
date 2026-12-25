@@ -20,6 +20,28 @@ pub fn clean_env(tok: Option<&str>, extra: &[(&str, String)]) -> Vec<(String, St
     e
 }
 
+/// What the settings add to the environment of an orchestrator's Claude Code. An orchestrator cuts work into tasks,
+/// gives them to agents through kfk and follows them, for as long as its session lasts; what the session starts
+/// with is sent again with every step it takes. It is started with
+/// - a short list of the skills it can call: `orch_skills_list` characters, in which each is still named (0: the
+///   list as Claude Code makes it);
+/// - no workflows, unless `orch_workflows` is on: a workflow starts agents that kfk neither places nor counts.
+///
+/// Measured on one fleet in an empty directory: 29,000 tokens a step as it was, 21,500 so; in a month its
+/// orchestrators had called a skill nine times in 61,000 tool calls, and no workflow. The MCP servers, the work in
+/// the background and the scheduled tasks are left to an orchestrator, which uses them, and cos is started with all
+/// that its owner's Claude Code is set up with: the owner talks to it.
+pub fn orch_start(s: &Store) -> Vec<(&'static str, String)> {
+    let mut env = vec![];
+    if s.cfg("orch_workflows") != "on" {
+        env.push(("CLAUDE_CODE_DISABLE_WORKFLOWS", "1".to_string()));
+    }
+    if s.cfgi("orch_skills_list") > 0 {
+        env.push(("SLASH_COMMAND_TOOL_CHAR_BUDGET", s.cfg("orch_skills_list")));
+    }
+    env
+}
+
 /// What the settings give an agent's Claude Code beyond its model: its flags, and what is added to its environment.
 /// An agent does one task and ends. It is started with what a task needs, and not with all that its owner's Claude
 /// Code is set up with: that is sent again with every step the agent takes (measured on a fleet of 2026-12: 48,300

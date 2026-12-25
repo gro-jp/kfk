@@ -56,7 +56,12 @@ pub fn node_main(s: Store, vault: &dyn Vault, name: &str, resume: Option<&str>) 
         }
     };
     let compact = s.cfg(&format!("{}_compact", if seat.role == "cos" { "cos" } else { "orch" }));
-    let env = clean_env(tok.as_deref(), &[("KFK_SEAT", name.to_string()), ("KFK_SLOT", slot.to_string()), ("KFK_MODEL", seat.model.clone()), ("KFK_ROLE", seat.role.clone()), ("KFK_ACCOUNT", label), ("KFK_HOME", s.kh.clone()), ("CLAUDE_CODE_AUTO_COMPACT_WINDOW", compact)]);
+    let mut set = vec![("KFK_SEAT", name.to_string()), ("KFK_SLOT", slot.to_string()), ("KFK_MODEL", seat.model.clone()), ("KFK_ROLE", seat.role.clone()), ("KFK_ACCOUNT", label), ("KFK_HOME", s.kh.clone()), ("CLAUDE_CODE_AUTO_COMPACT_WINDOW", compact)];
+    // an orchestrator starts with less than cos: what the settings say (`orch_start`)
+    if seat.role != "cos" {
+        set.extend(orch_start(&s));
+    }
+    let env = clean_env(tok.as_deref(), &set);
     let mut p = Command::new(claude_bin()).args(&args).env_clear().envs(env).spawn().map_err(|e| anyhow!("cannot start {}: {e}", claude_bin()))?;
     // (the session first: once the node is up, the slot it runs on is on record)
     s.session_open(&sid, name, &seat.role, slot, &seat.model, &seat.effort)?;

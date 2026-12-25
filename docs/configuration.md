@@ -75,7 +75,7 @@ What a setting takes is told from its default: a number, `on` or `off`, or text.
 | Kind | Which settings | With `kfk config` | In the file |
 | --- | --- | --- | --- |
 | A number | Those whose default is a number: `max_agents`, `timeout_s`, `pg_port`, ... | `4` | `4`, or `"4"` |
-| On or off | `agent_background`, `agent_mcp`, `notify`, `tidy`, `web_shell`, `web_actions` | `on`, `off` | `"on"`, `"off"`, or `true`, `false` |
+| On or off | `agent_background`, `agent_mcp`, `notify`, `orch_workflows`, `tidy`, `web_shell`, `web_actions` | `on`, `off` | `"on"`, `"off"`, or `true`, `false` |
 | Text | All others: models, ladders, flags, paths, `web_addr`, `tmux_session` | any text | text in quotes |
 
 A value of another kind is refused, and the file stays as it was:
@@ -314,6 +314,8 @@ to the new numbers with the upgrade; a value in `settings.json` stays as it is.
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `node_flags` | `--dangerously-skip-permissions` | Extra flags for cos and orchestrators. |
+| `orch_skills_list` | `1000` | How many characters the list of skills that an orchestrator is shown may take (`SLASH_COMMAND_TOOL_CHAR_BUDGET`). In a short list every skill is still named, and an orchestrator can call it; the descriptions are cut. `0`: the list as Claude Code makes it. cos is not affected. |
+| `orch_workflows` | `off` | `on` lets orchestrators start workflows. Off (`CLAUDE_CODE_DISABLE_WORKFLOWS=1`), an orchestrator starts no agents that kfk neither places nor counts. cos is not affected. |
 | `agent_flags` | `--dangerously-skip-permissions` | Extra flags for agents. |
 | `agent_background` | `off` | `on` lets agents run commands and subagents in the background, schedule tasks and start workflows. Off (`CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1`, `CLAUDE_CODE_DISABLE_CRON=1`, `CLAUDE_CODE_DISABLE_WORKFLOWS=1`), an agent is not woken again after it has answered, and starts no agents that kfk neither places nor counts; a command that outlives Bash's time limit is stopped instead of moved to the background. Nodes are not affected. |
 | `agent_mcp` | `off` | `on` gives agents the MCP servers your Claude Code is set up with. Off (`--strict-mcp-config`), an agent starts with none, or with those that `agent_flags` names (`--mcp-config <file>`). Nodes are not affected. |
@@ -344,6 +346,25 @@ servers and skills) and at the `usage` of its first answer.
 
 To take the skills away altogether, leave `Skill` out of `agent_tools` (3,600 tokens less a step there; a task
 whose spec asks for a skill can then not call it). WebFetch and WebSearch together are 1,000.
+
+#### What an orchestrator starts with
+
+An orchestrator's session lasts for hours, and what it starts with is sent again with every step too. kfk takes
+from it only what the orchestrators of the fleet above did not use:
+
+| | Setting | To give it back |
+| --- | --- | --- |
+| A short list of skills (each can still be called by its name) | `orch_skills_list` `1000` | `kfk config orch_skills_list 0` |
+| No workflows | `orch_workflows` `off` | `kfk config orch_workflows on` |
+
+In an empty directory there, a step of a node started at 29,000 tokens, and at 21,500 so (the list of skills is
+5,400 of the difference, workflows 2,100). In a month, in 61,000 tool calls, the orchestrators had called a skill
+nine times and no workflow. Its MCP servers, its work in the background and its scheduled tasks are left to an
+orchestrator: it uses them. An orchestrator reads these settings as it starts: after a change, `kfk fresh <seat>`
+gives it a session that has them.
+
+cos is started with all that your Claude Code is set up with: you talk to it, and what you ask of it is not
+kfk's to foresee.
 
 With the defaults, sessions run tools without asking. Read [Security](security.md) before you use kfk on anything
 you care about, and narrow these if you need to, for example:
