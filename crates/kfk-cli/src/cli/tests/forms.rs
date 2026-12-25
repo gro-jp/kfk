@@ -22,7 +22,7 @@ const AGREED: &[(&str, &str)] = &[
     ("kfk exec", "j:jobs d:detach"),
     ("kfk config", "u:unset"),
     ("kfk orch start", "m:model e:effort"),
-    ("kfk task add", "p:parent k:kind o:owner s:spec d:dod c:check t:tests E:eval r:repo b:base C:class m:model e:effort T:timeout a:max-attempts D:dep"),
+    ("kfk task add", "p:parent k:kind o:owner s:spec d:dod c:check t:tests E:eval r:repo b:base C:class m:model e:effort T:timeout a:max-attempts D:dep R:reviews"),
     ("kfk task ls", "o:owner p:parent s:status k:kind O:open j:json n:limit"),
     ("kfk task show", "j:json"),
     ("kfk task done", "r:result f:force"),
@@ -47,9 +47,9 @@ fn every_option_that_people_see_has_a_short_form_beside_its_long_one() {
         }
     }
     assert!(bare.is_empty(), "without a short form: {bare:?}");
-    // (and the walk went through the tree: `kfk task add` alone has 16 options, and `-h`)
+    // (and the walk went through the tree: `kfk task add` alone has 17 options, and `-h`)
     let add = commands().into_iter().find(|c| c.0 == "kfk task add").unwrap().2;
-    assert_eq!(add.get_arguments().filter(|a| a.get_short().is_some()).count(), 17);
+    assert_eq!(add.get_arguments().filter(|a| a.get_short().is_some()).count(), 18);
 }
 
 #[test]

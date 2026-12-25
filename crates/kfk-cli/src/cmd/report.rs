@@ -9,6 +9,12 @@ pub fn report(c: &Ctx, days: f64) -> Result<i32> {
     println!("since {} ({days} days). Weighted = input-token equivalents (cache write 1.25x, cache read 0.1x, output 5x).\n", stamp(r.since, "%F %H:%M"));
     println!("tasks passed: {} ({} on the first attempt) of {} agent runs | weighted tokens: agents {}, nodes (cos and orchestrators) {}, total {}", r.passed, r.first_try, r.runs, ktok(r.agents), ktok(r.nodes), ktok(r.total()));
     println!("per passed task: {} all in ({} agents only) | coordination share {}% | agent cost as the CLI reports it (API-equivalent) ${:.2}", per(r.per_pass()), per(r.per_pass_agents()), r.coordination(), r.cost);
+    if r.reviews.runs > 0 {
+        let v = &r.reviews;
+        println!("reviews (tasks added with --reviews): {} runs, {} ({}% of what the agents spent), of {} piece(s) of work{}{}", v.runs, ktok(v.weighted), 100 * v.weighted / r.agents.max(1), v.pieces,
+                 v.most.as_ref().map(|(piece, n)| format!(" | most rounds: {piece} ({n})")).unwrap_or_default(),
+                 if v.sent_back.is_empty() { String::new() } else { format!(" | changes asked {} times or more: {}", kfk_store::ROUNDS, v.sent_back.join(", ")) });
+    }
     if !r.spend.is_empty() {
         let rows: Vec<Vec<String>> = r.spend.iter().map(|x| vec![x.seat.clone(), x.turns.to_string(), ktok(x.weighted()), ktok(x.in_tok + x.cw_tok), ktok(x.cr_tok), ktok(x.out_tok)]).collect();
         println!("\n{}", table(&["node", "turns", "weighted", "input+write", "cache read", "output"], &rows));

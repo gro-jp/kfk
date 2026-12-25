@@ -41,6 +41,26 @@ pub fn check_with(s: &Store, t: &Task, wd: &str, log: &str, attempt: Option<(i64
     })
 }
 
+/// What is said of a review as it is added (`kfk task add --reviews`), made one (`kfk task set <id> reviews=`) or
+/// opened again: where the piece of work it reads stands in its rounds, once that matters. The rounds are bounded
+/// by what orchestrators and cos are told: `FULL_REVIEWS` full reviews, after those only checks that the findings
+/// before were mended, and no further round once changes were asked `ROUNDS` times. kfk says so and refuses
+/// nothing: what happens then is decided by cos or the owner, and may be one more round.
+pub fn review_notes(s: &Store, t: &Task) -> Result<Vec<String>> {
+    let Some(piece) = t.reviews else { return Ok(vec![]) };
+    let (of, all) = (s.task(piece)?.label, s.reviews_of(piece)?);
+    let (had, asked) = kfk_store::rounds(&all);
+    // (with the rounds that are to come before this one: the reviews added before it that have given no verdict yet)
+    let before = had + all.iter().filter(|r| r.id < t.id && r.to_come()).count() as i64;
+    Ok(if asked >= kfk_store::ROUNDS {
+        vec![format!("changes were asked {asked} times on {of}: no further round. What happens next is decided above its orchestrator (M-<m> ask: ...)")]
+    } else if before >= kfk_store::FULL_REVIEWS {
+        vec![format!("{of} has its {} full reviews: this one only checks that the findings before it were mended (its spec names them)", kfk_store::FULL_REVIEWS)]
+    } else {
+        vec![]
+    })
+}
+
 /// What looks wrong with a task's spec or check when it is written, said and not refused (a check that bash cannot
 /// parse may still run: `bash -n` does not see what `shopt` changes). The check is never run here.
 pub fn doubts(spec: &str, chk: &str) -> Vec<String> {
