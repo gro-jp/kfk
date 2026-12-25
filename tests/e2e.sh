@@ -184,6 +184,8 @@ sleep 1
 CS=$($K status --json | python3 -c "import json,sys; print([s['slot'] for s in json.load(sys.stdin)['seats'] if s['seat'] == 'cos'][0])")
 ok "label names the nodes that run on the account" '$K label $CS t@x | grep -q "cos runs on this account and was given the old label when it started" && $K label $CS $([ "$CS" = 0 ] && echo a@x || echo b@x) | grep -q "was t@x"'
 ok "cos and o1 are on different accounts" '[ "$($K status --json | python3 -c "import json,sys; print(len({s[\"slot\"] for s in json.load(sys.stdin)[\"seats\"]}))")" = 2 ]'
+# An orchestrator is started with a short list of skills and without workflows; cos with all its owner has.
+ok "an orchestrator starts with less than cos, as the settings say" 'got=; for i in $(seq 40); do tmux -L $KFK_TMUX_SOCKET capture-pane -p -J -S - -t "=kfk:=o1" | tr -d "\n" | grep -q "fake node: o1 slot=[01] token=set start=CLAUDE_CODE_DISABLE_WORKFLOWS=1,SLASH_COMMAND_TOOL_CHAR_BUDGET=1000, args: " && tmux -L $KFK_TMUX_SOCKET capture-pane -p -J -S - -t "=kfk:=cos" | tr -d "\n" | grep -q "fake node: cos slot=[01] token=set start= args: " && { got=1; break; }; sleep 0.25; done; [ "$got" ] && ! $K config orch_workflows perhaps 2>/dev/null && ! $K config orch_skills_list short 2>/dev/null && [ "$($K config orch_workflows) $($K config orch_skills_list)" = "off 1000" ]'
 ok "node got its token and role" 'got=; for i in $(seq 40); do tmux -L $KFK_TMUX_SOCKET capture-pane -p -S - -t "=kfk:=o1" | grep -q "fake node: o1 slot=[01] token=set" && { got=1; break; }; sleep 0.25; done; [ "$got" ]'
 # A node that is up is not moved: it stays in the directory it was started in. `kfk up` says so of every node that
 # stands in another directory than the one this start is in, also when the default was changed with `kfk config`
@@ -201,10 +203,11 @@ ok "exec refuses a task without a check" '! $K exec M-1 2>/dev/null'
 $K task cancel T-3 >/dev/null
 ok "an agent is not run on a milestone" '! $K run M-1 2>/dev/null'
 # An agent does one task and ends: it is started with what a task needs, and not with all that its owner's Claude
-# Code is set up with (no MCP server, a short list of skills, nothing that wakes it again after it has answered).
+# Code is set up with (no MCP server, the built-in tools a task is done with, a short list of skills, nothing that
+# wakes it again after it has answered).
 export KFK_FAKE_SEEN=$T/seen-agent
 ok "exec runs the milestone to done" '$K exec M-1 | grep -q "^M-1: 2/2 done"'
-ok "an agent is started with what a task needs" 'head -1 "$T/seen-agent" | grep -q -- "--verbose --dangerously-skip-permissions --strict-mcp-config$" && [ "$(sed 1d "$T/seen-agent" | tr "\n" " ")" = "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1 CLAUDE_CODE_DISABLE_CRON=1 CLAUDE_CODE_DISABLE_WORKFLOWS=1 SLASH_COMMAND_TOOL_CHAR_BUDGET=1000 " ] && ! $K config agent_mcp perhaps 2>/dev/null && ! $K config agent_skills_list short 2>/dev/null && [ "$($K config agent_mcp) $($K config agent_skills_list)" = "off 1000" ]'
+ok "an agent is started with what a task needs" 'head -1 "$T/seen-agent" | grep -q -- "--verbose --dangerously-skip-permissions --strict-mcp-config --tools Bash,Read,Edit,Write,WebFetch,WebSearch,Skill$" && [ "$(sed 1d "$T/seen-agent" | tr "\n" " ")" = "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1 CLAUDE_CODE_DISABLE_CRON=1 CLAUDE_CODE_DISABLE_WORKFLOWS=1 SLASH_COMMAND_TOOL_CHAR_BUDGET=1000 " ] && ! $K config agent_mcp perhaps 2>/dev/null && ! $K config agent_skills_list short 2>/dev/null && [ "$($K config agent_mcp) $($K config agent_skills_list) $($K config agent_tools)" = "off 1000 Bash,Read,Edit,Write,WebFetch,WebSearch,Skill" ]'
 unset KFK_FAKE_SEEN
 ok "flaky task escalated sonnet -> opus" '$K task show T-2 | grep -q "try 2: PASS | opus/high"'
 ok "agents ran on pool accounts, not the login" '[ "$($K task show T-1 --json | python3 -c "import json,sys; d=json.load(sys.stdin); print(d[\"id\"], d[\"parent\"], d[\"runs\"][0][\"task\"], d[\"runs\"][0][\"slot\"] != -1)")" = "T-1 M-1 T-1 True" ]'

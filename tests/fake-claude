@@ -69,7 +69,7 @@ case " $* " in
     echo '{"type":"assistant","timestamp":"2026-11-22T10:00:00.000Z","message":{"id":"m1","usage":{"input_tokens":1,"output_tokens":1}}}'
     echo '{"type":"rate_limit_event","rate_limit_info":{"status":"allowed","rateLimitType":"seven_day","utilization":0.2,"resetsAt":1999999999}}'
     echo '{"type":"result","is_error":false,"num_turns":2,"total_cost_usd":0.01,"result":"did it","usage":{"input_tokens":10,"cache_creation_input_tokens":100,"cache_read_input_tokens":1000,"output_tokens":50}}' ;;
-  *) echo "fake node: $KFK_SEAT slot=$KFK_SLOT token=${CLAUDE_CODE_OAUTH_TOKEN:+set} args: $*"
+  *) echo "fake node: $KFK_SEAT slot=$KFK_SLOT token=${CLAUDE_CODE_OAUTH_TOKEN:+set} start=$(env | grep -E '^(CLAUDE_CODE_DISABLE_|SLASH_COMMAND_)' | sort | tr '\n' ',') args: $*"
      if [ "${said%% *}" = screen-limit ]; then
        printf '%s\n' "❯ Reply with the single word OK." "  ⎿  You've hit your Fable limit · resets Dec 9 at 6pm (Asia/Tokyo)" "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔" "  What do you want to do?" "  ❯ 1. Stop and wait for limit to reset" "    2. Wait here, then continue automatically at Dec 9 at 6pm" "  Enter to confirm · Esc to cancel"
      fi

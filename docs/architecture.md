@@ -271,8 +271,9 @@ sqlite3 -readonly ~/.kfk/kfk.db \
    `on`, it runs with Claude Code's background work, scheduled tasks and workflows turned off
    (`CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1`, `CLAUDE_CODE_DISABLE_CRON=1`, `CLAUDE_CODE_DISABLE_WORKFLOWS=1`): a
    session that background work wakes again after it has answered stays on until its time is up. It starts with no
-   MCP server (`--strict-mcp-config`) unless `agent_mcp` is `on`, and with a short list of skills
-   (`agent_skills_list`): what a session starts with is sent again with every step
+   MCP server (`--strict-mcp-config`) unless `agent_mcp` is `on`, with the built-in tools a task is done with
+   (`--tools`, from `agent_tools`) and with a short list of skills (`agent_skills_list`): what a session starts
+   with is sent again with every step
    ([what an agent starts with](configuration.md#what-an-agent-starts-with)).
 6. If it runs past the time limit, it is stopped, with everything it has started (an agent's tools run in
    sessions of their own) and with what has come into the attempt's process group since it started (what a
