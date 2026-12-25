@@ -128,6 +128,10 @@ pub fn brief(s: &Store, seat: &Seat, t: f64) -> Result<String> {
     ];
     if seat.handoff.is_empty() {
         out.push("No hand-off is on record for this seat.".into());
+    } else if seat.handoff_old {
+        // (a session went since that wrote none: it was replaced in the middle of a turn, or without being asked)
+        let head = format!("The session before yours left no hand-off. The one on record is older: a session before that one wrote it, {} ago. Some of it may be done or overtaken since: where it and the tickets differ, the tickets are right.", ago(seat.handoff_at, t));
+        out.extend([head, seat.handoff.clone(), "(end of the older hand-off)".to_string()]);
     } else {
         out.extend([format!("left for you by the session before, {} ago:", ago(seat.handoff_at, t)), seat.handoff.clone(), "(end of what it left)".to_string()]);
     }

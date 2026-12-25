@@ -94,19 +94,32 @@ pub fn spent(seat: &Seat, fresh: i64) -> Option<String> {
 }
 
 /// Why diwan gives the node of a seat a new session in this round, and whether it does so whoever is typing in its
-/// window: its session was compacted `max` times (the setting `node_compactions`; 0: never for that) without its
-/// turn ending, and is replaced in the middle of it; or its turn has ended with the hand-off asked for.
-pub fn renew_now(seat: &Seat, max: i64) -> Option<(String, bool)> {
-    if max > 0 && seat.compactions >= max {
-        return Some((format!("it had been compacted {} and its turn had not ended", times(seat.compactions)), true));
+/// window: its session was compacted `max` times (the setting `node_compactions`; 0: never for that) within one
+/// turn, which has not ended, and is replaced in the middle of it; or its turn has ended with the hand-off asked
+/// for. Compactions of earlier turns do not count for the first, and with `fresh` (the setting `node_fresh`) at 0
+/// no session is replaced for them at all.
+pub fn renew_now(seat: &Seat, max: i64, fresh: i64) -> Option<(String, bool)> {
+    let in_turn = seat.compactions - seat.compactions_seen;
+    if fresh > 0 && max > 0 && in_turn >= max {
+        return Some((format!("it had been compacted {} in one turn, which had not ended", times(in_turn)), true));
     }
     (seat.renew == stage::READY).then(|| (seat.renew_why.clone().unwrap_or_else(|| "a new session was asked for".into()), false))
 }
 
-/// How long ago someone last typed in the window of `seat`, by what tmux lists of the terminals on the fleet's
-/// session, one a line: when it last had a key from its user (seconds since the epoch), and the window it shows.
-pub fn typed_ago_in(clients: &str, seat: &str, t: f64) -> Option<f64> {
-    clients.lines().filter_map(|l| l.split_once(' ')).filter(|(_, window)| *window == seat).filter_map(|(at, _)| at.parse::<f64>().ok()).map(|at| t - at).min_by(f64::total_cmp)
+/// what tmux is asked to say of each terminal on its server, for `typed_ago_in`
+pub const CLIENTS: &str = "#{client_activity}\t#{session_group}\t#{session_name}\t#{window_name}";
+
+/// How long ago someone last typed in the window of `seat`, by what tmux lists of every terminal on its server
+/// (`CLIENTS`), one a line: when it last had a key from its user (seconds since the epoch), the group of its
+/// session, its session, and the window it shows. The terminals that count are those on the fleet's `session` and
+/// those on a session grouped with it: a terminal in the web view has a session of its own, in the fleet's group.
+pub fn typed_ago_in(clients: &str, session: &str, seat: &str, t: f64) -> Option<f64> {
+    let typed = |line: &str| {
+        let f: Vec<&str> = line.split('\t').collect();
+        let ours = f.len() == 4 && (f[1] == session || f[2] == session) && f[3] == seat;
+        ours.then(|| f[0].parse::<f64>().ok()).flatten()
+    };
+    clients.lines().filter_map(typed).map(|at| t - at).min_by(f64::total_cmp)
 }
 
 /// what a node is asked at the end of a turn after which its session is replaced; `left` is how many background
@@ -133,6 +146,7 @@ pub fn mid_turn(s: &Store, seat: &Seat, ctx: Option<i64>, t: f64) -> Result<Opti
 /// The end of a turn of the seat's node, at `t`. What it said last is kept. A session that is due for a new one is
 /// asked for its hand-off, once; when its turn ends again, with the hand-off or without, it is ready for diwan.
 pub fn turn_end(s: &Store, seat: &Seat, ctx: Option<i64>, said: &str, left: (usize, usize), t: f64) -> Result<Verdict> {
+    s.seat_turn(&seat.seat)?;
     let why = match seat.renew {
         stage::READY => return Ok(Verdict::Go),
         stage::ASKED | stage::HANDED => {
@@ -154,19 +168,35 @@ pub fn turn_end(s: &Store, seat: &Seat, ctx: Option<i64>, said: &str, left: (usi
     Ok(Verdict::Ask(ask(&why, left)))
 }
 
-/// A turn begins in the seat's node, with `prompt`. What the node is told is kept: a prompt of its owner, a message
-/// of another node; not what kfk tells it as it starts, nor the notice that a background command has ended. One
-/// whose last turn had ended ready for a new session, and which diwan has not replaced yet, is at work again: it
-/// is replaced when this turn ends, and not in the middle of it.
+/// What a node was told, as it is kept: a message of another node as `<its name>: <the message>`, without what
+/// Claude Code wraps it in; anything else as it is.
+pub fn heard(prompt: &str) -> String {
+    let prompt = prompt.trim();
+    let message = || {
+        let inner = prompt.strip_prefix("<cross-session-message")?.strip_suffix("</cross-session-message>")?;
+        let (head, text) = inner.split_once('>')?;
+        let from = head.split_once("from-name=\"")?.1.split_once('"')?.0;
+        Some(format!("{from}: {}", text.trim()))
+    };
+    message().unwrap_or_else(|| prompt.to_string())
+}
+
+/// A turn begins in the seat's node, with `prompt`. What the node is told is kept (`heard`): a prompt of its owner,
+/// a message of another node; not what kfk tells it as it starts, nor the notice that a background command has
+/// ended. One whose last turn had ended ready for a new session, and which diwan has not replaced yet, is at work
+/// again: it is replaced when this turn ends, and not in the middle of it. One that was asked for its hand-off in a
+/// turn that never ended (it was interrupted) is asked again when this one ends.
 pub fn turn_begins(s: &Store, seat: &Seat, prompt: &str) -> Result<()> {
+    s.seat_turn(&seat.seat)?;
     let prompt = prompt.trim();
     if !prompt.is_empty() && !prompt.starts_with("kfk: ") && !prompt.starts_with("<task-notification") {
-        s.seat_told(&seat.seat, prompt)?;
+        s.seat_told(&seat.seat, &heard(prompt))?;
     }
-    if seat.renew == stage::READY {
-        s.seat_renew(&seat.seat, stage::ASKED, None)?;
+    match seat.renew {
+        stage::READY => s.seat_renew(&seat.seat, stage::ASKED, None),
+        stage::ASKED => s.seat_renew(&seat.seat, stage::DUE, None),
+        _ => Ok(()),
     }
-    Ok(())
 }
 
 /// The seat's session was compacted: it is counted, and a node that is given new sessions is told that this one

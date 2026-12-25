@@ -98,11 +98,20 @@ fn tend(s: &Store, vault: &dyn Vault, seat: &Seat) -> Result<Vec<String>> {
 /// it had, and the new one picks the work up from the store. Not while someone is typing in its window, unless the
 /// session is one that has to go whoever is there.
 fn renewed(s: &Store, seat: &Seat) -> Result<Option<String>> {
-    let Some((why, forced)) = renew_now(seat, s.cfgi("node_compactions")) else { return Ok(None) };
+    // (the seat as it stands now, and not as it stood when the round began: the nodes before it may have taken a
+    // while, accounts are asked for them, and a turn may have begun in this one since)
+    let Some(seat) = s.seat(&seat.seat)? else { return Ok(None) };
+    let Some((why, forced)) = renew_now(&seat, s.cfgi("node_compactions"), s.cfgi("node_fresh")) else { return Ok(None) };
     if !forced && typed_ago(s, &seat.seat).is_some_and(|ago| ago < ATTENDED_S) {
         return Ok(None);
     }
-    s.seat_renewed(&seat.seat, &why)?;
+    // (a session whose turn had ended is given up only while that still holds: a turn that begins in this very
+    // moment keeps it, and it is replaced when that turn ends)
+    if forced {
+        s.seat_renewed(&seat.seat, &why)?;
+    } else if !s.seat_renewed_from(&seat.seat, &why, kfk_store::stage::READY)? {
+        return Ok(None);
+    }
     start_node(s, &seat.seat, None)?;
     let msg = format!("{}: new session ({why})", seat.seat);
     s.event(None, "renew", &msg);

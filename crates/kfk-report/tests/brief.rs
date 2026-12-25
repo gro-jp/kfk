@@ -145,6 +145,13 @@ fn what_the_session_before_left_comes_first_and_what_it_said_after_it() {
     assert!(!page(&s, "cos").contains("milestones closed"));
     s.c.execute("update seats set handoff_at=handoff_at-7200, said_at=null where seat='cos'", []).unwrap();
     assert!(page(&s, "cos").contains("\nmilestones closed in the last 2h (since ") && page(&s, "cos").contains(&format!("\n  {} done (o1, 1h ago)\n", m.label)));
+    // A session was replaced since that wrote no hand-off: the one on record is from before it, and the page says
+    // so, since what it asks for may be done by now.
+    s.seat_started("cos", "sid-2", 2).unwrap();
+    s.seat_renewed("cos", "it had been compacted 3 times in one turn, which had not ended").unwrap();
+    let p = page(&s, "cos");
+    assert!(p.contains("\n\nThe session before yours left no hand-off. The one on record is older: a session before that one wrote it, 2h ago. Some of it may be done or overtaken since: where it and the tickets differ, the tickets are right.\nThe owner asked for the importer first.\n- M-4 waits for o2\n(end of the older hand-off)\n"), "{p}");
+    assert!(!p.contains("left for you by the session before"), "{p}");
 }
 
 #[test]

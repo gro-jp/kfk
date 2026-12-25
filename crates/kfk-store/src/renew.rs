@@ -26,21 +26,32 @@ pub const SAID_MAX: usize = 600;
 /// how much is kept of what a node was last told, in characters
 pub const TOLD_MAX: usize = 1000;
 
+/// Whether the hand-off on record is an older one once the session the seat has is given up: it stays as it was
+/// where the seat has no session; it is that session's own where it was written in it; and otherwise a session
+/// goes that wrote none, so what is on record is from before it.
+pub(crate) const OLDER: &str = "case when sid is null then coalesce(handoff_old,0) when handoff_sid is sid then 0 else 1 end";
+
 impl Store {
     /// the session the seat has now was compacted once more; returns how often by now
     pub fn seat_compacted(&self, name: &str) -> Result<i64> {
         Ok(self.c.query_row("update seats set compactions=coalesce(compactions,0)+1 where seat=?1 returning compactions", [name], |r| r.get(0))?)
+    }
+    /// A turn of the seat's node begins or ends: the compactions of its session up to here are not counted against
+    /// the turn that comes (`Seat::compactions_seen`).
+    pub fn seat_turn(&self, name: &str) -> Result<()> {
+        self.c.execute("update seats set compactions_seen=coalesce(compactions,0) where seat=?1", [name])?;
+        Ok(())
     }
     /// where the replacement of the seat's session stands now (`stage`); `why` is kept when one is given
     pub fn seat_renew(&self, name: &str, stage: i64, why: Option<&str>) -> Result<()> {
         self.c.execute("update seats set renew=?1, renew_why=coalesce(?2, renew_why) where seat=?3", params![stage, why, name])?;
         Ok(())
     }
-    /// What the seat's session leaves for the one after it. `ends`: the node wrote it itself in a session that is
-    /// due for a new one, which therefore ends with the turn, for this reason (a reason on record already stays,
-    /// and so does a session whose turn has ended already).
+    /// What the seat's session leaves for the one after it; it is on record as written in the session the seat has
+    /// now. `ends`: the node wrote it itself in a session that is due for a new one, which therefore ends with the
+    /// turn, for this reason (a reason on record already stays, and so does a session whose turn has ended already).
     pub fn seat_handoff(&self, name: &str, text: &str, ends: Option<&str>) -> Result<()> {
-        self.c.execute("update seats set handoff=?1, handoff_at=?2 where seat=?3", params![text, now(), name])?;
+        self.c.execute("update seats set handoff=?1, handoff_at=?2, handoff_sid=sid, handoff_old=0 where seat=?3", params![text, now(), name])?;
         if let Some(why) = ends {
             self.c.execute("update seats set renew=?1, renew_why=coalesce(renew_why, ?2) where seat=?3 and coalesce(renew,0)<?1", params![stage::HANDED, why, name])?;
         }
@@ -59,15 +70,24 @@ impl Store {
         Ok(())
     }
     /// The seat's next start is a new session, which is told why and picks the work up from the store. The seat
-    /// stays on its account, and what its last session left for the next one stays too.
+    /// stays on its account, and what its last session left for the next one stays too; where the session that goes
+    /// wrote no hand-off, the one on record is an older one from now on (`Seat::handoff_old`).
     pub fn seat_renewed(&self, name: &str, why: &str) -> Result<()> {
-        self.c.execute("update seats set sid=null, ctx=null, compactions=0, renew=0, renew_why=?1 where seat=?2", params![why, name])?;
-        Ok(())
+        self.renewed(name, why, None).map(|_| ())
+    }
+    /// The same, only while the replacement of the seat's session still stands at `at`: a turn that began in the
+    /// node since it was looked at has moved it on, and nothing is changed then. True when the session was given up.
+    pub fn seat_renewed_from(&self, name: &str, why: &str, at: i64) -> Result<bool> {
+        self.renewed(name, why, Some(at))
+    }
+    fn renewed(&self, name: &str, why: &str, at: Option<i64>) -> Result<bool> {
+        let sql = format!("update seats set handoff_old={OLDER}, sid=null, ctx=null, compactions=0, compactions_seen=0, renew=0, renew_why=?1 where seat=?2 and (?3 is null or coalesce(renew,0)=?3)");
+        Ok(self.c.execute(&sql, params![why, name, at])? == 1)
     }
     /// The seat is given to a node with other work: what the node that had the name left for a next session is not
     /// for this one.
     pub fn seat_forget(&self, name: &str) -> Result<()> {
-        self.c.execute("update seats set compactions=0, renew=0, renew_why=null, handoff=null, handoff_at=null, said=null, said_at=null, told=null, told_at=null where seat=?1", [name])?;
+        self.c.execute("update seats set compactions=0, compactions_seen=0, renew=0, renew_why=null, handoff=null, handoff_at=null, handoff_sid=null, handoff_old=0, said=null, said_at=null, told=null, told_at=null where seat=?1", [name])?;
         Ok(())
     }
 }

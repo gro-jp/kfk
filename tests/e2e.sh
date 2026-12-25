@@ -479,8 +479,11 @@ echo '{"prompt":"cos: the slow one first"}' | hook "$N" prompt
 ok "kfk brief shows the new session what the one before left, and where its work stands" '$K brief $N > "$T/brief.out" && grep -q "^the last thing it was told, .* ago, which it had not answered: cos: the slow one first$" "$T/brief.out" && grep -q "^left for you by the session before, " "$T/brief.out" && grep -qx "$MS: the slow one runs; merge its branch when it passes" "$T/brief.out" && grep -qx "$MS todo | 1 below: 1 todo | sessions" "$T/brief.out" && KFK_SEAT=$N $K brief | grep -q "^kfk brief for $N (orchestrator), " && $K brief cos | grep -q "^open goals and their open milestones" && ! $K brief 2> "$T/brief.err" && grep -q "^kfk: name the seat" "$T/brief.err"'
 S2=$(sid "$N")
 ok "a compaction is counted, its summary is asked to be short, and the node is told that its session ends with the turn" 'echo "{}" | hook $N compact | grep -q "^kfk: this session was compacted (once by now)" && echo "{}" | hook $N precompact | grep -q "^kfk: what this node has done is on record in kfk" && echo "{}" | hook $N stop | grep -q "(it had been compacted once)" && [ -z "$(echo "{}" | hook $N prompt)" ] && [ "$(sid $N)" = "$S2" ]'
-echo '{}' | hook "$N" compact > /dev/null; echo '{}' | hook "$N" compact > /dev/null; moved "$N" "$S2"
-ok "a session that was compacted three times is replaced without waiting for the end of its turn" '[ "$(sid $N)" != "$S2" ] && $K diwan | grep -q "renew $N: new session (it had been compacted 3 times and its turn had not ended)"'
+# (the compaction before that turn ended is not counted against the one that began: two more in it are not three)
+echo '{}' | hook "$N" compact > /dev/null; echo '{}' | hook "$N" compact > /dev/null; $K diwan once > /dev/null
+ok "compactions of an earlier turn do not count for replacing a session in the middle of a turn" '[ "$(sid $N)" = "$S2" ] && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select compactions || \" \" || compactions_seen from seats where seat=\"$N\"")" = "3 1" ]'
+echo '{}' | hook "$N" compact > /dev/null; moved "$N" "$S2"
+ok "a session that was compacted three times in one turn is replaced without waiting for the end of that turn" '[ "$(sid $N)" != "$S2" ] && $K diwan | grep -q "renew $N: new session (it had been compacted 3 times in one turn, which had not ended)"'
 S3=$(sid "$N")
 ok "kfk fresh --now starts the node with a new session at once" '$K fresh $N --now | grep -q "^$N: started again with a new session" && moved $N "$S3"'
 # One loop runs the work under a ticket: a second `kfk exec` on it (of the session that came after the one that

@@ -20,12 +20,84 @@ fn a_session_that_starts_has_nothing_counted_against_it_and_one_taken_up_again_k
     s.seat_renew("o1", stage::READY, None).unwrap(); // (the reason stays when none is given)
     let had = |s: &Store| s.seat("o1").unwrap().map(|o| (o.compactions, o.renew, o.renew_why)).unwrap();
     assert_eq!(had(&s), (2, stage::READY, Some("its context had reached 123k".to_string())));
+    // a turn of its node begins or ends: what it was compacted up to here is not the next turn's
+    assert_eq!(s.seat("o1").unwrap().unwrap().compactions_seen, 0);
+    s.seat_turn("o1").unwrap();
+    s.seat_compacted("o1").unwrap();
+    let o = s.seat("o1").unwrap().unwrap();
+    assert_eq!((o.compactions, o.compactions_seen), (3, 2));
     // the node is started again on the same session: it is the session it was
     s.seat_started("o1", "A", 2).unwrap();
-    assert_eq!(had(&s), (2, stage::READY, Some("its context had reached 123k".to_string())));
+    assert_eq!(had(&s), (3, stage::READY, Some("its context had reached 123k".to_string())));
+    assert_eq!(s.seat("o1").unwrap().unwrap().compactions_seen, 2);
+    // but one that was asked for its hand-off is asked again: the turn it was asked in was cut short
+    s.seat_renew("o1", stage::ASKED, None).unwrap();
+    s.seat_started("o1", "A", 2).unwrap();
+    assert_eq!(had(&s), (3, stage::DUE, Some("its context had reached 123k".to_string())));
     // on another session: nothing is counted against that one
     s.seat_started("o1", "B", 3).unwrap();
     assert_eq!(had(&s), (0, stage::NONE, None));
+    assert_eq!(s.seat("o1").unwrap().unwrap().compactions_seen, 0);
+}
+
+#[test]
+fn a_hand_off_is_an_older_one_once_a_session_was_replaced_that_wrote_none() {
+    let s = temp();
+    node(&s);
+    let old = |s: &Store| s.seat("o1").unwrap().map(|o| (o.handoff, o.handoff_old)).unwrap();
+    // written in the session that goes: it is that session's
+    s.seat_handoff("o1", "from A", Some("x")).unwrap();
+    s.seat_renewed("o1", "its context had reached 130k").unwrap();
+    assert_eq!(old(&s), ("from A".to_string(), false));
+    // (a seat without a session has none that goes: nothing changes)
+    s.seat_renewed("o1", "again").unwrap();
+    assert_eq!(old(&s), ("from A".to_string(), false));
+    // the next session is replaced without having written one: what is on record is from before it
+    s.seat_started("o1", "B", 2).unwrap();
+    assert_eq!(old(&s), ("from A".to_string(), false));
+    s.seat_renewed("o1", "it had been compacted 3 times in one turn, which had not ended").unwrap();
+    assert_eq!(old(&s), ("from A".to_string(), true));
+    // and stays so through sessions that write none, until one is written
+    s.seat_started("o1", "C", 3).unwrap();
+    s.seat_started("o1", "D", 4).unwrap(); // (a session that starts in place of another, with no word of why)
+    assert_eq!(old(&s), ("from A".to_string(), true));
+    s.seat_handoff("o1", "from D", None).unwrap();
+    assert_eq!(old(&s), ("from D".to_string(), false));
+    s.seat_started("o1", "D", 5).unwrap(); // (the same session, taken up again)
+    s.seat_started("o1", "E", 6).unwrap();
+    assert_eq!(old(&s), ("from D".to_string(), false));
+    s.seat_started("o1", "F", 7).unwrap();
+    assert_eq!(old(&s), ("from D".to_string(), true));
+    // one that was written for a seat while it had no session is the next session's to read, and an older one
+    // when that session goes without one of its own
+    s.seat_renewed("o1", "x").unwrap();
+    s.seat_handoff("o1", "written by hand", None).unwrap();
+    s.seat_started("o1", "G", 8).unwrap();
+    assert_eq!(old(&s), ("written by hand".to_string(), false));
+    s.seat_renewed("o1", "x").unwrap();
+    assert_eq!(old(&s), ("written by hand".to_string(), true));
+    // a seat that is given to a node with other work has none, old or not
+    s.seat_forget("o1").unwrap();
+    assert_eq!(old(&s), (String::new(), false));
+}
+
+#[test]
+fn a_session_whose_turn_had_ended_is_given_up_only_while_that_still_holds() {
+    let s = temp();
+    node(&s);
+    s.seat_ctx("o1", 130_000).unwrap();
+    s.seat_renew("o1", stage::READY, Some("its context had reached 130k")).unwrap();
+    // a turn began in the node since it was looked at: nothing is changed
+    s.seat_renew("o1", stage::ASKED, None).unwrap();
+    assert!(!s.seat_renewed_from("o1", "its context had reached 130k", stage::READY).unwrap());
+    let o = s.seat("o1").unwrap().unwrap();
+    assert_eq!((o.sid.as_deref(), o.ctx, o.renew), (Some("A"), Some(130_000), stage::ASKED));
+    // its turn has ended again: given up
+    s.seat_renew("o1", stage::READY, None).unwrap();
+    assert!(s.seat_renewed_from("o1", "its context had reached 130k", stage::READY).unwrap());
+    let o = s.seat("o1").unwrap().unwrap();
+    assert_eq!((o.sid, o.ctx, o.renew, o.renew_why.as_deref()), (None, None, stage::NONE, Some("its context had reached 130k")));
+    assert!(!s.seat_renewed_from("o9", "x", stage::NONE).unwrap()); // no such seat
 }
 
 #[test]
@@ -71,7 +143,7 @@ fn a_seat_whose_session_is_replaced_keeps_its_account_and_what_was_left_for_it()
     s.seat_told("o1", "M-1 is yours").unwrap();
     s.seat_renewed("o1", "its context had reached 130k").unwrap();
     let o = s.seat("o1").unwrap().unwrap();
-    assert_eq!((o.sid, o.ctx, o.compactions, o.renew, o.renew_why.as_deref()), (None, None, 0, stage::NONE, Some("its context had reached 130k")));
+    assert_eq!((o.sid, o.ctx, o.compactions, o.compactions_seen, o.renew, o.renew_why.as_deref()), (None, None, 0, 0, stage::NONE, Some("its context had reached 130k")));
     assert_eq!((o.slot, o.pinned, o.handoff.as_str(), o.said.as_str(), o.told.as_str()), (Some(4), true, "left for the next", "waiting for M-1", "M-1 is yours"));
     // the new session starts: it was told why, and the reason goes
     s.seat_started("o1", "B", 2).unwrap();

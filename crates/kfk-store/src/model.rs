@@ -43,6 +43,9 @@ pub struct Seat {
     pub stuck: Option<f64>,
     /// how often the session it has now was compacted; a session that starts has none (`Store::seat_compacted`)
     pub compactions: i64,
+    /// how often it had been compacted when a turn of its node last began or ended: what was added since is the
+    /// compactions of the turn it is in (`Store::seat_turn`)
+    pub compactions_seen: i64,
     /// where the replacement of that session by a new one stands (`renew::stage`), and why it is replaced: said to
     /// the new session in its first prompt, and taken off as that session starts
     pub renew: i64,
@@ -51,6 +54,8 @@ pub struct Seat {
     #[serde(skip)]
     pub handoff: String,
     pub handoff_at: Option<f64>,
+    /// the hand-off is an older one: a session has been replaced since that wrote none (`Store::seat_renewed`)
+    pub handoff_old: bool,
     /// the last thing its node said as a turn ended, and when; not part of `kfk status --json`
     #[serde(skip)]
     pub said: String,

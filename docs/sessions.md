@@ -25,7 +25,7 @@ bound.
 | A tool call ends in a turn, and the node's context has reached `node_fresh` (120000 tokens) | The node is told, once, to finish the step it is in, write its hand-off and end the turn. |
 | A turn ends, and the context has reached `node_fresh` | The node is asked for its hand-off; when its turn ends again, diwan starts it with a new session. |
 | The session was compacted | The summary is asked to be short, the node is told that the session ends with its turn, and it is asked for its hand-off as the turn ends. |
-| The session was compacted `node_compactions` (3) times and its turn has not ended | diwan starts the node with a new session in the middle of the turn, without a hand-off. |
+| The session was compacted `node_compactions` (3) times in one turn, which has not ended | diwan starts the node with a new session in the middle of the turn, without a hand-off. Compactions of earlier turns do not count for this. |
 | `kfk fresh <seat>` | The node is asked for its hand-off as its turn ends; `--now` does not wait, and asks for none. |
 | A node is started (`kfk up`, or diwan after its Claude Code has exited) and the session it had has grown, or had handed over | It starts with a new session, not with the one it had. |
 | A node exits for the third time within the hour | The third start is with a new session. |
@@ -48,12 +48,14 @@ at the end of the node's next turn, with a hand-off, like any other.
 2. **The node is asked for its hand-off.** At the end of the turn Claude Code is told not to stop yet, with kfk's
    request as the reason: put lasting facts on their tickets (`kfk task note`), then write the hand-off
    (`kfk handoff`), then stop. A node in the middle of a long turn is told the same after a tool call, so that it
-   hands over while it has room. A node is asked once; if it stops without a hand-off, the session is replaced all
-   the same.
+   hands over while it has room. A node is asked once in a turn; if it stops without a hand-off, the session is
+   replaced all the same. A node whose turn was cut short after it was asked (you interrupted it, or its node was
+   started again on another account) is asked again as its next turn ends.
 3. **diwan starts the new session** in its next round: the node's window is started again without `--resume`. It
-   waits while someone is typing in that window (a key within the last three minutes), so that a line you are
-   writing to cos is not lost. A turn that begins before diwan gets there is not cut: the session is replaced when
-   that turn ends, and what the node was told and what it answered are kept for the new one.
+   waits while someone is typing in that window, with `kfk attach` or in the web view (a key within the last three
+   minutes), so that a line you are writing to cos is not lost. A turn that begins before diwan gets there is not
+   cut: the session is replaced when that turn ends, and what the node was told and what it answered are kept for
+   the new one.
 4. **The new session picks the work up.** Its first prompt says that it takes over from a session that was
    replaced, and why, and tells it to run `kfk brief`.
 
@@ -76,6 +78,11 @@ A node that writes its hand-off in a session that is due for a new one ends that
 session that is small the text is kept and the session goes on. Written for another seat (`-s`), it is what that
 seat's next new session is given, and ends nothing.
 
+A session can be replaced without having written one: in the middle of a turn after three compactions, with
+`kfk fresh --now`, or after its node exited three times. The hand-off on record is then from a session before it,
+and `kfk brief` says so above the text: what it asks for may be done by now, and where it and the tickets differ,
+the tickets are right.
+
 ## The pick-up page
 
 ```sh
@@ -86,7 +93,8 @@ kfk brief o2
 
 One page of plain text, at most 24000 characters, made from the store each time it is asked for:
 
-- what the session before left (the hand-off), and what the node was told and said after it;
+- what the session before left (the hand-off, or an older one, said to be older), and what the node was told and
+  said after it;
 - **for cos:** every open goal with its open milestones and their orchestrators, the milestones that closed since
   the session before, the blocked tickets that wait for the owner, and the orchestrators with what they own;
 - **for an orchestrator:** its open milestones, each with what is running, blocked and failed beneath it and the
@@ -109,7 +117,9 @@ Anyone can read it at any time; it changes nothing.
 Compaction is not part of how a node works any more: a session is replaced before it gets there. It stays on as a
 brake for a turn that grows past everything in one go (`cos_compact` and `orch_compact`, 200000). When it does
 happen, kfk asks for a short summary (800 words: what the turn in progress needs, nothing that a ticket holds),
-counts it, and replaces the session at the end of the turn.
+counts it, and replaces the session at the end of the turn. A turn that is compacted three times before it ends
+(`node_compactions`) does not get that far: its session is replaced in the middle of it. With `node_fresh` at `0`
+kfk does none of this, and a node compacts as Claude Code has it.
 
 ## `kfk down` and `kfk up`
 
@@ -130,4 +140,4 @@ kfk seat ls          # the context size of every node
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `node_fresh` | `120000` | A node's session is replaced once its context has reached this many tokens, or it was compacted. `0`: no session is replaced for what it has grown to (only `kfk fresh` replaces one). Keep it well below the compaction size, so that a node has room to hand over. |
-| `node_compactions` | `3` | A session compacted this many times is replaced in the middle of its turn. `0`: never for that. |
+| `node_compactions` | `3` | A session compacted this many times in one turn is replaced in the middle of that turn, without a hand-off. `0`: never for that. Not with `node_fresh` at `0`. |

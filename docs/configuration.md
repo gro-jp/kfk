@@ -262,7 +262,7 @@ A node's session is replaced by a new one before it grows old ([Sessions](sessio
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `node_fresh` | `120000` | The session of cos or an orchestrator is replaced once its context has reached this many tokens, or it was compacted: the node writes a hand-off (`kfk handoff`), and a new session picks the work up from `kfk brief`. `0`: no session is replaced for what it has grown to. Keep it well below `cos_compact` and `orch_compact`, so that a node has room to hand over. |
-| `node_compactions` | `3` | A session that was compacted this many times without its turn ending is replaced in the middle of the turn, without a hand-off. `0`: never for that. |
+| `node_compactions` | `3` | A session that was compacted this many times in one turn is replaced in the middle of that turn, without a hand-off. Compactions of earlier turns do not count. `0`: never for that; and with `node_fresh` at `0` no session is replaced for its compactions at all. |
 
 Sessions compact their context when it reaches this many tokens. For a node that is the brake behind `node_fresh`,
 not part of how it works; an agent is too short-lived for it to matter in most tasks.
