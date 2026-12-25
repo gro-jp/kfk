@@ -78,7 +78,7 @@ pub fn account_label_short(slot: i64) -> String {
 pub fn node_row(s: &Store, p: &dyn Probe, seat: Seat) -> Result<NodeRow> {
     let (u, reset) = s.account(seat.slot.unwrap_or(LOGIN))?.map(|a| util(&a.wins, &seat.model, now())).unwrap_or((None, None));
     let (running, todo, blocked) = s.open_counts(&seat.seat)?;
-    Ok(NodeRow { state: p.node_state(s, &seat), account: account_label(s, seat.slot), util: u, reset, window: s.cfgi(if seat.role == "cos" { "cos_compact" } else { "orch_compact" }), running, todo, blocked, seat })
+    Ok(NodeRow { state: p.node_state(s, &seat), account: account_label(s, seat.slot), util: u, reset, window: seat.compacts_at(s.cfgi(if seat.role == "cos" { "cos_compact" } else { "orch_compact" })), running, todo, blocked, seat })
 }
 
 pub fn card(s: &Store, task: Task) -> Result<Card> {

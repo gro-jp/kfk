@@ -23,6 +23,7 @@ pub use hold::{How, Paused};
 pub use loops::Loop;
 pub use model::*;
 pub use renew::{stage, HANDOFF_MAX, SAID_MAX, TOLD_MAX};
+pub use seats::SEEN_START_S;
 pub use ticket::{canon, kind_for, kind_name, KINDS};
 
 use anyhow::Result;

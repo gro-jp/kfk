@@ -14,6 +14,18 @@ garbage line
         assert_eq!(o.text, "done");
         assert_eq!(o.wins["seven_day"].util, Some(96.0));
         assert_eq!(o.wins["seven_day"].reset, Some(1795442400.0));
+        assert_eq!(o.compactions, 0);
+    }
+
+    #[test]
+    fn the_compactions_of_a_session_are_counted() {
+        let s = r#"{"type":"system","subtype":"init"}
+{"type":"system","subtype":"status","status":"compacting"}
+{"type":"system","subtype":"compact_boundary","compact_metadata":{"trigger":"auto","pre_tokens":118000}}
+{"type":"assistant","message":{"id":"m1","usage":{"input_tokens":1,"output_tokens":2}}}
+{"type":"system","subtype":"compact_boundary","compact_metadata":{"trigger":"auto","pre_tokens":119000}}
+{"type":"result","is_error":false,"num_turns":3,"result":"done"}"#;
+        assert_eq!(parse(s).compactions, 2);
     }
 
     #[test]

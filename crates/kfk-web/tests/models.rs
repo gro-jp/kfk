@@ -11,7 +11,8 @@ fn the_overview_sorts_work_into_lanes_and_lists_what_needs_the_owner() {
     assert!(o.fleet_up && o.diwan);
     assert_eq!(o.nodes.iter().map(|n| (n.seat.seat.as_str(), n.state.as_str())).collect::<Vec<_>>(), [("cos", "up"), ("o1", "up"), ("o2", "stopped")]);
     let cos = &o.nodes[0];
-    assert_eq!((cos.account.as_str(), cos.util, cos.window), ("1 · one@x", Some(100.0), 200_000));
+    // (its context is measured against where its session compacts: the setting, 500000, with nothing known of its model)
+    assert_eq!((cos.account.as_str(), cos.util, cos.window), ("1 · one@x", Some(100.0), 500_000));
     let o1 = &o.nodes[1];
     assert_eq!((o1.running, o1.todo, o1.blocked), (1, 5, 1));
     assert_eq!(o.agents.len(), 1);

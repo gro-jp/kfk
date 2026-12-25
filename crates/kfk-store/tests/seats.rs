@@ -14,7 +14,7 @@ fn seats_lifecycle() {
     s.put_seat("o2", "orch", "opus", "high").unwrap();
     s.seat_started("o2", "sid-2", 4243).unwrap();
     assert_eq!(s.free_orch(2).unwrap(), None);
-    s.seat_ctx("o1", 1234).unwrap();
+    s.seat_ctx("o1", 1234, 0).unwrap();
     s.seat_restarts("o1", &[1.0, 2.0]).unwrap();
     s.seat_idle("o1", Some(5.0)).unwrap();
     let o = s.seat("o1").unwrap().unwrap();
@@ -105,4 +105,74 @@ fn a_seat_that_found_no_place_at_its_limit_is_stuck_until_its_node_starts_or_mov
     s.seat_stuck("cos", Some(300.0)).unwrap();
     s.seat_stuck("cos", None).unwrap();
     assert_eq!(stuck(), None);
+}
+
+#[test]
+fn the_first_size_seen_of_a_session_is_kept_and_so_is_what_its_model_takes() {
+    let s = temp();
+    s.put_seat("o1", "orch", "opus", "high").unwrap();
+    s.session_open("A", "o1", "orch", 1, "opus", "high").unwrap();
+    s.seat_started("o1", "A", 1).unwrap();
+    let had = |s: &Store| s.seat("o1").unwrap().map(|o| (o.ctx, o.ctx0, o.window)).unwrap();
+    assert_eq!(had(&s), (None, None, None));
+    // a status line that names no size yet says nothing of what the session started with
+    s.seat_ctx("o1", 0, 0).unwrap();
+    assert_eq!(had(&s), (Some(0), None, None));
+    s.seat_ctx("o1", 51_000, 1_000_000).unwrap();
+    s.seat_ctx("o1", 90_000, 0).unwrap(); // (one that does not say what the model takes leaves that as it was)
+    assert_eq!(had(&s), (Some(90_000), Some(51_000), Some(1_000_000)));
+    assert_eq!(s.session("A").unwrap().unwrap().ctx0, Some(51_000));
+    // the node is started again on the same session: it started with what it started with
+    s.seat_started("o1", "A", 2).unwrap();
+    assert_eq!(had(&s), (None, Some(51_000), Some(1_000_000)));
+    // on another session: that one is measured from its own start. One that kfk first sees long after it
+    // started (it ran before kfk kept this) did not start with what it holds now: the seat keeps the first size
+    // seen, to measure what it grows by, and the session keeps none.
+    s.session_open("B", "o1", "orch", 1, "opus", "high").unwrap();
+    s.c.execute("update sessions set started=started-?1 where sid='B'", [SEEN_START_S + 5.0]).unwrap();
+    s.seat_started("o1", "B", 3).unwrap();
+    assert_eq!(had(&s), (None, None, Some(1_000_000)));
+    s.seat_ctx("o1", 230_000, 200_000).unwrap();
+    assert_eq!(had(&s), (Some(230_000), Some(230_000), Some(200_000)));
+    assert_eq!(s.session("B").unwrap().unwrap().ctx0, None);
+    // a session that is given up leaves nothing to measure the next one from
+    s.seat_renewed("o1", "its context had reached 230k").unwrap();
+    assert_eq!(had(&s), (None, None, Some(200_000)));
+}
+
+#[test]
+fn the_first_step_a_node_takes_on_its_work_in_a_session_is_put_on_record() {
+    let s = temp();
+    s.put_seat("o1", "orch", "opus", "high").unwrap();
+    s.seat_acted("o1").unwrap(); // (a seat without a session: nothing to record it with)
+    s.session_open("A", "o1", "orch", 1, "opus", "high").unwrap();
+    s.seat_started("o1", "A", 1).unwrap();
+    let a = s.session("A").unwrap().unwrap();
+    assert_eq!((a.ctx0, a.acted, a.acted_ctx, a.compactions, a.idle_compactions), (None, None, None, 0, 0));
+    s.seat_ctx("o1", 50_000, 0).unwrap();
+    s.seat_ctx("o1", 88_000, 0).unwrap();
+    s.seat_acted("o1").unwrap();
+    let a = s.session("A").unwrap().unwrap();
+    assert_eq!((a.ctx0, a.acted_ctx), (Some(50_000), Some(88_000)));
+    assert!(kfk_util::now() - a.acted.unwrap() < 5.0);
+    // the first one only: what it does after that is its work
+    s.seat_ctx("o1", 120_000, 0).unwrap();
+    s.c.execute("update sessions set acted=acted-60 where sid='A'", []).unwrap();
+    s.seat_acted("o1").unwrap();
+    let again = s.session("A").unwrap().unwrap();
+    assert_eq!((again.acted, again.acted_ctx), (a.acted.map(|t| t - 60.0), Some(88_000)));
+}
+
+#[test]
+fn a_session_compacts_where_kfk_asks_for_it_or_where_its_model_ends_if_that_is_sooner() {
+    let s = temp();
+    s.put_seat("o1", "orch", "opus", "high").unwrap();
+    let at = |s: &Store, set: i64| s.seat("o1").unwrap().unwrap().compacts_at(set);
+    // nothing is known of the model yet: the setting, or nothing
+    assert_eq!((at(&s, 500_000), at(&s, 0)), (500_000, 0));
+    s.seat_ctx("o1", 50_000, 1_000_000).unwrap();
+    assert_eq!((at(&s, 500_000), at(&s, 0)), (500_000, 1_000_000));
+    // a model that takes less than kfk asks for compacts where it ends
+    s.seat_ctx("o1", 50_000, 200_000).unwrap();
+    assert_eq!((at(&s, 500_000), at(&s, 150_000), at(&s, 0)), (200_000, 150_000, 200_000));
 }

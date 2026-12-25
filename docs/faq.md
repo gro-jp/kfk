@@ -57,11 +57,14 @@ except you running `kfk up`.
 
 ### What happens when a session's context fills up?
 
-It does not get that far. Once the context of cos or an orchestrator has reached `node_fresh` (120k tokens), kfk
-asks the node for a short hand-off and starts it with a new session, which picks the work up from `kfk brief`. That
-is safe because the state a node needs is in kfk, not in its conversation. Compaction (`cos_compact`,
-`orch_compact`: 200k tokens) is only the brake behind that, for a turn that grows past everything in one go. See
-[Sessions](sessions.md). Agents are too short-lived for it to matter in most tasks.
+It does not get that far. Once the context of cos or an orchestrator has reached `node_fresh` (350k tokens; 120k
+for a model that takes 200k), or the session has run for a day, kfk asks the node for a short hand-off and starts
+it with a new session, which picks the work up from `kfk brief`. That is safe because the state a node needs is in
+kfk, not in its conversation. Compaction in the middle of a turn (`cos_compact`, `orch_compact`: 500k tokens) is
+only the brake behind that, for a turn that grows past everything in one go. A conversation that waits for an hour
+is compacted by Claude Code before its next call, to a short summary, and goes on. See [Sessions](sessions.md).
+An agent has room for 500k tokens (`agent_compact`): one that fills them has a task that is too large, and
+`kfk report` counts those.
 
 ### Why did my task use a cheaper model than I expected?
 

@@ -1,6 +1,7 @@
 //! A node's session is replaced by a new one before it grows old. A session is a cache of the work, not its record:
 //! the record is the store. So a node is not left to compact one conversation for weeks, each summary longer than
-//! the one before; once its context has reached `node_fresh`, or it was compacted, it is asked for a hand-off
+//! the one before; once its context has reached `node_fresh`, it was compacted in the middle of a turn, or it has
+//! run for `node_age_h` hours, it is asked for a hand-off
 //! (`kfk handoff`): told so in the middle of its turn, and asked as the turn ends. diwan then starts a new session,
 //! which picks the work up from the store (`kfk brief`). Claude Code tells kfk of a tool call that ended, of the end
 //! of a turn, and of a compaction, through the hooks in the node's settings file (`node_settings`); no model is
@@ -9,15 +10,24 @@
 use crate::prelude::*;
 use kfk_store::{stage, HANDOFF_MAX};
 
-/// A session younger than this is not replaced for its size: one that starts above `node_fresh` (a setting below
-/// what a new session holds) would otherwise be replaced at the end of every turn.
-pub const YOUNG_S: f64 = 600.0;
+/// A session is not replaced for its size before it has grown by this much, in tokens, since it was first seen: one
+/// that starts at that size (a setting below what a new session holds) would otherwise be replaced at the end of
+/// every turn.
+pub const GROWN: i64 = 20_000;
+
+/// What a node keeps free, in tokens, below the size at which its session compacts, to hand over in: this much, and
+/// three tenths of that size where that is more.
+pub const ROOM: i64 = 80_000;
 
 /// a node in whose window someone typed less than this long ago is not given a new session yet
 pub const ATTENDED_S: f64 = 180.0;
 
 /// what the summary of a compaction is asked to keep to, in a node that is given new sessions
 pub const SUMMARY: &str = "kfk: what this node has done is on record in kfk (tickets and their notes), and its session is replaced by a new one when this turn ends. So keep this summary short, at most 800 words: what you are in the middle of and its next step, what you need to finish this turn, what you wait for and from whom, and what you were told that no ticket or note holds yet. Leave out earlier messages, finished work, and everything a ticket holds.";
+
+/// What the summary of a compaction between turns is asked to keep to. Claude Code compacts a long conversation
+/// that was left alone for about an hour, before its prompt cache runs out; the session goes on from the summary.
+pub const SUMMARY_IDLE: &str = "kfk: this session goes on from this summary, and what this node has done is on record in kfk (tickets and their notes). So keep the summary short, at most 800 words: what you are in the middle of and its next step, what you wait for and from whom, what you were told that no ticket or note holds yet, and the tickets, files and commands to go on with, by name. Leave out earlier messages, finished work, and everything a ticket holds.";
 
 /// What a node is told, in the middle of a turn, of a fleet that is being taken down (`kfk down`): to bring its
 /// turn to an end. `kfk down` stops a node when its turn has ended, and waits for that a while.
@@ -75,33 +85,60 @@ fn times(n: i64) -> String {
     if n == 1 { "once".into() } else { format!("{n} times") }
 }
 
-/// Why a session has grown past what a new one is given for: it was compacted, or its context (`ctx`) has reached
-/// `fresh` (the setting `node_fresh`; 0: no session is replaced for what it has grown to).
-fn grown(seat: &Seat, ctx: Option<i64>, fresh: i64) -> Option<String> {
+/// The size at which a session is replaced: `fresh`, the setting `node_fresh` (0: none is replaced for what it has
+/// grown to), and no more than leaves its node room (`ROOM`) below `cap`, the size at which the session compacts
+/// (`Seat::compacts_at`; 0: not known). A session whose model takes 200k is so replaced at 120k, whatever the
+/// setting says, and one that compacts at 500k at 350k.
+pub fn fresh_at(fresh: i64, cap: i64) -> i64 {
+    match (fresh > 0, cap > 0) {
+        (false, _) => 0,
+        (true, false) => fresh,
+        (true, true) => fresh.min(cap - ROOM.max(cap * 3 / 10)).max(1),
+    }
+}
+
+/// the size at which the session of this seat is replaced, by the settings and by what its model takes (`fresh_at`)
+pub fn fresh_of(s: &Store, seat: &Seat) -> i64 {
+    fresh_at(s.cfgi("node_fresh"), seat.compacts_at(s.cfgi(if seat.role == "cos" { "cos_compact" } else { "orch_compact" })))
+}
+
+/// Why the session of a seat is due for a new one: it was compacted in the middle of a turn, or its context
+/// (`ctx`) has reached `fresh` (`fresh_of`; 0: no session is replaced for what it has grown to). One that only has
+/// the size, and has not grown since it was first seen (`GROWN`), is left: it started that large.
+pub fn due(seat: &Seat, ctx: Option<i64>, fresh: i64) -> Option<String> {
     if fresh <= 0 {
         return None;
     }
     if seat.compactions > 0 {
         return Some(format!("it had been compacted {}", times(seat.compactions)));
     }
-    ctx.filter(|c| *c >= fresh).map(|c| format!("its context had reached {}", ktok(c)))
+    ctx.filter(|c| *c >= fresh && *c - seat.ctx0.unwrap_or(0) >= GROWN).map(|c| format!("its context had reached {}", ktok(c)))
 }
 
-/// Why the session of a seat is due for a new one at the end of a turn, at `t`: it has grown (`grown`). One that
-/// only has the size, and is still young, is left: it started that large.
-pub fn due(seat: &Seat, ctx: Option<i64>, fresh: i64, t: f64) -> Option<String> {
-    grown(seat, ctx, fresh).filter(|_| seat.compactions > 0 || t - seat.since.unwrap_or(t) >= YOUNG_S)
+/// Why the session of a seat is due for a new one for its age, at `t`: it started more hours ago than the setting
+/// `node_age_h` (0: a session is kept for any time). The summary of a compaction between turns is longer each
+/// time, and nothing else ends a session that never fills up.
+pub fn aged(s: &Store, seat: &Seat, t: f64) -> Result<Option<String>> {
+    let hours = s.cfgi("node_age_h");
+    let Some(sid) = seat.sid.as_ref().filter(|_| hours > 0) else { return Ok(None) };
+    let old = s.session(sid)?.map(|x| ((t - x.started) / 3600.0) as i64).filter(|h| *h >= hours);
+    Ok(old.map(|h| format!("it had run for {h} hours")))
 }
 
-/// Why a node that starts does not take up the session its seat had (`kfk up`, a node that had exited): its
-/// hand-off is written, or it has grown, and would be replaced at the end of its next turn anyway. `None`: it is
-/// taken up again.
-pub fn spent(seat: &Seat, fresh: i64) -> Option<String> {
-    seat.sid.as_ref()?;
-    if seat.renew >= stage::HANDED {
-        return Some(seat.renew_why.clone().unwrap_or_else(|| "it had handed over".into()));
+/// Why a node that starts, at `t`, does not take up the session its seat had (`kfk up`, a node that had exited):
+/// its hand-off is written, or it has grown or aged, and would be replaced at the end of its next turn anyway.
+/// `None`: it is taken up again.
+pub fn spent(s: &Store, seat: &Seat, t: f64) -> Result<Option<String>> {
+    if seat.sid.is_none() {
+        return Ok(None);
     }
-    grown(seat, seat.ctx, fresh)
+    if seat.renew >= stage::HANDED {
+        return Ok(Some(seat.renew_why.clone().unwrap_or_else(|| "it had handed over".into())));
+    }
+    match due(seat, seat.ctx, fresh_of(s, seat)) {
+        Some(why) => Ok(Some(why)),
+        None => aged(s, seat, t),
+    }
 }
 
 /// Why diwan gives the node of a seat a new session in this round, and whether it does so whoever is typing in its
@@ -142,14 +179,14 @@ fn ask(why: &str, left: (usize, usize)) -> String {
     format!("kfk: this session is replaced by a new one now ({why}). The work goes on from what kfk has on record, so put on record what is only in this conversation. First, lasting facts and decisions as notes on their tickets: `kfk task note <label> \"...\"`. Then the hand-off for the session that follows you: `kfk handoff \"<text>\"` (at most {HANDOFF_MAX} characters; `kfk handoff -` reads it from standard input). It says what no ticket holds: what you are in the middle of and its next step, what you wait for and from whom, and what you were last told that is not on a ticket yet.{ends} Then stop, and start nothing new.")
 }
 
-/// A tool call has ended in the seat's node, in the middle of a turn, at `t`. A session that has grown by then
+/// A tool call has ended in the seat's node, in the middle of a turn. A session that has grown by then
 /// (`due`) is told so now, once, while it has room to hand over: a long turn would reach its compaction before its
 /// end. From then on a new session is due: the node is asked as its turn ends, unless its hand-off is written.
-pub fn mid_turn(s: &Store, seat: &Seat, ctx: Option<i64>, t: f64) -> Result<Option<String>> {
+pub fn mid_turn(s: &Store, seat: &Seat, ctx: Option<i64>) -> Result<Option<String>> {
     if seat.renew != stage::NONE {
         return Ok(None);
     }
-    let Some(why) = due(seat, ctx, s.cfgi("node_fresh"), t) else { return Ok(None) };
+    let Some(why) = due(seat, ctx, fresh_of(s, seat)) else { return Ok(None) };
     s.seat_renew(&seat.seat, stage::DUE, Some(&why))?;
     Ok(Some(format!("kfk: this session is replaced by a new one when this turn ends ({why}). The work goes on from what kfk has on record. Finish the step you are in, and start no new one. Put lasting facts and decisions on their tickets (`kfk task note <label> \"...\"`), write the hand-off for the session that follows you (`kfk handoff \"<text>\"`, at most {HANDOFF_MAX} characters: what you are in the middle of and its next step, what you wait for and from whom, what you were last told that no ticket holds), and end the turn.")))
 }
@@ -170,7 +207,10 @@ pub fn turn_end(s: &Store, seat: &Seat, ctx: Option<i64>, said: &str, left: (usi
             return Ok(Verdict::Go);
         }
         stage::DUE => Some(seat.renew_why.clone().unwrap_or_else(|| "a new session was asked for".into())),
-        _ => due(seat, ctx, s.cfgi("node_fresh"), t),
+        _ => match due(seat, ctx, fresh_of(s, seat)) {
+            Some(why) => Some(why),
+            None => aged(s, seat, t)?,
+        },
     };
     // (what it said before it was asked: what it says after is that the hand-off is written)
     s.seat_said(&seat.seat, said)?;
@@ -210,12 +250,20 @@ pub fn turn_begins(s: &Store, seat: &Seat, prompt: &str) -> Result<()> {
     }
 }
 
-/// The seat's session was compacted: it is counted, and a node that is given new sessions is told that this one
-/// ends with its turn.
+/// The seat's session was compacted. In the middle of a turn its context was full: that is counted against the
+/// session, and a node that is given new sessions is told that this one ends with its turn. Between turns Claude
+/// Code compacted a conversation that had been left alone (or its owner did, with /compact): the session goes on
+/// from the summary, and the node is told where the rest is.
 pub fn compacted(s: &Store, seat: &Seat) -> Result<Option<String>> {
-    let n = s.seat_compacted(&seat.seat)?;
+    let idle = seat.turn.is_none();
+    let n = s.seat_compacted(&seat.seat, idle)?;
+    let at = seat.ctx.map(|c| format!(", at {}", ktok(c))).unwrap_or_default();
+    s.event(None, "compact", &format!("{}: {}{at}", seat.seat, if idle { "between turns" } else { "in the middle of a turn" }));
     if s.cfgi("node_fresh") <= 0 {
         return Ok(None);
+    }
+    if idle {
+        return Ok(Some(format!("kfk: this session was compacted while nothing ran in it, and goes on from the summary. Where the summary leaves something out, kfk has it on record: `kfk status`, `kfk task ls --owner {} --open` and `kfk task show <label>`.", seat.seat)));
     }
     Ok(Some(format!("kfk: this session was compacted ({} by now). kfk replaces a session that was compacted with a new one when its turn ends: the work goes on from what kfk has on record. Bring what you are doing to a point where it can be left, put what matters on its tickets (`kfk task note <label> \"...\"`), write the hand-off for the session that follows you (`kfk handoff \"<what it has to know that no ticket holds>\"`) and end the turn. Start nothing new in this session.", times(n))))
 }
@@ -252,7 +300,7 @@ pub fn hook(s: &Store, name: &str, event: &str, input: &str) -> Result<Option<St
             if seat.renew != stage::NONE {
                 return Ok(None);
             }
-            Ok(mid_turn(s, &seat, ctx(), now())?.map(block))
+            Ok(mid_turn(s, &seat, ctx())?.map(block))
         }
         "stop" => {
             let ctx = ctx();
@@ -271,7 +319,8 @@ pub fn hook(s: &Store, name: &str, event: &str, input: &str) -> Result<Option<St
         // (a turn that an error of the API ended: it is over, and nothing can be asked of the node at its end)
         "failed" => in_turn(false).map(|_| None),
         "compact" => compacted(s, &seat),
-        "precompact" => Ok((s.cfgi("node_fresh") > 0).then(|| SUMMARY.to_string())),
+        // (between turns the session goes on from the summary; in a turn it is replaced when the turn ends)
+        "precompact" => Ok((s.cfgi("node_fresh") > 0).then(|| if seat.turn.is_none() { SUMMARY_IDLE } else { SUMMARY }.to_string())),
         _ => Ok(None),
     }
 }

@@ -24,9 +24,11 @@ fn gate_caps_agents_and_needs_headroom() {
     s.run_work(run, i64::MAX).unwrap();
     assert_eq!(s.run(run).unwrap().work, None);
     s.run_work(run, me()).unwrap();
-    s.run_usage(run, &kfk_stream::Parsed { input: 10, cw: 100, cr: 1000, out: 50, cost: 0.5, turns: 4, ..Default::default() }).unwrap();
+    assert_eq!(s.run(run).unwrap().compactions, 0);
+    s.run_usage(run, &kfk_stream::Parsed { input: 10, cw: 100, cr: 1000, out: 50, cost: 0.5, turns: 4, compactions: 2, ..Default::default() }).unwrap();
     s.run_end(run, "fail", Some(1), "check exit 1").unwrap();
     let r = s.run(run).unwrap();
+    assert_eq!(r.compactions, 2); // (how often its session was compacted)
     assert_eq!((r.dir.as_str(), r.wd.as_str(), r.pid, r.weighted(), r.turns, r.check_rc, r.status.as_str()), ("/d", "/w", Some(55), 485, 4, Some(1), "fail"));
     assert!(r.ended.is_some() && r.cost == 0.5 && r.note == "check exit 1" && r.attempt == 1 && r.task == a && r.effort == "high" && r.model == "opus");
     // an attempt that has ended takes nothing more on record, and what cannot be read as a process is none

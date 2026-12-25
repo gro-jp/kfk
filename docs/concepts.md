@@ -12,8 +12,8 @@ cos and orchestrators are **nodes**: interactive Claude Code sessions in tmux wi
 `claude -p` processes.
 
 A node outlives its sessions. What it knows that matters is in the store, so kfk gives it a new session once the
-one it has has grown (120k tokens of context), with a short hand-off from the old one and a page that says where
-its work stands. No node works from a conversation that was compacted over and over. See [Sessions](sessions.md).
+one it has has grown (350k tokens of context) or has run for a day, with a short hand-off from the old one and a
+page that says where its work stands. No node works from a conversation that was compacted over and over. See [Sessions](sessions.md).
 
 Their instructions are three short files in [`roles/`](../roles): `cos.md`, `orch.md` and `agent.md`. They are
 compiled into the binary; edit them and rebuild to change how the fleet behaves.

@@ -79,7 +79,7 @@ pub fn up(c: &Ctx, dir: Option<String>, fresh: bool) -> Result<i32> {
         // A node takes its session up again while that is small. One that has grown is not taken up (`spent`), and
         // neither is the one of cos when a new one is asked for: the node starts a new session, which picks its
         // work up from the store (kfk brief).
-        let new = if fresh && seat.role == "cos" { Some("asked for with kfk up --fresh".to_string()) } else { dw::spent(seat, c.s.cfgi("node_fresh")) }.filter(|_| seat.sid.is_some());
+        let new = if fresh && seat.role == "cos" { Some("asked for with kfk up --fresh".to_string()) } else { dw::spent(&c.s, seat, kfk_util::now())? }.filter(|_| seat.sid.is_some());
         if let Some(why) = &new {
             c.s.seat_renewed(&seat.seat, why)?;
             println!("kfk: {} starts with a new session ({why}); it picks its work up from kfk brief", seat.seat);
@@ -170,7 +170,7 @@ pub fn diwan(c: &Ctx, action: &str) -> Result<i32> {
         }
         "status" => {
             println!("diwan: {}", dw::diwan_pid(&c.s.kh).map(|p| format!("running, pid {p}")).unwrap_or_else(|| "not running".into()));
-            for (ts, _, kind, data) in c.s.events(None, &["rotate", "renew", "requeued", "node-start", "node-stop", "swap", "settings"], 10)? {
+            for (ts, _, kind, data) in c.s.events(None, &["rotate", "renew", "compact", "requeued", "node-start", "node-stop", "swap", "settings"], 10)? {
                 println!("  {} {kind} {data}", kfk_util::stamp(ts, "%m-%d %H:%M"));
             }
         }

@@ -19,7 +19,8 @@ fn an_empty_period_has_no_rates() {
     let s = Store::temp();
     let r = summarise(&s, 0.0, 10.0).unwrap();
     assert_eq!((r.runs, r.passed, r.total(), r.per_pass(), r.per_pass_agents(), r.coordination()), (0, 0, 0, None, None, 0));
-    assert!(r.rungs.is_empty() && r.spend.is_empty() && r.milestones.is_empty());
+    assert!(r.rungs.is_empty() && r.spend.is_empty() && r.milestones.is_empty() && r.contexts.is_empty());
+    assert_eq!((r.compacted_runs, r.run_compactions), (0, 0));
     assert_eq!(Rung::default().pass_rate(), 0);
 }
 
@@ -57,6 +58,53 @@ fn runs_nodes_and_milestones_add_up() {
     // a later period sees nothing
     let later = summarise(&s, now + 7200.0, now + 7300.0).unwrap();
     assert_eq!((later.runs, later.nodes, later.milestones.len()), (0, 0, 0));
+}
+
+#[test]
+fn the_sessions_of_each_node_are_summed_up_with_what_a_new_one_reads_before_its_first_step() {
+    let s = Store::temp();
+    let now = kfk_util::now();
+    for seat in ["o10", "cos", "o2"] {
+        s.put_seat(seat, if seat == "cos" { "cos" } else { "orch" }, "opus", "high").unwrap();
+    }
+    // a session of a seat: what it started with, how large it was at its first step, and how it was compacted
+    let session = |seat: &str, sid: &str, start: i64, at_first_step: Option<i64>, forced: i64, idle: i64| {
+        s.session_open(sid, seat, "orch", 1, "opus", "high").unwrap();
+        s.seat_started(seat, sid, 1).unwrap();
+        s.seat_ctx(seat, start, 1_000_000).unwrap();
+        if let Some(ctx) = at_first_step {
+            s.seat_ctx(seat, ctx, 0).unwrap();
+            s.seat_acted(seat).unwrap();
+        }
+        for (idle, times) in [(false, forced), (true, idle)] {
+            for _ in 0..times {
+                s.seat_compacted(seat, idle).unwrap();
+            }
+        }
+    };
+    session("cos", "c1", 52_000, Some(90_000), 0, 2);
+    session("cos", "c2", 50_000, Some(70_000), 1, 0);
+    session("cos", "c3", 54_000, None, 0, 1); // (it has taken no step yet)
+    session("o2", "a1", 48_000, Some(40_000), 0, 0); // (compacted before its first step: smaller by then)
+    session("o10", "b1", 0, Some(60_000), 0, 0); // (its status line named no size as it started)
+    // one that had ended before the period is not in it; one that ended in it is
+    s.session_open("old", "o2", "orch", 1, "opus", "high").unwrap();
+    s.session_end("old").unwrap();
+    s.c.execute("update sessions set ended=?1 where sid='old'", [now - 7200.0]).unwrap();
+    s.session_end("c1").unwrap();
+    let r = summarise(&s, now - 3600.0, now + 5.0).unwrap();
+    let line = |seat: &str, sessions, forced, idle, start, pickup| NodeContext { seat: seat.into(), sessions, forced, idle, start, pickup };
+    // cos first, then the orchestrators by number; the medians are of the sessions that say it
+    assert_eq!(r.contexts, [line("cos", 3, 1, 3, Some(52_000), Some(38_000)), line("o2", 1, 0, 0, Some(48_000), None), line("o10", 1, 0, 0, Some(60_000), Some(0))]);
+    assert_eq!(summarise(&s, now - 3.0 * 3600.0, now).unwrap().contexts[1].sessions, 2);
+    // the agents: how many attempts were compacted, and how often
+    let a = task(&s, "a", None, "impl");
+    for (attempt, compactions) in [(1, 0), (2, 3), (3, 1)] {
+        run(&s, a, attempt, "sonnet", "fail", 10);
+        s.run_usage(s.c.last_insert_rowid(), &Parsed { compactions, ..Default::default() }).unwrap();
+    }
+    let r = summarise(&s, now - 3600.0, now + 5.0).unwrap();
+    assert_eq!((r.runs, r.compacted_runs, r.run_compactions), (3, 2, 4));
 }
 
 /// An attempt whose check said not yet until its time was up, or that something is not there, is counted neither as a

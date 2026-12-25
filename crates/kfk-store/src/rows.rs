@@ -45,6 +45,8 @@ pub(crate) fn seat(r: &Row) -> rusqlite::Result<Seat> {
         told_at: r.get("told_at")?,
         turn: r.get("turn")?,
         wound: r.get("wound")?,
+        window: r.get("window")?,
+        ctx0: r.get("ctx0")?,
     })
 }
 
@@ -61,6 +63,11 @@ pub(crate) fn session(r: &Row) -> rusqlite::Result<Session> {
         path: r.get("path")?,
         bytes_done: r.get("bytes_done")?,
         last: r.get("last")?,
+        ctx0: r.get("ctx0")?,
+        acted: r.get("acted")?,
+        acted_ctx: r.get("acted_ctx")?,
+        compactions: r.get::<_, Option<i64>>("compactions")?.unwrap_or(0),
+        idle_compactions: r.get::<_, Option<i64>>("idle_compactions")?.unwrap_or(0),
     })
 }
 
@@ -152,6 +159,7 @@ pub(crate) fn run(r: &Row) -> rusqlite::Result<Run> {
         out_tok: r.get("out_tok")?,
         cost: r.get("cost")?,
         turns: r.get("turns")?,
+        compactions: r.get::<_, Option<i64>>("compactions")?.unwrap_or(0),
         note: r.get("note")?,
     })
 }

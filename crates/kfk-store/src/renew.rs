@@ -32,9 +32,15 @@ pub const TOLD_MAX: usize = 1000;
 pub(crate) const OLDER: &str = "case when sid is null then coalesce(handoff_old,0) when handoff_sid is sid then 0 else 1 end";
 
 impl Store {
-    /// the session the seat has now was compacted once more; returns how often by now
-    pub fn seat_compacted(&self, name: &str) -> Result<i64> {
-        Ok(self.c.query_row("update seats set compactions=coalesce(compactions,0)+1 where seat=?1 returning compactions", [name], |r| r.get(0))?)
+    /// The session the seat has now was compacted once more. In the middle of a turn (`idle` false) it counts
+    /// against the session, which is replaced for it; returns how often that was by now. Between turns it is only
+    /// put on record with the session: Claude Code compacts a long conversation that was left alone, and the
+    /// session goes on from the summary.
+    pub fn seat_compacted(&self, name: &str, idle: bool) -> Result<i64> {
+        let col = if idle { "idle_compactions" } else { "compactions" };
+        self.c.execute(&format!("update sessions set {col}=coalesce({col},0)+1 where sid=(select sid from seats where seat=?1)"), [name])?;
+        let n = if idle { "coalesce(compactions,0)" } else { "coalesce(compactions,0)+1" };
+        Ok(self.c.query_row(&format!("update seats set compactions={n} where seat=?1 returning compactions"), [name], |r| r.get(0))?)
     }
     /// A turn of the seat's node begins or ends: the compactions of its session up to here are not counted against
     /// the turn that comes (`Seat::compactions_seen`).
@@ -92,7 +98,7 @@ impl Store {
         self.renewed(name, why, Some(at))
     }
     fn renewed(&self, name: &str, why: &str, at: Option<i64>) -> Result<bool> {
-        let sql = format!("update seats set handoff_old={OLDER}, sid=null, ctx=null, compactions=0, compactions_seen=0, renew=0, renew_why=?1 where seat=?2 and (?3 is null or coalesce(renew,0)=?3)");
+        let sql = format!("update seats set handoff_old={OLDER}, sid=null, ctx=null, ctx0=null, compactions=0, compactions_seen=0, renew=0, renew_why=?1 where seat=?2 and (?3 is null or coalesce(renew,0)=?3)");
         Ok(self.c.execute(&sql, params![why, name, at])? == 1)
     }
     /// The seat is given to a node with other work: what the node that had the name left for a next session is not

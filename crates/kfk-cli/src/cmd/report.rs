@@ -13,6 +13,13 @@ pub fn report(c: &Ctx, days: f64) -> Result<i32> {
         let rows: Vec<Vec<String>> = r.spend.iter().map(|x| vec![x.seat.clone(), x.turns.to_string(), ktok(x.weighted()), ktok(x.in_tok + x.cw_tok), ktok(x.cr_tok), ktok(x.out_tok)]).collect();
         println!("\n{}", table(&["node", "turns", "weighted", "input+write", "cache read", "output"], &rows));
     }
+    if !r.contexts.is_empty() {
+        let k = |x: Option<i64>| x.map(ktok).unwrap_or_else(|| "-".into());
+        let rows: Vec<Vec<String>> = r.contexts.iter().map(|x| vec![x.seat.clone(), x.sessions.to_string(), x.forced.to_string(), x.idle.to_string(), k(x.start), k(x.pickup)]).collect();
+        println!("
+{}", table(&["node", "sessions", "compacted in a turn", "between turns", "starts with", "reads before its first step"], &rows));
+        println!("agent runs that were compacted: {} of {} ({} compactions)", r.compacted_runs, r.runs, r.run_compactions);
+    }
     if !r.rungs.is_empty() {
         let rows: Vec<Vec<String>> = r.rungs.iter().map(|a| vec![a.class.clone(), a.model.clone(), a.runs.to_string(), a.pass.to_string(), a.fail.to_string(), a.set_aside.to_string(), a.limit.to_string(), format!("{}%", a.pass_rate()), ktok(a.weighted / a.runs), format!("{}m{:02}s", a.secs / a.runs / 60, a.secs / a.runs % 60)]).collect();
         println!("\n{}", table(&["class", "model/effort", "runs", "pass", "fail", "set aside", "limit", "pass rate", "weighted/run", "avg time"], &rows));

@@ -1,6 +1,8 @@
 //! delivery and token numbers over a period: what passed, what it cost, and how much of it was coordination
 mod brief;
+mod contexts;
 pub use brief::*;
+pub use contexts::*;
 
 use anyhow::Result;
 use kfk_store::{Spend, Store, TaskFilter};
@@ -52,6 +54,11 @@ pub struct Summary {
     pub rungs: Vec<Rung>,
     pub spend: Vec<Spend>,
     pub milestones: Vec<MilestoneLine>,
+    /// how the sessions of the nodes went
+    pub contexts: Vec<NodeContext>,
+    /// agent runs that were compacted at least once, and how often all of them were
+    pub compacted_runs: i64,
+    pub run_compactions: i64,
 }
 
 impl Summary {
@@ -112,5 +119,8 @@ pub fn summarise(s: &Store, since: f64, now: f64) -> Result<Summary> {
         rungs: agg.into_values().collect(),
         spend,
         milestones,
+        contexts: contexts(s, since)?,
+        compacted_runs: runs.iter().filter(|r| r.compactions > 0).count() as i64,
+        run_compactions: runs.iter().map(|r| r.compactions).sum(),
     })
 }
