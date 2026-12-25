@@ -1,4 +1,5 @@
 //! the environment an agent or node gets
+use kfk_store::Store;
 
 pub fn claude_bin() -> String {
     std::env::var("KFK_CLAUDE").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| "claude".into())
@@ -17,4 +18,29 @@ pub fn clean_env(tok: Option<&str>, extra: &[(&str, String)]) -> Vec<(String, St
     }
     e.extend(extra.iter().map(|(k, v)| (k.to_string(), v.clone())));
     e
+}
+
+/// What the settings give an agent's Claude Code beyond its model: its flags, and what is added to its environment.
+/// An agent does one task and ends. It is started with what a task needs, and not with all that its owner's Claude
+/// Code is set up with: that is sent again with every step the agent takes (measured on a fleet of 2026-12: 48,300
+/// tokens a step as it was, 33,000 so).
+/// - The flags of its owner (`agent_flags`), and no MCP server (`--strict-mcp-config`) unless `agent_mcp` is on.
+///   Servers that the owner's flags name (`--mcp-config`) are the ones it then has.
+/// - A short list of the skills it can call: `agent_skills_list` characters, in which each is still named (0: the
+///   list as Claude Code makes it).
+/// - Unless `agent_background` is on: no work in the background, no scheduled tasks and no workflows. Each would
+///   wake the agent again after it has answered, or start agents that kfk neither places nor counts.
+pub fn agent_start(s: &Store) -> (Vec<String>, Vec<(&'static str, String)>) {
+    let mut flags: Vec<String> = s.cfg("agent_flags").split_whitespace().map(String::from).collect();
+    if s.cfg("agent_mcp") != "on" && !flags.iter().any(|f| f == "--strict-mcp-config") {
+        flags.push("--strict-mcp-config".into());
+    }
+    let mut env = vec![("CLAUDE_CODE_AUTO_COMPACT_WINDOW", s.cfg("agent_compact"))];
+    if s.cfg("agent_background") != "on" {
+        env.extend(["CLAUDE_CODE_DISABLE_BACKGROUND_TASKS", "CLAUDE_CODE_DISABLE_CRON", "CLAUDE_CODE_DISABLE_WORKFLOWS"].map(|name| (name, "1".to_string())));
+    }
+    if s.cfgi("agent_skills_list") > 0 {
+        env.push(("SLASH_COMMAND_TOOL_CHAR_BUDGET", s.cfg("agent_skills_list")));
+    }
+    (flags, env)
 }

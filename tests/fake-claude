@@ -61,6 +61,8 @@ case " $* " in
     # an agent is given its prompt on stdin and works where it stands. A call without one (the small call that says
     # whether an account works) stands in the temporary directory, which is not its to write or commit in.
     if [ -n "$p" ]; then
+      # (what it was started with, for a test that asks: its arguments, and how its session is to start)
+      [ -n "${KFK_FAKE_SEEN:-}" ] && { echo "$*"; env | grep -E '^(CLAUDE_CODE_DISABLE_|SLASH_COMMAND_)' | sort; } > "$KFK_FAKE_SEEN"
       if echo "$p" | grep -q FLAKY && ! echo "$p" | grep -q 'previous attempt'; then echo wrong > out.txt; else echo good > out.txt; fi
       git add -A >/dev/null 2>&1; git -c user.email=t@t -c user.name=t commit -qm agent >/dev/null 2>&1
     fi

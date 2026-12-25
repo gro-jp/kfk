@@ -286,6 +286,15 @@ and `kfk exec <stream>`. To make runners wait instead of blocking: `kfk config c
 The message says why: most often the `claude` binary was not found, or `git worktree add` failed (the branch
 `kfk/T7` is checked out somewhere else, or the `base` does not exist).
 
+**An agent says that an MCP server, or one of its tools, is not there**
+
+Agents start with no MCP server, whatever your Claude Code is set up with: what a session starts with is sent
+again with every step, and most tasks need none. Give a task's agents the servers it needs
+(`kfk config agent_flags -- "--dangerously-skip-permissions --mcp-config /path/servers.json"`), or all of yours
+(`kfk config agent_mcp on`). The same goes for scheduled tasks and workflows (`agent_background`), and for the
+descriptions in the list of skills (`agent_skills_list`): see
+[what an agent starts with](configuration.md#what-an-agent-starts-with).
+
 **An agent was "killed at its 1200s limit"**
 The check still ran on what it left. If the task is honestly bigger, split it, or raise its limit:
 `kfk task set 7 timeout=2400`.
