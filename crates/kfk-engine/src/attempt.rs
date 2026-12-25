@@ -58,7 +58,7 @@ pub fn guard(s: &Store, vault: &dyn Vault, rid: i64) -> i32 {
 /// What a check exits with to say "not yet": the work is done, and what it waits for outside has not settled.
 pub const NOT_YET: i64 = 75;
 /// What a check exits with to say that what it needs is not there (git, on a Mac whose Xcode licence is not accepted).
-pub const UNUSABLE: i64 = 69;
+pub const UNUSABLE: i64 = kfk_store::SET_ASIDE;
 
 /// One attempt, in the process that is the attempt (`guard`): the agent in the task's worktree, then the check, then
 /// the verdict. The agent and the check carry the attempt's mark in their environment (`MARK`), and with them what
@@ -158,6 +158,8 @@ pub fn attempt(s: &Store, vault: &dyn Vault, rid: i64) -> Result<()> {
     if rc == NOT_YET || rc == UNUSABLE {
         let why = match rc == NOT_YET {
             true => format!("kfk could not finish it: its check still said not yet (exit {NOT_YET}) after {}s. The agent's work is done: see what the check waits for (kfk task show {1}); once it has settled, kfk run {1} goes on, on the same rung", s.cfgi("check_wait_s"), t.label),
+            // (a review says so that it asks for changes: that is its verdict, and nothing is missing)
+            false if t.reviews.is_some() => format!("{} (exit {UNUSABLE}): {}", kfk_store::CHANGES_ASKED, tail_lines(&fs::read_to_string(&log).unwrap_or_default(), 3, 400)),
             // (for whoever owns it to mend or to ask about: a check does not call for the owner by itself)
             false => format!("set aside: {} (exit {UNUSABLE}): {}", kfk_store::CHECK_UNUSABLE, tail_lines(&fs::read_to_string(&log).unwrap_or_default(), 3, 400)),
         };

@@ -346,6 +346,23 @@ MS=$(sqlite3 "$KFK_HOME/kfk.db" "select label from tasks order by id desc limit 
 LATER=$($K task add "waits for CI" --parent $MS --class mech --spec "write good" --dod d --check "[ -e $T/settled ] || { touch $T/settled; exit 75; }" | cut -d' ' -f1)
 ok "a check that says not yet is run again, without the agent" '$K run $LATER >/dev/null 2>&1 && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select count(*)||status from runs where task=(select id from tasks where label=\"$LATER\")")" = 1pass ]'
 ok "a doubtful check is said on stderr, and the task is added" 'out=$($K task add "always fails" --parent $MS --class mech --spec s --dod d --check false 2>"$T/doubt.err") && echo "$out" | grep -qx "T-[0-9.]*" && grep -q "always fails: every attempt would climb the ladder" "$T/doubt.err"'
+# A review says what it reads (--reviews). kfk counts the rounds of review of that work by the verdicts its reviews
+# have given, whichever task gave them, and says where the work stands once that matters. It refuses nothing: what
+# happens after a third "changes asked" is decided by cos or the owner.
+PIECE=$($K task add "the importer" --parent $MS --class mech --spec s --dod d --check true | cut -d' ' -f1)
+rev() { $K task add "review $1" --parent $MS --class mech --spec "read it" --dod d --check "$2" --reviews $PIECE 2> "$T/review-$1.err" | cut -d' ' -f1; }
+CHANGES='echo "CHANGES: two findings" >&2; exit 69'
+REV1=$(rev 1 "$CHANGES"); REV2=$(rev 2 "$CHANGES"); REV3=$(rev 3 true)
+ok "the first two reviews of a piece of work are full ones; a third is told that it only checks the findings before it" '[ -n "$REV1" ] && [ ! -s "$T/review-1.err" ] && [ ! -s "$T/review-2.err" ] && grep -qx "kfk: note: $REV3: $PIECE has its 2 full reviews: this one only checks that the findings before it were mended (its spec names them)" "$T/review-3.err"'
+$K run $REV1 > /dev/null 2>&1
+ok "a review whose check says 69 asks for changes: it is set aside at once, uncounted, and waits for nobody but its orchestrator" '[ "$($K task show $REV1 --json | python3 -c "import json, sys; t = json.load(sys.stdin); print(t[\"status\"], t[\"attempts\"], t[\"asks_owner\"], t[\"reviews\"], t[\"result\"][:46])")" = "blocked 0 False $PIECE changes asked (exit 69): CHANGES: two findings" ]'
+# (opened again after the mend, it asks again: one more round, as a new review would be)
+$K task reopen $REV1 > /dev/null 2> "$T/reopen-1.err"; $K run $REV1 > /dev/null 2>&1; $K run $REV2 > /dev/null 2>&1
+REV4=$(rev 4 true)
+ok "once changes were asked three times, a further review is told that there is no further round, and so is one that is opened again" '[ ! -s "$T/reopen-1.err" ] && grep -qx "kfk: note: $REV4: changes were asked 3 times on $PIECE: no further round. What happens next is decided above its orchestrator (M-<m> ask: ...)" "$T/review-4.err" && $K task reopen $REV2 2>&1 >/dev/null | grep -q "^kfk: note: $REV2: changes were asked 3 times on $PIECE: no further round"'
+ok "a review says what it reads and how the rounds stand, and what is reviewed says by which tasks" '$K task show $REV2 | grep -qx "REVIEWS: $PIECE | rounds of review so far: 3, changes asked in 3" && $K task show $PIECE | grep -qx "REVIEWED BY: $REV1,$REV2,$REV3,$REV4 | rounds of review so far: 3, changes asked in 3"'
+ok "a task is made a review with reviews=<ticket>, and none again with no value; never one of itself" '$K task set $LATER reviews=$PIECE 2> "$T/review-set.err" | grep -qx "$LATER updated" && grep -q "^kfk: note: $LATER: changes were asked 3 times on $PIECE" "$T/review-set.err" && $K task show $LATER | grep -q "^REVIEWS: $PIECE " && $K task set $LATER reviews= > /dev/null && ! $K task show $LATER | grep -q "^REVIEWS" && ! $K task set $PIECE reviews=$PIECE 2> /dev/null'
+ok "kfk report says what the reviews took, and which piece of work was sent back three times" '$K report | grep -q "^reviews (tasks added with --reviews): 3 runs, .* of 1 piece(s) of work | most rounds: $PIECE (3) | changes asked 3 times or more: $PIECE\$"'
 $K task cancel $MS >/dev/null; $K config check_retry_s 120 >/dev/null
 
 if [ "$PGBIN" ]; then

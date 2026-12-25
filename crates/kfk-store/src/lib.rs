@@ -9,6 +9,7 @@ pub mod defaults;
 pub mod model;
 mod notices;
 pub mod renew;
+mod review;
 mod rows;
 mod runs;
 pub mod schema;
@@ -25,6 +26,7 @@ pub use loops::Loop;
 pub use model::*;
 pub use notices::{Notice, NOTICE_AGAIN_S, NOTICE_GAP_S, NOTICE_RETRY_S};
 pub use renew::{stage, HANDOFF_MAX, SAID_MAX, TOLD_MAX};
+pub use review::{rounds, Review, FULL_REVIEWS, ROUNDS, SET_ASIDE};
 pub use seats::SEEN_START_S;
 pub use ticket::{canon, kind_for, kind_name, KINDS};
 

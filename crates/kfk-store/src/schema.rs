@@ -130,6 +130,8 @@ pub const ADDED: &[&str] = &[
     "alter table hold add column pid integer",
     "alter table hold add column born integer",
     "alter table hold add column marks integer",
+    // The ticket whose work a task reviews: by it the rounds of review of one piece of work are counted.
+    "alter table tasks add column reviews integer",
 ];
 
 /// Settings renamed after the first release, each as (the name before, the name now). It is one list, written out
