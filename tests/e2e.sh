@@ -2,6 +2,10 @@
 # end to end, against the built binary: a fake claude, a private tmux server, a file vault and a throwaway home
 set -u
 K=${KFK_BIN:-$(cd "$(dirname "$0")/.." && pwd)/target/debug/kfk}
+# (pgrep and pkill read the command line of every process on the machine, and give up on one that is not text in
+# this locale, "illegal byte sequence": as bytes, every command line can be read)
+pgrep() { LC_ALL=C command pgrep "$@"; }
+pkill() { LC_ALL=C command pkill "$@"; }
 T=$(mktemp -d "${KFK_E2E_TMP:-/tmp}/kfk-e2e.XXXXXX"); mkdir -p "$T/repo" "$T/claude"
 # PostgreSQL for the log archive checks: $KFK_PG_BIN, else whatever is on PATH; without it those checks are skipped
 PGBIN=${KFK_PG_BIN:-$(dirname "$(command -v initdb 2>/dev/null)" 2>/dev/null)}; [ -x "$PGBIN/initdb" ] || PGBIN=
@@ -498,10 +502,23 @@ sqlite3 "$KFK_HOME/kfk.db" "update seats set ctx=360000 where seat=\"$IDLE\""
 ok "a node whose session grows in the middle of a turn is told once, and not for a tool call of an agent it started" '[ -z "$(echo "{\"agent_id\":\"a1\"}" | hook $IDLE tool)" ] && echo "{\"tool_name\":\"Bash\"}" | hook $IDLE tool | grep -q "this session is replaced by a new one when this turn ends (its context had reached 360k)" && [ -z "$(echo "{}" | hook $IDLE tool)" ] && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select renew from seats where seat=\"$IDLE\"")" = 1 ]'
 # A model that takes less than kfk asks for compacts where it ends: its session is replaced with room to spare below
 # that, whatever the setting says. The status line of the node says what its model takes.
+# What a session has grown by is measured from its first step on the work: what it read to pick the work up (50k to
+# 110k here) is not growth, and it is not replaced for that.
 sqlite3 "$KFK_HOME/kfk.db" "update seats set ctx=null, renew=0, renew_why=null where seat=\"$IDLE\""
-for size in 50000 125000; do echo '{"model":{"id":"claude-sonnet-5-6","display_name":"Sonnet"},"context_window":{"context_window_size":200000,"current_usage":{"input_tokens":'$size'}}}' | KFK_SEAT=$IDLE $K _statusline > /dev/null; done
-ok "a session on a model that takes 200k is replaced at 120k, whatever node_fresh says" '[ "$(sqlite3 "$KFK_HOME/kfk.db" "select window || \" \" || ctx from seats where seat=\"$IDLE\"")" = "200000 125000" ] && echo "{\"tool_name\":\"Bash\"}" | hook $IDLE tool | grep -q "(its context had reached 125k)"'
-sqlite3 "$KFK_HOME/kfk.db" "update seats set ctx=null, ctx0=null, window=null, renew=0, renew_why=null where seat=\"$IDLE\""
+said() { echo '{"model":{"id":"claude-sonnet-5-6","display_name":"Sonnet"},"context_window":{"context_window_size":'$1',"current_usage":{"input_tokens":'$2'}}}'; }
+said 200000 50000 | KFK_SEAT=$IDLE $K _statusline > /dev/null; said 200000 125000 | KFK_SEAT=$IDLE $K _statusline > /dev/null
+ok "a session that has only read, on a model that takes 200k, is not replaced for what it read" '[ "$(sqlite3 "$KFK_HOME/kfk.db" "select window || \" \" || ctx || \" \" || ctx0 from seats where seat=\"$IDLE\"")" = "200000 125000 50000" ] && [ -z "$(echo "{\"tool_name\":\"Bash\"}" | hook $IDLE tool)" ] && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select renew from seats where seat=\"$IDLE\"")" = 0 ]'
+KFK_SEAT=$IDLE $K task note "$MS" "read it: the slow one is not mine" > /dev/null; said 200000 144000 | KFK_SEAT=$IDLE $K _statusline > /dev/null
+ok "nor before it has grown by 20k since its first step on the work" '[ "$(sqlite3 "$KFK_HOME/kfk.db" "select acted_ctx from seats where seat=\"$IDLE\"")" = 125000 ] && [ -z "$(echo "{\"tool_name\":\"Bash\"}" | hook $IDLE tool)" ]'
+said 200000 146000 | KFK_SEAT=$IDLE $K _statusline > /dev/null
+ok "a session on a model that takes 200k is replaced at 120k then, whatever node_fresh says" 'echo "{\"tool_name\":\"Bash\"}" | hook $IDLE tool | grep -q "(its context had reached 146k)"'
+# A setting that is changed reaches a node at its next start. A node says with its status line what its Claude Code
+# was started to compact at, and its session is replaced by that, whatever the setting and its model would allow.
+sqlite3 "$KFK_HOME/kfk.db" "update seats set ctx=null, ctx0=null, acted_ctx=null, window=null, renew=0, renew_why=null where seat=\"$IDLE\""
+said 1000000 50000 | KFK_SEAT=$IDLE CLAUDE_CODE_AUTO_COMPACT_WINDOW=200000 $K _statusline > /dev/null; KFK_SEAT=$IDLE $K task note "$MS" "still not mine" > /dev/null
+said 1000000 125000 | KFK_SEAT=$IDLE CLAUDE_CODE_AUTO_COMPACT_WINDOW=200000 $K _statusline > /dev/null
+ok "a node that was started to compact at 200k is replaced at 120k, whatever the setting is by now" '[ "$(sqlite3 "$KFK_HOME/kfk.db" "select cap || \" \" || window from seats where seat=\"$IDLE\"")" = "200000 1000000" ] && $K config orch_compact | grep -q 500000 && echo "{\"tool_name\":\"Bash\"}" | hook $IDLE tool | grep -q "(its context had reached 125k)"'
+sqlite3 "$KFK_HOME/kfk.db" "update seats set ctx=null, ctx0=null, acted_ctx=null, cap=null, window=null, renew=0, renew_why=null where seat=\"$IDLE\""
 # Claude Code compacts a long conversation that was left alone: between two turns the session goes on from the
 # summary, which is asked to be short, and nothing is counted against it.
 ok "a compaction between two turns leaves the session be, and asks for a summary to go on from" '[ -z "$(echo "{}" | hook $IDLE stop)" ] && echo "{}" | hook $IDLE precompact | grep -q "^kfk: this session goes on from this summary" && echo "{}" | hook $IDLE compact | grep -q "^kfk: this session was compacted while nothing ran in it, and goes on from the summary" && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select s.compactions || \" \" || s.renew || \" \" || x.idle_compactions from seats s join sessions x on x.sid=s.sid where s.seat=\"$IDLE\"")" = "0 0 1" ] && [ -z "$(echo "{}" | hook $IDLE stop)" ] && $K diwan | grep -q "compact $IDLE: between turns"'
@@ -535,6 +552,17 @@ ok "kfk up starts the orchestrator that owned open work again, on the session it
 $K down --nodes > /dev/null; sqlite3 "$KFK_HOME/kfk.db" "update seats set ctx=360000 where seat=\"$N\""
 ($K up > "$T/up-grown.out" 2>&1 < /dev/null) & drawn $!
 ok "a session that has grown is not taken up again: the node starts a new one and picks its work up" 'moved $N "$S4" && grep -qxF "kfk: $N starts with a new session (its context had reached 360k); it picks its work up from kfk brief" "$T/up-grown.out" && { for i in $(seq 40); do win $N | grep -q "The one before yours was replaced (its context had reached 360k)" && break; sleep 0.25; done; win $N | grep -q "The one before yours was replaced (its context had reached 360k)"; } && win cos | grep -q -- "--resume"'
+# A session is taken up only where it fits what the seat's model takes on the account the node starts on, which a
+# node that ran there has said with its status line. Where none has, the least a model takes is assumed: a session
+# of 300k, below what a new one is given for, is then not taken up.
+S6=$(sid "$N"); $K down --nodes > /dev/null; sqlite3 "$KFK_HOME/kfk.db" "update seats set ctx=300000 where seat=\"$N\""
+($K up > "$T/up-unknown.out" 2>&1 < /dev/null) & drawn $!
+ok "a session is not taken up where what its model takes on the account is not known yet, and kfk says so" 'moved $N "$S6" && ! grep -q "$N starts with a new session" "$T/up-unknown.out" && $K diwan | grep -q "renew $N: new session (its context had reached 300k, and what .* takes on its account is not known yet)" && { for i in $(seq 40); do win $N | grep -q "The one before yours was replaced (its context had reached 300k, and what" && break; sleep 0.25; done; win $N | grep -q "The one before yours was replaced (its context had reached 300k, and what"; }'
+S7=$(sid "$N"); $K down --nodes > /dev/null; sqlite3 "$KFK_HOME/kfk.db" "update seats set ctx=300000 where seat=\"$N\""
+NMODEL=$(sqlite3 "$KFK_HOME/kfk.db" "select model from seats where seat=\"$N\"")
+for slot in $(sqlite3 "$KFK_HOME/kfk.db" "select slot from accounts union select slot from seats where slot is not null"); do said 1000000 300000 | KFK_SEAT=$N KFK_SLOT=$slot KFK_MODEL=$NMODEL $K _statusline > /dev/null; done
+($K up > "$T/up-known.out" 2>&1 < /dev/null) & drawn $!
+ok "and is taken up once a node has said that its model takes a million there" 'sleep 1; [ "$(sid $N)" = "$S7" ] && { for i in $(seq 40); do win $N | grep -q -- "--resume $S7 kfk: this node was restarted" && break; sleep 0.25; done; win $N | grep -q -- "--resume $S7 kfk: this node was restarted"; } && ! $K diwan | grep -q "renew $N: new session (its context of 300k"'
 # Taking the fleet down so that `kfk up` goes on with the work (docs/shutdown.md). The agent of the slow task is at
 # work under the loop of its milestone, and the orchestrator is in the middle of a turn, by what its hooks say.
 db() { sqlite3 "$KFK_HOME/kfk.db" "$1"; }
@@ -549,6 +577,7 @@ $K down --stop > "$T/down-stop.out" 2>&1 & DOWN=$!
 for i in $(seq 80); do grep -q "waiting for $N" "$T/down-stop.out" && break; sleep 0.25; done
 ok "kfk down --stop holds the fleet, stops the nodes that are in no turn, and waits for the one that is in one" 'grep -qx "kfk: the fleet is held: nothing new starts until kfk up" "$T/down-stop.out" && grep -qx "kfk: 1 attempt(s) are running: they are ended once the nodes are down" "$T/down-stop.out" && grep -qx "kfk: waiting for $N to end its turn (up to 30s)" "$T/down-stop.out" && kill -0 $DOWN && kill -0 $AGENT && $K status > "$T/status-held.out" && grep -q "^held since .* (kfk down): no agent starts and no attempt begins; kfk up lifts the hold" "$T/status-held.out" && grep -qE "^cos +stopped" "$T/status-held.out" && grep -qE "^$N +up" "$T/status-held.out" && $K status --json | python3 -c "import json, sys; sys.exit(not json.load(sys.stdin)[\"held_since\"])"'
 ok "the node is told of it once, as its next tool call ends, and nothing can be started meanwhile" 'echo "{\"tool_name\":\"Bash\"}" | hook $N tool | grep -q "kfk: the fleet is being taken down by its owner" && [ -z "$(echo "{\"tool_name\":\"Bash\"}" | hook $N tool)" ] && ! $K exec "$MS" > "$T/held.out" 2>&1 && ! $K run "$SLOW" >> "$T/held.out" 2>&1 && [ "$(grep -c "^kfk: the fleet is held since .* (kfk down): nothing is started until kfk up" "$T/held.out")" = 2 ] && kill -0 $DOWN'
+ok "a node is refused kfk up while the fleet is held: it would stop itself before the hold is lifted" '! KFK_SEAT=$N $K up > "$T/up-node.out" 2>&1 < /dev/null && grep -q "^kfk: the fleet is held (kfk down), and bringing it up again is the owner.s to do" "$T/up-node.out" && grep -q "Nothing was changed.$" "$T/up-node.out" && [ "$(db "select count(*) from hold")" = 1 ] && $K status | grep -qE "^$N +up" && kill -0 $DOWN'
 echo '{"last_assistant_message":"Stopping here: the fleet is going down."}' | hook "$N" stop > "$T/down-turn.out"; wait $DOWN; DOWNRC=$?
 ok "when its turn has ended the node is stopped; then the agent is ended, and its attempt is not counted" '[ $DOWNRC = 0 ] && [ ! -s "$T/down-turn.out" ] && ! grep -q "in the middle of a turn" "$T/down-stop.out" && grep -qx "kfk: 1 agent(s) stopped; their attempts are not counted, and their tasks are back in the queue" "$T/down-stop.out" && ! kill -0 $AGENT 2>/dev/null && [ "$(db "select status || attempts || deaths from tasks where label=\"$SLOW\"")" = todo00 ] && [ "$(db "select status || \":\" || note from runs where pid=$AGENT")" = "paused:stopped: the fleet was taken down" ] && [ "$(db "select group_concat(state) from seats where seat in (\"cos\", \"$N\")")" = "down,down" ] && ! tmux -L $KFK_TMUX_SOCKET has-session -t "=kfk" 2>/dev/null'
 ok "the loop is ended, and stays on record for kfk up" 'grep -qx "down: nodes stopped; 1 loop of kfk exec ended, and is started again by kfk up; tasks, accounts and history are untouched. kfk up goes on with the work." "$T/down-stop.out" && ! kill -0 $MSLOOP 2>/dev/null && [ -n "$SLOWRUNNER" ] && ! kill -0 $SLOWRUNNER 2>/dev/null && [ "$(db "select count(*) from loops where task=$MSID")" = 1 ] && $K diwan status | grep -qx "diwan: not running"'
@@ -576,15 +605,69 @@ $K exec "$FIN" --detach > /dev/null; for i in $(seq 120); do [ "$(at_work "$F1")
 $K down --finish > "$T/down-finish.out" 2>&1 & DOWN=$!
 for i in $(seq 120); do grep -q "waiting for 1 attempt" "$T/down-finish.out" && break; sleep 0.25; done
 ok "kfk down --finish stops the nodes and waits for the attempt in flight" 'kill -0 $DOWN && grep -qx "kfk: waiting for 1 attempt(s) to finish (interrupt, and kfk down --stop ends them now):" "$T/down-finish.out" && grep -q "^  $F1 run " "$T/down-finish.out" && ! tmux -L $KFK_TMUX_SOCKET has-session -t "=kfk" 2>/dev/null && [ "$(at_work "$F1")" = 1 ]'
+# A `kfk up` that is run while that `kfk down` still waits lifts the hold. The fleet is up again from there, and the
+# `kfk down` that waited takes nothing more down: no task is let go of, no loop is ended.
+($K up > "$T/up-meanwhile.out" 2>&1 < /dev/null) & drawn $!
+wait $DOWN; LEFTRC=$?
+ok "a kfk down that waits ends when kfk up lifts the hold, and takes nothing more down" '[ $LEFTRC = 1 ] && grep -qx "kfk: the hold was lifted while this waited (kfk up): the fleet is up again, and nothing more is taken down" "$T/down-finish.out" && ! grep -q "^down: " "$T/down-finish.out" && [ "$(db "select count(*) from hold")" = 0 ] && [ "$(at_work "$F1")" = 1 ] && any_alive "select pid from loops where task=$FINID" && $K status | grep -qE "^cos +up" && $K status | grep -qE "^$N +up"'
+$K down --finish > "$T/down-finish.out" 2>&1 & DOWN=$!
+for i in $(seq 120); do grep -q "waiting for 1 attempt" "$T/down-finish.out" && break; sleep 0.25; done
 touch "$T/let-go"; wait $DOWN; DOWNRC=$?
 ok "the task of that attempt is done, the one after it is not begun, and both loops are ended and on record" '[ $DOWNRC = 0 ] && grep -q "^down: nodes stopped; 2 loops of kfk exec ended, and are started again by kfk up; " "$T/down-finish.out" && [ "$(db "select group_concat(status) from tasks where label in (\"$F1\", \"$F2\")")" = "done,todo" ] && [ "$(db "select count(*) from runs where task=(select id from tasks where label=\"$F2\")")" = 0 ] && [ "$(db "select count(*) from loops")" = 2 ] && ! any_alive "select pid from loops" && ! any_alive "select runner from tasks where runner is not null"'
 ($K up > "$T/up-finish.out" 2>&1 < /dev/null) & drawn $!
 for i in $(seq 160); do [ "$(db "select status from tasks where label=\"$F2\"")" = done ] && [ "$(db "select count(*) from loops where task=$FINID")" = 0 ] && break; sleep 0.25; done
 ok "kfk up starts both loops again, and the task that waited is run to its end" 'grep -qx "kfk: the work under $MS, $FIN goes on: their loops were started again" "$T/up-finish.out" && [ "$(db "select status from tasks where label=\"$F2\"")" = done ] && [ "$(db "select count(*) from loops where task=$FINID")" = 0 ] && [ "$(pgrep -f "$K _exec $MSID " | wc -l | tr -d " ")" = 1 ]'
+# A loop that is gone though neither `kfk down` nor a restart of the machine ended it (it is killed by hand here)
+# is not started again by `kfk up`: nobody asked for it back. One whose process started before the machine did
+# went with the machine, and is started again.
+MSLOOP=$(db "select pid from loops where task=$MSID"); kill -9 "$MSLOOP"; for i in $(seq 40); do kill -0 "$MSLOOP" 2>/dev/null || break; sleep 0.1; done
+($K up > "$T/up-killed.out" 2>&1 < /dev/null) & drawn $!
+ok "kfk up does not start again a loop that was killed by hand, says so, and takes its record off" 'grep -qx "kfk: the loop of kfk exec under $MS had ended, and neither kfk down nor a restart of the machine ended it (it was killed, or it crashed): it is not started again. kfk exec $MS starts it." "$T/up-killed.out" && ! grep -q "goes on: " "$T/up-killed.out" && [ "$(db "select count(*) from loops where task=$MSID")" = 0 ] && ! pgrep -f "$K _exec $MSID " > /dev/null'
+db "insert into loops(task,pid,born,jobs) values($MSID, $MSLOOP, 1, 0)"
+($K up > "$T/up-boot.out" 2>&1 < /dev/null) & drawn $!
+for i in $(seq 40); do [ "$(db "select count(*) from loops where task=$MSID and pid != $MSLOOP")" = 1 ] && break; sleep 0.25; done
+ok "a loop whose process started before the machine did went with it, and is started again" 'grep -qx "kfk: the work under $MS goes on: its loop was started again" "$T/up-boot.out" && ! grep -q "had ended" "$T/up-boot.out" && [ "$(pgrep -f "$K _exec $MSID " | wc -l | tr -d " ")" = 1 ] && [ "$(db "select count(*) from loops where task=$MSID and pid != $MSLOOP and down is null")" = 1 ]'
+# A task that cannot run yet (it has no spec, no definition of done and no check) does not end the loop that meets
+# it: it is passed over, and run once it is whole.
+STUB=$($K task add "to be filled in" --parent "$MS" --class mech | awk '{print $1}'); sleep 2
+ok "a loop passes over a task that cannot run yet, and goes on" '[ "$(pgrep -f "$K _exec $MSID " | wc -l | tr -d " ")" = 1 ] && [ "$(db "select status || \":\" || coalesce(runner, \"nobody\") from tasks where label=\"$STUB\"")" = "todo:nobody" ] && [ "$(db "select count(*) from loops where task=$MSID")" = 1 ]'
+$K task set "$STUB" spec="write good" dod=d check=true > /dev/null
+for i in $(seq 160); do [ "$(db "select status from tasks where label=\"$STUB\"")" = done ] && break; sleep 0.25; done
+ok "and runs it once it is whole" '[ "$(db "select status from tasks where label=\"$STUB\"")" = done ] && [ "$(pgrep -f "$K _exec $MSID " | wc -l | tr -d " ")" = 1 ]'
 # (left as it was found: the milestones closed or dropped, the two orchestrators stopped)
 $K task done "$FIN" > /dev/null; $K task cancel "$MS" > /dev/null; for i in $(seq 40); do pgrep -f "$K _exec $MSID " > /dev/null || break; sleep 0.25; done
 ok "the loop ends when nothing is left for it, and is on record no longer" '! pgrep -f "$K _exec $MSID " > /dev/null && [ "$(db "select count(*) from loops where task=$MSID")" = 0 ]'
 $K orch stop "$N" > /dev/null; $K orch stop "$IDLE" > /dev/null
+# What ended a loop is known in two more ways. Where nothing took the fleet down and nothing of it is left (nodes
+# are on record as up and none is, the keeper is gone, no loop runs), it went with the whole fleet: a logout ends
+# everything, and is no restart of the machine. And a kfk down of before v0.0.22 marked no loop that it ended,
+# which its hold says. In both, every loop that is gone is started again: kfk up marks each as kfk down marks its
+# own, and the mark stays over a kfk up that could not start it.
+# (the ticket stays open, and no attempt runs under it: its one task cannot run yet)
+LM=$($K task add "loops that went with the fleet" --kind milestone --spec s --dod d --check true); LMID=$(db "select id from tasks where label=\"$LM\""); $K task add "not whole yet" --parent "$LM" --class mech > /dev/null
+no_loop() { local n; for n in $(seq 40); do pgrep -f "$K _exec $LMID " > /dev/null || break; sleep 0.25; done; }
+gone_loop() { no_loop; db "insert or replace into loops(task,pid,born,jobs) values($LMID, $MSLOOP, $(date +%s)000000, 0)"; }
+# (as a logout leaves it: the keeper and every window gone, and nothing on record about it)
+logged_out() { $K diwan stop > /dev/null; tmux -L "$KFK_TMUX_SOCKET" kill-server; }
+logged_out; gone_loop
+($K up > "$T/up-all-gone.out" 2>&1 < /dev/null) & drawn $!
+ok "a loop that went with the whole fleet is started again" 'grep -qx "kfk: the work under $LM goes on: its loop was started again" "$T/up-all-gone.out" && ! grep -q "had ended" "$T/up-all-gone.out" && ! grep -q "the hold is lifted" "$T/up-all-gone.out" && $K status | grep -qE "^cos +up"'
+# Not where a command stopped the nodes: the loops go on then, and one that is gone ended by itself.
+$K down --nodes > /dev/null; gone_loop
+($K up > "$T/up-nodes-only.out" 2>&1 < /dev/null) & drawn $!
+ok "a loop that ended by itself while only the nodes were stopped is not" 'grep -q "^kfk: the loop of kfk exec under $LM had ended, and neither kfk down nor a restart of the machine ended it" "$T/up-nodes-only.out" && ! grep -q "goes on: " "$T/up-nodes-only.out" && [ "$(db "select count(*) from loops where task=$LMID")" = 0 ]'
+$K down > /dev/null; gone_loop; db "update hold set marks=null, pid=null, born=null"
+($K up > "$T/up-old-hold.out" 2>&1 < /dev/null) & drawn $!
+ok "every loop that a kfk down of before, which marked none, had ended is started again" 'grep -q "the hold is lifted$" "$T/up-old-hold.out" && grep -qx "kfk: the work under $LM goes on: its loop was started again" "$T/up-old-hold.out" && ! grep -q "had ended" "$T/up-old-hold.out"'
+# (a kfk down of now marks the loops it ends: one that was gone before it is not among them)
+$K down > /dev/null; gone_loop; HOLDSAYS=$(db "select marks || \":\" || (pid > 0) || \":\" || (born > 0) from hold")
+($K up > "$T/up-new-hold.out" 2>&1 < /dev/null) & drawn $!
+ok "a loop that was gone before a kfk down of now is not started again: its hold says that it marks the loops it ends, and who set it" '[ "$HOLDSAYS" = "1:1:1" ] && grep -q "the hold is lifted$" "$T/up-new-hold.out" && grep -q "^kfk: the loop of kfk exec under $LM had ended, and neither kfk down nor a restart of the machine ended it" "$T/up-new-hold.out" && ! grep -q "goes on: " "$T/up-new-hold.out" && ! grep -q "was stopped by the kfk down" "$T/up-new-hold.out"'
+# A fleet that is found gone as a whole and is then taken down: kfk down marks the loops that went with it.
+logged_out; gone_loop; $K down > "$T/down-gone.out" 2>&1
+($K up > "$T/up-down-gone.out" 2>&1 < /dev/null) & drawn $!
+ok "kfk down on a fleet that is gone as a whole keeps its loops for kfk up" 'grep -q "^down: nodes stopped; " "$T/down-gone.out" && grep -q "the hold is lifted$" "$T/up-down-gone.out" && grep -qx "kfk: the work under $LM goes on: its loop was started again" "$T/up-down-gone.out" && ! grep -q "had ended" "$T/up-down-gone.out"'
+$K task cancel "$LM" > /dev/null; no_loop
 # Nothing is at work now: `kfk down` needs no word about agents. With --all the web view and the PostgreSQL of the
 # archive are stopped too. A fleet that is down already is taken down again without harm, and stays held since when
 # it first was.
@@ -760,11 +843,13 @@ ok "a kfk that is stopped while it asks the accounts stops its questions with it
 $K down >/dev/null; $K seat set cos 1 >/dev/null; cp "$KFK_TOKEN_FILE" "$T/tok.aside"; echo "not json" > "$KFK_TOKEN_FILE"
 ($K up > "$T/up-unreadable.out" 2>&1 < /dev/null) & drawn $!
 ok "with a token store that cannot be read, kfk up moves no seat and starts no node without its token, and says so" 'grep -q "^kfk: no account was asked: the token store cannot be read (" "$T/up-unreadable.out" && grep -qE "^kfk: the token store cannot be read \(.+\); cos stays on slot 1\. cos is not started without its token: kfk up again once the store can be read\$" "$T/up-unreadable.out" && [ "$(seat_slot)" = "1 pinned" ] && $K status | grep -qE "^cos +stopped +1 pinned " && ! pane | grep -q "fake node"'
+ok "and it starts no agent then: the fleet stays held, and no loop is started, until the store can be read" 'grep -q "^kfk: the token store cannot be read, so no agent is started: the fleet stays held, and no loop of kfk exec is started again. kfk up again once it can be read" "$T/up-unreadable.out" && ! grep -q "the hold is lifted" "$T/up-unreadable.out" && [ "$(db "select count(*) from hold")" = 1 ]'
 # Nor does diwan restart a node that is gone while the store cannot be read, and that uses up none of its three
 # restarts an hour; kfk orch start is refused. Once the store can be read, diwan starts the node again.
 # (slot 1 is on record as full for fable since kfk check -m above: every account is asked anew, and has room)
 cp "$T/tok.aside" "$KFK_TOKEN_FILE"; answers "* * room"; forget
-($K up > /dev/null 2>&1 < /dev/null) & drawn $!
+($K up > "$T/up-readable.out" 2>&1 < /dev/null) & drawn $!
+ok "kfk up lifts the hold once the store can be read" 'grep -q "(kfk down); the hold is lifted$" "$T/up-readable.out" && [ "$(db "select count(*) from hold")" = 0 ]'
 # (by now diwan may have restarted cos three times this hour, after which it restarts it no more: that limit is
 # not what this is about, so its count starts again here)
 sqlite3 -cmd ".timeout 5000" "$KFK_HOME/kfk.db" "update seats set restarts='[]' where seat='cos'"

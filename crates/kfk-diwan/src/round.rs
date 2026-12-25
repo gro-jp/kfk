@@ -49,7 +49,7 @@ fn revive(s: &Store, vault: &dyn Vault, seat: &Seat, st: &str) -> Result<Option<
     s.seat_restarts(&seat.seat, &hist)?;
     // Its session is taken up again, unless it is one that has grown (`spent`) or the node keeps exiting with it: then
     // the node starts a new one, and picks its work up from the store.
-    let new = if hist.len() >= 3 { Some("its node had exited three times within the hour".to_string()) } else { spent(s, seat, now())? }.filter(|_| seat.sid.is_some());
+    let new = if hist.len() >= 3 { Some("its node had exited three times within the hour".to_string()) } else { spent(s, seat) }.filter(|_| seat.sid.is_some());
     if let Some(why) = &new {
         s.seat_renewed(&seat.seat, why)?;
     }

@@ -18,7 +18,7 @@ mod tasks;
 pub mod ticket;
 
 pub use defaults::DEFAULTS;
-pub use fleet::Hold;
+pub use fleet::{Hold, SETTLE_S};
 pub use hold::{How, Paused};
 pub use loops::Loop;
 pub use model::*;

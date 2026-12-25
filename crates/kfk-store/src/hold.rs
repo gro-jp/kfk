@@ -24,6 +24,9 @@ pub struct Paused {
     /// For each attempt that was ended: the attempt, the process to stop (its agent, or its check), when it
     /// started and the runner that recorded it. The caller stops them.
     pub stop: Vec<Left>,
+    /// Where this held the fleet, or found it held: since when it is held, which is how that hold is known from
+    /// one that is set after it was lifted. `None` for a ticket's pause, and where nothing was changed.
+    pub since: Option<f64>,
 }
 
 impl Store {
@@ -57,12 +60,12 @@ impl Store {
         self.tx(|| {
             let at_work = self.at_work(id)?;
             if how == How::IfIdle && !at_work.is_empty() {
-                return Ok(Paused { done: false, at_work, stop: vec![] });
+                return Ok(Paused { done: false, at_work, stop: vec![], since: None });
             }
             self.c.execute("update tasks set paused=1, updated=?1 where id=?2", params![now(), id])?;
             let stop = if how == How::Stop { self.cut(&at_work, "stopped: its ticket was paused", "paused")? } else { vec![] };
             self.event(Some(id), "paused", match how { How::Stop if !stop.is_empty() => "agents stopped", _ if at_work.is_empty() => "", _ => "attempts in flight finish" });
-            Ok(Paused { done: true, at_work, stop })
+            Ok(Paused { done: true, at_work, stop, since: None })
         })
     }
 

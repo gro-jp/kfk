@@ -101,8 +101,10 @@ no longer be resumed (`kfk down && kfk up --fresh`).
 That is how kfk keeps a node from growing old: a session whose context has reached `node_fresh` (350000 tokens),
 that was compacted in the middle of a turn, or that has run for `node_age_h` (24) hours is replaced by a new one,
 and the new one picks the work up from the store
-([Sessions](sessions.md)). `kfk diwan` lists it with the reason (`renew cos: new session (its context had reached
-123k)`), and `kfk brief <seat>` shows what the new session was given. Nothing of the work is in a session alone;
+([Sessions](sessions.md)). So is one that a node could not take up as it started, because it does not fit what
+the node's model takes on the account it starts on, or because kfk does not know yet what that is
+([Where a session fits](sessions.md#where-a-session-fits)). `kfk diwan` lists it with the reason (`renew cos: new
+session (its context had reached 123k)`), and `kfk brief <seat>` shows what the new session was given. Nothing of the work is in a session alone;
 what a node knew that no ticket holds is in its hand-off (`kfk handoff -s <seat>` prints it).
 
 **A node keeps compacting, or spends minutes on "Compacting conversation"**

@@ -42,6 +42,8 @@ pub struct Answer {
     /// The question was put. `false`: the time for all the questions together (`probe_many`) was over before its
     /// turn came, so the account was not asked at all; its state is `failed`, and `why` says so.
     pub asked: bool,
+    /// what the model takes at most on the account, in tokens, where the answer said it; 0: it did not
+    pub window: i64,
 }
 
 /// how long an account that was refused for a limit, by an answer that named no window, is taken for full
@@ -73,7 +75,7 @@ pub fn answer(rc: i32, text: &str, now: f64) -> Answer {
         _ if p.result && !p.error => format!("it answered, and ended with status {rc}"),
         _ => line.unwrap_or_else(|| format!("it ended with status {rc} and gave no answer")),
     };
-    Answer { state, why, wins, asked: true }
+    Answer { state, why, wins, asked: true, window: p.window }
 }
 
 /// Claude Code's words for a usage limit that was hit: "Claude usage limit reached", "5-hour limit reached",
@@ -152,9 +154,9 @@ fn ask(tok: Option<&str>, model: &str, end: Instant, late: &str) -> Answer {
             // (off the list again; one that was not on it, as the list was full, has nothing to take off)
             if let Some(i) = listed { ASKING[i].store(0, Ordering::SeqCst) }
             let text = String::from_utf8_lossy(&fs::read(&said).unwrap_or_default()).into_owned();
-            rc.map_or_else(|| Answer { state: Said::Failed, why: late.to_string(), wins: Wins::new(), asked: true }, |rc| answer(rc, &text, now()))
+            rc.map_or_else(|| Answer { state: Said::Failed, why: late.to_string(), wins: Wins::new(), asked: true, window: 0 }, |rc| answer(rc, &text, now()))
         }
-        Err(e) => Answer { state: Said::Failed, why: format!("cannot start {}: {e}", claude_bin()), wins: Wins::new(), asked: true },
+        Err(e) => Answer { state: Said::Failed, why: format!("cannot start {}: {e}", claude_bin()), wins: Wins::new(), asked: true, window: 0 },
     };
     let _ = fs::remove_dir_all(&d);
     got
@@ -186,7 +188,7 @@ pub fn probe_many(asks: &[Question], at_once: usize, each: Duration, all: Durati
                 let Some(q) = asks.get(i) else { break };
                 let left = end.saturating_duration_since(Instant::now());
                 let a = if left.is_zero() {
-                    Answer { state: Said::Failed, why: format!("not asked: {over}"), wins: Wins::new(), asked: false }
+                    Answer { state: Said::Failed, why: format!("not asked: {over}"), wins: Wins::new(), asked: false, window: 0 }
                 } else if left < each {
                     ask(q.tok.as_deref(), &q.model, end, &format!("no answer before {over}"))
                 } else {

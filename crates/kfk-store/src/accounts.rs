@@ -14,12 +14,15 @@ impl Store {
         Ok(self.c.query_row("select * from accounts where slot=?1", [slot], rows::account).optional()?)
     }
     /// A new sign-in for a slot. What was known of the account that was there (its windows, what it last said when
-    /// it was asked) is not known of this one.
+    /// it was asked, what each model takes on it, and what a node that is placed there said its model takes) is
+    /// not known of this one.
     pub fn put_account(&self, slot: i64, label: &str, minted: &str) -> Result<()> {
         self.c.execute(
             "insert into accounts(slot,label,minted) values(?1,?2,?3) on conflict(slot) do update set label=excluded.label, minted=excluded.minted, windows='{}', probed='{}'",
             params![slot, label, minted],
         )?;
+        self.c.execute("delete from model_windows where slot=?1", [slot])?;
+        self.c.execute("update seats set window=null where slot=?1", [slot])?;
         Ok(())
     }
     /// An account for a slot that is chosen now. `pick` is given the slots that hold accounts and says which one

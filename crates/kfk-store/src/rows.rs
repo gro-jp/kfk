@@ -47,6 +47,8 @@ pub(crate) fn seat(r: &Row) -> rusqlite::Result<Seat> {
         wound: r.get("wound")?,
         window: r.get("window")?,
         ctx0: r.get("ctx0")?,
+        cap: r.get("cap")?,
+        acted_ctx: r.get("acted_ctx")?,
     })
 }
 

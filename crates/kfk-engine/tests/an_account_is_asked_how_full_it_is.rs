@@ -67,6 +67,11 @@ fn an_answer_says_whether_the_account_has_room_and_reports_its_windows() {
     assert_eq!((a.state, windows(&a)), (Said::Ok, vec![("seven_day", 62.0, 1797066000.0, false)]));
     let a = answer(1, HAIKU_WEEK_FULL, 0.0);
     assert_eq!((a.state, windows(&a)), (Said::Full, vec![("seven_day", 100.0, 1796626800.0, true)]));
+    // An answer that was served says what the model takes at most on the account, where Claude Code reports it
+    // with the result; one that was refused, and one of a Claude Code that does not, say nothing of it.
+    let served = FABLE_ROOM.replace(r#""result":"OK","#, r#""result":"OK","modelUsage":{"claude-fable-5-2":{"inputTokens":398,"outputTokens":4,"contextWindow":1000000}},"#);
+    assert!(served != FABLE_ROOM);
+    assert_eq!((answer(0, &served, 0.0).window, answer(0, FABLE_ROOM, 0.0).window, answer(1, FABLE_FULL, 0.0).window), (1_000_000, 0, 0));
     // A refusal for a limit that names no window: the account is marked full for a quarter of an hour, as an
     // attempt marks it.
     let a = answer(1, r#"{"type":"result","is_error":true,"result":"Claude usage limit reached"}"#, 5000.0);

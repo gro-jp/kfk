@@ -65,8 +65,9 @@ impl Store {
         let kept = |col: &str, same: &str, none: &str| format!("{col}=case when sid is ?1 then {same} else {none} end");
         let asked_again = format!("case when renew={} then {} else renew end", crate::stage::ASKED, crate::stage::DUE);
         let sql = format!(
-            "update seats set {}, {}, {}, {}, {}, {}, sid=?1, pid=?2, since=?3, ctx=null, state='up', idle_since=null, note='', stuck=null, turn=null where seat=?4",
-            kept("compactions", "compactions", "0"), kept("compactions_seen", "compactions_seen", "0"), kept("renew", &asked_again, "0"), kept("renew_why", "renew_why", "null"), kept("handoff_old", "handoff_old", crate::renew::OLDER), kept("ctx0", "ctx0", "null")
+            "update seats set {}, {}, {}, {}, {}, {}, {}, sid=?1, pid=?2, since=?3, ctx=null, cap=null, state='up', idle_since=null, note='', stuck=null, turn=null where seat=?4",
+            kept("compactions", "compactions", "0"), kept("compactions_seen", "compactions_seen", "0"), kept("renew", &asked_again, "0"), kept("renew_why", "renew_why", "null"), kept("handoff_old", "handoff_old", crate::renew::OLDER), kept("ctx0", "ctx0", "null"),
+            kept("acted_ctx", "acted_ctx", "null")
         );
         self.c.execute(&sql, params![sid, pid, now(), name])?;
         Ok(())
@@ -79,11 +80,14 @@ impl Store {
         self.c.execute("update seats set state=?1, pid=case when ?1='up' then pid else null end where seat=?2", [state, name])?;
         Ok(())
     }
-    /// How large the context of the seat's node is now, and what its model takes at most (`window`; 0: not said),
-    /// as its status line says. The first size seen of a session is kept, with the seat and with the session: what
-    /// the session has grown by is measured from it.
-    pub fn seat_ctx(&self, name: &str, ctx: i64, window: i64) -> Result<()> {
-        self.c.execute("update seats set ctx=?1, ctx0=coalesce(ctx0, nullif(?1, 0)), window=case when ?2>0 then ?2 else window end where seat=?3", params![ctx, window, name])?;
+    /// How large the context of the seat's node is now, what its model takes at most (`window`), and what its Claude
+    /// Code was started to compact at (`cap`), as its status line says; 0: not said, and what was known stays. The
+    /// first size seen of a session is kept, with the seat and with the session.
+    pub fn seat_ctx(&self, name: &str, ctx: i64, window: i64, cap: i64) -> Result<()> {
+        self.c.execute(
+            "update seats set ctx=?1, ctx0=coalesce(ctx0, nullif(?1, 0)), window=case when ?2>0 then ?2 else window end, cap=case when ?3>0 then ?3 else cap end where seat=?4",
+            params![ctx, window, cap, name],
+        )?;
         // (with the session only where it is seen as it starts: a session that was running before kfk kept this did
         // not start with what it holds now)
         self.c.execute("update sessions set ctx0=?1 where ctx0 is null and ?1>0 and ?2-started<?3 and sid=(select sid from seats where seat=?4)", params![ctx, now(), SEEN_START_S, name])?;
@@ -91,10 +95,27 @@ impl Store {
     }
     /// The seat's node takes a step on the work itself (it writes to a ticket, or starts or waits for work). The
     /// first one of a session is put on record: when, and how large the context was by then. Against what the
-    /// session started with, that is what picking the work up cost it.
+    /// session started with, that is what picking the work up cost it; and what the session has grown by is
+    /// measured from there, so that what it read to pick the work up does not count as growth.
     pub fn seat_acted(&self, name: &str) -> Result<()> {
         self.c.execute("update sessions set acted=?1, acted_ctx=(select ctx from seats where seat=?2) where acted is null and sid=(select sid from seats where seat=?2)", params![now(), name])?;
+        self.c.execute("update seats set acted_ctx=coalesce(ctx, ctx0, 0) where seat=?1 and acted_ctx is null and sid is not null", [name])?;
         Ok(())
+    }
+    /// `model` takes `window` tokens at most on the account in `slot`: a node that runs it there says so with its
+    /// status line, and the account itself when it is asked about the model (`kfk_engine::probe`). Kept under the
+    /// name the model was started or asked with (a seat's `model`), and not for its family: two models of one
+    /// family can take different sizes. 0: it was not said, and nothing changes. Written only where it is news: a
+    /// status line comes with every answer.
+    pub fn window_seen(&self, model: &str, slot: i64, window: i64) -> Result<()> {
+        if window > 0 && self.window_of(model, slot)? != Some(window) {
+            self.c.execute("insert into model_windows(model,slot,window) values(?1,?2,?3) on conflict(model,slot) do update set window=excluded.window", params![model, slot, window])?;
+        }
+        Ok(())
+    }
+    /// what `model` takes at most on the account in `slot`, where that was said (`window_seen`)
+    pub fn window_of(&self, model: &str, slot: i64) -> Result<Option<i64>> {
+        Ok(self.c.query_row("select window from model_windows where model=?1 and slot=?2", params![model, slot], |r| r.get(0)).optional()?)
     }
     pub fn seat_restarts(&self, name: &str, r: &[f64]) -> Result<()> {
         self.c.execute("update seats set restarts=?1 where seat=?2", params![serde_json::to_string(r)?, name])?;

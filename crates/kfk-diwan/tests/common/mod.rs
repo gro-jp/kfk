@@ -9,11 +9,13 @@ use std::sync::{Mutex, MutexGuard};
 // What Claude Code 2.1.337 printed for the small call, measured on 2026-12-06. Trimmed: session ids, paths and the
 // lists of tools and plugins are left out. The values are as measured, but for when the windows reset: those are
 // put a few days after the test runs (`RESET`, `LATER`, `SOONER`), so that no window is over before it is read.
+// (What each model takes at most is as a later Claude Code reports it with a result, `modelUsage`; the opus here
+// takes 200000, so that the two can be told apart.)
 /// on fable, on an account with room (exit 0): the general window and fable's own
 pub const FABLE_ROOM: &str = r#"{"type":"system","subtype":"init","model":"claude-fable-5-2","tools":[],"apiKeySource":"none"}
 {"type":"assistant","message":{"model":"claude-fable-5-2","id":"msg_x","role":"assistant","content":[{"type":"text","text":"OK"}],"usage":{"input_tokens":398,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":4}}}
 {"type":"rate_limit_event","rate_limit_info":{"status":"allowed","resetsAt":RESET,"rateLimitType":"seven_day","overageStatus":"rejected","overageDisabledReason":"org_level_disabled","isUsingOverage":false,"unifiedWindows":{"seven_day":{"utilization":GENERAL,"resetsAt":RESET,"status":"allowed"},"seven_day_overage_included":{"utilization":FABLE,"resetsAt":RESET,"status":"allowed"}}}}
-{"type":"result","subtype":"success","is_error":false,"num_turns":1,"total_cost_usd":0.003344,"result":"OK","usage":{"input_tokens":398,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":4}}
+{"type":"result","subtype":"success","is_error":false,"num_turns":1,"total_cost_usd":0.003344,"result":"OK","usage":{"input_tokens":398,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":4},"modelUsage":{"claude-fable-5-2":{"inputTokens":398,"outputTokens":4,"cacheReadInputTokens":0,"cacheCreationInputTokens":0,"contextWindow":1000000,"maxOutputTokens":128000}}}
 "#;
 /// on fable, on an account whose window for fable is full and whose general weekly window is at 62% (exit 1)
 pub const FABLE_FULL: &str = r#"{"type":"system","subtype":"init","model":"claude-fable-5-2","tools":[],"apiKeySource":"none"}
@@ -31,7 +33,7 @@ pub const FABLE_WEEK_FULL: &str = r#"{"type":"system","subtype":"init","model":"
 pub const OTHER_ROOM: &str = r#"{"type":"system","subtype":"init","model":"claude-opus-5-5","tools":[],"apiKeySource":"none"}
 {"type":"assistant","message":{"model":"claude-opus-5-5","id":"msg_x","role":"assistant","content":[{"type":"text","text":"OK"}],"usage":{"input_tokens":398,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":4}}}
 {"type":"rate_limit_event","rate_limit_info":{"status":"allowed","resetsAt":RESET,"rateLimitType":"seven_day","overageStatus":"rejected","overageDisabledReason":"org_level_disabled","isUsingOverage":false,"unifiedWindows":{"seven_day":{"utilization":GENERAL,"resetsAt":RESET,"status":"allowed"}}}}
-{"type":"result","subtype":"success","is_error":false,"num_turns":1,"total_cost_usd":0.001672,"result":"OK","usage":{"input_tokens":398,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":4}}
+{"type":"result","subtype":"success","is_error":false,"num_turns":1,"total_cost_usd":0.001672,"result":"OK","usage":{"input_tokens":398,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":4},"modelUsage":{"claude-opus-5-5":{"inputTokens":398,"outputTokens":4,"cacheReadInputTokens":0,"cacheCreationInputTokens":0,"contextWindow":200000,"maxOutputTokens":128000}}}
 "#;
 /// on opus, haiku or sonnet, on an account whose general weekly window is full (exit 1)
 pub const OTHER_WEEK_FULL: &str = r#"{"type":"system","subtype":"init","model":"claude-haiku-5-5","tools":[],"apiKeySource":"none"}
