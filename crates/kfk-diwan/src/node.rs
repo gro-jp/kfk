@@ -43,6 +43,37 @@ pub fn stop_node(s: &Store, seat: &str, why: &str) -> Result<()> {
     Ok(())
 }
 
+/// Stop every node that is up, for `kfk down`, and mark each as one that `kfk up` starts again (`down`). A node that
+/// is in no turn is stopped at once. One in the middle of a turn is waited for until that turn has ended, by what
+/// its hooks say (`Seat::turn`): the hold on the fleet has it told to end the turn (`WOUND`). What is still in a
+/// turn after `wait_s` seconds is stopped as it is; its session is on disk up to its last step, and is taken up
+/// from there. `say` is given what there is to tell the owner.
+pub fn wind_down(s: &Store, wait_s: f64, say: &mut dyn FnMut(String)) -> Result<()> {
+    let (end, mut told) = (now() + wait_s, false);
+    loop {
+        let mut waiting = vec![];
+        for seat in s.seats()?.into_iter().filter(|x| x.state == "up") {
+            let in_turn = seat.turn.is_some() && node_state(s, &seat) == "up";
+            if in_turn && now() < end {
+                waiting.push(seat.seat);
+                continue;
+            }
+            stop_node(s, &seat.seat, if in_turn { "kfk down, in the middle of a turn" } else { "kfk down" })?;
+            s.seat_state(&seat.seat, "down")?;
+            if in_turn {
+                say(format!("{} was stopped in the middle of a turn: it did not end within {}s (the setting down_wait_s)", seat.seat, wait_s as i64));
+            }
+        }
+        if waiting.is_empty() {
+            return Ok(());
+        }
+        if !std::mem::replace(&mut told, true) {
+            say(format!("waiting for {} to end {} (up to {}s)", waiting.join(", "), if waiting.len() == 1 { "its turn" } else { "their turns" }, wait_s as i64));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(500));
+    }
+}
+
 /// Start an orchestrator on demand (cos calls this through `kfk orch start`); returns its name. The accounts are
 /// asked first, which takes seconds; the name is chosen after that, so that it is marked up a moment after it was
 /// chosen, and two that start at once do not get the same one.

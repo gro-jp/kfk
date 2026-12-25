@@ -25,8 +25,8 @@ fn a_node_is_started_with_its_status_line_and_the_hooks_that_tell_kfk_of_its_tur
     let v = node_settings("/opt/kfk dir/kfk");
     assert_eq!(v["statusLine"]["command"], "'/opt/kfk dir/kfk' _statusline");
     assert_eq!(v["crossSessionInbound"], "accept");
-    assert_eq!(v["hooks"].as_object().unwrap().len(), 5);
-    for (hook, event) in [("Stop", "stop"), ("UserPromptSubmit", "prompt"), ("PostToolUse", "tool"), ("PreCompact", "precompact"), ("SessionStart", "compact")] {
+    assert_eq!(v["hooks"].as_object().unwrap().len(), 6);
+    for (hook, event) in [("Stop", "stop"), ("StopFailure", "failed"), ("UserPromptSubmit", "prompt"), ("PostToolUse", "tool"), ("PreCompact", "precompact"), ("SessionStart", "compact")] {
         let h = &v["hooks"][hook][0];
         assert_eq!((h["hooks"][0]["type"].as_str(), h["hooks"][0]["command"].as_str()), (Some("command"), Some(format!("'/opt/kfk dir/kfk' _hook {event}").as_str())), "{hook}");
         // only the start of a session after a compaction is told, not every start
@@ -356,4 +356,76 @@ fn a_hook_of_a_node_is_answered_by_what_it_is_for() {
     assert_eq!(hook(&s, "o1", "precompact", "{}").unwrap(), None);
     s.seat_started("o1", "sid-4", 4).unwrap();
     assert_eq!(tool(""), None);
+}
+
+#[test]
+fn the_hooks_of_a_node_say_whether_it_is_in_the_middle_of_a_turn() {
+    let s = Store::temp();
+    node(&s, "o1");
+    let turn = |s: &Store| seat(s, "o1").turn;
+    assert_eq!(turn(&s), None);
+    // a prompt opens a turn, and its end closes it
+    hook(&s, "o1", "prompt", r#"{"prompt":"cos: M-1 is yours"}"#).unwrap();
+    let since = turn(&s).unwrap();
+    assert!(kfk_util::now() - since < 5.0);
+    // (open since then, whatever ends in it)
+    s.c.execute("update seats set turn=turn-30 where seat='o1'", []).unwrap();
+    hook(&s, "o1", "tool", r#"{"tool_name":"Bash"}"#).unwrap();
+    assert_eq!(turn(&s), Some(since - 30.0));
+    assert_eq!(hook(&s, "o1", "stop", "{}").unwrap(), None);
+    assert_eq!(turn(&s), None);
+    assert_eq!(hook(&s, "o1", "stop", "{}").unwrap(), None); // (an end without a turn changes nothing)
+    assert_eq!(turn(&s), None);
+    // a turn that an error of the API ended is over too, and the node is asked nothing at its end
+    hook(&s, "o1", "prompt", r#"{"prompt":"go on"}"#).unwrap();
+    assert!(turn(&s).is_some());
+    assert_eq!(hook(&s, "o1", "failed", r#"{"error":"overloaded"}"#).unwrap(), None);
+    assert_eq!(turn(&s), None);
+    // a turn that kfk heard no prompt of is open from the first tool call that ends in it, also one of an agent
+    // the node started
+    hook(&s, "o1", "tool", r#"{"tool_name":"Read","agent_id":"a1"}"#).unwrap();
+    assert!(turn(&s).is_some());
+    hook(&s, "o1", "stop", "{}").unwrap();
+    // a turn at whose end the node is asked for its hand-off goes on, and is over when it ends again
+    s.c.execute("update seats set since=since-?1, ctx=130000 where seat='o1'", [YOUNG_S + 5.0]).unwrap();
+    assert!(hook(&s, "o1", "stop", "{}").unwrap().unwrap().contains("kfk handoff"));
+    assert!(turn(&s).is_some());
+    assert_eq!(hook(&s, "o1", "stop", "{}").unwrap(), None);
+    assert_eq!((turn(&s), seat(&s, "o1").renew), (None, stage::READY));
+}
+
+#[test]
+fn a_node_in_the_middle_of_a_turn_is_told_once_of_a_fleet_that_is_being_taken_down() {
+    let s = Store::temp();
+    node(&s, "o1");
+    let tool = |more: &str| hook(&s, "o1", "tool", &format!(r#"{{"tool_name":"Bash"{more}}}"#)).unwrap();
+    assert_eq!(tool(""), None); // no hold: nothing to tell
+    s.hold_fleet(kfk_store::How::IfIdle).unwrap();
+    let hold = s.fleet_hold().unwrap().unwrap();
+    // not at a tool call of an agent the node started: that is no step of the node's own turn
+    assert_eq!(tool(r#","agent_id":"a1""#), None);
+    assert_eq!(seat(&s, "o1").wound, None);
+    // told to end its turn, in words that say what goes on and what does not
+    let out: Value = serde_json::from_str(&tool("").unwrap()).unwrap();
+    assert_eq!((out["decision"].as_str(), out["reason"].as_str()), (Some("block"), Some(WOUND)));
+    assert!(WOUND.starts_with("kfk: the fleet is being taken down by its owner") && WOUND.contains("end the turn") && WOUND.contains("Your session is kept"), "{WOUND}");
+    assert_eq!(seat(&s, "o1").wound, Some(hold.since));
+    // once: not at the tool calls that follow
+    assert_eq!(tool(""), None);
+    // A session that has grown is told of that only after: the fleet comes first. Then its turn ends as any does.
+    s.c.execute("update seats set since=since-?1, ctx=130000, wound=null where seat='o1'", [YOUNG_S + 5.0]).unwrap();
+    assert_eq!(serde_json::from_str::<Value>(&tool("").unwrap()).unwrap()["reason"], WOUND);
+    assert!(tool("").unwrap().contains("this session is replaced by a new one when this turn ends"));
+    // a hold that is set anew is told anew
+    s.lift_hold().unwrap();
+    s.hold_fleet(kfk_store::How::IfIdle).unwrap();
+    s.c.execute("update hold set since=since+60", []).unwrap();
+    assert_eq!(serde_json::from_str::<Value>(&tool("").unwrap()).unwrap()["reason"], WOUND);
+    assert_eq!(seat(&s, "o1").wound, Some(s.fleet_hold().unwrap().unwrap().since));
+}
+
+#[test]
+fn a_node_that_takes_its_session_up_again_is_told_why_and_what_is_gone() {
+    let said = resume_prompt("kfk up, after kfk down", "o3");
+    assert!(said.starts_with("kfk: this node was restarted (kfk up, after kfk down); your session is kept.") && said.contains("scheduled wake-ups, are gone") && said.contains("`kfk exec <ticket>` joins the loop") && said.ends_with("Read `kfk status` and `kfk task ls --owner o3 --open`, then continue from the task states."), "{said}");
 }

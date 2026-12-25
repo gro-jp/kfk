@@ -459,7 +459,7 @@ hook() { KFK_SEAT=$1 $K _hook "$2"; }
 win() { tmux -L "$KFK_TMUX_SOCKET" capture-pane -p -J -S - -t "=kfk:=$1" | tr -d "\n"; }
 # waits until the seat is on another session than $2, which is then there to be asked about
 moved() { local n; for n in $(seq 60); do [ -n "$(sid "$1")" ] && [ "$(sid "$1")" != "$2" ] && return 0; sleep 0.25; done; return 1; }
-ok "a node is started with the hooks that tell kfk of its turns and its compactions" 'python3 -c "import json, sys; h = json.load(open(sys.argv[1]))[\"hooks\"]; sys.exit(sorted(h) != [\"PostToolUse\", \"PreCompact\", \"SessionStart\", \"Stop\", \"UserPromptSubmit\"] or not h[\"Stop\"][0][\"hooks\"][0][\"command\"].endswith(\" _hook stop\") or h[\"SessionStart\"][0][\"matcher\"] != \"compact\")" "$KFK_HOME/nodes/cos.settings.json"'
+ok "a node is started with the hooks that tell kfk of its turns and its compactions" 'python3 -c "import json, sys; h = json.load(open(sys.argv[1]))[\"hooks\"]; sys.exit(sorted(h) != [\"PostToolUse\", \"PreCompact\", \"SessionStart\", \"Stop\", \"StopFailure\", \"UserPromptSubmit\"] or not h[\"Stop\"][0][\"hooks\"][0][\"command\"].endswith(\" _hook stop\") or h[\"SessionStart\"][0][\"matcher\"] != \"compact\")" "$KFK_HOME/nodes/cos.settings.json"'
 N=$($K orch start); IDLE=$($K orch start)
 MS=$($K task add "sessions" --kind milestone --owner "$N" --spec s --dod d --check true)
 SLOW=$($K task add "slow one" --parent "$MS" --class mech --spec "SLOW write good" --dod d --check 'grep -q good out.txt')
@@ -490,20 +490,71 @@ ok "kfk fresh --now starts the node with a new session at once" '$K fresh $N --n
 # started the first, say) joins that loop, and starts none of its own.
 MSID=$(sqlite3 "$KFK_HOME/kfk.db" "select id from tasks where label=\"$MS\""); $K exec "$MS" --detach > /dev/null; sleep 1; $K exec "$MS" --detach > /dev/null; sleep 1
 ok "a second kfk exec on a ticket joins the loop that runs it" '[ "$(pgrep -f "$K _exec $MSID " | wc -l | tr -d " ")" = 1 ] && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select count(*) from loops where task=$MSID")" = 1 ]'
-# `kfk down` stops every node, and `kfk up` starts again the orchestrators it stopped that own open work: each takes
-# its session up again while that is small, and starts a new one where it has grown. One that owned nothing stays
-# stopped.
-S4=$(sid "$N"); $K down --force > /dev/null
+# `kfk down --nodes` stops every node and nothing else, and `kfk up` starts again the orchestrators it stopped that own
+# open work: each takes its session up again while that is small, and starts a new one where it has grown. One that
+# owned nothing stays stopped. The agent of the slow task works on through both.
+S4=$(sid "$N"); $K down --nodes > /dev/null
 ($K up > "$T/up-orch.out" 2>&1 < /dev/null) & drawn $!
-ok "kfk up starts the orchestrator that owned open work again, on the session it had, and no other" 'sleep 1; $K status | grep -qE "^$N +up" && $K status | grep -qE "^$IDLE +stopped" && [ "$(sid $N)" = "$S4" ] && win $N | grep -q -- "--resume $S4 kfk: this node was restarted (kfk up)" && ! grep -q "new session" "$T/up-orch.out"'
-$K down --force > /dev/null; sqlite3 "$KFK_HOME/kfk.db" "update seats set ctx=150000 where seat=\"$N\""
+ok "kfk up starts the orchestrator that owned open work again, on the session it had, and no other" 'sleep 1; $K status | grep -qE "^$N +up" && $K status | grep -qE "^$IDLE +stopped" && [ "$(sid $N)" = "$S4" ] && win $N | grep -q -- "--resume $S4 kfk: this node was restarted (kfk up, after kfk down); your session is kept" && ! grep -q "new session" "$T/up-orch.out" && ! grep -q "the hold is lifted" "$T/up-orch.out"'
+$K down --nodes > /dev/null; sqlite3 "$KFK_HOME/kfk.db" "update seats set ctx=150000 where seat=\"$N\""
 ($K up > "$T/up-grown.out" 2>&1 < /dev/null) & drawn $!
 ok "a session that has grown is not taken up again: the node starts a new one and picks its work up" 'moved $N "$S4" && grep -qxF "kfk: $N starts with a new session (its context had reached 150k); it picks its work up from kfk brief" "$T/up-grown.out" && { for i in $(seq 40); do win $N | grep -q "The one before yours was replaced (its context had reached 150k)" && break; sleep 0.25; done; win $N | grep -q "The one before yours was replaced (its context had reached 150k)"; } && win cos | grep -q -- "--resume"'
-# (left as it was found: the agent stopped, the milestone dropped, the two orchestrators stopped, the web view off)
-$K task pause "$SLOW" --stop > /dev/null 2>&1; $K task cancel "$MS" > /dev/null; for i in $(seq 40); do pgrep -f "$K _exec $MSID " > /dev/null || break; sleep 0.25; done
-ok "the loop ends when nothing is left for it, and is on record no longer" '! pgrep -f "$K _exec $MSID " > /dev/null && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select count(*) from loops where task=$MSID")" = 0 ]'
-$K orch stop "$N" > /dev/null; $K orch stop "$IDLE" > /dev/null; $K web stop > /dev/null 2>&1
-ok "down" '$K down | grep -q "^down" && ! tmux -L $KFK_TMUX_SOCKET has-session -t "=kfk" 2>/dev/null'
+# Taking the fleet down so that `kfk up` goes on with the work (docs/shutdown.md). The agent of the slow task is at
+# work under the loop of its milestone, and the orchestrator is in the middle of a turn, by what its hooks say.
+db() { sqlite3 "$KFK_HOME/kfk.db" "$1"; }
+at_work() { db "select count(*) from runs where status=\"running\" and task=(select id from tasks where label=\"$1\")"; }
+# whether a process on record under this query is still there (of this fleet: other fleets may run beside it)
+any_alive() { local p; for p in $(db "$1"); do kill -0 "$p" 2>/dev/null && return 0; done; return 1; }
+AGENT=$(db "select pid from runs where status=\"running\""); MSLOOP=$(db "select pid from loops where task=$MSID"); SLOWRUNNER=$(db "select runner from tasks where label=\"$SLOW\"")
+ok "with an agent at work kfk down names it, asks how, and changes nothing" '! $K down > "$T/down.out" 2>&1 && grep -q "^  $SLOW run " "$T/down.out" && grep -q "^kfk: 1 attempt(s) are running" "$T/down.out" && grep -q -- "kfk down --stop ends them now" "$T/down.out" && grep -q -- "kfk down --finish lets them finish first" "$T/down.out" && grep -q "Nothing was changed.$" "$T/down.out" && [ "$(db "select count(*) from hold")" = 0 ] && $K status | grep -qE "^$N +up" && kill -0 $AGENT'
+ok "a node is refused: it would stop itself halfway" '! KFK_SEAT=$N $K down --stop > "$T/down-node.out" 2>&1 && grep -q "^kfk: kfk down is the owner.s to run" "$T/down-node.out" && [ "$(db "select count(*) from hold")" = 0 ]'
+$K config down_wait_s 30 > /dev/null; echo '{"prompt":"cos: how far is it?"}' | hook "$N" prompt
+$K down --stop > "$T/down-stop.out" 2>&1 & DOWN=$!
+for i in $(seq 80); do grep -q "waiting for $N" "$T/down-stop.out" && break; sleep 0.25; done
+ok "kfk down --stop holds the fleet, stops the nodes that are in no turn, and waits for the one that is in one" 'grep -qx "kfk: the fleet is held: nothing new starts until kfk up" "$T/down-stop.out" && grep -qx "kfk: 1 attempt(s) are running: they are ended once the nodes are down" "$T/down-stop.out" && grep -qx "kfk: waiting for $N to end its turn (up to 30s)" "$T/down-stop.out" && kill -0 $DOWN && kill -0 $AGENT && $K status > "$T/status-held.out" && grep -q "^held since .* (kfk down): no agent starts and no attempt begins; kfk up lifts the hold" "$T/status-held.out" && grep -qE "^cos +stopped" "$T/status-held.out" && grep -qE "^$N +up" "$T/status-held.out" && $K status --json | python3 -c "import json, sys; sys.exit(not json.load(sys.stdin)[\"held_since\"])"'
+ok "the node is told of it once, as its next tool call ends, and nothing can be started meanwhile" 'echo "{\"tool_name\":\"Bash\"}" | hook $N tool | grep -q "kfk: the fleet is being taken down by its owner" && [ -z "$(echo "{\"tool_name\":\"Bash\"}" | hook $N tool)" ] && ! $K exec "$MS" > "$T/held.out" 2>&1 && ! $K run "$SLOW" >> "$T/held.out" 2>&1 && [ "$(grep -c "^kfk: the fleet is held since .* (kfk down): nothing is started until kfk up" "$T/held.out")" = 2 ] && kill -0 $DOWN'
+echo '{"last_assistant_message":"Stopping here: the fleet is going down."}' | hook "$N" stop > "$T/down-turn.out"; wait $DOWN; DOWNRC=$?
+ok "when its turn has ended the node is stopped; then the agent is ended, and its attempt is not counted" '[ $DOWNRC = 0 ] && [ ! -s "$T/down-turn.out" ] && ! grep -q "in the middle of a turn" "$T/down-stop.out" && grep -qx "kfk: 1 agent(s) stopped; their attempts are not counted, and their tasks are back in the queue" "$T/down-stop.out" && ! kill -0 $AGENT 2>/dev/null && [ "$(db "select status || attempts || deaths from tasks where label=\"$SLOW\"")" = todo00 ] && [ "$(db "select status || \":\" || note from runs where pid=$AGENT")" = "paused:stopped: the fleet was taken down" ] && [ "$(db "select group_concat(state) from seats where seat in (\"cos\", \"$N\")")" = "down,down" ] && ! tmux -L $KFK_TMUX_SOCKET has-session -t "=kfk" 2>/dev/null'
+ok "the loop is ended, and stays on record for kfk up" 'grep -qx "down: nodes stopped; 1 loop of kfk exec ended, and is started again by kfk up; tasks, accounts and history are untouched. kfk up goes on with the work." "$T/down-stop.out" && ! kill -0 $MSLOOP 2>/dev/null && [ -n "$SLOWRUNNER" ] && ! kill -0 $SLOWRUNNER 2>/dev/null && [ "$(db "select count(*) from loops where task=$MSID")" = 1 ] && $K diwan status | grep -qx "diwan: not running"'
+ok "a task that waits for a fleet that is held says so" '$K wait "$SLOW" > "$T/wait-held.out"; [ $? = 3 ] && grep -q "^$SLOW TODO " "$T/wait-held.out" && grep -qx "kfk: the fleet is held (kfk down): $SLOW waits in the queue until kfk up" "$T/wait-held.out"'
+S5=$(sid "$N"); ($K up > "$T/up-held.out" 2>&1 < /dev/null) & drawn $!
+for i in $(seq 120); do [ "$(at_work "$SLOW")" = 1 ] && break; sleep 0.25; done
+ok "kfk up lifts the hold and starts the loop again, which runs the task again; the node takes its session up" 'grep -q "^kfk: the fleet was held since .* (kfk down); the hold is lifted$" "$T/up-held.out" && grep -qx "kfk: the work under $MS goes on: its loop was started again" "$T/up-held.out" && [ "$(db "select count(*) from hold")" = 0 ] && [ "$(at_work "$SLOW")" = 1 ] && [ "$(pgrep -f "$K _exec $MSID " | wc -l | tr -d " ")" = 1 ] && [ "$(db "select count(*) from loops where task=$MSID")" = 1 ] && [ "$(sid $N)" = "$S5" ] && win $N | grep -q -- "--resume $S5 kfk: this node was restarted (kfk up, after kfk down); your session is kept" && ! $K status | grep -q "^held since"'
+# A `kfk down` that is ended while it waits for a node (Ctrl-C) leaves the fleet held, and that node up: told, in the
+# middle of its turn, that the fleet is being taken down. `kfk up` lifts the hold and starts that node again, so
+# that it is told that the fleet is up. What was at work all along is left at work.
+echo '{"prompt":"cos: and now?"}' | hook "$N" prompt
+$K down --stop > "$T/down-cut.out" 2>&1 & DOWN=$!
+for i in $(seq 80); do grep -q "waiting for $N" "$T/down-cut.out" && break; sleep 0.25; done
+echo '{"tool_name":"Bash"}' | hook "$N" tool > "$T/down-cut-told.out"; kill $DOWN; wait $DOWN 2>/dev/null; NODE=$(db "select pid from seats where seat=\"$N\"")
+ok "a kfk down that is interrupted leaves the fleet held, the node it waited for up and the agent at work" 'grep -q "the fleet is being taken down" "$T/down-cut-told.out" && [ "$(db "select count(*) from hold")" = 1 ] && $K status | grep -qE "^$N +up" && [ "$(at_work "$SLOW")" = 1 ] && [ "$(pgrep -f "$K _exec $MSID " | wc -l | tr -d " ")" = 1 ]'
+($K up > "$T/up-cut.out" 2>&1 < /dev/null) & drawn $!
+ok "kfk up lifts the hold and starts the node that was told again, on its session; the agent works on" 'grep -q "(kfk down); the hold is lifted$" "$T/up-cut.out" && ! grep -q "goes on: " "$T/up-cut.out" && [ "$(db "select count(*) from hold")" = 0 ] && $K diwan | grep -q "node-stop $N: kfk up, after a kfk down that was interrupted$" && { for i in $(seq 40); do [ "$(db "select pid from seats where seat=\"$N\"")" != "$NODE" ] && $K status | grep -qE "^$N +up" && break; sleep 0.25; done; [ "$(db "select pid from seats where seat=\"$N\"")" != "$NODE" ]; } && $K status | grep -qE "^$N +up" && [ "$(sid $N)" = "$S5" ] && [ "$(at_work "$SLOW")" = 1 ] && [ "$(pgrep -f "$K _exec $MSID " | wc -l | tr -d " ")" = 1 ]'
+# --finish: the attempt in flight runs to its end, and nothing new begins. The task that waits for it is not started:
+# the loop that kfk up starts again runs it. (The slow one is paused first: it would be waited for, ten minutes.)
+$K task pause "$SLOW" --stop > /dev/null 2>&1
+FIN=$($K task add "finishing" --kind milestone --owner "$N" --spec s --dod d --check true); FINID=$(db "select id from tasks where label=\"$FIN\"")
+F1=$($K task add "in flight" --parent "$FIN" --class mech --spec "write good" --dod d --check "while [ ! -e '$T/let-go' ]; do sleep 0.2; done; grep -q good out.txt")
+F2=$($K task add "after it" --parent "$FIN" --class mech --spec "write good" --dod d --check 'grep -q good out.txt' --dep "$F1")
+$K exec "$FIN" --detach > /dev/null; for i in $(seq 120); do [ "$(at_work "$F1")" = 1 ] && break; sleep 0.25; done
+$K down --finish > "$T/down-finish.out" 2>&1 & DOWN=$!
+for i in $(seq 120); do grep -q "waiting for 1 attempt" "$T/down-finish.out" && break; sleep 0.25; done
+ok "kfk down --finish stops the nodes and waits for the attempt in flight" 'kill -0 $DOWN && grep -qx "kfk: waiting for 1 attempt(s) to finish (interrupt, and kfk down --stop ends them now):" "$T/down-finish.out" && grep -q "^  $F1 run " "$T/down-finish.out" && ! tmux -L $KFK_TMUX_SOCKET has-session -t "=kfk" 2>/dev/null && [ "$(at_work "$F1")" = 1 ]'
+touch "$T/let-go"; wait $DOWN; DOWNRC=$?
+ok "the task of that attempt is done, the one after it is not begun, and both loops are ended and on record" '[ $DOWNRC = 0 ] && grep -q "^down: nodes stopped; 2 loops of kfk exec ended, and are started again by kfk up; " "$T/down-finish.out" && [ "$(db "select group_concat(status) from tasks where label in (\"$F1\", \"$F2\")")" = "done,todo" ] && [ "$(db "select count(*) from runs where task=(select id from tasks where label=\"$F2\")")" = 0 ] && [ "$(db "select count(*) from loops")" = 2 ] && ! any_alive "select pid from loops" && ! any_alive "select runner from tasks where runner is not null"'
+($K up > "$T/up-finish.out" 2>&1 < /dev/null) & drawn $!
+for i in $(seq 160); do [ "$(db "select status from tasks where label=\"$F2\"")" = done ] && [ "$(db "select count(*) from loops where task=$FINID")" = 0 ] && break; sleep 0.25; done
+ok "kfk up starts both loops again, and the task that waited is run to its end" 'grep -qx "kfk: the work under $MS, $FIN goes on: their loops were started again" "$T/up-finish.out" && [ "$(db "select status from tasks where label=\"$F2\"")" = done ] && [ "$(db "select count(*) from loops where task=$FINID")" = 0 ] && [ "$(pgrep -f "$K _exec $MSID " | wc -l | tr -d " ")" = 1 ]'
+# (left as it was found: the milestones closed or dropped, the two orchestrators stopped)
+$K task done "$FIN" > /dev/null; $K task cancel "$MS" > /dev/null; for i in $(seq 40); do pgrep -f "$K _exec $MSID " > /dev/null || break; sleep 0.25; done
+ok "the loop ends when nothing is left for it, and is on record no longer" '! pgrep -f "$K _exec $MSID " > /dev/null && [ "$(db "select count(*) from loops where task=$MSID")" = 0 ]'
+$K orch stop "$N" > /dev/null; $K orch stop "$IDLE" > /dev/null
+# Nothing is at work now: `kfk down` needs no word about agents. With --all the web view and the PostgreSQL of the
+# archive are stopped too. A fleet that is down already is taken down again without harm, and stays held since when
+# it first was.
+ok "down, with the web view and the archive" '$K down --all > "$T/down-all.out" && grep -qx "kfk: the fleet is held: nothing new starts until kfk up" "$T/down-all.out" && grep -qx "web stopped" "$T/down-all.out" && grep -qE "^PostgreSQL (stopped|was not running)$" "$T/down-all.out" && grep -q "^down: nodes stopped; tasks, accounts and history are untouched. kfk up goes on with the work.$" "$T/down-all.out" && ! tmux -L $KFK_TMUX_SOCKET has-session -t "=kfk" 2>/dev/null && sleep 1 && ! curl -sf -m 2 http://127.0.0.1:$PORT/healthz >/dev/null'
+HELD=$(db "select since from hold")
+ok "down again changes nothing, and the fleet stays held since when it was" '[ -n "$HELD" ] && $K down | grep -q "^down: nodes stopped; " && [ "$(db "select since from hold")" = "$HELD" ]'
 # Where the fleet starts: with --dir in the directory that is named, which is the default from then on; without
 # it in the default. Where that cannot be (it is not there, or is no directory), kfk asks, and what it offers
 # depends on what there is. What it asks is checked without an answer: it then starts nothing, which is fast.
@@ -686,8 +737,10 @@ echo "not json" > "$KFK_TOKEN_FILE"; kill "$(sqlite3 "$KFK_HOME/kfk.db" "select 
 for i in $(seq 240); do tail -n +$((LOGN + 1)) "$KFK_HOME/log/diwan.log" | grep -q " cos (dead) not restarted: " && break; sleep 0.5; done
 ok "diwan does not restart a node while the store cannot be read, which uses none of its restarts, and kfk orch start is refused" 'tail -n +$((LOGN + 1)) "$KFK_HOME/log/diwan.log" | grep -qE " cos \(dead\) not restarted: the token store cannot be read \(.+\); cos stays on slot 1\$" && [ "$(seat_slot)" = "1 pinned" ] && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select restarts from seats where seat=\"cos\"")" = "$RESTARTS" ] && ! $K orch start > "$T/orch-unreadable.out" 2>&1 && grep -qE "^kfk: the token store cannot be read \(.+\); o[0-9]+ is not started without its token\$" "$T/orch-unreadable.out"'
 cp "$T/tok.aside" "$KFK_TOKEN_FILE"
-for i in $(seq 240); do $K status 2>/dev/null | grep -qE "^cos +up +1 pinned " && pane | grep -q "fake node: cos slot=1 token=set" && break; sleep 0.5; done
-ok "and starts it again, on its account, once the store can be read" '$K status | grep -qE "^cos +up +1 pinned " && pane | grep -q "fake node: cos slot=1 token=set"'
+# (what the fake node says first is looked for in all its window has shown, not in what is on its screen: it says
+# everything it was started with, and that is longer than the screen where the paths are long)
+for i in $(seq 240); do $K status 2>/dev/null | grep -qE "^cos +up +1 pinned " && win cos | grep -q "fake node: cos slot=1 token=set" && break; sleep 0.5; done
+ok "and starts it again, on its account, once the store can be read" '$K status | grep -qE "^cos +up +1 pinned " && win cos | grep -q "fake node: cos slot=1 token=set"'
 $K seat auto cos >/dev/null
 rm "$KFK_FAKE_ANSWERS"; $K down >/dev/null
 

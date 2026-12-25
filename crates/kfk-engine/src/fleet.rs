@@ -1,0 +1,79 @@
+//! Taking the work of the whole fleet down, and up again: what `kfk down` and `kfk up` do about agents, runners
+//! and the loops of `kfk exec`. docs/shutdown.md says how it goes.
+use crate::prelude::*;
+use kfk_store::How;
+
+/// what holding the fleet did
+pub struct Held {
+    /// false when attempts were running and nobody had said what to do about them: nothing was changed
+    pub held: bool,
+    /// one line per attempt that was running when it was asked
+    pub at_work: Vec<String>,
+    /// how many of them were ended
+    pub stopped: usize,
+    /// process ids that are still there after being asked to stop
+    pub still: Vec<i64>,
+}
+
+/// Hold the fleet (see `Store::hold_fleet`): from now on nothing new starts anywhere, until the hold is lifted.
+/// `How::Stop` ends what agents are doing now, and their attempts are not counted; `How::Finish` lets them finish
+/// their attempts; `How::IfIdle` holds only when no attempt is running and otherwise changes nothing, so that the
+/// owner can be shown who is at work and choose.
+pub fn hold_fleet(s: &Store, how: How) -> Result<Held> {
+    let p = s.hold_fleet(how)?;
+    let still = stop_groups(&p.stop, ORPHAN_GRACE);
+    let at_work = p.at_work.iter().filter(|x| x.1.is_some()).map(|(t, r)| line(t, r)).collect();
+    Ok(Held { held: p.done, at_work, stopped: p.stop.len(), still })
+}
+
+/// one line per attempt that is running now, anywhere: `T-3.1 run 55 | sonnet/medium | 4m12s`
+pub fn attempts_at_work(s: &Store) -> Result<Vec<String>> {
+    Ok(s.at_work_everywhere()?.iter().filter(|x| x.1.is_some()).map(|(t, r)| line(t, r)).collect())
+}
+
+fn within(secs: u64, gone: &dyn Fn() -> bool) {
+    let end = Instant::now() + Duration::from_secs(secs);
+    while !gone() && Instant::now() < end {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+/// Let go of every task that a runner holds with no attempt running (see `Store::release_claimed`), and wait up to
+/// `grace` seconds for those runners to find it out and leave. Returns how many tasks went back to the queue.
+pub fn release(s: &Store, grace: u64) -> Result<usize> {
+    let claimed = s.release_claimed()?;
+    within(grace, &|| !claimed.iter().any(|t| t.runner.is_some_and(|p| kfk_util::alive_as(p, t.runner_start))));
+    Ok(claimed.len())
+}
+
+/// End every loop of `kfk exec` that is running: each is asked to stop, and they are waited for up to `grace`
+/// seconds. A loop that is ended so leaves its record, and by it `start_loops` starts it again. Returns the tickets
+/// whose loops were ended, and the processes among them that are still there.
+///
+/// A loop is known by its process id and when that process started: a record whose process is gone names nothing
+/// that runs, also when its id was given out again since.
+pub fn end_loops(s: &Store, grace: u64) -> Result<(Vec<i64>, Vec<i64>)> {
+    let live: Vec<_> = s.exec_loops()?.into_iter().filter(|l| l.pid > 1 && l.pid <= i32::MAX as i64 && kfk_util::alive_as(l.pid, l.born)).collect();
+    live.iter().for_each(|l| unsafe { libc::kill(l.pid as i32, libc::SIGTERM); });
+    let there = || live.iter().filter(|l| kfk_util::alive_as(l.pid, l.born)).map(|l| l.pid).collect::<Vec<i64>>();
+    within(grace, &|| there().is_empty());
+    Ok((live.iter().map(|l| l.task).collect(), there()))
+}
+
+/// Start again every loop on record whose process is gone: it was ended by `kfk down`, or went with a machine that
+/// was restarted. `start` launches the loop of one ticket, for so many runners at a time; the loop puts itself on
+/// record. A record whose ticket is closed, or is not there, is taken off instead: nothing is left to run under it.
+/// Returns the labels of the tickets whose loops were started.
+pub fn start_loops(s: &Store, start: &mut dyn FnMut(&Task, i64) -> Result<()>) -> Result<Vec<String>> {
+    let mut started = vec![];
+    for l in s.exec_loops()?.into_iter().filter(|l| !kfk_util::alive_as(l.pid, l.born)) {
+        match s.task(l.task) {
+            Ok(t) if !matches!(t.status.as_str(), "done" | "cancelled") => {
+                start(&t, l.jobs)?;
+                started.push(t.label);
+            }
+            _ => s.exec_loop_drop(l.task)?,
+        }
+    }
+    Ok(started)
+}

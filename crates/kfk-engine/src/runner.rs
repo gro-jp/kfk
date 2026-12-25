@@ -20,7 +20,7 @@ pub fn run_task(s: &Store, tid: i64) -> Result<()> {
         let t = s.task(tid)?;
         let attempt_no = t.attempts + 1;
         if attempt_no > t.max_attempts.unwrap_or_else(|| s.cfgi("max_attempts")) && s.mine(tid, me)? {
-            if s.held_by(tid)?.is_none() {
+            if !s.held(tid)? {
                 return last("failed", &format!("check still failing after {} attempts", t.attempts));
             }
             s.waiting(tid, me, "waiting: to be resumed; it has no attempt left")?; // (nothing is decided on it before)
@@ -30,7 +30,7 @@ pub fn run_task(s: &Store, tid: i64) -> Result<()> {
         // A worktree that is not whole is not worked in. The git of an earlier attempt's runner may still be making
         // it (the task was stopped and resumed meanwhile, or that runner died): it is waited for, before a place
         // among the agents is asked for, and the task says what it waits for. One that stays so is given up on: the
-        // task is set aside, and told what to do. Nothing is decided while the task is paused or an earlier attempt
+        // task is set aside, and told what to do. Nothing is decided while the task is held or an earlier attempt
         // of it is at work (whatever state its worktree is in), and the time does not run; nor does it while the
         // machine sleeps. A task that was taken away is left. One that is given another worktree goes on in that.
         if let Some(NotWhole(why)) = worktree_unfinished(s, &t, unmade.is_some()) {
@@ -38,7 +38,7 @@ pub fn run_task(s: &Store, tid: i64) -> Result<()> {
                 return Ok(());
             }
             let busy = s.runs_of(tid)?.iter().any(|r| r.status == "running");
-            let held = busy || s.held_by(tid)?.is_some();
+            let held = busy || s.held(tid)?;
             let since = *if held { unmade.insert(Instant::now()) } else { unmade.get_or_insert_with(Instant::now) };
             let over = !held && since.elapsed().as_secs_f64() >= s.cfgi("worktree_wait_s") as f64;
             // (looked at once more, now that nobody was seen at work on it: they may have left it whole since)
@@ -133,7 +133,7 @@ pub fn run_task(s: &Store, tid: i64) -> Result<()> {
                 s.never_ran(rid, tid, me, &e.to_string())?;
                 if e.is::<NotWhole>() {
                     unmade.get_or_insert_with(Instant::now);
-                } else if s.held_by(tid)?.is_none() {
+                } else if !s.held(tid)? {
                     return last("blocked", &format!("kfk could not run it: {e}"));
                 }
                 std::thread::sleep(Duration::from_millis(1500));

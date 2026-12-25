@@ -160,10 +160,10 @@ fn a_seat_whose_session_is_replaced_keeps_its_account_and_what_was_left_for_it()
 fn one_loop_is_on_record_for_a_ticket() {
     let s = temp();
     assert_eq!(s.exec_loop(7).unwrap(), None);
-    s.exec_loop_put(7, 100, Some(5)).unwrap();
+    s.exec_loop_put(7, 100, Some(5), 0).unwrap();
     assert_eq!(s.exec_loop(7).unwrap(), Some((100, Some(5))));
     // a later loop takes the record over; the one before, as it ends, takes nothing off
-    s.exec_loop_put(7, 200, None).unwrap();
+    s.exec_loop_put(7, 200, None, 0).unwrap();
     s.exec_loop_end(7, 100).unwrap();
     assert_eq!(s.exec_loop(7).unwrap(), Some((200, None)));
     s.exec_loop_end(7, 200).unwrap();
@@ -171,11 +171,11 @@ fn one_loop_is_on_record_for_a_ticket() {
     // Of two loops started for a ticket at the same moment, one takes it; the other is told which one has it, and
     // takes it only when that one is gone. A loop that takes the ticket it has already keeps it.
     let (alive, gone) = (|_: i64, _: Option<i64>| true, |_: i64, _: Option<i64>| false);
-    assert_eq!(s.exec_loop_take(7, 300, Some(1), &alive).unwrap(), None);
-    assert_eq!(s.exec_loop_take(7, 400, Some(2), &alive).unwrap(), Some(300));
+    assert_eq!(s.exec_loop_take(7, 300, Some(1), 0, &alive).unwrap(), None);
+    assert_eq!(s.exec_loop_take(7, 400, Some(2), 0, &alive).unwrap(), Some(300));
     assert_eq!(s.exec_loop(7).unwrap(), Some((300, Some(1))));
-    assert_eq!(s.exec_loop_take(7, 300, Some(1), &alive).unwrap(), None);
-    assert_eq!(s.exec_loop_take(7, 400, Some(2), &gone).unwrap(), None);
+    assert_eq!(s.exec_loop_take(7, 300, Some(1), 0, &alive).unwrap(), None);
+    assert_eq!(s.exec_loop_take(7, 400, Some(2), 0, &gone).unwrap(), None);
     assert_eq!(s.exec_loop(7).unwrap(), Some((400, Some(2))));
 }
 

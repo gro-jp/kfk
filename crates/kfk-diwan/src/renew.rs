@@ -4,7 +4,8 @@
 //! (`kfk handoff`): told so in the middle of its turn, and asked as the turn ends. diwan then starts a new session,
 //! which picks the work up from the store (`kfk brief`). Claude Code tells kfk of a tool call that ended, of the end
 //! of a turn, and of a compaction, through the hooks in the node's settings file (`node_settings`); no model is
-//! asked anything here. docs/sessions.md says how it goes.
+//! asked anything here. docs/sessions.md says how it goes. The same hooks say whether a node is in the middle of a
+//! turn, which is what `kfk down` waits for (docs/shutdown.md).
 use crate::prelude::*;
 use kfk_store::{stage, HANDOFF_MAX};
 
@@ -17,6 +18,10 @@ pub const ATTENDED_S: f64 = 180.0;
 
 /// what the summary of a compaction is asked to keep to, in a node that is given new sessions
 pub const SUMMARY: &str = "kfk: what this node has done is on record in kfk (tickets and their notes), and its session is replaced by a new one when this turn ends. So keep this summary short, at most 800 words: what you are in the middle of and its next step, what you need to finish this turn, what you wait for and from whom, and what you were told that no ticket or note holds yet. Leave out earlier messages, finished work, and everything a ticket holds.";
+
+/// What a node is told, in the middle of a turn, of a fleet that is being taken down (`kfk down`): to bring its
+/// turn to an end. `kfk down` stops a node when its turn has ended, and waits for that a while.
+pub const WOUND: &str = "kfk: the fleet is being taken down by its owner (to restart the machine, say); `kfk up` brings it back and goes on with the work. Finish the step you are in, start no new one, and end the turn. No agent starts now: `kfk run` and `kfk exec` are refused until `kfk up`, which starts the loops of `kfk exec` again by itself. Your session is kept and goes on from here, unless kfk asks you for a hand-off as this turn ends. What this session has running in the background, and its scheduled wake-ups, end with the fleet.";
 
 /// what the hook at the end of a turn answers
 #[derive(Debug, PartialEq)]
@@ -37,7 +42,7 @@ pub fn node_settings(exe: &str) -> Value {
     serde_json::json!({
         "statusLine": {"type": "command", "command": format!("'{exe}' _statusline")},
         "crossSessionInbound": "accept",
-        "hooks": {"Stop": run("stop"), "UserPromptSubmit": run("prompt"), "PostToolUse": run("tool"), "PreCompact": run("precompact"), "SessionStart": after},
+        "hooks": {"Stop": run("stop"), "StopFailure": run("failed"), "UserPromptSubmit": run("prompt"), "PostToolUse": run("tool"), "PreCompact": run("precompact"), "SessionStart": after},
     })
 }
 
@@ -45,6 +50,12 @@ pub fn node_settings(exe: &str) -> Value {
 /// replaced ("its context had reached 123k")
 pub fn pickup_prompt(why: &str) -> String {
     format!("kfk: you start with a new session. The one before yours was replaced ({why}); the work was not lost: it is on record in kfk. Run `kfk brief` now: it shows what that session left for you and where every ticket of yours stands. Then continue from there.")
+}
+
+/// what a node whose window was started again is told first in the session it takes up again; `why` says what
+/// happened ("kfk up", "it had exited")
+pub fn resume_prompt(why: &str, seat: &str) -> String {
+    format!("kfk: this node was restarted ({why}); your session is kept. What it had running in the background, and its scheduled wake-ups, are gone: start again what you still need (`kfk exec <ticket>` joins the loop that runs a ticket). Read `kfk status` and `kfk task ls --owner {seat} --open`, then continue from the task states.")
 }
 
 /// The size of the context the last answer in a transcript was given with: input, cache write and cache read of the
@@ -222,21 +233,43 @@ pub fn hook(s: &Store, name: &str, event: &str, input: &str) -> Result<Option<St
     // the size of the node's context: by the end of its transcript, else as its status line last gave it
     let ctx = || d.get("transcript_path").and_then(Value::as_str).and_then(|path| transcript_end(path, TAIL)).and_then(|x| tail_ctx(&x)).or(seat.ctx);
     let block = |reason: String| serde_json::json!({"decision": "block", "reason": reason}).to_string();
+    // (a turn is open from its prompt, or from the first tool call that ends in it, until it ends: `kfk down` stops a
+    // node between turns. Written only when it changes: a tool call ends every few seconds.)
+    let in_turn = |open: bool| if seat.turn.is_some() == open { Ok(()) } else { s.seat_in_turn(name, open) };
     match event {
-        // (a tool call of an agent the node started is not a step of the node's own turn; and a node that is asked
-        // already is not told twice, so its transcript is not read for it)
-        "tool" if d.get("agent_id").is_some() || seat.renew != stage::NONE => Ok(None),
-        "tool" => Ok(mid_turn(s, &seat, ctx(), now())?.map(block)),
+        "tool" => {
+            in_turn(true)?;
+            // a tool call of an agent the node started is not a step of the node's own turn
+            if d.get("agent_id").is_some() {
+                return Ok(None);
+            }
+            // a fleet that is being taken down: the node is told so, once, before anything about its session
+            if let Some(hold) = s.fleet_hold()?.filter(|hold| seat.wound != Some(hold.since)) {
+                s.seat_wound(name, hold.since)?;
+                return Ok(Some(block(WOUND.to_string())));
+            }
+            // (a node that is asked already is not told twice, so its transcript is not read for it)
+            if seat.renew != stage::NONE {
+                return Ok(None);
+            }
+            Ok(mid_turn(s, &seat, ctx(), now())?.map(block))
+        }
         "stop" => {
             let ctx = ctx();
             let n = |k: &str| d.get(k).and_then(Value::as_array).map_or(0, |a| a.len());
             let said = d.get("last_assistant_message").and_then(Value::as_str).unwrap_or("");
             Ok(match turn_end(s, &seat, ctx, said, (n("background_tasks"), n("session_crons")), now())? {
-                Verdict::Go => None,
-                Verdict::Ask(reason) => Some(block(reason)),
+                Verdict::Go => in_turn(false).map(|_| None)?,
+                // (asked for its hand-off: the turn goes on)
+                Verdict::Ask(reason) => in_turn(true).map(|_| Some(block(reason)))?,
             })
         }
-        "prompt" => turn_begins(s, &seat, d.get("prompt").and_then(Value::as_str).unwrap_or("")).map(|_| None),
+        "prompt" => {
+            in_turn(true)?;
+            turn_begins(s, &seat, d.get("prompt").and_then(Value::as_str).unwrap_or("")).map(|_| None)
+        }
+        // (a turn that an error of the API ended: it is over, and nothing can be asked of the node at its end)
+        "failed" => in_turn(false).map(|_| None),
         "compact" => compacted(s, &seat),
         "precompact" => Ok((s.cfgi("node_fresh") > 0).then(|| SUMMARY.to_string())),
         _ => Ok(None),

@@ -295,6 +295,7 @@ not part of how it works; an agent is too short-lived for it to matter in most t
 | --- | --- | --- |
 | `diwan_every` | `30` | Seconds between rounds. After a round that failed, diwan waits a minute whatever this says. |
 | `orch_idle_s` | `1800` | An orchestrator with no open task for this long is stopped. |
+| `down_wait_s` | `120` | How long `kfk down` waits for a node that is in the middle of a turn to end it, in seconds, before it stops the node as it is. `0`: every node is stopped at once ([Taking the fleet down](shutdown.md)). |
 
 ### Flags passed to Claude Code
 

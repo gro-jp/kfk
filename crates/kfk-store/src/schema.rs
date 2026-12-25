@@ -24,6 +24,7 @@ create table if not exists sessions(sid text primary key, seat text, role text, 
 create table if not exists spend(sid text, hour integer, in_tok integer default 0, cw_tok integer default 0,
   cr_tok integer default 0, out_tok integer default 0, turns integer default 0, primary key(sid, hour));
 create table if not exists loops(task integer primary key, pid integer, born integer);
+create table if not exists hold(one integer primary key, since real, how text);
 create index if not exists tasks_parent on tasks(parent, status);
 create index if not exists runs_task on runs(task);
 ";
@@ -91,6 +92,13 @@ pub const ADDED: &[&str] = &[
     "alter table seats add column compactions_seen integer default 0",
     "alter table seats add column handoff_sid text",
     "alter table seats add column handoff_old integer default 0",
+    // A fleet is taken down gracefully (v0.0.19, docs/shutdown.md). Since when a turn of the seat's node has been
+    // open, by what its hooks say (null: none is); the hold on the fleet that its node was told of in the middle of
+    // a turn, by when that hold was set; and how many runners at a time the loop of a ticket was asked for, with
+    // which `kfk up` starts it again. A kfk from before reads none of them.
+    "alter table seats add column turn real",
+    "alter table seats add column wound real",
+    "alter table loops add column jobs integer default 0",
 ];
 
 /// Settings renamed after the first release, each as (the name before, the name now). It is one list, written out

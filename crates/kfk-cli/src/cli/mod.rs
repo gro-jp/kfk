@@ -16,6 +16,7 @@ mod task_add;
 #[cfg(test)]
 mod tests;
 
+pub use fleet::DownArgs;
 pub use seats::{OrchCmd, SeatCmd};
 pub use task::{LsArgs, TaskCmd};
 pub use task_add::AddArgs;

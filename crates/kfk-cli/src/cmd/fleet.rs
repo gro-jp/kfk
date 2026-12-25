@@ -33,6 +33,15 @@ pub fn up(c: &Ctx, dir: Option<String>, fresh: bool) -> Result<i32> {
         println!("kfk: note - {} {is} in the directory {it} started in; a node starts in {dir} when it is next started{}", stay.join(", "), if stay.iter().any(|s| s == "cos") { " (cos: kfk down, then kfk up)" } else { "" });
     }
     c.s.put_seat("cos", "cos", &c.s.cfg("cos_model"), &c.s.cfg("cos_effort"))?;
+    // A `kfk down` that was interrupted while it waited for a node leaves that node up, told in the middle of its
+    // turn that the fleet is being taken down. It is started again with the others, so that it is told that the
+    // fleet is up: nothing else would tell it.
+    if let Some(hold) = c.s.fleet_hold()? {
+        for seat in c.s.seats()?.into_iter().filter(|s| s.wound == Some(hold.since) && dw::node_state(&c.s, s) == "up") {
+            dw::stop_node(&c.s, &seat.seat, "kfk up, after a kfk down that was interrupted")?;
+            c.s.seat_state(&seat.seat, "down")?;
+        }
+    }
     // What is started: cos when its node is not up; every orchestrator whose node is gone though nothing stopped
     // it; and every orchestrator that `kfk down` stopped while it owned open work (state `down`). Each is put on
     // the account that suits it now, by what every account says when it is asked about its model (answers younger
@@ -56,6 +65,16 @@ pub fn up(c: &Ctx, dir: Option<String>, fresh: bool) -> Result<i32> {
         }
         go.push(seat);
     }
+    // A fleet that `kfk down` took down is held: lifted here. Every loop on record whose process is gone is started
+    // again (it was ended by `kfk down`, or went with the machine), before the nodes: an orchestrator that runs
+    // `kfk exec` again then joins the loop that is there.
+    if let Some(hold) = c.s.lift_hold()? {
+        println!("kfk: the fleet was held since {} (kfk down); the hold is lifted", kfk_util::stamp(hold.since, "%m-%d %H:%M"));
+    }
+    let loops = kfk_engine::start_loops(&c.s, &mut |t, jobs| kfk_engine::launch(&["_exec".into(), t.id.to_string(), jobs.to_string()], &format!("exec-{}", t.slug()), false).map(|_| ()))?;
+    if !loops.is_empty() {
+        println!("kfk: the work under {} goes on: {} started again", loops.join(", "), if loops.len() == 1 { "its loop was" } else { "their loops were" });
+    }
     for seat in go {
         // A node takes its session up again while that is small. One that has grown is not taken up (`spent`), and
         // neither is the one of cos when a new one is asked for: the node starts a new session, which picks its
@@ -65,7 +84,7 @@ pub fn up(c: &Ctx, dir: Option<String>, fresh: bool) -> Result<i32> {
             c.s.seat_renewed(&seat.seat, why)?;
             println!("kfk: {} starts with a new session ({why}); it picks its work up from kfk brief", seat.seat);
         }
-        dw::start_node(&c.s, &seat.seat, (seat.sid.is_some() && new.is_none()).then_some("kfk up"))?;
+        dw::start_node(&c.s, &seat.seat, (seat.sid.is_some() && new.is_none()).then_some(if seat.state == "down" { "kfk up, after kfk down" } else { "kfk up" }))?;
     }
     println!("{}", dw::diwan_start(&c.s.kh)?);
     match kfk_web::web_start(&c.s.kh, &c.s.cfg("web_addr")) {
@@ -92,23 +111,6 @@ fn first_screen(c: &Ctx) -> Option<dw::Wait> {
         }
     }
     None
-}
-
-pub fn down(c: &Ctx, force: bool) -> Result<i32> {
-    let n = c.s.running()?.len();
-    if n > 0 && !force {
-        bail!("{n} attempt(s) are still running (agents, or checks that wait); wait for them (kfk status), or kfk down --force (attempts finish on their own; only the nodes stop)");
-    }
-    println!("{}", dw::diwan_stop(&c.s.kh));
-    for s in c.s.seats()? {
-        if s.state == "up" {
-            dw::stop_node(&c.s, &s.seat, "kfk down")?;
-            // (not `stopped`: what this command stops with open work, `kfk up` starts again)
-            c.s.seat_state(&s.seat, "down")?;
-        }
-    }
-    println!("down: nodes stopped; tasks, accounts and history are untouched");
-    Ok(0)
 }
 
 pub fn attach(c: &Ctx) -> Result<i32> {

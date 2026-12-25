@@ -60,22 +60,30 @@ impl Store {
                 return Ok(Paused { done: false, at_work, stop: vec![] });
             }
             self.c.execute("update tasks set paused=1, updated=?1 where id=?2", params![now(), id])?;
-            let mut stop = vec![];
-            for (t, r) in at_work.iter().filter(|_| how == How::Stop).filter_map(|(t, r)| r.as_ref().map(|r| (t, r))) {
-                // the runner that began the attempt (on attempts made by kfk up to v0.0.2: the task's runner)
-                let (runner, runner_start) = r.runner.map(|p| (Some(p), r.runner_start)).unwrap_or((t.runner, t.runner_start));
-                stop.push(Left { run: r.id, pid: r.pid.unwrap_or(0), start: r.pid_start, runner, runner_start, work: r.work });
-                self.run_end(r.id, "paused", None, "stopped: its ticket was paused")?;
-                // only a task that is still that runner's: one dropped or blocked meanwhile stays as it was set, and
-                // one that another runner has taken since is that runner's, with no attempt of its own to stop
-                let back = self.c.execute(&format!("update tasks set status='todo', result={}, runner=null, runner_born=null, attempts=max(0,attempts-1), updated=?1 where id=?2 and status='running' and runner is ?3", crate::STILL_SAID), params![now(), t.id, runner])?;
-                if back == 1 {
-                    self.event(Some(t.id), "requeued", "paused");
-                }
-            }
+            let stop = if how == How::Stop { self.cut(&at_work, "stopped: its ticket was paused", "paused")? } else { vec![] };
             self.event(Some(id), "paused", match how { How::Stop if !stop.is_empty() => "agents stopped", _ if at_work.is_empty() => "", _ => "attempts in flight finish" });
             Ok(Paused { done: true, at_work, stop })
         })
+    }
+
+    /// End each attempt that has begun among `at_work`, as `paused` with this `note`: it is not counted, and its task
+    /// goes back to todo, on record as requeued for `why`. Returns what the caller is to stop: for each attempt its
+    /// process, when that started, and the runner that recorded it. Within the caller's transaction.
+    pub(crate) fn cut(&self, at_work: &[(Task, Option<Run>)], note: &str, why: &str) -> Result<Vec<Left>> {
+        let mut stop = vec![];
+        for (t, r) in at_work.iter().filter_map(|(t, r)| r.as_ref().map(|r| (t, r))) {
+            // the runner that began the attempt (on attempts made by kfk up to v0.0.2: the task's runner)
+            let (runner, runner_start) = r.runner.map(|p| (Some(p), r.runner_start)).unwrap_or((t.runner, t.runner_start));
+            stop.push(Left { run: r.id, pid: r.pid.unwrap_or(0), start: r.pid_start, runner, runner_start, work: r.work });
+            self.run_end(r.id, "paused", None, note)?;
+            // only a task that is still that runner's: one dropped or blocked meanwhile stays as it was set, and
+            // one that another runner has taken since is that runner's, with no attempt of its own to stop
+            let back = self.c.execute(&format!("update tasks set status='todo', result={}, runner=null, runner_born=null, attempts=max(0,attempts-1), updated=?1 where id=?2 and status='running' and runner is ?3", crate::STILL_SAID), params![now(), t.id, runner])?;
+            if back == 1 {
+                self.event(Some(t.id), "requeued", why);
+            }
+        }
+        Ok(stop)
     }
 
     pub fn resume(&self, id: i64) -> Result<()> {

@@ -16,6 +16,10 @@ Examples:
 /// by kfk orch stop, or by diwan for being idle, stays stopped. What is
 /// running already is left as it is.
 ///
+/// A fleet that kfk down took down is held: kfk up lifts the hold. Every
+/// loop of kfk exec that was running then, or when the machine went down,
+/// is started again, so the work under its ticket goes on.
+///
 /// A node that is started takes its session up again while that is small.
 /// One whose session has grown (its context has reached the setting
 /// node_fresh (120000), in tokens, or it was compacted) starts with a new
@@ -59,21 +63,56 @@ pub struct UpArgs {
     #[arg(short = 'F', long, verbatim_doc_comment)] pub fresh: bool,
 }
 
-/// stop diwan and every node; tasks, accounts and history are untouched
+const EX_DOWN: &str = "\
+Examples:
+  kfk down         # nothing is at work: take the fleet down
+  kfk down -s      # before a restart: end the agents too, then down
+  kfk down -F      # let the agents finish their attempts, then down
+  kfk down -s -a   # and stop the web view and the log archive too
+  kfk down -n      # only the nodes: the agents work on without them";
+
+/// take the fleet down; kfk up goes on with the work where it was
 ///
-/// Refused while attempts are still running, unless --force. The web view
-/// keeps running (kfk web stop). Nothing of the work is lost: it is on
-/// record in kfk, not in the sessions. kfk up starts cos again, and the
-/// orchestrators that this stopped while they owned open work.
+/// From its first moment the fleet is held: no agent starts, and no
+/// attempt begins. Then the nodes are stopped, each between two turns: one
+/// that is in the middle of a turn is told to end it, and waited for up to
+/// the setting down_wait_s (120), in seconds. Then the agents, as --stop
+/// or --finish says, the loops of kfk exec, and diwan. Nothing of the
+/// work is lost: it is on record in kfk, not in the sessions. The machine
+/// can be restarted after it.
+///
+/// kfk up lifts the hold. It starts cos and the orchestrators that owned
+/// open work, and the loops that were running, so the work goes on.
+///
+/// While attempts are running kfk names them and changes nothing: say
+/// --stop or --finish. The web view keeps running (kfk web stop), and so
+/// does the PostgreSQL of the log archive, unless --all is given. It is
+/// the owner's command: a node that runs it is refused.
 #[cfg_attr(test, derive(Debug, PartialEq))]
 #[derive(Args)]
-#[command(verbatim_doc_comment)]
+#[command(after_help = EX_DOWN, verbatim_doc_comment)]
 pub struct DownArgs {
-    /// stop the nodes although attempts are still running
+    /// end the agents that are at work; their attempts do not count
     ///
-    /// The attempts are not stopped: their agents and checks finish on
-    /// their own.
-    #[arg(short, long, verbatim_doc_comment)] pub force: bool,
+    /// They are ended once the nodes are down. Their tasks go back to
+    /// the queue, and what they had written stays in their worktrees.
+    /// After kfk up each is run again, on the same rung of its ladder.
+    #[arg(short, long, verbatim_doc_comment, conflicts_with_all = ["finish", "nodes"])] pub stop: bool,
+    /// let the attempts in flight finish; nothing new starts meanwhile
+    ///
+    /// The nodes are stopped first, then kfk waits for the attempts,
+    /// however long they take. Interrupted, the fleet stays held:
+    /// kfk down --stop ends them, and kfk up goes on.
+    #[arg(short = 'F', long, verbatim_doc_comment, conflicts_with = "nodes")] pub finish: bool,
+    /// stop the web view and the PostgreSQL of the log archive as well
+    #[arg(short, long, conflicts_with = "nodes")] pub all: bool,
+    /// stop the nodes only, at once; the work goes on without them
+    ///
+    /// The fleet is not held: agents, their checks and the loops of
+    /// kfk exec go on by themselves, and start what comes next. kfk run
+    /// and kfk exec can be used by hand meanwhile.
+    // (`--force`, `-f`: its name before v0.0.19, which is still taken)
+    #[arg(short, long, alias = "force", short_alias = 'f', verbatim_doc_comment)] pub nodes: bool,
 }
 
 /// nodes, queues, running agents, the last 24 hours

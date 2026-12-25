@@ -1,0 +1,145 @@
+mod common;
+use common::*;
+
+/// a milestone and tasks under it
+fn tree(s: &Store, tasks: usize) -> (Task, Vec<Task>) {
+    let m = add(s, "milestone", "milestone", None);
+    let v = (0..tasks).map(|i| add(s, &format!("task {i}"), "", Some(m.id))).collect();
+    (m, v)
+}
+
+/// take a task for a runner and begin an attempt, as that runner, whose agent has this process id
+fn at_work(s: &Store, t: &Task, runner: i64, agent: i64) -> i64 {
+    assert!(s.claim(t.id, runner).unwrap());
+    let Gate::Started { run, .. } = s.begin_run(t.id, runner, 1, "sonnet", "medium", &[]).unwrap() else { panic!() };
+    s.admit(run, agent).unwrap();
+    run
+}
+
+fn status(s: &Store, t: &Task) -> String {
+    s.task(t.id).unwrap().status
+}
+
+#[test]
+fn while_the_fleet_is_held_nothing_is_claimed_and_no_attempt_begins() {
+    let s = temp();
+    let (m, t) = tree(&s, 2);
+    assert_eq!(s.fleet_hold().unwrap(), None);
+    assert!(!s.held(t[0].id).unwrap());
+    assert!(s.claim(t[1].id, me()).unwrap()); // claimed before the hold, its first attempt not begun
+    // nothing is at work: held, whoever asks how
+    let p = s.hold_fleet(How::IfIdle).unwrap();
+    assert!(p.done && p.stop.is_empty());
+    assert_eq!(p.at_work.iter().map(|(t, r)| (t.label.as_str(), r.is_some())).collect::<Vec<_>>(), [("T-2", false)]);
+    let hold = s.fleet_hold().unwrap().unwrap();
+    assert!(hold.how == "idle" && kfk_util::now() - hold.since < 5.0);
+    assert!(s.held(t[0].id).unwrap() && s.held(m.id).unwrap());
+    // nothing is claimed, by hand or by exec; and a task that a runner holds gets no attempt: its runner waits
+    assert!(!s.claim(t[0].id, me()).unwrap() && !s.claim_queued(t[0].id, me()).unwrap());
+    assert_eq!(s.begin_run(t[1].id, me(), 1, "sonnet", "medium", &[]).unwrap(), Gate::Held);
+    assert_eq!((status(&s, &t[0]), status(&s, &t[1])), ("todo".to_string(), "running".to_string()));
+    // held again: since when it was, and how is as it was last said
+    s.hold_fleet(How::Finish).unwrap();
+    assert_eq!(s.fleet_hold().unwrap(), Some(Hold { since: hold.since, how: "finish".into() }));
+    // a ticket's own pause is beside it: lifting the hold leaves a paused ticket held
+    s.pause(t[0].id, How::Finish).unwrap();
+    assert_eq!(s.lift_hold().unwrap().map(|h| h.since), Some(hold.since));
+    assert_eq!((s.fleet_hold().unwrap(), s.lift_hold().unwrap()), (None, None));
+    assert!(s.held(t[0].id).unwrap() && !s.held(t[1].id).unwrap());
+    assert!(matches!(s.begin_run(t[1].id, me(), 1, "sonnet", "medium", &[]).unwrap(), Gate::Started { .. }));
+    // both are on record
+    let log: Vec<String> = s.events(None, &["hold"], 9).unwrap().into_iter().map(|e| e.3).collect();
+    assert_eq!(log, ["", "", "lifted"]);
+}
+
+#[test]
+fn with_attempts_running_the_fleet_is_held_only_when_it_is_said_what_becomes_of_them() {
+    let s = temp();
+    let (_, t) = tree(&s, 3);
+    let lone = add(&s, "a task of its own", "task", None);
+    let (run, other) = (at_work(&s, &t[0], 111, 4242), at_work(&s, &lone, 222, 4343));
+    assert!(s.claim(t[1].id, 333).unwrap()); // claimed, its first attempt not yet begun
+    // asked without saying how: it says who is at work, everywhere, and changes nothing
+    let p = s.hold_fleet(How::IfIdle).unwrap();
+    assert!(!p.done && p.stop.is_empty());
+    assert_eq!(p.at_work.iter().map(|(t, r)| (t.label.as_str(), r.as_ref().map(|r| r.id))).collect::<Vec<_>>(), [("T-1", Some(run)), ("T-2", None), ("T-4", Some(other))]);
+    assert_eq!((s.fleet_hold().unwrap(), s.run(run).unwrap().status, status(&s, &t[0])), (None, "running".to_string(), "running".to_string()));
+    assert!(s.events(None, &["hold"], 9).unwrap().is_empty());
+    // finish: held, and the attempts in flight go on
+    let p = s.hold_fleet(How::Finish).unwrap();
+    assert!(p.done && p.stop.is_empty() && p.at_work.len() == 3);
+    assert_eq!((s.run(run).unwrap().status, s.run(other).unwrap().status), ("running".to_string(), "running".to_string()));
+    assert_eq!(s.events(None, &["hold"], 9).unwrap()[0].3, "2 attempt(s) in flight");
+    // stop: each attempt ends as paused and is not counted, its task is queued again, and what to stop is named
+    let p = s.hold_fleet(How::Stop).unwrap();
+    assert!(p.done);
+    assert_eq!(p.stop.iter().map(|l| (l.run, l.pid, l.runner)).collect::<Vec<_>>(), [(run, 4242, Some(111)), (other, 4343, Some(222))]);
+    for (task, attempt) in [(&t[0], run), (&lone, other)] {
+        let (now, r) = (s.task(task.id).unwrap(), s.run(attempt).unwrap());
+        assert_eq!((now.status.as_str(), now.attempts, now.runner, now.deaths, r.status.as_str(), r.note.as_str()), ("todo", 0, None, 0, "paused", "stopped: the fleet was taken down"));
+        assert_eq!(s.events(Some(task.id), &["requeued"], 9).unwrap()[0].3, "the fleet was taken down");
+    }
+    assert_eq!((s.fleet_hold().unwrap().unwrap().how, s.events(None, &["hold"], 9).unwrap()[1].3.clone()), ("stop".to_string(), "2 agent(s) stopped".to_string()));
+    // the task that was only claimed is left to its runner by that: it is let go of by itself (below)
+    assert_eq!((status(&s, &t[1]), s.task(t[1].id).unwrap().runner), ("running".to_string(), Some(333)));
+}
+
+#[test]
+fn a_task_that_a_runner_holds_with_no_attempt_is_let_go_and_no_death_is_counted() {
+    let s = temp();
+    let (_, t) = tree(&s, 3);
+    let run = at_work(&s, &t[0], 111, 4242);
+    assert!(s.claim(t[1].id, 222).unwrap());
+    s.waiting(t[1].id, 222, "waiting: no account has headroom for sonnet; earliest reset in 2h").unwrap();
+    assert!(s.release_claimed().unwrap().iter().map(|t| (t.label.as_str(), t.runner)).eq([("T-2", Some(222))]));
+    // queued again, nobody's, with nothing counted against it; what it was waiting for is said no longer
+    let now = s.task(t[1].id).unwrap();
+    assert_eq!((now.status.as_str(), now.runner, now.attempts, now.deaths, now.result.as_str()), ("todo", None, 0, 0, ""));
+    assert_eq!(s.events(Some(t[1].id), &["requeued"], 9).unwrap()[0].3, "the fleet was taken down");
+    // its runner finds it gone, and leaves
+    assert_eq!(s.begin_run(t[1].id, 222, 1, "sonnet", "medium", &[]).unwrap(), Gate::Lost);
+    // a task with an attempt running stays its runner's, and one that is queued is not touched
+    assert_eq!((status(&s, &t[0]), s.run(run).unwrap().status, status(&s, &t[2])), ("running".to_string(), "running".to_string(), "todo".to_string()));
+    assert!(s.release_claimed().unwrap().is_empty());
+}
+
+#[test]
+fn the_loop_of_a_ticket_is_on_record_with_how_many_runners_it_was_asked_for() {
+    let s = temp();
+    assert!(s.exec_loops().unwrap().is_empty());
+    let alive = |_: i64, _: Option<i64>| true;
+    assert_eq!(s.exec_loop_take(7, 300, Some(1), 0, &alive).unwrap(), None);
+    s.exec_loop_put(9, 400, None, 3).unwrap();
+    assert_eq!(s.exec_loops().unwrap(), [Loop { task: 7, pid: 300, born: Some(1), jobs: 0 }, Loop { task: 9, pid: 400, born: None, jobs: 3 }]);
+    // a record from before the number was kept reads as "as many as max_agents allows"
+    s.c.execute("update loops set jobs=null where task=9", []).unwrap();
+    assert_eq!(s.exec_loops().unwrap()[1].jobs, 0);
+    // taken off whoever's it is, when its ticket has nothing left to run
+    s.exec_loop_drop(7).unwrap();
+    s.exec_loop_drop(8).unwrap();
+    assert_eq!(s.exec_loops().unwrap().iter().map(|l| l.task).collect::<Vec<_>>(), [9]);
+}
+
+#[test]
+fn a_seat_says_whether_its_node_is_in_a_turn_and_which_hold_it_was_told_of() {
+    let s = temp();
+    s.put_seat("o1", "orch", "opus", "high").unwrap();
+    s.seat_started("o1", "A", 1).unwrap();
+    let o = |s: &Store| s.seat("o1").unwrap().unwrap();
+    assert_eq!((o(&s).turn, o(&s).wound), (None, None));
+    s.seat_in_turn("o1", true).unwrap();
+    let since = o(&s).turn.unwrap();
+    assert!(kfk_util::now() - since < 5.0);
+    // open since when it was first seen so
+    s.c.execute("update seats set turn=turn-30 where seat='o1'", []).unwrap();
+    s.seat_in_turn("o1", true).unwrap();
+    assert_eq!(o(&s).turn, Some(since - 30.0));
+    s.seat_in_turn("o1", false).unwrap();
+    assert_eq!(o(&s).turn, None);
+    s.seat_wound("o1", 1234.5).unwrap();
+    assert_eq!(o(&s).wound, Some(1234.5));
+    // a node that starts is in no turn: the one it was in was cut short
+    s.seat_in_turn("o1", true).unwrap();
+    s.seat_started("o1", "A", 2).unwrap();
+    assert_eq!((o(&s).turn, o(&s).wound), (None, Some(1234.5)));
+}

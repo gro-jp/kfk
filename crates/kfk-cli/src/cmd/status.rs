@@ -11,10 +11,13 @@ pub fn status(c: &Ctx, json: bool) -> Result<i32> {
     if json {
         let blocked = c.s.tasks(&kfk_store::TaskFilter { status: Some("blocked".into()), limit: 200, ..Default::default() })?.iter().map(|t| super::task::json(c, t)).collect::<Result<Vec<_>>>()?;
         let running = running.iter().map(|r| super::task::run_json(c, r)).collect::<Result<Vec<_>>>()?;
-        println!("{}", serde_json::json!({"fleet_up": kfk_diwan::session_up(&c.s), "diwan": kfk_diwan::diwan_pid(&c.s.kh), "seats": seats, "running": running, "blocked": blocked}));
+        println!("{}", serde_json::json!({"fleet_up": kfk_diwan::session_up(&c.s), "held_since": c.s.fleet_hold()?.map(|h| h.since), "diwan": kfk_diwan::diwan_pid(&c.s.kh), "seats": seats, "running": running, "blocked": blocked}));
         return Ok(0);
     }
     println!("fleet: {} | diwan: {} | project: {} | data: {}", if kfk_diwan::session_up(&c.s) { "up" } else { "down" }, if kfk_diwan::diwan_pid(&c.s.kh).is_some() { "on" } else { "off" }, c.s.cfg("project_dir"), c.s.kh);
+    if let Some(hold) = c.s.fleet_hold()? {
+        println!("held since {} (kfk down): no agent starts and no attempt begins; kfk up lifts the hold and goes on with the work", kfk_util::stamp(hold.since, "%m-%d %H:%M"));
+    }
     let mut rows = vec![];
     for s in &seats {
         let u = c.s.account(s.slot.unwrap_or(LOGIN))?.and_then(|a| util(&a.wins, &s.model, now()).0);

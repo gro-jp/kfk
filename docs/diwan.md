@@ -15,7 +15,7 @@ kfk diwan stop
 kfk diwan once      # one round now, in the foreground, and what it did; no copy into the log archive
 ```
 
-`kfk up` starts it and `kfk down` stops it. Its log is `<data home>/log/diwan.log`.
+`kfk up` starts it and `kfk down` stops it, before the nodes: a round in between would start a node again that is being stopped. Its log is `<data home>/log/diwan.log`.
 
 ## What a round does
 
@@ -125,4 +125,5 @@ kfk orch stop o2      # refused while it still owns open tasks
 - It does not decide what to work on, cut goals into milestones, or judge results. Those belong to cos, the orchestrators and
   the checks.
 - It does not answer dialogs, accept trust prompts or sign in.
-- It does not restart itself, and nothing starts it at boot. After a reboot, run `kfk up`.
+- It does not restart itself, and nothing starts it at boot. After a reboot, run `kfk up`
+  ([Taking the fleet down](shutdown.md)).

@@ -27,7 +27,7 @@ impl Store {
             if !t.runnable() {
                 bail!("{} lacks a spec, a definition of done or a check command: an agent runs only against all three", t.label);
             }
-            if self.held_by(id)?.is_some() {
+            if self.held(id)? {
                 return Ok(false);
             }
             let n = self.c.execute(&format!("update tasks set status='running', runner=?1, runner_born=?4, updated=?2, attempts=case when status='failed' then 0 else attempts end, deaths=case when status='todo' then deaths else 0 end where id=?3 and status in ({from})"), params![runner, now(), id, born(runner)])?;
@@ -37,8 +37,9 @@ impl Store {
     /// Take a task for `runner`, the process that will run it. Exactly one caller wins; the winner's task is running
     /// under that process from the same moment, so a running task always has a runner that can be asked after (by
     /// its process id and, where the system says it, when it started: an id alone is given out again); and
-    /// nobody wins a task that is paused or under a paused ticket. Errors when it is not a task, or lacks a spec, a
-    /// definition of done or a check. A task that failed or is blocked can be taken again: that is `kfk run`.
+    /// nobody wins a task that is paused or under a paused ticket, or any task while the fleet is held. Errors when
+    /// it is not a task, or lacks a spec, a definition of done or a check. A task that failed or is blocked can be
+    /// taken again: that is `kfk run`.
     pub fn claim(&self, id: i64, runner: i64) -> Result<bool> {
         self.take(id, runner, "'todo','blocked','failed'")
     }
@@ -68,7 +69,7 @@ impl Store {
             if !self.mine(tid, runner)? {
                 return Ok(Gate::Lost);
             }
-            if self.held_by(tid)?.is_some() {
+            if self.held(tid)? {
                 return Ok(Gate::Held);
             }
             // One attempt at a time in a task's worktree. Another is still running there when the task was put back

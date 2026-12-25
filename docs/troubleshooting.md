@@ -110,8 +110,8 @@ It should not: a session is replaced before it gets there. Check, in this order:
 
 - `kfk seat ls`: the context of the node. Far above `node_fresh` means the node was not asked for its hand-off.
 - `kfk config node_fresh`: `0` turns the replacement off.
-- `<data home>/nodes/<seat>.settings.json` names five hooks (`Stop`, `UserPromptSubmit`, `PostToolUse`,
-  `PreCompact`, `SessionStart`). A node that was started by a kfk before v0.0.18 has none until it is next started:
+- `<data home>/nodes/<seat>.settings.json` names six hooks (`Stop`, `StopFailure`, `UserPromptSubmit`,
+  `PostToolUse`, `PreCompact`, `SessionStart`). A node that was started by a kfk before v0.0.18 has none until it is next started:
   `kfk fresh <seat> --now` starts it with a new session at once.
 - `kfk diwan`: it has to be running, since it is diwan that starts the new session.
 
@@ -543,7 +543,7 @@ about 90 characters), or a server from a previous run is still shutting down.
 ## Starting over
 
 ```sh
-kfk down --force && kfk web stop && kfk logs stop
+kfk down --stop --all     # nodes, agents, loops, diwan, the web view and the PostgreSQL of the archive
 ```
 
 Your tasks, runs, history and settings are the directory printed by `kfk status` as `data:`. Moving that directory

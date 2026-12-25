@@ -126,7 +126,7 @@ not there. `kfk up --dir <path>` says it in advance. See [Getting started](getti
 ### How do I uninstall?
 
 ```sh
-kfk down --force; kfk web stop; kfk logs stop
+kfk down --stop --all     # nodes, agents, loops, diwan, the web view and the PostgreSQL of the archive
 for s in $(seq 0 9); do kfk rm $s --yes 2>/dev/null; done     # Keychain entries of the slots you used
 rm ~/.local/bin/kfk ~/.config/kfk/home
 rm -rf ~/.kfk                                                  # your data home: this deletes all history

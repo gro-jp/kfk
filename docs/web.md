@@ -28,7 +28,8 @@ kfk config web_addr 127.0.0.1:9000
 kfk web stop && kfk web start
 ```
 
-`kfk down` leaves the web view running, so history stays browsable while the fleet is down.
+`kfk down` leaves the web view running, so history stays browsable while the fleet is down. `kfk down --all` stops
+it too, before a restart of the machine.
 
 > The web view has **no login**. It listens on localhost only by default. If you bind it to another address, anyone
 > who can reach that address can read every task, prompt and transcript (terminals turn themselves off there). Put

@@ -43,6 +43,8 @@ pub(crate) fn seat(r: &Row) -> rusqlite::Result<Seat> {
         said_at: r.get("said_at")?,
         told: r.get::<_, Option<String>>("told")?.unwrap_or_default(),
         told_at: r.get("told_at")?,
+        turn: r.get("turn")?,
+        wound: r.get("wound")?,
     })
 }
 
