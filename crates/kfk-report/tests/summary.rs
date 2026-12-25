@@ -25,6 +25,24 @@ fn an_empty_period_has_no_rates() {
 }
 
 #[test]
+fn how_many_agents_were_at_work_at_once_is_counted_from_the_attempts() {
+    assert_eq!(at_once(&[], 0.0, 100.0), (0.0, 0));
+    // three attempts of ten seconds within twenty: one that begins as another ends takes its place, and is not a third
+    assert_eq!(at_once(&[(0.0, 10.0), (5.0, 15.0), (10.0, 20.0)], 0.0, 20.0), (1.5, 2));
+    // of an attempt only the part within the period counts, and one that lies outside it does not at all
+    assert_eq!(at_once(&[(-50.0, 5.0), (95.0, 500.0), (200.0, 300.0), (-9.0, -1.0)], 0.0, 100.0), (0.1, 1));
+    // In the report: by when each attempt began and ended. The time one waited for something outside (its check
+    // said "not yet") is not an agent's.
+    let s = Store::temp();
+    let t = task(&s, "a", None, "impl");
+    run(&s, t, 1, "opus", "pass", 1);
+    run(&s, t, 2, "opus", "pass", 1);
+    s.c.execute_batch("update runs set started=100, ended=400; update runs set pending_since=250 where attempt=2").unwrap();
+    let r = summarise(&s, 0.0, 600.0).unwrap();
+    assert_eq!((r.at_once, r.at_most), (0.75, 2));
+}
+
+#[test]
 fn runs_nodes_and_milestones_add_up() {
     let s = Store::temp();
     let st = s.add_task(&Task { title: "milestone".into(), kind: "milestone".into(), class: "impl".into(), owner: "o1".into(), ..Default::default() }).unwrap();

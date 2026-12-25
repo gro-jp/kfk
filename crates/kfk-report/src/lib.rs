@@ -74,6 +74,10 @@ pub struct Summary {
     pub compacted_runs: i64,
     pub run_compactions: i64,
     pub reviews: Reviews,
+    /// how many agents were at work at once, on average and at the most (`at_once`), by the attempts that began in
+    /// the period; the time an attempt waited for something outside is not an agent's
+    pub at_once: f64,
+    pub at_most: i64,
 }
 
 impl Summary {
@@ -93,8 +97,24 @@ impl Summary {
     }
 }
 
+/// How many were at work at once between `since` and `now`, by when each began and ended: on average, and at the
+/// most. Each counts for the part of it that lies in the period.
+pub fn at_once(spans: &[(f64, f64)], since: f64, now: f64) -> (f64, i64) {
+    let within: Vec<(f64, f64)> = spans.iter().map(|(a, b)| (a.max(since), b.min(now))).filter(|(a, b)| b > a).collect();
+    let mut edges: Vec<(f64, i64)> = within.iter().flat_map(|(a, b)| [(*a, 1), (*b, -1)]).collect();
+    // (at one moment an end comes before a beginning: one that takes the place of another is not one more)
+    edges.sort_by(|x, y| x.0.total_cmp(&y.0).then(x.1.cmp(&y.1)));
+    let (mut at, mut most) = (0, 0);
+    for (_, step) in edges {
+        at += step;
+        most = most.max(at);
+    }
+    (within.iter().map(|(a, b)| b - a).sum::<f64>() / (now - since).max(1.0), most)
+}
+
 pub fn summarise(s: &Store, since: f64, now: f64) -> Result<Summary> {
     let runs = s.runs_since(since)?;
+    let (at_once, at_most) = at_once(&runs.iter().map(|r| (r.started, r.pending_since.or(r.ended).unwrap_or(now))).collect::<Vec<_>>(), since, now);
     let mut agg: BTreeMap<(String, String), Rung> = BTreeMap::new();
     // (of each task that ran: its class, and what it reviews where it is a review)
     let mut classes: BTreeMap<i64, (String, Option<i64>)> = BTreeMap::new();
@@ -157,5 +177,7 @@ pub fn summarise(s: &Store, since: f64, now: f64) -> Result<Summary> {
         compacted_runs: runs.iter().filter(|r| r.compactions > 0).count() as i64,
         run_compactions: runs.iter().map(|r| r.compactions).sum(),
         reviews,
+        at_once,
+        at_most,
     })
 }
