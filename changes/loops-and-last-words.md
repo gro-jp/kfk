@@ -1,8 +1,12 @@
 - **`kfk up` starts again only the loops it should.** It started every loop of `kfk exec` on record whose process
   was gone, whatever ended it: one that you had killed by hand came back with the next `kfk up`, however long
-  after. Now `kfk down` marks the loops it ends, and `kfk up` starts again those and the ones that went with the
-  machine (a loop whose process started before the machine did). A loop that is gone for another reason is not
-  started again: kfk says so, names the ticket, and takes its record off; `kfk exec <ticket>` starts it.
+  after. Now `kfk down` marks the loops it ends, and `kfk up` starts again those, the ones that went with the
+  machine (a loop whose process started before the machine did), and the ones that went with the whole fleet
+  (nothing took the fleet down and nothing of it is left, no node, keeper or loop: a logout ends everything, and
+  is no restart of the machine). A loop that ended by itself is not started again: kfk says so, names the ticket,
+  and takes its record off; `kfk exec <ticket>` starts it. `kfk down` on a fleet that went as a whole keeps its
+  loops for `kfk up` too. After a `kfk down` of v0.0.19 to v0.0.21, which marked nothing, every loop that is gone
+  is started again, as before.
 - **`kfk down` lets a runner say its last word.** A runner whose attempt had just ended as an error, or at a usage
   limit, could have its task taken from it before it had set the task aside or taken the attempt off the count:
   the task went back to the queue as if nothing had happened, and was run again after `kfk up` although kfk could

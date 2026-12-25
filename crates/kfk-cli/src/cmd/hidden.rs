@@ -25,7 +25,7 @@ pub fn statusline(c: &Ctx) -> Result<i32> {
         let cap = std::env::var("CLAUDE_CODE_AUTO_COMPACT_WINDOW").ok().and_then(|x| x.parse::<i64>().ok()).unwrap_or(0);
         let _ = c.s.seat_ctx(&seat, used, window, cap);
         // (and what its model takes on its account, for a node that is started there with a session to take up; a
-        // node from before v0.0.21 does not say which model it was started with, and the seat's is taken)
+        // node from before v0.0.22 does not say which model it was started with, and the seat's is taken)
         let ran = std::env::var("KFK_MODEL").ok().filter(|m| !m.is_empty()).or_else(|| c.s.seat(&seat).ok().flatten().map(|x| x.model));
         if let (Some(slot), Some(ran)) = (slot, ran) {
             let _ = c.s.window_seen(&ran, slot, window);

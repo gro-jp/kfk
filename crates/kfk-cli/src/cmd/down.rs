@@ -43,29 +43,38 @@ pub fn down(c: &Ctx, a: DownArgs) -> Result<i32> {
         return Ok(0);
     }
     // (with --stop the agents are ended after the nodes are down: until then they are left as --finish leaves them)
+    // A fleet that is found gone as a whole (after a logout, say) is taken down like any other. Its loops went with
+    // it: once the fleet is held they are marked, as the ones are that this command ends, and kfk up starts them.
+    let gone = c.s.fleet_hold()?.is_none() && super::resume::fleet_is_gone(c)?;
     let held = kfk_engine::hold_fleet(&c.s, if a.stop || a.finish { kfk_store::How::Finish } else { kfk_store::How::IfIdle })?;
     if !held.held {
         held.at_work.iter().for_each(|l| eprintln!("  {l}"));
         bail!("{} attempt(s) are running (agents, or checks that wait). kfk down --stop ends them now: their attempts are not counted, and their tasks wait in the queue for kfk up. kfk down --finish lets them finish first. Nothing was changed.", held.at_work.len());
+    }
+    if gone {
+        kfk_engine::keep_loops(&c.s)?;
     }
     println!("kfk: the fleet is held: nothing new starts until kfk up");
     if a.stop && !held.at_work.is_empty() {
         println!("kfk: {} attempt(s) are running: they are ended once the nodes are down", held.at_work.len());
     }
     // A `kfk up` that is run while this command waits lifts the hold. The fleet is up again from there, and this
-    // command takes nothing more down: it looks before each step, and ends with what it found.
-    let since = c.s.fleet_hold()?.map(|h| h.since);
-    let lifted = || -> Result<bool> { Ok(c.s.fleet_hold()?.map(|h| h.since) != since) };
+    // command takes nothing more down: it looks before each step, and ends with what it found. Its hold is known
+    // by since when it is on, as it was read when the fleet was held: no hold at all is not this one's, nor is one
+    // that was set after it was lifted.
+    let since = held.since.unwrap_or_default();
+    let lifted = || -> Result<bool> { Ok(c.s.fleet_hold()?.map(|h| h.since) != Some(since)) };
     let left = || -> Result<i32> {
         println!("kfk: the hold was lifted while this waited (kfk up): the fleet is up again, and nothing more is taken down");
         Ok(1)
     };
     stop_diwan(c);
-    if !dw::wind_down(&c.s, c.s.cfgi("down_wait_s") as f64, &mut |said| println!("kfk: {said}"))? || lifted()? {
+    if !dw::wind_down(&c.s, since, c.s.cfgi("down_wait_s") as f64, &mut |said| println!("kfk: {said}"))? || lifted()? {
         return left();
     }
     if a.stop {
-        let cut = kfk_engine::hold_fleet(&c.s, kfk_store::How::Stop)?;
+        // (under this command's hold only: a fleet that was brought up meanwhile is not held again)
+        let Some(cut) = kfk_engine::cut_fleet(&c.s, since)? else { return left() };
         if cut.stopped > 0 {
             println!("kfk: {} agent(s) stopped; their attempts are not counted, and their tasks are back in the queue", cut.stopped);
         }
@@ -82,8 +91,17 @@ pub fn down(c: &Ctx, a: DownArgs) -> Result<i32> {
     // here: the tasks are queued and nobody's, and the loops stay on record, by which kfk up starts them again.
     // (long enough for a runner whose attempt has just ended to give its last word on its task first)
     kfk_engine::release(&c.s, 5 + kfk_store::SETTLE_S as u64)?;
-    let (ended, left) = kfk_engine::end_loops(&c.s, 5)?;
-    still("loop process", &left);
+    // (that took a while: a fleet that was brought up meanwhile keeps its loops)
+    if lifted()? {
+        return left();
+    }
+    let (ended, there) = kfk_engine::end_loops(&c.s, 5)?;
+    still("loop process", &there);
+    // (the loops that were ended are marked: a kfk up that lifted the hold meanwhile starts them once this has
+    // ended. This is no fleet that is down, and nothing more is stopped)
+    if lifted()? {
+        return left();
+    }
     let _ = kfk_engine::recover(&c.s);
     if a.all {
         println!("{}", kfk_web::web_stop(&c.s.kh));

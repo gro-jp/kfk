@@ -204,6 +204,19 @@ fn a_session_is_taken_up_only_where_it_fits_what_its_model_takes_on_the_account(
     // and a seat that was given another model says nothing of that one
     s.put_seat("o1", "orch", "haiku", "high").unwrap();
     assert!(too_large(&s, &seat(&s, "o1"), 3).unwrap().unwrap().ends_with("what haiku takes on its account is not known yet"));
+    // Where nobody has said what the model takes on the account (a kfk that was upgraded while the fleet was down
+    // has asked nobody yet), what the node of this very session said stands, if it ran this model there: the
+    // session fitted. Not on another account, and not for another model.
+    s.session_open("sid-1", "o1", "orch", 5, "haiku", "high").unwrap();
+    s.seat_ctx("o1", 300_000, 1_000_000, 0).unwrap();
+    assert_eq!(too_large(&s, &seat(&s, "o1"), 5).unwrap(), None);
+    assert!(too_large(&s, &seat(&s, "o1"), 6).unwrap().unwrap().ends_with("is not known yet"));
+    s.put_seat("o1", "orch", "sonnet", "high").unwrap();
+    assert!(too_large(&s, &seat(&s, "o1"), 5).unwrap().unwrap().ends_with("what sonnet takes on its account is not known yet"));
+    // (what was said of the model on the account goes before it)
+    s.put_seat("o1", "orch", "haiku", "high").unwrap();
+    s.window_seen("haiku", 5, 200_000).unwrap();
+    assert!(too_large(&s, &seat(&s, "o1"), 5).unwrap().unwrap().contains("leaves no room in the 200k that haiku takes"));
     // a seat without a session has none to take up
     s.seat_renewed("o1", "x").unwrap();
     assert_eq!(too_large(&s, &seat(&s, "o1"), 4).unwrap(), None);

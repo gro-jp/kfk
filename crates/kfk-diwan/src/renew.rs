@@ -16,7 +16,9 @@ use kfk_store::{stage, HANDOFF_MAX};
 pub const GROWN: i64 = 20_000;
 
 /// And one that has taken no step on the work yet, not before it has grown by this much since it was first seen:
-/// more than a session reads to pick its work up.
+/// more than a session reads to pick its work up. On a model that takes little, such a session reaches its
+/// compaction before that, and is replaced for the compaction: a lower bound would replace a session that is
+/// still reading, and the next one after it.
 pub const PICKUP: i64 = 130_000;
 
 /// the least a model takes, in tokens: what is assumed of a model on an account where no node has run with it yet
@@ -170,12 +172,17 @@ pub fn spent(s: &Store, seat: &Seat) -> Option<String> {
 
 /// Why a node that starts on the account in `slot` does not take up the session its seat had, whatever the
 /// settings say: its context leaves no room (`ROOM`) in what the seat's model takes on that account. That is known
-/// from the status line of a node that ran so (`Store::window_of`): a model can take less on one account than on
-/// another, and a seat can be given another model. Where no node has, the least a model takes is assumed
-/// (`SMALLEST`). `None`: it fits, or how large it is is not known.
+/// from what the account answered when it was asked about the model, or from the status line of a node that ran so
+/// (`Store::window_of`): a model can take less on one account than on another, and a seat can be given another
+/// model. Where neither has said it, what the node of this very session said stands, if the session ran this model
+/// on this account (`Seat::window`: it fitted there); otherwise the least a model takes is assumed (`SMALLEST`).
+/// `None`: it fits, or how large it is is not known.
 pub fn too_large(s: &Store, seat: &Seat, slot: i64) -> Result<Option<String>> {
-    let Some(ctx) = seat.ctx.filter(|_| seat.sid.is_some()) else { return Ok(None) };
-    let known = s.window_of(&seat.model, slot)?;
+    let (Some(ctx), Some(sid)) = (seat.ctx, seat.sid.as_ref()) else { return Ok(None) };
+    let known = match s.window_of(&seat.model, slot)? {
+        Some(w) => Some(w),
+        None => s.session(sid)?.filter(|was| was.model == seat.model && was.slot == Some(slot)).and(seat.window.filter(|w| *w > 0)),
+    };
     let window = known.unwrap_or(SMALLEST);
     if ctx < window - ROOM.max(window * 3 / 10) {
         return Ok(None);
@@ -371,7 +378,8 @@ pub fn hook(s: &Store, name: &str, event: &str, input: &str) -> Result<Option<St
         }
         // (a turn that an error of the API ended: it is over, and nothing can be asked of the node at its end)
         "failed" => in_turn(false).map(|_| None),
-        // (the size before it: the last answer in the transcript was given before the compaction)
+        // (the size before it: the last answer in the transcript was given before the compaction. What Claude Code
+        // puts on record with the compaction is written after this hook has run)
         "compact" => compacted(s, &seat, ctx()),
         // (a session whose context was full in a turn is replaced when the turn ends; any other goes on from the
         // summary)

@@ -16,12 +16,19 @@ pub const SETTLE_S: f64 = 10.0;
 pub struct Hold {
     pub since: f64,
     pub how: String,
+    /// the process that last held the fleet (`kfk down`), and when it started; a hold of a kfk before v0.0.22 says
+    /// neither
+    pub pid: Option<i64>,
+    pub born: Option<i64>,
+    /// whether the `kfk down` that set the hold marks each loop that it ends (`Store::exec_loop_down`): false for
+    /// a hold of a kfk before v0.0.22, whose loops are all to be started again
+    pub marks: bool,
 }
 
 impl Store {
     /// the hold on the fleet, while it is held
     pub fn fleet_hold(&self) -> Result<Option<Hold>> {
-        Ok(self.c.query_row("select since, how from hold where one=1", [], |r| Ok(Hold { since: r.get(0)?, how: r.get(1)? })).optional()?)
+        Ok(self.c.query_row("select since, how, pid, born, coalesce(marks,0) from hold where one=1", [], |r| Ok(Hold { since: r.get(0)?, how: r.get(1)?, pid: r.get(2)?, born: r.get(3)?, marks: r.get(4)? })).optional()?)
     }
 
     /// Nothing at this ticket starts now: the fleet is held, or the ticket is paused or under a paused one.
@@ -45,15 +52,20 @@ impl Store {
     /// and is not counted, and its task goes back to todo; the caller stops the processes named in `stop`. With
     /// `How::Finish` the attempts in flight run to their end, and a task whose check then passes is done all the same.
     ///
-    /// A fleet that is held already stays held since when it was; how is as it was last said.
+    /// A fleet that is held already stays held since when it was; how is as it was last said, and by whom (this
+    /// process). Whether the loops are marked stays as the first to hold it said.
     pub fn hold_fleet(&self, how: How) -> Result<Paused> {
         self.tx(|| {
             let at_work = self.at_work_everywhere()?;
             if how == How::IfIdle && at_work.iter().any(|x| x.1.is_some()) {
-                return Ok(Paused { done: false, at_work, stop: vec![] });
+                return Ok(Paused { done: false, at_work, stop: vec![], since: None });
             }
             let word = match how { How::Stop => "stop", How::Finish => "finish", How::IfIdle => "idle" };
-            self.c.execute("insert into hold(one, since, how) values(1, ?1, ?2) on conflict(one) do update set how=excluded.how", params![now(), word])?;
+            let me = std::process::id() as i64;
+            self.c.execute(
+                "insert into hold(one, since, how, pid, born, marks) values(1, ?1, ?2, ?3, ?4, 1) on conflict(one) do update set how=excluded.how, pid=excluded.pid, born=excluded.born",
+                params![now(), word, me, kfk_util::started(me)],
+            )?;
             let stop = if how == How::Stop { self.cut(&at_work, "stopped: the fleet was taken down", "the fleet was taken down")? } else { vec![] };
             let running = at_work.iter().filter(|x| x.1.is_some()).count();
             self.event(None, "hold", &match how {
@@ -61,7 +73,25 @@ impl Store {
                 How::Finish if running > 0 => format!("{running} attempt(s) in flight"),
                 _ => String::new(),
             });
-            Ok(Paused { done: true, at_work, stop })
+            Ok(Paused { done: true, at_work, stop, since: self.fleet_hold()?.map(|h| h.since) })
+        })
+    }
+
+    /// End what the agents are doing now, as `hold_fleet` does with `How::Stop`, under the hold that is on the fleet
+    /// since `since`, and only under that one. `None` where it is there no longer: a `kfk up` lifted it, and the
+    /// fleet may be held anew since. Nothing is changed then, and the fleet is not held again by this: a `kfk down`
+    /// that waited is not the one to hold a fleet that was brought up meanwhile. Looked at and done in one
+    /// transaction.
+    pub fn cut_fleet(&self, since: f64) -> Result<Option<Paused>> {
+        self.tx(|| {
+            if self.fleet_hold()?.map(|h| h.since) != Some(since) {
+                return Ok(None);
+            }
+            let at_work = self.at_work_everywhere()?;
+            self.c.execute("update hold set how='stop' where one=1", [])?;
+            let stop = self.cut(&at_work, "stopped: the fleet was taken down", "the fleet was taken down")?;
+            self.event(None, "hold", &if stop.is_empty() { String::new() } else { format!("{} agent(s) stopped", stop.len()) });
+            Ok(Some(Paused { done: true, at_work, stop, since: Some(since) }))
         })
     }
 

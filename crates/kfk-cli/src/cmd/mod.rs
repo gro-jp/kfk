@@ -7,6 +7,7 @@ mod fleet;
 mod hidden;
 mod logs;
 mod report;
+mod resume;
 mod run;
 mod seats;
 mod session;

@@ -72,18 +72,24 @@ A session is not replaced for its size before it has done some work with it: gro
 first step on the work (`kfk task add`, `kfk task note`, `kfk exec`, ...). What it read to pick the work up is not
 what it has grown by: replaced as soon as it had read that, it would leave the same reading to the next one, and
 the node would get nowhere. One that takes no such step is replaced once it has grown by 130000 tokens since kfk
-first saw it.
+first saw it. On a model that takes 200000 such a session is compacted before that, and is replaced for the
+compaction, with its hand-off.
 
 ### Where a session fits
 
 A session of 300000 tokens cannot be taken up by a model that takes 200000. That happens where a seat is given
 another model, and where one account gives a model less than another does. So kfk keeps what each model takes on
-each account. The account says it when kfk asks it about the model, which it does before it starts a node
+each account, under the name the model is started with (two models of one family can take different sizes). The
+account says it when kfk asks it about the model, which it does before it starts a node
 ([Accounts](accounts.md#for-a-node)), and so does the status line of a node that runs there. As a node starts,
 when the account it starts on is decided, kfk looks once more: a session that would leave the node no room there
-(three tenths of what the model takes, 80000 at least) is not taken up, and the node starts a new one. Where
-neither has said it (the account gave no answer, or its Claude Code does not report it), kfk assumes the least a
-model takes, 200000: a session above 120000 is then not taken up.
+(three tenths of what the model takes, 80000 at least) is not taken up, and the node starts a new one.
+
+Where neither has said it (the account gave no answer, its Claude Code does not report it, or kfk was upgraded
+while the fleet was down and has asked nobody yet), kfk goes by what the session's own node last said, if the
+session ran this model on this account: it fitted there. (A new sign-in for the slot is another account: what
+was said before it counts no longer.) Where that is not on record either, kfk assumes the least a model takes,
+200000: a session above 120000 is then not taken up.
 
 ```
 renew o3: new session (its context of 300k leaves no room in the 200k that opus takes on its account)

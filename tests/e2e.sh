@@ -2,6 +2,10 @@
 # end to end, against the built binary: a fake claude, a private tmux server, a file vault and a throwaway home
 set -u
 K=${KFK_BIN:-$(cd "$(dirname "$0")/.." && pwd)/target/debug/kfk}
+# (pgrep and pkill read the command line of every process on the machine, and give up on one that is not text in
+# this locale, "illegal byte sequence": as bytes, every command line can be read)
+pgrep() { LC_ALL=C command pgrep "$@"; }
+pkill() { LC_ALL=C command pkill "$@"; }
 T=$(mktemp -d "${KFK_E2E_TMP:-/tmp}/kfk-e2e.XXXXXX"); mkdir -p "$T/repo" "$T/claude"
 # PostgreSQL for the log archive checks: $KFK_PG_BIN, else whatever is on PATH; without it those checks are skipped
 PGBIN=${KFK_PG_BIN:-$(dirname "$(command -v initdb 2>/dev/null)" 2>/dev/null)}; [ -x "$PGBIN/initdb" ] || PGBIN=
@@ -610,6 +614,36 @@ ok "and runs it once it is whole" '[ "$(db "select status from tasks where label
 $K task done "$FIN" > /dev/null; $K task cancel "$MS" > /dev/null; for i in $(seq 40); do pgrep -f "$K _exec $MSID " > /dev/null || break; sleep 0.25; done
 ok "the loop ends when nothing is left for it, and is on record no longer" '! pgrep -f "$K _exec $MSID " > /dev/null && [ "$(db "select count(*) from loops where task=$MSID")" = 0 ]'
 $K orch stop "$N" > /dev/null; $K orch stop "$IDLE" > /dev/null
+# What ended a loop is known in two more ways. Where nothing took the fleet down and nothing of it is left (nodes
+# are on record as up and none is, the keeper is gone, no loop runs), it went with the whole fleet: a logout ends
+# everything, and is no restart of the machine. And a kfk down of before v0.0.22 marked no loop that it ended,
+# which its hold says. In both, every loop that is gone is started again: kfk up marks each as kfk down marks its
+# own, and the mark stays over a kfk up that could not start it.
+# (the ticket stays open, and no attempt runs under it: its one task cannot run yet)
+LM=$($K task add "loops that went with the fleet" --kind milestone --spec s --dod d --check true); LMID=$(db "select id from tasks where label=\"$LM\""); $K task add "not whole yet" --parent "$LM" --class mech > /dev/null
+no_loop() { local n; for n in $(seq 40); do pgrep -f "$K _exec $LMID " > /dev/null || break; sleep 0.25; done; }
+gone_loop() { no_loop; db "insert or replace into loops(task,pid,born,jobs) values($LMID, $MSLOOP, $(date +%s)000000, 0)"; }
+# (as a logout leaves it: the keeper and every window gone, and nothing on record about it)
+logged_out() { $K diwan stop > /dev/null; tmux -L "$KFK_TMUX_SOCKET" kill-server; }
+logged_out; gone_loop
+($K up > "$T/up-all-gone.out" 2>&1 < /dev/null) & drawn $!
+ok "a loop that went with the whole fleet is started again" 'grep -qx "kfk: the work under $LM goes on: its loop was started again" "$T/up-all-gone.out" && ! grep -q "had ended" "$T/up-all-gone.out" && ! grep -q "the hold is lifted" "$T/up-all-gone.out" && $K status | grep -qE "^cos +up"'
+# Not where a command stopped the nodes: the loops go on then, and one that is gone ended by itself.
+$K down --nodes > /dev/null; gone_loop
+($K up > "$T/up-nodes-only.out" 2>&1 < /dev/null) & drawn $!
+ok "a loop that ended by itself while only the nodes were stopped is not" 'grep -q "^kfk: the loop of kfk exec under $LM had ended, and neither kfk down nor a restart of the machine ended it" "$T/up-nodes-only.out" && ! grep -q "goes on: " "$T/up-nodes-only.out" && [ "$(db "select count(*) from loops where task=$LMID")" = 0 ]'
+$K down > /dev/null; gone_loop; db "update hold set marks=null, pid=null, born=null"
+($K up > "$T/up-old-hold.out" 2>&1 < /dev/null) & drawn $!
+ok "every loop that a kfk down of before, which marked none, had ended is started again" 'grep -q "the hold is lifted$" "$T/up-old-hold.out" && grep -qx "kfk: the work under $LM goes on: its loop was started again" "$T/up-old-hold.out" && ! grep -q "had ended" "$T/up-old-hold.out"'
+# (a kfk down of now marks the loops it ends: one that was gone before it is not among them)
+$K down > /dev/null; gone_loop; HOLDSAYS=$(db "select marks || \":\" || (pid > 0) || \":\" || (born > 0) from hold")
+($K up > "$T/up-new-hold.out" 2>&1 < /dev/null) & drawn $!
+ok "a loop that was gone before a kfk down of now is not started again: its hold says that it marks the loops it ends, and who set it" '[ "$HOLDSAYS" = "1:1:1" ] && grep -q "the hold is lifted$" "$T/up-new-hold.out" && grep -q "^kfk: the loop of kfk exec under $LM had ended, and neither kfk down nor a restart of the machine ended it" "$T/up-new-hold.out" && ! grep -q "goes on: " "$T/up-new-hold.out" && ! grep -q "was stopped by the kfk down" "$T/up-new-hold.out"'
+# A fleet that is found gone as a whole and is then taken down: kfk down marks the loops that went with it.
+logged_out; gone_loop; $K down > "$T/down-gone.out" 2>&1
+($K up > "$T/up-down-gone.out" 2>&1 < /dev/null) & drawn $!
+ok "kfk down on a fleet that is gone as a whole keeps its loops for kfk up" 'grep -q "^down: nodes stopped; " "$T/down-gone.out" && grep -q "the hold is lifted$" "$T/up-down-gone.out" && grep -qx "kfk: the work under $LM goes on: its loop was started again" "$T/up-down-gone.out" && ! grep -q "had ended" "$T/up-down-gone.out"'
+$K task cancel "$LM" > /dev/null; no_loop
 # Nothing is at work now: `kfk down` needs no word about agents. With --all the web view and the PostgreSQL of the
 # archive are stopped too. A fleet that is down already is taken down again without harm, and stays held since when
 # it first was.

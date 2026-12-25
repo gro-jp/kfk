@@ -7,6 +7,8 @@ use kfk_store::How;
 pub struct Held {
     /// false when attempts were running and nobody had said what to do about them: nothing was changed
     pub held: bool,
+    /// since when the fleet is held, where it is: by that this hold is known from a later one (`Paused::since`)
+    pub since: Option<f64>,
     /// one line per attempt that was running when it was asked
     pub at_work: Vec<String>,
     /// how many of them were ended
@@ -20,10 +22,19 @@ pub struct Held {
 /// their attempts; `How::IfIdle` holds only when no attempt is running and otherwise changes nothing, so that the
 /// owner can be shown who is at work and choose.
 pub fn hold_fleet(s: &Store, how: How) -> Result<Held> {
-    let p = s.hold_fleet(how)?;
+    Ok(held(s.hold_fleet(how)?))
+}
+
+/// End what the agents are doing now, under the hold that is on the fleet since `since` (see `Store::cut_fleet`).
+/// `None` where that hold was lifted meanwhile: nothing was changed, and the fleet is not held again.
+pub fn cut_fleet(s: &Store, since: f64) -> Result<Option<Held>> {
+    Ok(s.cut_fleet(since)?.map(held))
+}
+
+fn held(p: kfk_store::Paused) -> Held {
     let still = stop_groups(&p.stop, ORPHAN_GRACE);
     let at_work = p.at_work.iter().filter(|x| x.1.is_some()).map(|(t, r)| line(t, r)).collect();
-    Ok(Held { held: p.done, at_work, stopped: p.stop.len(), still })
+    Held { held: p.done, since: p.since, at_work, stopped: p.stop.len(), still }
 }
 
 /// one line per attempt that is running now, anywhere: `T-3.1 run 55 | sonnet/medium | 4m12s`
@@ -73,31 +84,50 @@ pub fn end_loops(s: &Store, grace: u64) -> Result<(Vec<i64>, Vec<i64>)> {
     Ok((live.iter().map(|l| l.task).collect(), there()))
 }
 
-/// Start again the loops on record whose process is gone, where kfk knows why it is gone: `kfk down` ended it (its
-/// record is marked), or it went with a machine that was restarted (its process started before the machine did,
-/// `booted`; `None`: the system does not say when that was). `start` launches the loop of one ticket, for so many
-/// runners at a time; the loop puts itself on record.
+/// Every loop on record whose process is gone is one to start again: each is marked as those are that `kfk down`
+/// ended, and `start_loops` goes by the mark. For whoever finds that what ended them ended the whole fleet, and
+/// not one loop alone: `kfk up`, where no node is left though nothing took the fleet down (a logout ends
+/// everything, and is no restart of the machine), and where a `kfk down` of before v0.0.22 did, which marked
+/// nothing. The mark stays until the loop is started: also over a `kfk up` that could start none.
+pub fn keep_loops(s: &Store) -> Result<()> {
+    for l in s.exec_loops()?.into_iter().filter(|l| !kfk_util::alive_as(l.pid, l.born)) {
+        s.exec_loop_down(l.task, l.pid)?;
+    }
+    Ok(())
+}
+
+/// Start again the loops on record whose process is gone, where kfk knows why it is gone: its record is marked
+/// (`kfk down` ended it, or it went with the whole fleet: `keep_loops`), or it went with a machine that was
+/// restarted (its process started before the machine did, `booted`; `None`: the system does not say when that
+/// was). `start` launches the loop of one ticket, for so many runners at a time; the loop puts itself on record.
 ///
-/// A loop that is gone for neither reason was killed, or it crashed: whoever ended it did not ask for it back, so
-/// it is not started again, and its record is taken off (left there, it would be started after the next restart of
-/// the machine). So is a record whose ticket is closed, or is not there: nothing is left to run under it.
+/// A loop that is gone for neither reason was killed by itself, or it crashed: whoever ended it did not ask for it
+/// back, so it is not started again, and its record is taken off (left there, it would be started after the next
+/// restart of the machine). So is a record whose ticket is closed, or is not there: nothing is left to run under it.
 ///
 /// Returns the labels of the tickets whose loops were started, and of those whose loops were not.
 pub fn start_loops(s: &Store, booted: Option<i64>, start: &mut dyn FnMut(&Task, i64) -> Result<()>) -> Result<(Vec<String>, Vec<String>)> {
     let (mut started, mut left) = (vec![], vec![]);
-    for l in s.exec_loops()?.into_iter().filter(|l| !kfk_util::alive_as(l.pid, l.born)) {
+    for seen in s.exec_loops()?.into_iter() {
+        if kfk_util::alive_as(seen.pid, seen.born) {
+            continue;
+        }
+        // Its record is read again now that it is seen gone: `kfk down` marks a loop before it ends it, so the mark
+        // of one that it ended a moment ago is there by now, whatever the list above said. A record that names
+        // another process since is that one's, and is left to it: what is taken off is this process's record.
+        let Some(l) = s.exec_loops()?.into_iter().find(|l| (l.task, l.pid) == (seen.task, seen.pid)) else { continue };
         let went_with_the_machine = matches!((l.born, booted), (Some(born), Some(up)) if born < up);
         match s.task(l.task) {
-            Ok(t) if matches!(t.status.as_str(), "done" | "cancelled") => s.exec_loop_drop(t.id)?,
+            Ok(t) if matches!(t.status.as_str(), "done" | "cancelled") => s.exec_loop_end(t.id, l.pid)?,
             Ok(t) if l.down || went_with_the_machine => {
                 start(&t, l.jobs)?;
                 started.push(t.label);
             }
             Ok(t) => {
-                s.exec_loop_drop(t.id)?;
+                s.exec_loop_end(t.id, l.pid)?;
                 left.push(t.label);
             }
-            Err(_) => s.exec_loop_drop(l.task)?,
+            Err(_) => s.exec_loop_end(l.task, l.pid)?,
         }
     }
     Ok((started, left))

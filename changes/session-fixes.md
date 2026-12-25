@@ -13,7 +13,8 @@
   said it when it was asked about the model, or a node's status line did, and looks once more as a node starts: a
   session that would leave no room in what the seat's model takes there starts new. That was not needed while
   every session was replaced at 120000 tokens; it is with sessions of 350000, where a seat is given another model
-  or an account gives a model less.
+  or an account gives a model less. Where nobody has said yet what the model takes there, as at the first `kfk up`
+  after this upgrade, what the session's own node said stands: the sessions that the upgrade finds are kept.
 - **A session is not replaced before it has done some work.** What it has grown by is measured from its first step
   on the work, and no longer from when kfk first saw it: on a model that takes 200000 tokens a new session read
   75000 to pick its work up, was replaced for that, and left the same reading to the next one.

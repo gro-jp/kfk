@@ -40,7 +40,15 @@ fn while_the_fleet_is_held_nothing_is_claimed_and_no_attempt_begins() {
     assert_eq!((status(&s, &t[0]), status(&s, &t[1])), ("todo".to_string(), "running".to_string()));
     // held again: since when it was, and how is as it was last said
     s.hold_fleet(How::Finish).unwrap();
-    assert_eq!(s.fleet_hold().unwrap(), Some(Hold { since: hold.since, how: "finish".into() }));
+    // It says who holds it (this process, with when it started), and that the loops it ends are marked.
+    let this = std::process::id() as i64;
+    assert_eq!(s.fleet_hold().unwrap(), Some(Hold { since: hold.since, how: "finish".into(), pid: Some(this), born: kfk_util::started(this), marks: true }));
+    // A hold that a kfk of before set says neither. Held again by this one, it names who holds it now, and its
+    // loops are still the unmarked ones of before.
+    s.c.execute("update hold set pid=null, born=null, marks=null", []).unwrap();
+    assert_eq!(s.fleet_hold().unwrap(), Some(Hold { since: hold.since, how: "finish".into(), pid: None, born: None, marks: false }));
+    s.hold_fleet(How::Finish).unwrap();
+    assert_eq!(s.fleet_hold().unwrap().map(|h| (h.pid, h.marks)), Some((Some(this), false)));
     // a ticket's own pause is beside it: lifting the hold leaves a paused ticket held
     s.pause(t[0].id, How::Finish).unwrap();
     assert_eq!(s.lift_hold().unwrap().map(|h| h.since), Some(hold.since));
@@ -49,7 +57,7 @@ fn while_the_fleet_is_held_nothing_is_claimed_and_no_attempt_begins() {
     assert!(matches!(s.begin_run(t[1].id, me(), 1, "sonnet", "medium", &[]).unwrap(), Gate::Started { .. }));
     // both are on record
     let log: Vec<String> = s.events(None, &["hold"], 9).unwrap().into_iter().map(|e| e.3).collect();
-    assert_eq!(log, ["", "", "lifted"]);
+    assert_eq!(log, ["", "", "", "lifted"]);
 }
 
 #[test]
@@ -61,13 +69,15 @@ fn with_attempts_running_the_fleet_is_held_only_when_it_is_said_what_becomes_of_
     assert!(s.claim(t[1].id, 333).unwrap()); // claimed, its first attempt not yet begun
     // asked without saying how: it says who is at work, everywhere, and changes nothing
     let p = s.hold_fleet(How::IfIdle).unwrap();
-    assert!(!p.done && p.stop.is_empty());
+    assert!(!p.done && p.stop.is_empty() && p.since.is_none());
     assert_eq!(p.at_work.iter().map(|(t, r)| (t.label.as_str(), r.as_ref().map(|r| r.id))).collect::<Vec<_>>(), [("T-1", Some(run)), ("T-2", None), ("T-4", Some(other))]);
     assert_eq!((s.fleet_hold().unwrap(), s.run(run).unwrap().status, status(&s, &t[0])), (None, "running".to_string(), "running".to_string()));
     assert!(s.events(None, &["hold"], 9).unwrap().is_empty());
     // finish: held, and the attempts in flight go on
     let p = s.hold_fleet(How::Finish).unwrap();
     assert!(p.done && p.stop.is_empty() && p.at_work.len() == 3);
+    // (it says since when the fleet is held: by that the hold is known)
+    assert!(p.since.is_some() && p.since == s.fleet_hold().unwrap().map(|h| h.since));
     assert_eq!((s.run(run).unwrap().status, s.run(other).unwrap().status), ("running".to_string(), "running".to_string()));
     assert_eq!(s.events(None, &["hold"], 9).unwrap()[0].3, "2 attempt(s) in flight");
     // stop: each attempt ends as paused and is not counted, its task is queued again, and what to stop is named
@@ -82,6 +92,34 @@ fn with_attempts_running_the_fleet_is_held_only_when_it_is_said_what_becomes_of_
     assert_eq!((s.fleet_hold().unwrap().unwrap().how, s.events(None, &["hold"], 9).unwrap()[1].3.clone()), ("stop".to_string(), "2 agent(s) stopped".to_string()));
     // the task that was only claimed is left to its runner by that: it is let go of by itself (below)
     assert_eq!((status(&s, &t[1]), s.task(t[1].id).unwrap().runner), ("running".to_string(), Some(333)));
+}
+
+#[test]
+fn the_agents_are_ended_only_under_the_hold_that_was_set() {
+    let s = temp();
+    let (_, t) = tree(&s, 2);
+    let run = at_work(&s, &t[0], 111, 4242);
+    // held, to let the attempt finish
+    let since = s.hold_fleet(How::Finish).unwrap().since.unwrap();
+    // Lifted meanwhile (a kfk up in another terminal): the one who held it ends nothing now, and does not hold the
+    // fleet again.
+    s.lift_hold().unwrap();
+    assert!(s.cut_fleet(since).unwrap().is_none());
+    assert_eq!((s.fleet_hold().unwrap(), s.run(run).unwrap().status), (None, "running".to_string()));
+    // Nor under a hold that was set after: that one is another's.
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    let later = s.hold_fleet(How::Finish).unwrap().since.unwrap();
+    assert!(later > since && s.cut_fleet(since).unwrap().is_none());
+    assert_eq!((s.fleet_hold().unwrap().unwrap().how, s.run(run).unwrap().status), ("finish".to_string(), "running".to_string()));
+    // Under its own hold each attempt ends as paused and is not counted, and what to stop is named.
+    let p = s.cut_fleet(later).unwrap().unwrap();
+    assert!(p.done && p.since == Some(later) && p.at_work.len() == 1);
+    assert_eq!(p.stop.iter().map(|l| (l.run, l.pid, l.runner)).collect::<Vec<_>>(), [(run, 4242, Some(111))]);
+    assert_eq!((s.fleet_hold().unwrap().unwrap().how, s.run(run).unwrap().status, status(&s, &t[0])), ("stop".to_string(), "paused".to_string(), "todo".to_string()));
+    assert_eq!(s.events(None, &["hold"], 9).unwrap().last().unwrap().3, "1 agent(s) stopped");
+    // (with nothing at work there is nothing to end)
+    assert!(s.cut_fleet(later).unwrap().unwrap().stop.is_empty());
+    assert_eq!(s.events(None, &["hold"], 9).unwrap().last().unwrap().3, "");
 }
 
 #[test]

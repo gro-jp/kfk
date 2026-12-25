@@ -56,13 +56,17 @@ held since 12-25 11:33 (kfk down): no agent starts and no attempt begins; kfk up
 ## What `kfk up` does about it
 
 1. **It lifts the hold.**
-2. **It starts again the loops that `kfk down` ended, and those that went with the machine** (a loop on record
-   whose process started before the machine did), each for as many runners at a time as it was asked for. The
-   tasks under those tickets go on without any node having to ask for it: what was stopped is run again on the
-   same rung of its ladder, and what was waiting is started. A loop that is gone for another reason (it was killed
-   by hand, or it crashed) is not started again, since nobody asked for it back: kfk says so and takes its record
-   off, and `kfk exec <ticket>` starts it. So with a loop whose ticket was closed meanwhile: its record is taken
-   off, and nothing is said.
+2. **It starts again the loops that `kfk down` ended, and those that went with the machine or with the whole
+   fleet**, each for as many runners at a time as it was asked for. A loop went with the machine when its process
+   started before the machine did. It went with the whole fleet when nothing took the fleet down and nothing of it
+   is left: nodes are on record as up and none is, the keeper is gone, and no loop runs. What ended it then ended
+   everything at once (you logged out), and not that loop alone. Where a command stopped the nodes
+   (`kfk down --nodes`), or the keeper or another loop still runs, a loop that is gone ended by itself.
+   The tasks under those tickets go on without any node having to ask for it: what was stopped is run again on the
+   same rung of its ladder, and what was waiting is started. A loop that ended by itself (it was killed by hand,
+   or it crashed) is not started again, since nobody asked for it back: kfk says so and takes its record off, and
+   `kfk exec <ticket>` starts it. So with a loop whose ticket was closed meanwhile: its record is taken off, and
+   nothing is said.
 3. **It starts cos and every orchestrator that was stopped while it owned open work.** A node takes its session up
    again while that is small, and is told what happened: it was restarted, its session is kept, and what it had
    running in the background is gone. A node whose session has grown starts with a new one and picks its work up
@@ -119,9 +123,11 @@ loop that runs a ticket). Read `kfk status` and `kfk task ls --owner o3 --open`,
 
 ## A machine that went down without `kfk down`
 
-The power went, or the machine was restarted while the fleet was up. `kfk up` does the same as above, without a
-hold to lift: every loop that went with the machine is started again, and cos and the orchestrators whose nodes
-are gone are started. What differs is what the interruption cost:
+The power went, or the machine was restarted while the fleet was up, or you logged out, which ends every process
+of yours and is no restart of the machine. `kfk up` does the same as above, without a hold to lift: every loop
+that went with the machine, or with the whole fleet, is started again, and cos and the orchestrators whose nodes
+are gone are started. `kfk down` on a fleet that went so (to be sure of it before a restart) keeps those loops
+for `kfk up` as well. What differs is what the interruption cost:
 
 | | after `kfk down --stop` | after `kfk down --finish` | without `kfk down` |
 | --- | --- | --- | --- |
@@ -161,6 +167,16 @@ script that goes on to restart the machine after it does not.
 
 ```
 kfk: the hold was lifted while this waited (kfk up): the fleet is up again, and nothing more is taken down
+```
+
+The two commands look at the fleet at different moments, so `kfk down` may stop one more node, or end a loop,
+in the moment before it sees the hold gone. `kfk up` knows which `kfk down` set the hold: it waits for that
+command to end (a moment, 25 seconds at most), and then starts again what it took down meanwhile. With `--stop`
+the agents are ended only under the hold that this `kfk down` set: once `kfk up` has lifted it, none is ended,
+and the fleet is not held again.
+
+```
+kfk: o3 was stopped by the kfk down that was still at work: it is started again
 ```
 
 ## Who may run it
