@@ -224,6 +224,22 @@ kfk run 6                                    # or just this one
 Either way the attempt count starts again from the first rung. The worktree is kept, so the next agent starts
 from what the last one left.
 
+## Reviews
+
+A check decides whether a task is done. Where an orchestrator also plans a review of a piece of work (a task whose
+agent reads it and says what must change), kfk's instructions bound the rounds:
+
+- one piece of work gets at most two full reviews;
+- a review after those only checks that the findings before it were mended, and reads nothing else again;
+- when changes are asked a third time there is no further round: the orchestrator asks cos (`M-<m> ask: ...`), and
+  what happens next is yours to decide (accept it with a follow-up for what is left, cut the scope, or one more
+  round), unless you have told cos how to settle such cases.
+
+A model that reviews finds something more each time, so rounds without a limit do not end: on one fleet they took
+three quarters of what the agents spent in a week. The bound is in the role prompts
+([`roles/orch.md`](../roles/orch.md), [`roles/cos.md`](../roles/cos.md)), which a node reads when it starts. kfk
+does not count the rounds yet.
+
 ## Finishing a stream
 
 ```sh
