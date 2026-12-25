@@ -36,8 +36,11 @@ kfk (tickets, notes, attempts, hand-offs), not in the processes that are stopped
    waits for the check, for up to `check_wait_s`, and `--stop` ends it, so that its task is run again from the
    agent, which finds its work in the worktree.
 5. **Runners that hold a task and have no attempt running let go of it** (one that waits for an account with
-   room, say). The task is `todo` again, with nothing counted against it.
-6. **The loops of `kfk exec` are ended.** Their records stay in the store: `kfk up` starts them again by those.
+   room, say). The task is `todo` again, with nothing counted against it. A runner whose attempt has ended a moment
+   ago as an error, or at a usage limit, is given ten seconds to say its last word on the task first: that the task
+   is set aside (kfk could not run it), or that the attempt at the limit is not counted.
+6. **The loops of `kfk exec` are ended.** Their records stay in the store, marked as ended by `kfk down`: `kfk up`
+   starts them again by those.
 7. With `--all`, the web view and the PostgreSQL of the log archive are stopped too. Without it they keep running,
    so history stays browsable while the fleet is down.
 
@@ -53,9 +56,17 @@ held since 12-25 11:33 (kfk down): no agent starts and no attempt begins; kfk up
 ## What `kfk up` does about it
 
 1. **It lifts the hold.**
-2. **It starts again every loop on record whose process is gone**, for as many runners at a time as it was asked
-   for. The tasks under those tickets go on without any node having to ask for it: what was stopped is run again on
-   the same rung of its ladder, and what was waiting is started.
+2. **It starts again the loops that `kfk down` ended, and those that went with the machine or with the whole
+   fleet**, each for as many runners at a time as it was asked for. A loop went with the machine when its process
+   started before the machine did. It went with the whole fleet when nothing took the fleet down and nothing of it
+   is left: nodes are on record as up and none is, the keeper is gone, and no loop runs. What ended it then ended
+   everything at once (you logged out), and not that loop alone. Where a command stopped the nodes
+   (`kfk down --nodes`), or the keeper or another loop still runs, a loop that is gone ended by itself.
+   The tasks under those tickets go on without any node having to ask for it: what was stopped is run again on the
+   same rung of its ladder, and what was waiting is started. A loop that ended by itself (it was killed by hand,
+   or it crashed) is not started again, since nobody asked for it back: kfk says so and takes its record off, and
+   `kfk exec <ticket>` starts it. So with a loop whose ticket was closed meanwhile: its record is taken off, and
+   nothing is said.
 3. **It starts cos and every orchestrator that was stopped while it owned open work.** A node takes its session up
    again while that is small, and is told what happened: it was restarted, its session is kept, and what it had
    running in the background is gone. A node whose session has grown starts with a new one and picks its work up
@@ -65,10 +76,27 @@ held since 12-25 11:33 (kfk down): no agent starts and no attempt begins; kfk up
 ```
 kfk: the fleet was held since 12-25 11:33 (kfk down); the hold is lifted
 kfk: the work under M-12, M-14 goes on: their loops were started again
+kfk: the loop of kfk exec under M-9 had ended, and neither kfk down nor a restart of the machine ended it (it was
+killed, or it crashed): it is not started again. kfk exec M-9 starts it.
 ```
+
+A loop that is started this way runs what can run under its ticket. A task there that cannot run yet, because it
+has no spec, no definition of done or no check, is passed over and stays `todo`: the loop does not stop on it.
+`kfk exec <ticket>` names such tasks when a node asks for the ticket to be run.
 
 A task that was run by `kfk run` alone, under no loop, waits in the queue as `todo`: the node that owns it sees it
 there and runs it again.
+
+**While the token store cannot be read** (after a restart: a Keychain that is still locked, as it is over SSH
+before anyone has logged in at the machine), `kfk up` starts no node that would run without its token, leaves the
+hold on and starts no loop: an agent that started then would run on the saved login, outside the choice of
+accounts. It says so; run `kfk up` again once the store can be read.
+
+```
+kfk: the token store cannot be read, so no agent is started: the fleet stays held, and no loop of kfk exec is
+started again. kfk up again once it can be read (after a restart: unlock the Keychain, or log in at the machine
+itself).
+```
 
 ## What a node is told
 
@@ -95,9 +123,11 @@ loop that runs a ticket). Read `kfk status` and `kfk task ls --owner o3 --open`,
 
 ## A machine that went down without `kfk down`
 
-The power went, or the machine was restarted while the fleet was up. `kfk up` does the same as above, without a
-hold to lift: every loop on record whose process is gone is started again, and cos and the orchestrators whose
-nodes are gone are started. What differs is what the interruption cost:
+The power went, or the machine was restarted while the fleet was up, or you logged out, which ends every process
+of yours and is no restart of the machine. `kfk up` does the same as above, without a hold to lift: every loop
+that went with the machine, or with the whole fleet, is started again, and cos and the orchestrators whose nodes
+are gone are started. `kfk down` on a fleet that went so (to be sure of it before a restart) keeps those loops
+for `kfk up` as well. What differs is what the interruption cost:
 
 | | after `kfk down --stop` | after `kfk down --finish` | without `kfk down` |
 | --- | --- | --- | --- |
@@ -128,10 +158,32 @@ nothing more. `kfk status` shows the hold. Then:
 
 Running `kfk down` on a fleet that is down already changes nothing, and the hold stays since when it was set.
 
+## If you change your mind while it waits
+
+`kfk up` in another terminal lifts the hold, and that is the end of the `kfk down` that still waits (for a node to
+end its turn, or with `--finish` for the attempts in flight). It takes nothing more down: no further node is
+stopped, no task is taken from its runner, no loop is ended. It says so and ends with exit status 1, so that a
+script that goes on to restart the machine after it does not.
+
+```
+kfk: the hold was lifted while this waited (kfk up): the fleet is up again, and nothing more is taken down
+```
+
+The two commands look at the fleet at different moments, so `kfk down` may stop one more node, or end a loop,
+in the moment before it sees the hold gone. `kfk up` knows which `kfk down` set the hold: it waits for that
+command to end (a moment, 25 seconds at most), and then starts again what it took down meanwhile. With `--stop`
+the agents are ended only under the hold that this `kfk down` set: once `kfk up` has lifted it, none is ended,
+and the fleet is not held again.
+
+```
+kfk: o3 was stopped by the kfk down that was still at work: it is started again
+```
+
 ## Who may run it
 
 `kfk down` is the owner's command, run in a terminal of their own. A node that runs it is refused: it would stop
-its own window in the middle of the command, and the command with it.
+its own window in the middle of the command, and the command with it. The same holds for `kfk up` while the fleet
+is held: it starts again the nodes that were told of the hold, the one that runs it among them.
 
 ## The setting
 
@@ -142,10 +194,12 @@ its own window in the middle of the command, and the command with it.
 ## What can go wrong
 
 - **A node is reported as stopped in the middle of a turn** though it looked idle. kfk knows a turn by the node's
-  hooks: its prompt opens it, and its end closes it. A turn that you interrupted with Esc has no end that Claude
-  Code tells kfk of, so the node counts as in a turn until its next one ends. So does a node that waits for your
-  answer to a question it asked. `kfk down` waits `down_wait_s` for it and then stops it; nothing is lost, and
-  `kfk config down_wait_s 0` does not wait at all.
+  hooks: its prompt opens it, a tool call of its own that ends shows that it is open, and its end closes it. A turn
+  that you interrupted with Esc has no end that Claude Code tells kfk of, so the node counts as in a turn until its
+  next one ends. So does a node that waits for your answer to a question it asked. `kfk down` waits `down_wait_s`
+  for it and then stops it; nothing is lost, and `kfk config down_wait_s 0` does not wait at all. (An agent that a
+  node started in the background, and that works on after the node's turn has ended, does not make the node count
+  as in a turn.)
 - **`still there after being asked to stop: process ...`**: an agent or a loop did not end within its grace. The
   line names the process ids; look at them (`ps -p <pid>`) and end them by hand if they are kfk's.
 - **`kfk run` or `kfk exec` says the fleet is held** though you did not mean to take it down: `kfk up` lifts the

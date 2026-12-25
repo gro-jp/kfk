@@ -85,7 +85,7 @@ fn a_hand_off_is_an_older_one_once_a_session_was_replaced_that_wrote_none() {
 fn a_session_whose_turn_had_ended_is_given_up_only_while_that_still_holds() {
     let s = temp();
     node(&s);
-    s.seat_ctx("o1", 130_000, 0).unwrap();
+    s.seat_ctx("o1", 130_000, 0, 0).unwrap();
     s.seat_renew("o1", stage::READY, Some("its context had reached 130k")).unwrap();
     // a turn began in the node since it was looked at: nothing is changed
     s.seat_renew("o1", stage::ASKED, None).unwrap();
@@ -136,7 +136,7 @@ fn a_seat_whose_session_is_replaced_keeps_its_account_and_what_was_left_for_it()
     node(&s);
     s.seat_slot("o1", 4).unwrap();
     s.seat_pin("o1", true).unwrap();
-    s.seat_ctx("o1", 130_000, 0).unwrap();
+    s.seat_ctx("o1", 130_000, 0, 0).unwrap();
     s.seat_compacted("o1", false).unwrap();
     s.seat_handoff("o1", "left for the next", Some("it had been compacted once")).unwrap();
     s.seat_said("o1", "waiting for M-1").unwrap();

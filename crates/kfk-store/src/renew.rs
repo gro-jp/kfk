@@ -98,7 +98,7 @@ impl Store {
         self.renewed(name, why, Some(at))
     }
     fn renewed(&self, name: &str, why: &str, at: Option<i64>) -> Result<bool> {
-        let sql = format!("update seats set handoff_old={OLDER}, sid=null, ctx=null, ctx0=null, compactions=0, compactions_seen=0, renew=0, renew_why=?1 where seat=?2 and (?3 is null or coalesce(renew,0)=?3)");
+        let sql = format!("update seats set handoff_old={OLDER}, sid=null, ctx=null, ctx0=null, acted_ctx=null, compactions=0, compactions_seen=0, renew=0, renew_why=?1 where seat=?2 and (?3 is null or coalesce(renew,0)=?3)");
         Ok(self.c.execute(&sql, params![why, name, at])? == 1)
     }
     /// The seat is given to a node with other work: what the node that had the name left for a next session is not

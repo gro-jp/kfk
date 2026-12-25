@@ -48,15 +48,27 @@ pub fn stop_node(s: &Store, seat: &str, why: &str) -> Result<()> {
 /// its hooks say (`Seat::turn`): the hold on the fleet has it told to end the turn (`WOUND`). What is still in a
 /// turn after `wait_s` seconds is stopped as it is; its session is on disk up to its last step, and is taken up
 /// from there. `say` is given what there is to tell the owner.
-pub fn wind_down(s: &Store, wait_s: f64, say: &mut dyn FnMut(String)) -> Result<()> {
+///
+/// This is done under the hold that is on the fleet since `since`, which is the caller's. False when that hold is
+/// there no longer (a `kfk up`, run while this waited or before it began): the nodes are up again, or about to
+/// be, and none is stopped from there on.
+pub fn wind_down(s: &Store, since: f64, wait_s: f64, say: &mut dyn FnMut(String)) -> Result<bool> {
     let (end, mut told) = (now() + wait_s, false);
+    let hold = Some(since);
     loop {
+        if s.fleet_hold()?.map(|h| h.since) != hold {
+            return Ok(false);
+        }
         let mut waiting = vec![];
         for seat in s.seats()?.into_iter().filter(|x| x.state == "up") {
             let in_turn = seat.turn.is_some() && node_state(s, &seat) == "up";
             if in_turn && now() < end {
                 waiting.push(seat.seat);
                 continue;
+            }
+            // (looked at before each one: once the hold is lifted, no further node is stopped)
+            if s.fleet_hold()?.map(|h| h.since) != hold {
+                return Ok(false);
             }
             stop_node(s, &seat.seat, if in_turn { "kfk down, in the middle of a turn" } else { "kfk down" })?;
             s.seat_state(&seat.seat, "down")?;
@@ -65,7 +77,7 @@ pub fn wind_down(s: &Store, wait_s: f64, say: &mut dyn FnMut(String)) -> Result<
             }
         }
         if waiting.is_empty() {
-            return Ok(());
+            return Ok(true);
         }
         if !std::mem::replace(&mut told, true) {
             say(format!("waiting for {} to end {} (up to {}s)", waiting.join(", "), if waiting.len() == 1 { "its turn" } else { "their turns" }, wait_s as i64));

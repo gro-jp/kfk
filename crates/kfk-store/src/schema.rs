@@ -25,6 +25,8 @@ create table if not exists spend(sid text, hour integer, in_tok integer default 
   cr_tok integer default 0, out_tok integer default 0, turns integer default 0, primary key(sid, hour));
 create table if not exists loops(task integer primary key, pid integer, born integer);
 create table if not exists hold(one integer primary key, since real, how text);
+create table if not exists model_windows(model text not null, slot integer not null, window integer not null,
+  primary key(model, slot));
 create index if not exists tasks_parent on tasks(parent, status);
 create index if not exists runs_task on runs(task);
 ";
@@ -113,6 +115,20 @@ pub const ADDED: &[&str] = &[
     "alter table sessions add column compactions integer default 0",
     "alter table sessions add column idle_compactions integer default 0",
     "alter table runs add column compactions integer default 0",
+    // What the node of a seat was started to compact at, as its own environment says (a setting that was changed
+    // since does not reach a node that runs), and how large the context of its session was at its first step on the
+    // work: what the session has grown by is measured from there (v0.0.22).
+    "alter table seats add column cap integer",
+    "alter table seats add column acted_ctx integer",
+    // A loop that `kfk down` ended is marked (v0.0.22): by that `kfk up` knows it from one that was killed, or that
+    // crashed, which it does not start again.
+    "alter table loops add column down integer",
+    // The hold on the fleet says which process set it (`kfk down`, with when that process started), so that a
+    // `kfk up` that lifts it can wait for a `kfk down` that is still at work to see so; and that the `kfk down`
+    // that set it marks the loops it ends (v0.0.22). A hold of a kfk before says neither.
+    "alter table hold add column pid integer",
+    "alter table hold add column born integer",
+    "alter table hold add column marks integer",
 ];
 
 /// Settings renamed after the first release, each as (the name before, the name now). It is one list, written out

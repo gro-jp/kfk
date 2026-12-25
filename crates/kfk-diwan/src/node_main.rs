@@ -25,7 +25,14 @@ pub fn slot_and_token(s: &Store, vault: &dyn Vault, name: &str, pause: &dyn Fn()
 
 /// runs inside the node's tmux window: claude as a child on the seat's account, then a visible exit line
 pub fn node_main(s: Store, vault: &dyn Vault, name: &str, resume: Option<&str>) -> Result<()> {
-    let (seat, slot, tok) = slot_and_token(&s, vault, name, &|| std::thread::sleep(std::time::Duration::from_secs(RETRY_S)))?;
+    let (mut seat, slot, tok) = slot_and_token(&s, vault, name, &|| std::thread::sleep(std::time::Duration::from_secs(RETRY_S)))?;
+    // The last look before a session is taken up, with the model and the account the node starts on now: one that
+    // does not fit there is given up, and the node starts a new one (`too_large`).
+    if let Some(why) = resume.and(too_large(&s, &seat, slot)?) {
+        s.seat_renewed(name, &why)?;
+        s.event(None, "renew", &format!("{name}: new session ({why})"));
+        seat = s.seat(name)?.ok_or_else(|| anyhow!("no seat {name}"))?;
+    }
     let label = s.account(slot)?.map(|a| a.label).unwrap_or_default();
     let orchs = s.cfgi("max_orchestrators");
     let text = (if seat.role == "cos" { kfk_roles::COS } else { kfk_roles::ORCH }).replace("{seat}", name).replace("{max}", &orchs.to_string());
@@ -49,7 +56,7 @@ pub fn node_main(s: Store, vault: &dyn Vault, name: &str, resume: Option<&str>) 
         }
     };
     let compact = s.cfg(&format!("{}_compact", if seat.role == "cos" { "cos" } else { "orch" }));
-    let env = clean_env(tok.as_deref(), &[("KFK_SEAT", name.to_string()), ("KFK_SLOT", slot.to_string()), ("KFK_ROLE", seat.role.clone()), ("KFK_ACCOUNT", label), ("KFK_HOME", s.kh.clone()), ("CLAUDE_CODE_AUTO_COMPACT_WINDOW", compact)]);
+    let env = clean_env(tok.as_deref(), &[("KFK_SEAT", name.to_string()), ("KFK_SLOT", slot.to_string()), ("KFK_MODEL", seat.model.clone()), ("KFK_ROLE", seat.role.clone()), ("KFK_ACCOUNT", label), ("KFK_HOME", s.kh.clone()), ("CLAUDE_CODE_AUTO_COMPACT_WINDOW", compact)]);
     let mut p = Command::new(claude_bin()).args(&args).env_clear().envs(env).spawn().map_err(|e| anyhow!("cannot start {}: {e}", claude_bin()))?;
     // (the session first: once the node is up, the slot it runs on is on record)
     s.session_open(&sid, name, &seat.role, slot, &seat.model, &seat.effort)?;
