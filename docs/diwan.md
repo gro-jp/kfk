@@ -143,9 +143,9 @@ What a round looks for:
 
 The rules, which call no model:
 
-- A trouble is said once it has lasted `notice_after_s` (180 seconds), so a node that diwan starts again in its next
-  round is not one. It is said once, however long it lasts. One that ended (no round saw it for ten minutes) and
-  comes back is said again, but never twice within an hour.
+- A trouble is said once it has lasted `notice_after_s` (180 seconds), round after round, so a node that diwan
+  starts again in its next round is not one. It is said once, however long it lasts. A trouble that a round no
+  longer sees has ended: when it comes back it has to last again, and it is not said twice within an hour.
 - A line names seats and what stands in the way. It never carries a ticket's title, spec, notes or result. Questions
   about tickets reach you through cos, as ever.
 - Nothing is said while the fleet is held (`kfk down` is your doing), and nothing of a node that was stopped.

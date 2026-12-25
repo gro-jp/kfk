@@ -24,7 +24,7 @@ pub fn webhook_ok(url: &str) -> bool {
 /// - `node:<seat>`: a node that is to run is not up, or waits for what only the owner can give.
 ///
 /// A round sees a node that it has just started as not up yet: a trouble is said only once it has lasted
-/// (`Store::notice_seen`).
+/// (`Store::notices_seen`).
 pub fn troubles(session: bool, held: bool, seats: &[(Seat, &str)], t: f64) -> Vec<(String, String)> {
     let wanted: Vec<&(Seat, &str)> = seats.iter().filter(|(_, st)| *st != "stopped").collect();
     if held || wanted.is_empty() {
@@ -82,16 +82,14 @@ pub fn send(bin: &str, url: &str, text: &str) -> Result<()> {
 /// place for it: each trouble once, when it has lasted as long as the setting notice_after_s. What it did, for
 /// diwan's log; nothing where nothing is due.
 pub fn notify(s: &Store, vault: &dyn Vault, bin: &str, found: &[(String, String)], t: f64) -> Result<Option<String>> {
-    let after = s.cfgi("notice_after_s") as f64;
-    let mut due = vec![];
-    for (what, line) in found {
-        if s.notice_seen(what, t, after)? {
-            s.notice_tried(what, t)?;
-            due.push((what, line));
-        }
-    }
+    // (every round says what it sees, also when that is nothing: a trouble it does not see has ended)
+    let now_due = s.notices_seen(&found.iter().map(|f| f.0.as_str()).collect::<Vec<_>>(), t, s.cfgi("notice_after_s") as f64)?;
+    let due: Vec<&(String, String)> = found.iter().filter(|f| now_due.contains(&f.0)).collect();
     if due.is_empty() {
         return Ok(None);
+    }
+    for (what, _) in &due {
+        s.notice_tried(what, t)?;
     }
     let text = due.iter().map(|(_, line)| format!("kfk: {line}")).collect::<Vec<_>>().join("\n");
     let Some(url) = vault.get(WEBHOOK) else { return Ok(Some("notice not sent: no webhook is kept, or the token store cannot be read (kfk notify slack)".to_string())) };

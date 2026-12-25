@@ -98,8 +98,10 @@ fn a_trouble_that_lasts_is_said_once_where_the_owner_set_it() {
     let ok = fake_curl(&s.kh, "exit 0");
     let down = vec![("node:o1".to_string(), "o1 is not running (dead).".to_string())];
     let t = 100_000.0;
-    // nothing is wrong: nothing is said; and a trouble is not said before it has lasted three minutes
-    assert_eq!(notify(&s, &v, &ok, &[], t).unwrap(), None);
+    // Nothing is wrong: nothing is said. A trouble is not said before it has lasted three minutes, round after
+    // round: one that a round did not see has ended, and lasts from when it is seen again.
+    assert_eq!(notify(&s, &v, &ok, &[], t - 400.0).unwrap(), None);
+    assert_eq!((notify(&s, &v, &ok, &down, t - 300.0).unwrap(), notify(&s, &v, &ok, &[], t - 200.0).unwrap()), (None, None));
     assert_eq!((notify(&s, &v, &ok, &down, t).unwrap(), notify(&s, &v, &ok, &down, t + 150.0).unwrap()), (None, None));
     // Due, with no webhook kept: said in diwan's log, and tried again no sooner than five minutes later.
     let none = "notice not sent: no webhook is kept, or the token store cannot be read (kfk notify slack)";
