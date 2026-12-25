@@ -487,9 +487,14 @@ fn the_hooks_of_a_node_say_whether_it_is_in_the_middle_of_a_turn() {
     assert!(turn(&s).is_some());
     assert_eq!(hook(&s, "o1", "failed", r#"{"error":"overloaded"}"#).unwrap(), None);
     assert_eq!(turn(&s), None);
-    // a turn that kfk heard no prompt of is open from the first tool call that ends in it, also one of an agent
-    // the node started
+    // A tool call of an agent the node started opens none: the agent may work in the background, after the turn
+    // that started it has ended, and the node is then in no turn.
     hook(&s, "o1", "tool", r#"{"tool_name":"Read","agent_id":"a1"}"#).unwrap();
+    assert_eq!(turn(&s), None);
+    // a turn that kfk heard no prompt of is open from the first tool call of the node's own that ends in it
+    hook(&s, "o1", "tool", r#"{"tool_name":"Read"}"#).unwrap();
+    assert!(turn(&s).is_some());
+    hook(&s, "o1", "tool", r#"{"tool_name":"Read","agent_id":"a1"}"#).unwrap(); // (and stays open at one of an agent)
     assert!(turn(&s).is_some());
     hook(&s, "o1", "stop", "{}").unwrap();
     // a turn at whose end the node is asked for its hand-off goes on, and is over when it ends again

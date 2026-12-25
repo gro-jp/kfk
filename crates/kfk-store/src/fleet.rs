@@ -66,8 +66,15 @@ impl Store {
     /// against the task. For a fleet that is held: such a runner would wait for the hold to be lifted, and a machine
     /// that is restarted meanwhile would leave its task to be found as one whose runner died. Returns those tasks,
     /// as they were.
+    ///
+    /// Only while the fleet is held, which is looked at in the same transaction: once the hold is lifted (`kfk up`,
+    /// while a `kfk down` still waits), a runner that has claimed a task is about to begin its attempt, and nothing
+    /// is taken from it.
     pub fn release_claimed(&self) -> Result<Vec<Task>> {
         self.tx(|| {
+            if self.fleet_hold()?.is_none() {
+                return Ok(vec![]);
+            }
             let claimed = self.list("select * from tasks where status='running' and not exists (select 1 from runs where task=tasks.id and status='running') order by id", [], rows::task)?;
             for t in &claimed {
                 self.c.execute(&format!("update tasks set status='todo', result={}, runner=null, runner_born=null, updated=?1 where id=?2", crate::STILL_SAID), params![now(), t.id])?;

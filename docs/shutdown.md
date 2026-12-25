@@ -70,6 +70,17 @@ kfk: the work under M-12, M-14 goes on: their loops were started again
 A task that was run by `kfk run` alone, under no loop, waits in the queue as `todo`: the node that owns it sees it
 there and runs it again.
 
+**While the token store cannot be read** (after a restart: a Keychain that is still locked, as it is over SSH
+before anyone has logged in at the machine), `kfk up` starts no node that would run without its token, leaves the
+hold on and starts no loop: an agent that started then would run on the saved login, outside the choice of
+accounts. It says so; run `kfk up` again once the store can be read.
+
+```
+kfk: the token store cannot be read, so no agent is started: the fleet stays held, and no loop of kfk exec is
+started again. kfk up again once it can be read (after a restart: unlock the Keychain, or log in at the machine
+itself).
+```
+
 ## What a node is told
 
 In the middle of a turn, once, as its next tool call ends:
@@ -128,10 +139,22 @@ nothing more. `kfk status` shows the hold. Then:
 
 Running `kfk down` on a fleet that is down already changes nothing, and the hold stays since when it was set.
 
+## If you change your mind while it waits
+
+`kfk up` in another terminal lifts the hold, and that is the end of the `kfk down` that still waits (for a node to
+end its turn, or with `--finish` for the attempts in flight). It takes nothing more down: no further node is
+stopped, no task is taken from its runner, no loop is ended. It says so and ends with exit status 1, so that a
+script that goes on to restart the machine after it does not.
+
+```
+kfk: the hold was lifted while this waited (kfk up): the fleet is up again, and nothing more is taken down
+```
+
 ## Who may run it
 
 `kfk down` is the owner's command, run in a terminal of their own. A node that runs it is refused: it would stop
-its own window in the middle of the command, and the command with it.
+its own window in the middle of the command, and the command with it. The same holds for `kfk up` while the fleet
+is held: it starts again the nodes that were told of the hold, the one that runs it among them.
 
 ## The setting
 
@@ -142,10 +165,12 @@ its own window in the middle of the command, and the command with it.
 ## What can go wrong
 
 - **A node is reported as stopped in the middle of a turn** though it looked idle. kfk knows a turn by the node's
-  hooks: its prompt opens it, and its end closes it. A turn that you interrupted with Esc has no end that Claude
-  Code tells kfk of, so the node counts as in a turn until its next one ends. So does a node that waits for your
-  answer to a question it asked. `kfk down` waits `down_wait_s` for it and then stops it; nothing is lost, and
-  `kfk config down_wait_s 0` does not wait at all.
+  hooks: its prompt opens it, a tool call of its own that ends shows that it is open, and its end closes it. A turn
+  that you interrupted with Esc has no end that Claude Code tells kfk of, so the node counts as in a turn until its
+  next one ends. So does a node that waits for your answer to a question it asked. `kfk down` waits `down_wait_s`
+  for it and then stops it; nothing is lost, and `kfk config down_wait_s 0` does not wait at all. (An agent that a
+  node started in the background, and that works on after the node's turn has ended, does not make the node count
+  as in a turn.)
 - **`still there after being asked to stop: process ...`**: an agent or a loop did not end within its grace. The
   line names the process ids; look at them (`ps -p <pid>`) and end them by hand if they are kfk's.
 - **`kfk run` or `kfk exec` says the fleet is held** though you did not mean to take it down: `kfk up` lifts the

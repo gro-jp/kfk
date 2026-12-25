@@ -7,6 +7,11 @@ use kfk_diwan as dw;
 use std::os::unix::process::CommandExt;
 
 pub fn up(c: &Ctx, dir: Option<String>, fresh: bool) -> Result<i32> {
+    // While the fleet is held, a node that was told of the hold is stopped below and started again. A node that ran
+    // this would so stop its own window, and this command with it, before the hold is lifted.
+    if let (Some(seat), Some(_)) = (std::env::var("KFK_SEAT").ok().filter(|n| !n.is_empty()), c.s.fleet_hold()?) {
+        bail!("the fleet is held (kfk down), and bringing it up again is the owner's to do, in a terminal of their own: run by {seat}, kfk up would stop the node that runs it. Nothing was changed.");
+    }
     let dir = start_dir(c, dir)?;
     // Called in a directory that is gone, kfk goes to the one it starts in before it starts anything. What it
     // starts is started where kfk is, and a tmux server that is started in a directory that is not there puts
@@ -52,12 +57,17 @@ pub fn up(c: &Ctx, dir: Option<String>, fresh: bool) -> Result<i32> {
     for line in asked.lines() {
         println!("kfk: {line}");
     }
+    // The token store is looked at once more for the loops, whose agents take their tokens from it: an agent that
+    // is started while it cannot be read (a Keychain that is still locked after a restart) would run without its
+    // token, on the saved login. One account that is on says it.
+    let mut unread = c.s.pool()?.iter().find(|a| !a.off && a.slot != kfk_usage::LOGIN).and_then(|a| c.v.read(a.slot).err()).is_some();
     let mut go = vec![];
     for seat in &starting {
         let p = dw::place_asked(&c.s, c.v.as_ref(), &seat.seat, None, &asked)?;
         if p.unreadable.is_some() {
             // (started now, it would run without its token: on the saved login)
             println!("kfk: {}. {} is not started without its token: kfk up again once the store can be read", p.why, seat.seat);
+            unread = true;
             continue;
         }
         if p.note {
@@ -68,12 +78,20 @@ pub fn up(c: &Ctx, dir: Option<String>, fresh: bool) -> Result<i32> {
     // A fleet that `kfk down` took down is held: lifted here. Every loop on record whose process is gone is started
     // again (it was ended by `kfk down`, or went with the machine), before the nodes: an orchestrator that runs
     // `kfk exec` again then joins the loop that is there.
-    if let Some(hold) = c.s.lift_hold()? {
-        println!("kfk: the fleet was held since {} (kfk down); the hold is lifted", kfk_util::stamp(hold.since, "%m-%d %H:%M"));
-    }
-    let loops = kfk_engine::start_loops(&c.s, &mut |t, jobs| kfk_engine::launch(&["_exec".into(), t.id.to_string(), jobs.to_string()], &format!("exec-{}", t.slug()), false).map(|_| ()))?;
-    if !loops.is_empty() {
-        println!("kfk: the work under {} goes on: {} started again", loops.join(", "), if loops.len() == 1 { "its loop was" } else { "their loops were" });
+    //
+    // Not while the token store cannot be read: the hold stays, and no loop is started, until a `kfk up` finds it
+    // readable. Nothing starts an agent meanwhile.
+    if unread {
+        let held = c.s.fleet_hold()?.is_some();
+        println!("kfk: the token store cannot be read, so no agent is started: {}. kfk up again once it can be read (after a restart: unlock the Keychain, or log in at the machine itself).", if held { "the fleet stays held, and no loop of kfk exec is started again" } else { "no loop of kfk exec is started again" });
+    } else {
+        if let Some(hold) = c.s.lift_hold()? {
+            println!("kfk: the fleet was held since {} (kfk down); the hold is lifted", kfk_util::stamp(hold.since, "%m-%d %H:%M"));
+        }
+        let loops = kfk_engine::start_loops(&c.s, &mut |t, jobs| kfk_engine::launch(&["_exec".into(), t.id.to_string(), jobs.to_string()], &format!("exec-{}", t.slug()), false).map(|_| ()))?;
+        if !loops.is_empty() {
+            println!("kfk: the work under {} goes on: {} started again", loops.join(", "), if loops.len() == 1 { "its loop was" } else { "their loops were" });
+        }
     }
     for seat in go {
         // A node takes its session up again while that is small. One that has grown is not taken up (`spent`), and

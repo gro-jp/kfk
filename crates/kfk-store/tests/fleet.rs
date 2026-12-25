@@ -91,6 +91,10 @@ fn a_task_that_a_runner_holds_with_no_attempt_is_let_go_and_no_death_is_counted(
     let run = at_work(&s, &t[0], 111, 4242);
     assert!(s.claim(t[1].id, 222).unwrap());
     s.waiting(t[1].id, 222, "waiting: no account has headroom for sonnet; earliest reset in 2h").unwrap();
+    // not of a fleet that is not held: its runner is about to begin
+    assert!(s.release_claimed().unwrap().is_empty());
+    assert_eq!((status(&s, &t[1]), s.task(t[1].id).unwrap().runner), ("running".to_string(), Some(222)));
+    s.hold_fleet(How::Finish).unwrap();
     assert!(s.release_claimed().unwrap().iter().map(|t| (t.label.as_str(), t.runner)).eq([("T-2", Some(222))]));
     // queued again, nobody's, with nothing counted against it; what it was waiting for is said no longer
     let now = s.task(t[1].id).unwrap();
@@ -101,6 +105,11 @@ fn a_task_that_a_runner_holds_with_no_attempt_is_let_go_and_no_death_is_counted(
     // a task with an attempt running stays its runner's, and one that is queued is not touched
     assert_eq!((status(&s, &t[0]), s.run(run).unwrap().status, status(&s, &t[2])), ("running".to_string(), "running".to_string(), "todo".to_string()));
     assert!(s.release_claimed().unwrap().is_empty());
+    // and once the hold is lifted nothing is let go of any more, whoever still asks for it
+    s.run_end(run, "fail", Some(1), "").unwrap();
+    s.lift_hold().unwrap();
+    assert!(s.release_claimed().unwrap().is_empty());
+    assert_eq!((status(&s, &t[0]), s.task(t[0].id).unwrap().runner), ("running".to_string(), Some(111)));
 }
 
 #[test]

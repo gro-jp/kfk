@@ -52,8 +52,18 @@ pub fn down(c: &Ctx, a: DownArgs) -> Result<i32> {
     if a.stop && !held.at_work.is_empty() {
         println!("kfk: {} attempt(s) are running: they are ended once the nodes are down", held.at_work.len());
     }
+    // A `kfk up` that is run while this command waits lifts the hold. The fleet is up again from there, and this
+    // command takes nothing more down: it looks before each step, and ends with what it found.
+    let since = c.s.fleet_hold()?.map(|h| h.since);
+    let lifted = || -> Result<bool> { Ok(c.s.fleet_hold()?.map(|h| h.since) != since) };
+    let left = || -> Result<i32> {
+        println!("kfk: the hold was lifted while this waited (kfk up): the fleet is up again, and nothing more is taken down");
+        Ok(1)
+    };
     stop_diwan(c);
-    dw::wind_down(&c.s, c.s.cfgi("down_wait_s") as f64, &mut |said| println!("kfk: {said}"))?;
+    if !dw::wind_down(&c.s, c.s.cfgi("down_wait_s") as f64, &mut |said| println!("kfk: {said}"))? || lifted()? {
+        return left();
+    }
     if a.stop {
         let cut = kfk_engine::hold_fleet(&c.s, kfk_store::How::Stop)?;
         if cut.stopped > 0 {
@@ -61,8 +71,11 @@ pub fn down(c: &Ctx, a: DownArgs) -> Result<i32> {
         }
         // only asked: known by a process group's id alone, with no runner alive to vouch for it
         still("process", &cut.still);
-    } else if a.finish {
-        finish(c)?;
+    } else if a.finish && !finish(c, &lifted)? {
+        return left();
+    }
+    if lifted()? {
+        return left();
     }
     // A runner that holds a task with no attempt waits for the hold to be lifted; and so does every loop. Neither
     // would outlive a restart of the machine, and a task whose runner died is counted as one. So they are let go
@@ -86,9 +99,13 @@ pub fn down(c: &Ctx, a: DownArgs) -> Result<i32> {
 
 /// `kfk down --finish`: wait until no attempt is running. An attempt whose check fails has its runner go on to the
 /// next one, which the hold does not let begin: that task is let go of, and waits in the queue for `kfk up`.
-fn finish(c: &Ctx) -> Result<()> {
+/// False when the hold was lifted while this waited (`lifted`): the wait is over, and nothing more is let go of.
+fn finish(c: &Ctx, lifted: &dyn Fn() -> Result<bool>) -> Result<bool> {
     let mut last = usize::MAX;
     for round in 0u64.. {
+        if lifted()? {
+            return Ok(false);
+        }
         kfk_engine::release(&c.s, 0)?;
         // (diwan is stopped: nobody else looks for a runner that died meanwhile)
         if round % 10 == 9 {
@@ -105,5 +122,5 @@ fn finish(c: &Ctx) -> Result<()> {
         }
         std::thread::sleep(std::time::Duration::from_secs(1));
     }
-    Ok(())
+    Ok(true)
 }

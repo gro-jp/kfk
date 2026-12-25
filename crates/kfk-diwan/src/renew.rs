@@ -286,11 +286,12 @@ pub fn hook(s: &Store, name: &str, event: &str, input: &str) -> Result<Option<St
     let in_turn = |open: bool| if seat.turn.is_some() == open { Ok(()) } else { s.seat_in_turn(name, open) };
     match event {
         "tool" => {
-            in_turn(true)?;
-            // a tool call of an agent the node started is not a step of the node's own turn
+            // A tool call of an agent the node started is not a step of the node's own turn, and says nothing of
+            // one: such an agent may work in the background, past the end of the turn that started it.
             if d.get("agent_id").is_some() {
                 return Ok(None);
             }
+            in_turn(true)?;
             // a fleet that is being taken down: the node is told so, once, before anything about its session
             if let Some(hold) = s.fleet_hold()?.filter(|hold| seat.wound != Some(hold.since)) {
                 s.seat_wound(name, hold.since)?;
