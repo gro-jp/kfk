@@ -7,6 +7,11 @@ use kfk_diwan as dw;
 use std::os::unix::process::CommandExt;
 
 pub fn up(c: &Ctx, dir: Option<String>, fresh: bool) -> Result<i32> {
+    // While the fleet is held, a node that was told of the hold is stopped below and started again. A node that ran
+    // this would so stop its own window, and this command with it, before the hold is lifted.
+    if let (Some(seat), Some(_)) = (std::env::var("KFK_SEAT").ok().filter(|n| !n.is_empty()), c.s.fleet_hold()?) {
+        bail!("the fleet is held (kfk down), and bringing it up again is the owner's to do, in a terminal of their own: run by {seat}, kfk up would stop the node that runs it. Nothing was changed.");
+    }
     let dir = start_dir(c, dir)?;
     // Called in a directory that is gone, kfk goes to the one it starts in before it starts anything. What it
     // starts is started where kfk is, and a tmux server that is started in a directory that is not there puts
@@ -33,6 +38,14 @@ pub fn up(c: &Ctx, dir: Option<String>, fresh: bool) -> Result<i32> {
         println!("kfk: note - {} {is} in the directory {it} started in; a node starts in {dir} when it is next started{}", stay.join(", "), if stay.iter().any(|s| s == "cos") { " (cos: kfk down, then kfk up)" } else { "" });
     }
     c.s.put_seat("cos", "cos", &c.s.cfg("cos_model"), &c.s.cfg("cos_effort"))?;
+    // A loop of kfk exec that is gone is started again where kfk knows what ended it. Where the fleet is gone as a
+    // whole, that ended every loop, and not one alone: nothing took the fleet down and nothing of it is left (after
+    // a logout), or a kfk down of before v0.0.22 took it down, which marked none of the loops it ended. Each is
+    // marked now, as kfk down marks its own, before this command stops or starts anything.
+    let gone = super::resume::fleet_is_gone(c)?;
+    if c.s.fleet_hold()?.map_or(gone, |hold| !hold.marks) {
+        kfk_engine::keep_loops(&c.s)?;
+    }
     // A `kfk down` that was interrupted while it waited for a node leaves that node up, told in the middle of its
     // turn that the fleet is being taken down. It is started again with the others, so that it is told that the
     // fleet is up: nothing else would tell it.
@@ -52,39 +65,73 @@ pub fn up(c: &Ctx, dir: Option<String>, fresh: bool) -> Result<i32> {
     for line in asked.lines() {
         println!("kfk: {line}");
     }
-    let mut go = vec![];
-    for seat in &starting {
+    // The token store is looked at once more for the loops, whose agents take their tokens from it: an agent that
+    // is started while it cannot be read (a Keychain that is still locked after a restart) would run without its
+    // token, on the saved login. One account that is on says it.
+    let mut unread = c.s.pool()?.iter().find(|a| !a.off && a.slot != kfk_usage::LOGIN).and_then(|a| c.v.read(a.slot).err()).is_some();
+    // whether a node has its place, and can start: not where the token of its account cannot be read
+    let placed = |seat: &kfk_store::Seat| -> Result<bool> {
         let p = dw::place_asked(&c.s, c.v.as_ref(), &seat.seat, None, &asked)?;
         if p.unreadable.is_some() {
             // (started now, it would run without its token: on the saved login)
             println!("kfk: {}. {} is not started without its token: kfk up again once the store can be read", p.why, seat.seat);
-            continue;
-        }
-        if p.note {
+        } else if p.note {
             println!("kfk: {}", p.why);
         }
-        go.push(seat);
+        Ok(p.unreadable.is_none())
+    };
+    let mut go = vec![];
+    for seat in &starting {
+        if placed(seat)? { go.push(seat) } else { unread = true }
     }
-    // A fleet that `kfk down` took down is held: lifted here. Every loop on record whose process is gone is started
-    // again (it was ended by `kfk down`, or went with the machine), before the nodes: an orchestrator that runs
-    // `kfk exec` again then joins the loop that is there.
-    if let Some(hold) = c.s.lift_hold()? {
-        println!("kfk: the fleet was held since {} (kfk down); the hold is lifted", kfk_util::stamp(hold.since, "%m-%d %H:%M"));
+    // A fleet that `kfk down` took down is held: lifted here. The loops on record whose process is gone are started
+    // again where kfk knows what ended them (`kfk down`, a restart of the machine, or whatever took the whole fleet
+    // with them), before the nodes: an orchestrator that runs `kfk exec` again then joins the loop that is there.
+    //
+    // Not while the token store cannot be read: the hold stays, and no loop is started, until a `kfk up` finds it
+    // readable. Nothing starts an agent meanwhile.
+    let (mut lifted, mut loops) = (None, vec![]);
+    if unread {
+        let held = c.s.fleet_hold()?.is_some();
+        println!("kfk: the token store cannot be read, so no agent is started: {}. kfk up again once it can be read (after a restart: unlock the Keychain, or log in at the machine itself).", if held { "the fleet stays held, and no loop of kfk exec is started again" } else { "no loop of kfk exec is started again" });
+    } else {
+        lifted = c.s.lift_hold()?;
+        if let Some(hold) = &lifted {
+            println!("kfk: the fleet was held since {} (kfk down); the hold is lifted", kfk_util::stamp(hold.since, "%m-%d %H:%M"));
+        }
+        loops = super::resume::loops(c, &[])?;
     }
-    let loops = kfk_engine::start_loops(&c.s, &mut |t, jobs| kfk_engine::launch(&["_exec".into(), t.id.to_string(), jobs.to_string()], &format!("exec-{}", t.slug()), false).map(|_| ()))?;
-    if !loops.is_empty() {
-        println!("kfk: the work under {} goes on: {} started again", loops.join(", "), if loops.len() == 1 { "its loop was" } else { "their loops were" });
-    }
-    for seat in go {
+    let start = |seat: &kfk_store::Seat| -> Result<()> {
         // A node takes its session up again while that is small. One that has grown is not taken up (`spent`), and
         // neither is the one of cos when a new one is asked for: the node starts a new session, which picks its
         // work up from the store (kfk brief).
-        let new = if fresh && seat.role == "cos" { Some("asked for with kfk up --fresh".to_string()) } else { dw::spent(&c.s, seat, kfk_util::now())? }.filter(|_| seat.sid.is_some());
+        let new = if fresh && seat.role == "cos" { Some("asked for with kfk up --fresh".to_string()) } else { dw::spent(&c.s, seat) }.filter(|_| seat.sid.is_some());
         if let Some(why) = &new {
             c.s.seat_renewed(&seat.seat, why)?;
             println!("kfk: {} starts with a new session ({why}); it picks its work up from kfk brief", seat.seat);
         }
-        dw::start_node(&c.s, &seat.seat, (seat.sid.is_some() && new.is_none()).then_some(if seat.state == "down" { "kfk up, after kfk down" } else { "kfk up" }))?;
+        dw::start_node(&c.s, &seat.seat, (seat.sid.is_some() && new.is_none()).then_some(if seat.state == "down" { "kfk up, after kfk down" } else { "kfk up" }))
+    };
+    let begun: Vec<String> = go.iter().map(|seat| seat.seat.clone()).collect();
+    for seat in go {
+        start(seat)?;
+    }
+    // A `kfk down` that still waited in another terminal went on until it saw the hold gone. Once it has ended,
+    // what it took down after this command had looked is started here: a loop that it ended, and a node that it
+    // stopped. Nothing else would start them, while both commands say that the fleet is up.
+    if lifted.as_ref().is_some_and(super::resume::down_has_ended) {
+        super::resume::loops(c, &loops)?;
+        for seat in c.s.seats()?.into_iter().filter(|s| wanted(s)) {
+            // A node that this command started is on record as up from then on: one that is `down` now was stopped
+            // after. One that was up all along is looked at as it is. One that had no place was said above.
+            let stopped = if begun.contains(&seat.seat) { seat.state == "down" } else { !starting.iter().any(|x| x.seat == seat.seat) && dw::node_state(&c.s, &seat) != "up" };
+            if stopped {
+                println!("kfk: {} was stopped by the kfk down that was still at work: it is started again", seat.seat);
+                if placed(&seat)? {
+                    start(&seat)?;
+                }
+            }
+        }
     }
     println!("{}", dw::diwan_start(&c.s.kh)?);
     match kfk_web::web_start(&c.s.kh, &c.s.cfg("web_addr")) {

@@ -34,6 +34,20 @@ fn exec_orders_a_stream() {
     assert_eq!(s.events(Some(stream.id), &["exec-settled"], 5).unwrap().len(), 1);
     // nothing open: settles at once; a failing start is an error
     exec_stream(&s, stream.id, 2, &mut |_| unreachable!()).unwrap();
+    // A task that cannot run yet (it has no check) is passed over, and does not end the loop with a refusal: what
+    // can run beside it is run. Once it is whole, a loop runs it.
+    let stub = s.add_task(&Task { title: "to be filled in".into(), parent: Some(stream.id), spec: "s".into(), dod: "d".into(), class: "impl".into(), ..Default::default() }).unwrap();
+    let whole = kid("whole", "");
+    let mut ran = vec![];
+    exec_stream(&s, stream.id, 2, &mut |id| {
+        ran.push(id);
+        stand_in(&s.kh, id, "done")
+    })
+    .unwrap();
+    assert_eq!((ran, st(stub), st(whole)), (vec![whole], "todo".to_string(), "done".to_string()));
+    s.c.execute("update tasks set chk='true' where id=?1", [stub]).unwrap();
+    exec_stream(&s, stream.id, 2, &mut |id| stand_in(&s.kh, id, "done")).unwrap();
+    assert_eq!(st(stub), "done");
     s.c.execute("update tasks set status='todo' where id=?1", [e]).unwrap();
     s.c.execute("update tasks set status='done' where id=?1", [d]).unwrap();
     assert!(exec_stream(&s, stream.id, 1, &mut |_| Err(anyhow::anyhow!("no runner"))).is_err());

@@ -10,10 +10,19 @@
 use crate::prelude::*;
 use kfk_store::{stage, HANDOFF_MAX};
 
-/// A session is not replaced for its size before it has grown by this much, in tokens, since it was first seen: one
-/// that starts at that size (a setting below what a new session holds) would otherwise be replaced at the end of
-/// every turn.
+/// A session is not replaced for its size before it has grown by this much, in tokens, since its first step on the
+/// work (`Store::seat_acted`): what it read to pick the work up is not what it has grown by, and one that was
+/// replaced as soon as it had read that would leave the same reading to the next.
 pub const GROWN: i64 = 20_000;
+
+/// And one that has taken no step on the work yet, not before it has grown by this much since it was first seen:
+/// more than a session reads to pick its work up. On a model that takes little, such a session reaches its
+/// compaction before that, and is replaced for the compaction: a lower bound would replace a session that is
+/// still reading, and the next one after it.
+pub const PICKUP: i64 = 130_000;
+
+/// the least a model takes, in tokens: what is assumed of a model on an account where no node has run with it yet
+pub const SMALLEST: i64 = 200_000;
 
 /// What a node keeps free, in tokens, below the size at which its session compacts, to hand over in: this much, and
 /// three tenths of that size where that is more.
@@ -97,14 +106,21 @@ pub fn fresh_at(fresh: i64, cap: i64) -> i64 {
     }
 }
 
-/// the size at which the session of this seat is replaced, by the settings and by what its model takes (`fresh_at`)
+/// the setting that says where the session of this seat's node compacts: what a node is started with
+fn compact_set(s: &Store, seat: &Seat) -> i64 {
+    s.cfgi(if seat.role == "cos" { "cos_compact" } else { "orch_compact" })
+}
+
+/// the size at which the session of this seat is replaced, by the settings and by where the session of the node
+/// that runs compacts (`fresh_at`)
 pub fn fresh_of(s: &Store, seat: &Seat) -> i64 {
-    fresh_at(s.cfgi("node_fresh"), seat.compacts_at(s.cfgi(if seat.role == "cos" { "cos_compact" } else { "orch_compact" })))
+    fresh_at(s.cfgi("node_fresh"), seat.compacts_at(compact_set(s, seat)))
 }
 
 /// Why the session of a seat is due for a new one: it was compacted in the middle of a turn, or its context
 /// (`ctx`) has reached `fresh` (`fresh_of`; 0: no session is replaced for what it has grown to). One that only has
-/// the size, and has not grown since it was first seen (`GROWN`), is left: it started that large.
+/// the size is left until it has done some work with it: grown by `GROWN` since its first step on the work, or,
+/// where it has taken none, by `PICKUP` since it was first seen.
 pub fn due(seat: &Seat, ctx: Option<i64>, fresh: i64) -> Option<String> {
     if fresh <= 0 {
         return None;
@@ -112,7 +128,11 @@ pub fn due(seat: &Seat, ctx: Option<i64>, fresh: i64) -> Option<String> {
     if seat.compactions > 0 {
         return Some(format!("it had been compacted {}", times(seat.compactions)));
     }
-    ctx.filter(|c| *c >= fresh && *c - seat.ctx0.unwrap_or(0) >= GROWN).map(|c| format!("its context had reached {}", ktok(c)))
+    let grown = |c: i64| match seat.acted_ctx {
+        Some(from) => c - from >= GROWN,
+        None => c - seat.ctx0.unwrap_or(0) >= PICKUP,
+    };
+    ctx.filter(|c| *c >= fresh && grown(*c)).map(|c| format!("its context had reached {}", ktok(c)))
 }
 
 /// Why the session of a seat is due for a new one for its age, at `t`: it started more hours ago than the setting
@@ -125,20 +145,52 @@ pub fn aged(s: &Store, seat: &Seat, t: f64) -> Result<Option<String>> {
     Ok(old.map(|h| format!("it had run for {h} hours")))
 }
 
-/// Why a node that starts, at `t`, does not take up the session its seat had (`kfk up`, a node that had exited):
-/// its hand-off is written, or it has grown or aged, and would be replaced at the end of its next turn anyway.
-/// `None`: it is taken up again.
-pub fn spent(s: &Store, seat: &Seat, t: f64) -> Result<Option<String>> {
-    if seat.sid.is_none() {
-        return Ok(None);
-    }
-    if seat.renew >= stage::HANDED {
-        return Ok(Some(seat.renew_why.clone().unwrap_or_else(|| "it had handed over".into())));
-    }
-    match due(seat, seat.ctx, fresh_of(s, seat)) {
+/// Why the session of a seat ends with the turn that ends at `t`: it has grown or was compacted in the middle of a
+/// turn (`due`), or it has aged (`aged`).
+pub fn turn_due(s: &Store, seat: &Seat, ctx: Option<i64>, t: f64) -> Result<Option<String>> {
+    match due(seat, ctx, fresh_of(s, seat)) {
         Some(why) => Ok(Some(why)),
         None => aged(s, seat, t),
     }
+}
+
+/// Why a node that starts does not take up the session its seat had (`kfk up`, a node that had exited): its
+/// hand-off is written, or it has grown, and would be replaced at the end of its next turn anyway. `None`: it is
+/// taken up again.
+///
+/// Not for its age: a session that has only aged is small enough to take up, and is asked for its hand-off as its
+/// next turn ends. One that is given up here is not asked, and the hours a fleet was down would count against
+/// every session it had. And by where the session of the node that starts will compact (the settings as they are
+/// now), not by what the node that ran was started with.
+pub fn spent(s: &Store, seat: &Seat) -> Option<String> {
+    seat.sid.as_ref()?;
+    if seat.renew >= stage::HANDED {
+        return Some(seat.renew_why.clone().unwrap_or_else(|| "it had handed over".into()));
+    }
+    due(seat, seat.ctx, fresh_at(s.cfgi("node_fresh"), seat.would_compact_at(compact_set(s, seat))))
+}
+
+/// Why a node that starts on the account in `slot` does not take up the session its seat had, whatever the
+/// settings say: its context leaves no room (`ROOM`) in what the seat's model takes on that account. That is known
+/// from what the account answered when it was asked about the model, or from the status line of a node that ran so
+/// (`Store::window_of`): a model can take less on one account than on another, and a seat can be given another
+/// model. Where neither has said it, what the node of this very session said stands, if the session ran this model
+/// on this account (`Seat::window`: it fitted there); otherwise the least a model takes is assumed (`SMALLEST`).
+/// `None`: it fits, or how large it is is not known.
+pub fn too_large(s: &Store, seat: &Seat, slot: i64) -> Result<Option<String>> {
+    let (Some(ctx), Some(sid)) = (seat.ctx, seat.sid.as_ref()) else { return Ok(None) };
+    let known = match s.window_of(&seat.model, slot)? {
+        Some(w) => Some(w),
+        None => s.session(sid)?.filter(|was| was.model == seat.model && was.slot == Some(slot)).and(seat.window.filter(|w| *w > 0)),
+    };
+    let window = known.unwrap_or(SMALLEST);
+    if ctx < window - ROOM.max(window * 3 / 10) {
+        return Ok(None);
+    }
+    Ok(Some(match known {
+        Some(w) => format!("its context of {} leaves no room in the {} that {} takes on its account", ktok(ctx), ktok(w), seat.model),
+        None => format!("its context had reached {}, and what {} takes on its account is not known yet", ktok(ctx), seat.model),
+    }))
 }
 
 /// Why diwan gives the node of a seat a new session in this round, and whether it does so whoever is typing in its
@@ -207,10 +259,7 @@ pub fn turn_end(s: &Store, seat: &Seat, ctx: Option<i64>, said: &str, left: (usi
             return Ok(Verdict::Go);
         }
         stage::DUE => Some(seat.renew_why.clone().unwrap_or_else(|| "a new session was asked for".into())),
-        _ => match due(seat, ctx, fresh_of(s, seat)) {
-            Some(why) => Some(why),
-            None => aged(s, seat, t)?,
-        },
+        _ => turn_due(s, seat, ctx, t)?,
     };
     // (what it said before it was asked: what it says after is that the hand-off is written)
     s.seat_said(&seat.seat, said)?;
@@ -250,14 +299,24 @@ pub fn turn_begins(s: &Store, seat: &Seat, prompt: &str) -> Result<()> {
     }
 }
 
-/// The seat's session was compacted. In the middle of a turn its context was full: that is counted against the
-/// session, and a node that is given new sessions is told that this one ends with its turn. Between turns Claude
-/// Code compacted a conversation that had been left alone (or its owner did, with /compact): the session goes on
-/// from the summary, and the node is told where the rest is.
-pub fn compacted(s: &Store, seat: &Seat) -> Result<Option<String>> {
-    let idle = seat.turn.is_none();
+/// Whether a compaction of the seat's session came because its context was full, in the middle of a turn; `ctx` is
+/// how large the context was before it. A turn that is open does not say so by itself: a turn that was interrupted
+/// has no end that kfk is told of, so its node counts as in a turn while it only waits, and there Claude Code
+/// compacts a conversation that was left alone. A context that was full had grown into the room that a session
+/// keeps below the size at which it compacts (`ROOM`). Where neither size is known, the open turn decides.
+pub fn full(s: &Store, seat: &Seat, ctx: Option<i64>) -> bool {
+    let cap = seat.compacts_at(compact_set(s, seat));
+    seat.turn.is_some() && ctx.filter(|c| *c > 0 && cap > 0).is_none_or(|c| c >= cap - ROOM.max(cap * 3 / 10))
+}
+
+/// The seat's session was compacted; `ctx` is how large its context was before. In the middle of a turn its
+/// context was full (`full`): that is counted against the session, and a node that is given new sessions is told
+/// that this one ends with its turn. Otherwise Claude Code compacted a conversation that had been left alone (or
+/// its owner did, with /compact): the session goes on from the summary, and the node is told where the rest is.
+pub fn compacted(s: &Store, seat: &Seat, ctx: Option<i64>) -> Result<Option<String>> {
+    let idle = !full(s, seat, ctx);
     let n = s.seat_compacted(&seat.seat, idle)?;
-    let at = seat.ctx.map(|c| format!(", at {}", ktok(c))).unwrap_or_default();
+    let at = ctx.filter(|c| *c > 0).map(|c| format!(", at {}", ktok(c))).unwrap_or_default();
     s.event(None, "compact", &format!("{}: {}{at}", seat.seat, if idle { "between turns" } else { "in the middle of a turn" }));
     if s.cfgi("node_fresh") <= 0 {
         return Ok(None);
@@ -286,11 +345,12 @@ pub fn hook(s: &Store, name: &str, event: &str, input: &str) -> Result<Option<St
     let in_turn = |open: bool| if seat.turn.is_some() == open { Ok(()) } else { s.seat_in_turn(name, open) };
     match event {
         "tool" => {
-            in_turn(true)?;
-            // a tool call of an agent the node started is not a step of the node's own turn
+            // A tool call of an agent the node started is not a step of the node's own turn, and says nothing of
+            // one: such an agent may work in the background, past the end of the turn that started it.
             if d.get("agent_id").is_some() {
                 return Ok(None);
             }
+            in_turn(true)?;
             // a fleet that is being taken down: the node is told so, once, before anything about its session
             if let Some(hold) = s.fleet_hold()?.filter(|hold| seat.wound != Some(hold.since)) {
                 s.seat_wound(name, hold.since)?;
@@ -318,9 +378,12 @@ pub fn hook(s: &Store, name: &str, event: &str, input: &str) -> Result<Option<St
         }
         // (a turn that an error of the API ended: it is over, and nothing can be asked of the node at its end)
         "failed" => in_turn(false).map(|_| None),
-        "compact" => compacted(s, &seat),
-        // (between turns the session goes on from the summary; in a turn it is replaced when the turn ends)
-        "precompact" => Ok((s.cfgi("node_fresh") > 0).then(|| if seat.turn.is_none() { SUMMARY_IDLE } else { SUMMARY }.to_string())),
+        // (the size before it: the last answer in the transcript was given before the compaction. What Claude Code
+        // puts on record with the compaction is written after this hook has run)
+        "compact" => compacted(s, &seat, ctx()),
+        // (a session whose context was full in a turn is replaced when the turn ends; any other goes on from the
+        // summary)
+        "precompact" => Ok((s.cfgi("node_fresh") > 0).then(|| if full(s, &seat, ctx()) { SUMMARY } else { SUMMARY_IDLE }.to_string())),
         _ => Ok(None),
     }
 }

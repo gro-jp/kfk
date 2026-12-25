@@ -105,6 +105,8 @@ fn ask(s: &Store, asks: &[Question], all: Duration) -> Result<Vec<Asked>> {
             continue;
         }
         s.record_probe(q.slot, &q.model, a.state, &a.wins)?;
+        // (and what the model takes there: a node that starts on the account takes its session up only where it fits)
+        s.window_seen(&q.model, q.slot, a.window)?;
         x.asked += 1;
         match a.state {
             // as the account now stands on record for the family: served, and at the limit for nodes, is full too
@@ -552,6 +554,7 @@ pub fn check_model_within(s: &Store, vault: &dyn Vault, slots: &[i64], model: &s
                     continue;
                 }
                 s.record_probe(q.slot, model, a.state, &a.wins)?;
+                s.window_seen(model, q.slot, a.window)?;
                 let mut w = Wins::new();
                 usage::merge(&mut w, &a.wins, model);
                 out.push(match a.state {

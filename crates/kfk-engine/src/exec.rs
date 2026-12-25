@@ -94,7 +94,11 @@ pub fn exec_stream(s: &Store, root: i64, jobs: usize, start: &mut dyn FnMut(i64)
             std::thread::sleep(Duration::from_millis(200));
             continue;
         }
-        let could: Vec<&Leaf> = open.iter().filter(|l| l.task.status == "todo" && !procs.iter().any(|p| p.0 == l.task.id) && l.deps.iter().all(|d| done(*d))).collect();
+        // (A task that cannot run yet, for want of a spec, a definition of done or a check, is passed over: claiming
+        // it is refused, and that refusal would end this loop and leave the work beside it undone. It is started in
+        // a later round if it is whole by then. `kfk exec` names such tasks before it starts a loop; one that was
+        // added since, or that a loop started by `kfk up` finds, is not named by anyone, and is left as it is.)
+        let could: Vec<&Leaf> = open.iter().filter(|l| l.task.status == "todo" && l.task.runnable() && !procs.iter().any(|p| p.0 == l.task.id) && l.deps.iter().all(|d| done(*d))).collect();
         // (while the fleet is held nothing is ready, whatever could run: the loop waits for the hold to be lifted,
         // unless `kfk down` ends it first, and then `kfk up` starts it again)
         let fleet_held = s.fleet_hold()?.is_some();

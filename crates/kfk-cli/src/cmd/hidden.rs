@@ -15,11 +15,21 @@ pub fn statusline(c: &Ctx) -> Result<i32> {
     std::io::stdin().read_to_string(&mut j)?;
     let seat = std::env::var("KFK_SEAT").unwrap_or_default();
     let (wins, used, window, model, line) = kfk_diwan::statusline(&j, &seat);
-    if let Some(slot) = std::env::var("KFK_SLOT").ok().and_then(|x| x.parse::<i64>().ok()) {
+    let slot = std::env::var("KFK_SLOT").ok().and_then(|x| x.parse::<i64>().ok());
+    if let Some(slot) = slot {
         let _ = c.s.record_windows(slot, &wins, &model);
     }
     if !seat.is_empty() {
-        let _ = c.s.seat_ctx(&seat, used, window);
+        // (what this node's Claude Code was started to compact at: its own environment says it, whatever the setting
+        // is by now)
+        let cap = std::env::var("CLAUDE_CODE_AUTO_COMPACT_WINDOW").ok().and_then(|x| x.parse::<i64>().ok()).unwrap_or(0);
+        let _ = c.s.seat_ctx(&seat, used, window, cap);
+        // (and what its model takes on its account, for a node that is started there with a session to take up; a
+        // node from before v0.0.22 does not say which model it was started with, and the seat's is taken)
+        let ran = std::env::var("KFK_MODEL").ok().filter(|m| !m.is_empty()).or_else(|| c.s.seat(&seat).ok().flatten().map(|x| x.model));
+        if let (Some(slot), Some(ran)) = (slot, ran) {
+            let _ = c.s.window_seen(&ran, slot, window);
+        }
     }
     println!("{line}");
     Ok(0)

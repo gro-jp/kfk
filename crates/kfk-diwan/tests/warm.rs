@@ -41,6 +41,10 @@ fn every_account_that_is_on_and_holds_a_token_is_asked_once_for_each_family() {
     assert_eq!([0, 1, 2, 3, 6].map(|n| said(n, "fable")), [Some(Said::Ok), Some(Said::Full), Some(Said::Auth), Some(Said::Failed), Some(Said::Full)]);
     assert_eq!([0, 1, 2, 3, 6].map(|n| said(n, "opus")), [Some(Said::Ok), Some(Said::Ok), Some(Said::Auth), Some(Said::Failed), Some(Said::Full)]);
     assert_eq!((said(4, "fable"), said(5, "fable")), (None, None));
+    // and so is what the model takes at most on each account that served the question: a node that starts there
+    // takes its session up only where it fits. An account that refused it has not said.
+    let takes = |slot, model| a.s.window_of(model, slot).unwrap();
+    assert_eq!((takes(0, "fable"), takes(0, "opus"), takes(1, "opus"), takes(1, "fable"), takes(2, "opus"), takes(4, "fable")), (Some(1_000_000), Some(200_000), Some(200_000), None, None, None));
     let fable = kfk_usage::fmt_for(&a.s.account(1).unwrap().unwrap().wins, "fable", kfk_util::now());
     assert_eq!(fable, "wk 62%, wk fable FULL");
     // an answer younger than what is asked for is not asked again, whatever it said
