@@ -20,6 +20,7 @@ const AGREED: &[(&str, &str)] = &[
     ("kfk handoff", "s:seat"),
     ("kfk run", "d:detach"),
     ("kfk exec", "j:jobs d:detach"),
+    ("kfk tidy", "y:yes d:days"),
     ("kfk config", "u:unset"),
     ("kfk orch start", "m:model e:effort"),
     ("kfk task add", "p:parent k:kind o:owner s:spec d:dod c:check t:tests E:eval r:repo b:base C:class m:model e:effort T:timeout a:max-attempts D:dep R:reviews"),

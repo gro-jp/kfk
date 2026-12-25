@@ -75,7 +75,7 @@ What a setting takes is told from its default: a number, `on` or `off`, or text.
 | Kind | Which settings | With `kfk config` | In the file |
 | --- | --- | --- | --- |
 | A number | Those whose default is a number: `max_agents`, `timeout_s`, `pg_port`, ... | `4` | `4`, or `"4"` |
-| On or off | `agent_background`, `agent_mcp`, `notify`, `web_shell`, `web_actions` | `on`, `off` | `"on"`, `"off"`, or `true`, `false` |
+| On or off | `agent_background`, `agent_mcp`, `notify`, `tidy`, `web_shell`, `web_actions` | `on`, `off` | `"on"`, `"off"`, or `true`, `false` |
 | Text | All others: models, ladders, flags, paths, `web_addr`, `tmux_session` | any text | text in quotes |
 
 A value of another kind is refused, and the file stays as it was:
@@ -305,6 +305,8 @@ to the new numbers with the upgrade; a value in `settings.json` stays as it is.
 | `orch_idle_s` | `1800` | An orchestrator with no open task for this long is stopped. |
 | `notify` | `off` | `on`: diwan says to your Slack webhook when the fleet as a whole is in trouble ([Notices](diwan.md#notices)). Set it with `kfk notify slack`, which also keeps the webhook, and `kfk notify off`, which forgets it: `on` without a webhook says nothing. |
 | `notice_after_s` | `180` | How long a trouble of the fleet has to last, in seconds, before diwan says it. |
+| `tidy` | `off` | `on`: once a day diwan starts `kfk tidy --yes`, which has git remove the worktrees of closed tasks ([Tidying](diwan.md#tidying)). `off`: worktrees stay until you run `kfk tidy --yes` yourself, or remove them with git. |
+| `tidy_after_days` | `3` | How long a task has to be closed (done or cancelled), in days, before `kfk tidy` takes its worktrees for due. Less than a day is not advised where diwan tidies: an orchestrator may still be reading the worktree of a task that has just passed. |
 | `down_wait_s` | `120` | How long `kfk down` waits for a node that is in the middle of a turn to end it, in seconds, before it stops the node as it is. `0`: every node is stopped at once ([Taking the fleet down](shutdown.md)). |
 
 ### Flags passed to Claude Code

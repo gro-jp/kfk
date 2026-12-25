@@ -69,7 +69,7 @@ helps() {
   for c in $(cl "$@" -h 2>/dev/null | sed -n '/^Commands:$/,/^$/p' | awk '/^  [a-z]/ && $1 != "help" { print $1 }'); do helps "$@" "$c"; done
 }
 helps > "$T/helps.out"
-ok "-h and --help of every command that people see, however deep, exit 0 and give its usage" '! grep "^NOT " "$T/helps.out" && [ "$(grep -c "^kfk" "$T/helps.out")" = 48 ] && grep -qx "kfk task add" "$T/helps.out" && grep -qx "kfk orch start" "$T/helps.out" && grep -qx "kfk seat set" "$T/helps.out" && grep -qx "kfk seat auto" "$T/helps.out"'
+ok "-h and --help of every command that people see, however deep, exit 0 and give its usage" '! grep "^NOT " "$T/helps.out" && [ "$(grep -c "^kfk" "$T/helps.out")" = 49 ] && grep -qx "kfk task add" "$T/helps.out" && grep -qx "kfk orch start" "$T/helps.out" && grep -qx "kfk seat set" "$T/helps.out" && grep -qx "kfk seat auto" "$T/helps.out"'
 # (the paragraph under an option is in the long help only: two short ones, or two that are empty, are not the same)
 ok "kfk help task add says what kfk task add --help says" '$K help task add > "$T/help-add.out" && $K task add --help | cmp -s - "$T/help-add.out" && grep -q "Exit status 75 says not yet" "$T/help-add.out"'
 # A ticket that is added with the letters is the one that is added with the long forms: kfk task show --json says the
@@ -687,6 +687,22 @@ logged_out; rm -f "$T/curl.stdin"; $K config notice_after_s 0 > /dev/null
 ok "a fleet whose tmux session is gone is said at the webhook once, by its seats" '$K diwan once | grep -q "^said to the owner: kfk: the fleet is down: its tmux session is gone, and its nodes with it (cos" && grep -q "kfk: the fleet is down" "$T/curl.stdin" && rm "$T/curl.stdin" && ! $K diwan once | grep -q "to the owner" && [ ! -e "$T/curl.stdin" ] && $K notify | grep -q "kfk: the fleet is down" && $K diwan status | grep -q " notice kfk: the fleet is down" && ! grep -rq secret123 "$KFK_HOME"'
 ok "kfk notify off forgets the webhook" '$K notify off | grep -qx "notices are off, and the webhook is forgotten" && ! grep -q "$HOOK" "$KFK_TOKEN_FILE" && [ "$($K config notify)" = off ] && ! $K notify test 2> /dev/null'
 $K config notice_after_s --unset > /dev/null; unset KFK_CURL
+# kfk tidy: the worktrees of closed tasks are removed, by git and never forced, and their branches stay. Without
+# --yes it only says what is due. With the setting tidy on, diwan starts one a day, as a process of its own. (diwan
+# is stopped here, so the round below is the one that starts it; the tasks were closed a moment ago, so 0 days.)
+$K task add "tidied" --kind milestone --owner o1 --spec s --dod d --check true >/dev/null
+MS=$(sqlite3 "$KFK_HOME/kfk.db" "select label from tasks order by id desc limit 1")
+TC=$($K task add "clean" --parent $MS --class mech --spec "write good" --dod d --check "grep -q good out.txt" | cut -d' ' -f1)
+TD=$($K task add "with notes" --parent $MS --class mech --spec "write good" --dod d --check "grep -q good out.txt" | cut -d' ' -f1)
+$K exec $MS > "$T/exec-tidied.out" 2>&1
+WC=$KFK_HOME/wt/$(echo $TC | tr -d -); WD=$KFK_HOME/wt/$(echo $TD | tr -d -); echo "not committed" > "$WD/notes.txt"
+ok "kfk tidy says what is due and why the rest stays, and removes nothing" '$K tidy --days 0 > "$T/tidy.out" && grep -qE "^[0-9]+ worktrees under $KFK_HOME/wt$" "$T/tidy.out" && grep -qE "^[0-9]+ are due: their tasks were closed \(done or cancelled\) 0 days ago or longer$" "$T/tidy.out" && grep -q "^kfk tidy --yes asks git to remove what is due" "$T/tidy.out" && $K tidy | grep -qE "^[0-9]+ stay: its task was closed less than 3 days ago$" && [ -f "$WC/out.txt" ] && [ -d "$WD" ] && [ ! -e "$KFK_HOME/log/tidy.log" ]'
+$K config tidy on > /dev/null; $K config tidy_after_days 0 > /dev/null
+ok "with the setting tidy on, a round of diwan starts the tidy of the day, once, and it removes what is clean" '$K diwan once | grep -q "^started the day.s tidy (pid [0-9]*; its log is $KFK_HOME/log/tidy.log)" && { for i in $(seq 480); do grep -q "^removed [0-9]* worktree(s) of closed tasks; " "$KFK_HOME/log/tidy.log" 2>/dev/null && break; sleep 0.25; done; [ ! -e "$WC" ]; } && grep -qx "$(basename "$WC") removed" "$KFK_HOME/log/tidy.log" && grep -qx "$(basename "$WD") stays: it holds changes or files that were not committed" "$KFK_HOME/log/tidy.log" && [ "$(cat "$WD/notes.txt")" = "not committed" ] && [ ! -e "$KFK_HOME/tidy.pid" ] && ! $K diwan once | grep -q tidy'
+$K config tidy --unset > /dev/null; $K config tidy_after_days --unset > /dev/null
+TE=$($K task add "clean too" --parent $MS --class mech --spec "write good" --dod d --check "grep -q good out.txt" | cut -d' ' -f1); $K run $TE > /dev/null 2>&1; WE=$KFK_HOME/wt/$(echo $TE | tr -d -)
+ok "kfk tidy --yes removes the worktree of a closed task and leaves its branch, and what was committed on it" '[ -f "$WE/out.txt" ] && $K tidy --yes --days 0 > "$T/tidied.out" && grep -qx "$(basename "$WE") removed" "$T/tidied.out" && grep -qE "^removed 1 worktree\(s\) of closed tasks; [0-9]+ stay, [0-9]+ of them due and not removed" "$T/tidied.out" && [ ! -e "$WE" ] && [ -f "$WD/notes.txt" ] && [ "$(git -C "$REPO" show "kfk/$(basename "$WE"):out.txt")" = good ] && $K diwan status | grep -q "tidy  *removed 1 worktree"'
+$K task done $MS > /dev/null
 ($K up > "$T/up-noticed.out" 2>&1 < /dev/null) & drawn $!
 # Nothing is at work now: `kfk down` needs no word about agents. With --all the web view and the PostgreSQL of the
 # archive are stopped too. A fleet that is down already is taken down again without harm, and stays held since when

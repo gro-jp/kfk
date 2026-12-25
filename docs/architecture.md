@@ -62,7 +62,7 @@ SIGTERM stops the questions that are running (`kfk_engine::stop_questions`), and
 | `kfk-token` | Reading a token back from a sign-in transcript; the vault (Keychain) | – |
 | `kfk-store` | The SQLite store: accounts, seats, tasks, runs, sessions, events; and the settings file | usage, util, stream |
 | `kfk-report` | Delivery and token numbers over a period | store, util |
-| `kfk-engine` | One attempt: worktree, prompt, launch, timeout, check; the task runner; the executor of everything under a ticket; the small calls that ask an account whether it works (`ping`) and how full it is (`probe`) | store, stream, route, roles, token, usage, util |
+| `kfk-engine` | One attempt: worktree, prompt, launch, timeout, check; the task runner; the executor of everything under a ticket; the removal of the worktrees of closed tasks (`tidy.rs`); the small calls that ask an account whether it works (`ping`) and how full it is (`probe`) | store, stream, route, roles, token, usage, util |
 | `kfk-logs` | The PostgreSQL archive: find files, sync incrementally, read back | store, util |
 | `kfk-diwan` | Nodes in tmux, asking the accounts and placing a node on one (`warm.rs`), account moves, the round, the daemon, the status line, the notices to the owner (`notice.rs`) | engine, logs, spend, roles, store, token, usage, util |
 | `kfk-term` | A terminal on a node: who may open one, the wire messages, a tmux client on a pty | – |
@@ -99,7 +99,8 @@ in a test without any of them.
 └── diwan.pid  web.pid
 ```
 
-Nothing in `runs/` is ever deleted by kfk. Worktrees stay until you remove them:
+Nothing in `runs/` is ever deleted by kfk. Worktrees stay until `kfk tidy` removes those of closed tasks
+([Tidying](diwan.md#tidying)), or you remove them:
 
 ```sh
 git -C <repo> worktree remove ~/.kfk/wt/T12 && git -C <repo> branch -D kfk/T12    # and T12-2, if there is one
@@ -242,8 +243,9 @@ sqlite3 -readonly ~/.kfk/kfk.db \
    task's base. Open tasks of the same repository whose base was one of the task's branches get the new one where they would
    begin at their base by their own record, not by a branch's name: one whose branch is there already is moved too, and
    that branch is worked on as it is. Those that have begun on work of their own keep the old one. It is refused for a worktree that is whole; a message advises it only where
-   something is in the worktree's place, or git has the place or the branch on record for a worktree. No command of kfk's
-   moves or removes a worktree, or changes what git has on record of one. A passed task's result names what the worktree
+   something is in the worktree's place, or git has the place or the branch on record for a worktree. This command
+   moves or removes no worktree, and changes nothing of what git has on record of one; the one command of kfk's
+   that removes worktrees is `kfk tidy`, which has git remove those of closed tasks ([Tidying](diwan.md#tidying)). A passed task's result names what the worktree
    it worked in is on when its check has passed.
 
    `git worktree add` is tried again for some seconds when it fails, for as long as the attempt is wanted: several at

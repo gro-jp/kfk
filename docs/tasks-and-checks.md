@@ -222,7 +222,8 @@ kfk run 6                                    # or just this one
 ```
 
 Either way the attempt count starts again from the first rung. The worktree is kept, so the next agent starts
-from what the last one left.
+from what the last one left. (A worktree that `kfk tidy` has removed since, because its task was closed, is made
+again from the task's branch: everything that was committed is there.)
 
 ## Reviews
 

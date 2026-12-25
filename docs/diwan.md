@@ -61,7 +61,10 @@ kfk diwan once      # one round now, in the foreground, and what it did; no copy
    round, and adds input, cache-write, cache-read and output tokens into hourly totals. This is what `kfk report`
    shows as "nodes".
 
-5. **Archive logs.** After each round, if the log archive is set up, the process copies new transcript lines into
+5. **Start the day's tidy**, where the setting `tidy` is `on` and no tidy began within the last 24 hours: a process
+   of its own (`kfk tidy --yes`), which the round does not wait for ([Tidying](#tidying)).
+
+6. **Archive logs.** After each round, if the log archive is set up, the process copies new transcript lines into
    PostgreSQL. That is the background process's step, not the round's: `kfk diwan once` does not do it, and
    `kfk logs sync` does it by hand.
 
@@ -160,6 +163,40 @@ with `https://hooks.slack.com/services/` is taken. This is the one request to a 
 
 What it cannot do: diwan cannot say that the machine went down, or that diwan itself was stopped. A notice comes
 from a diwan that runs.
+
+## Tidying
+
+Every task works in a git worktree of its own under the data home (`wt/T12`), and kfk leaves it there when the task
+is closed: a fleet that closes a hundred tasks a day leaves a hundred worktrees a day, each with what was installed
+and built in it. `kfk tidy` removes them, and with the setting `tidy` on diwan starts one a day:
+
+```sh
+kfk tidy               # how many worktrees are due, and why the others stay; removes nothing
+kfk tidy --yes         # asks git to remove what is due, and says each one by name
+kfk config tidy on     # diwan starts a tidy once a day; its log is <data home>/log/tidy.log
+```
+
+The rules, which call no model:
+
+- A worktree is **due** when it is the worktree of a task that was closed (done, or cancelled)
+  `tidy_after_days` (3) ago or longer, no attempt of that task is on record as running, and no review that is
+  still open reads it (a task added with `--reviews`). Every worktree a task has had is the task's (`T12`,
+  `T12-2`). What is under `wt` by another name is nobody's to remove here, and stays.
+- Git removes it: `git worktree remove`, never forced, and never `git worktree prune`. Git refuses a worktree with
+  changes to what it tracks, with files that it neither knows nor ignores, with submodules, or that is locked.
+  kfk also keeps a worktree whose HEAD is on no branch at a commit that is on none either (git would remove it,
+  and what was committed there would be lost), and one that is not whole. Each of these stays, and the tidy says
+  why, by name. (A HEAD on no branch at a commit that some branch or tag holds, as a task leaves it that looked at
+  another one's work, keeps nothing.)
+- **What goes with a worktree** is what git ignores in it: what was installed and built there. Nothing that was
+  committed goes: the task's branch (`kfk/T12`) stays, and a task that is opened again gets its worktree back from
+  its branch at its next attempt.
+- A task is looked at again a moment before its worktree goes: one that was opened again while a long tidy was at
+  work keeps it. One tidy at a time works on a data home, at low priority; a second one says so and leaves.
+- What a tidy did is on record: when it began and what came of it (`kfk diwan status`), and each worktree by name
+  in its output (`log/tidy.log` for the one diwan starts).
+
+It is off until you turn it on. kfk deletes nothing else by itself: not a branch, not a log, not a run's record.
 
 ## What diwan does not do
 

@@ -16,6 +16,7 @@ mod start_dir;
 mod status;
 mod task;
 mod task_show;
+mod tidy;
 mod web;
 
 use crate::cli::{Cmd, OrchCmd, TaskCmd};
@@ -46,6 +47,7 @@ pub fn dispatch(c: &Ctx, cmd: Cmd) -> Result<i32> {
         Cmd::Orch { cmd } => fleet::orch(c, cmd),
         Cmd::Diwan(a) => fleet::diwan(c, &a.action),
         Cmd::Notify(a) => notify::notify(c, &a.action),
+        Cmd::Tidy(a) => tidy::tidy(c, a.yes, a.days),
         Cmd::Status(a) => status::status(c, a.json),
         Cmd::Report(a) => report::report(c, a.days),
         Cmd::Auth(a) => auth::auth(c, a.slots, a.paste, a.from_log, a.label),
