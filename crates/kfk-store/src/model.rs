@@ -65,6 +65,11 @@ pub struct Seat {
     #[serde(skip)]
     pub told: String,
     pub told_at: Option<f64>,
+    /// since when a turn of its node has been open, by what the node's hooks say (a prompt, a tool call that ended;
+    /// the end of a turn closes it); `None`: the node is not in a turn, or has no hooks (`Store::seat_in_turn`)
+    pub turn: Option<f64>,
+    /// the hold on the fleet that its node was told of in the middle of a turn, by when that hold was set
+    pub wound: Option<f64>,
 }
 
 /// one Claude session of a node; a seat has many over time

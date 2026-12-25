@@ -42,6 +42,17 @@ impl Store {
         self.c.execute("update seats set compactions_seen=coalesce(compactions,0) where seat=?1", [name])?;
         Ok(())
     }
+    /// A turn of the seat's node is open (since now, if none was), or none is any more: what `kfk down` waits for
+    /// before it stops the node.
+    pub fn seat_in_turn(&self, name: &str, open: bool) -> Result<()> {
+        self.c.execute("update seats set turn=case when ?1 then coalesce(turn, ?2) end where seat=?3", params![open, now(), name])?;
+        Ok(())
+    }
+    /// the seat's node was told, in the middle of a turn, of the hold on the fleet that was set at `since`
+    pub fn seat_wound(&self, name: &str, since: f64) -> Result<()> {
+        self.c.execute("update seats set wound=?1 where seat=?2", params![since, name])?;
+        Ok(())
+    }
     /// where the replacement of the seat's session stands now (`stage`); `why` is kept when one is given
     pub fn seat_renew(&self, name: &str, stage: i64, why: Option<&str>) -> Result<()> {
         self.c.execute("update seats set renew=?1, renew_why=coalesce(?2, renew_why) where seat=?3", params![stage, why, name])?;

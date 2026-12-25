@@ -41,7 +41,7 @@ pub const RUNNER_DEATHS: usize = 3;
 
 /// Run every open task and sub task under a ticket: in dependency order, `jobs` at a time, until nothing more can
 /// start. A paused task that could otherwise start is waited for, so resuming it is all it takes for the work to
-/// go on.
+/// go on; and so is everything that could start while the fleet is held (`Store::hold_fleet`).
 ///
 /// `start` launches the runner of one task, held at its gate (`spawn_gated`). The task is then claimed in that
 /// runner's name and the gate is opened: a running task has its runner from the first moment, and a runner that
@@ -95,12 +95,15 @@ pub fn exec_stream(s: &Store, root: i64, jobs: usize, start: &mut dyn FnMut(i64)
             continue;
         }
         let could: Vec<&Leaf> = open.iter().filter(|l| l.task.status == "todo" && !procs.iter().any(|p| p.0 == l.task.id) && l.deps.iter().all(|d| done(*d))).collect();
-        let ready: Vec<&Task> = could.iter().filter(|l| !l.held).map(|l| l.task).collect();
+        // (while the fleet is held nothing is ready, whatever could run: the loop waits for the hold to be lifted,
+        // unless `kfk down` ends it first, and then `kfk up` starts it again)
+        let fleet_held = s.fleet_hold()?.is_some();
+        let ready: Vec<&Task> = could.iter().filter(|l| !l.held && !fleet_held).map(|l| l.task).collect();
         if procs.is_empty() && ready.is_empty() {
             if could.is_empty() && elsewhere.is_empty() {
                 break;
             }
-            // only paused work is left, or work at someone else's runner: wait for the resume, or for that runner
+            // only held work is left, or work at someone else's runner: wait for the resume, or for that runner
             std::thread::sleep(Duration::from_millis(800));
         }
         // Without a limit of its own (`jobs` 0) the loop follows max_agents, and a runner whose attempt only waits for

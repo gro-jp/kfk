@@ -97,7 +97,7 @@ kfk status                      # nodes, queues, running agents
 kfk task ls                     # goals, milestones, tasks and sub tasks
 kfk report                      # what passed and what it cost
 open http://127.0.0.1:7878      # the same, in a browser, with every transcript
-kfk down                        # stop the fleet; tasks and history stay
+kfk down                        # stop the fleet; tasks and history stay, and kfk up goes on with the work
 ```
 
 The web view follows your browser language. Its menu offers English, 日本語 and Türkçe. The pages target WCAG
@@ -202,7 +202,7 @@ for each argument and option, `--help` what values each one takes, its default a
 | Command | Does |
 | --- | --- |
 | `kfk up [-d\|--dir <DIR>] [-F\|--fresh]` | Start cos, diwan and the web view, and the orchestrators that `kfk down` stopped with open work; the directory is kept as the default |
-| `kfk down [-f\|--force]` | Stop diwan and every node; tasks, accounts and history are untouched, and `kfk up` goes on from them |
+| `kfk down [-s\|--stop \| -F\|--finish] [-a\|--all] [-n\|--nodes]` | Take the fleet down: hold it, stop the nodes between turns, end the agents (`--stop`) or let them finish (`--finish`), end the loops. Tasks, accounts and history are untouched, and `kfk up` goes on with the work |
 | `kfk attach` | Open the tmux session on cos (`Ctrl-b d` leaves it running) |
 | `kfk status [-j\|--json]` | Nodes, queues, running agents, the last 24 hours |
 | `kfk report [-d\|--days <DAYS>]` | Delivery and token numbers, of the last day unless `--days` says otherwise |
@@ -283,7 +283,8 @@ A task runs once it has a spec, a definition of done and a check.
 | `kfk logs [init\|sync\|status\|stop]` | The PostgreSQL log archive; without an action, `status` |
 | `kfk logs cat <PATH>` | An archived file, back on standard output |
 
-`kfk up` starts diwan and the web view. `kfk down` stops diwan and leaves the web view running.
+`kfk up` starts diwan and the web view. `kfk down` stops diwan and leaves the web view running (`--all` stops it
+too).
 
 **Settings**
 
@@ -304,6 +305,7 @@ A task runs once it has a spec, a definition of done and a check.
 | [Accounts](docs/accounts.md) | The pool, sign-in, usage windows, rotation |
 | [diwan](docs/diwan.md) | What the zero-LLM layer does each round |
 | [Sessions](docs/sessions.md) | How a node's session is replaced before it grows old, hand-offs, the pick-up page |
+| [Taking the fleet down](docs/shutdown.md) | `kfk down` before a restart of the machine, and how `kfk up` goes on with the work |
 | [Web interface](docs/web.md) | Fleet pages, keyboard controls and live terminals |
 | [Log archive](docs/logs.md) | Keeping every transcript in PostgreSQL |
 | [Commands](docs/commands.md) | Every command, option and exit status |
@@ -326,7 +328,8 @@ gaps:
   can be paused and resumed there; there are no other buttons for tasks, and none for accounts, yet. Those go
   through cos or the CLI.
 - **Nothing restarts kfk after a reboot.** Run `kfk up` again: cos and the orchestrators that own open work start
-  again and go on from the store.
+  again, and so do the loops of `kfk exec` that were running, and they go on from the store. `kfk down --stop`
+  before the restart makes it a clean one ([Taking the fleet down](docs/shutdown.md)).
 - **Coordination is still the larger share of tokens on small tasks.** In the first pilots, eight tasks all
   passed on the first attempt, at about 24k weighted tokens each for the agents, while cos and the orchestrators
   spent roughly three times that in total. Fixed coordination cost dominates tiny streams; measure your own with

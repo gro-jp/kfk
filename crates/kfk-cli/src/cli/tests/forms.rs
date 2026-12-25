@@ -9,7 +9,7 @@ use clap::error::ErrorKind;
 /// here with its letter.
 const AGREED: &[(&str, &str)] = &[
     ("kfk up", "d:dir F:fresh"),
-    ("kfk down", "f:force"),
+    ("kfk down", "s:stop F:finish a:all n:nodes"),
     ("kfk status", "j:json"),
     ("kfk report", "d:days"),
     ("kfk auth", "p:paste f:from-log l:label"),
@@ -103,7 +103,13 @@ fn what_kfk_starts_for_itself_has_no_short_form() {
 fn a_short_form_means_what_its_long_form_means() {
     let same = |short: &str, long: &str| assert_eq!(parse(short).unwrap(), parse(long).unwrap(), "{short}");
     same("kfk up -d . -F", "kfk up --dir . --fresh");
-    same("kfk down -f", "kfk down --force");
+    same("kfk down -n", "kfk down --nodes");
+    // (the name it had before v0.0.19 is still taken)
+    same("kfk down -f", "kfk down --nodes");
+    same("kfk down --force", "kfk down --nodes");
+    same("kfk down -s -a", "kfk down --stop --all");
+    same("kfk down -Fa", "kfk down --finish --all");
+    assert!(parse("kfk down --stop --finish").is_err() && parse("kfk down --stop --nodes").is_err() && parse("kfk down --finish --nodes").is_err() && parse("kfk down --all --nodes").is_err());
     same("kfk status -j", "kfk status --json");
     same("kfk report -d 7", "kfk report --days 7");
     same("kfk auth 3,12 -p -f sign-in.log -l you@example.com", "kfk auth 3,12 --paste --from-log sign-in.log --label you@example.com");

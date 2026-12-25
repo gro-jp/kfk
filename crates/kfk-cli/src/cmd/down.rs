@@ -1,0 +1,109 @@
+//! kfk down: taking the fleet down so that `kfk up` goes on with the work (docs/shutdown.md)
+use crate::cli::DownArgs;
+use crate::ctx::Ctx;
+use anyhow::{bail, Result};
+use kfk_diwan as dw;
+
+/// diwan is asked to stop, and waited for a moment: a round it is in could start a node again that is being stopped
+fn stop_diwan(c: &Ctx) {
+    println!("{}", dw::diwan_stop(&c.s.kh));
+    for _ in 0..40 {
+        if dw::diwan_pid(&c.s.kh).is_none() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+}
+
+/// one line that names processes that are still there
+fn still(what: &str, pids: &[i64]) {
+    if !pids.is_empty() {
+        println!("kfk: still there after being asked to stop: {what} {}", pids.iter().map(|p| p.to_string()).collect::<Vec<_>>().join(", "));
+    }
+}
+
+/// Take the fleet down (docs/shutdown.md). Held first, so that nothing new starts. Then the nodes, each between two
+/// turns, while the agents are still at work: no node sees work taken from under it, and none is told of an agent
+/// that ended. Then the agents: ended with `--stop`, waited for with `--finish`. Last the runners that hold a task
+/// with no attempt, and the loops, whose records stay for `kfk up`.
+pub fn down(c: &Ctx, a: DownArgs) -> Result<i32> {
+    // A node that ran this would stop its own window in the middle of it, and this command with it.
+    if let Some(seat) = std::env::var("KFK_SEAT").ok().filter(|n| !n.is_empty()) {
+        bail!("kfk down is the owner's to run, in a terminal of their own: run by {seat} it would stop the node that runs it, and itself halfway. Nothing was changed.");
+    }
+    if a.nodes {
+        // as it always was: the nodes only, at once. What runs goes on by itself, and nothing is held.
+        stop_diwan(c);
+        for s in c.s.seats()?.into_iter().filter(|s| s.state == "up") {
+            dw::stop_node(&c.s, &s.seat, "kfk down --nodes")?;
+            // (not `stopped`: what this command stops with open work, `kfk up` starts again)
+            c.s.seat_state(&s.seat, "down")?;
+        }
+        println!("down: nodes stopped; the fleet is not held, and the work that is running goes on without them");
+        return Ok(0);
+    }
+    // (with --stop the agents are ended after the nodes are down: until then they are left as --finish leaves them)
+    let held = kfk_engine::hold_fleet(&c.s, if a.stop || a.finish { kfk_store::How::Finish } else { kfk_store::How::IfIdle })?;
+    if !held.held {
+        held.at_work.iter().for_each(|l| eprintln!("  {l}"));
+        bail!("{} attempt(s) are running (agents, or checks that wait). kfk down --stop ends them now: their attempts are not counted, and their tasks wait in the queue for kfk up. kfk down --finish lets them finish first. Nothing was changed.", held.at_work.len());
+    }
+    println!("kfk: the fleet is held: nothing new starts until kfk up");
+    if a.stop && !held.at_work.is_empty() {
+        println!("kfk: {} attempt(s) are running: they are ended once the nodes are down", held.at_work.len());
+    }
+    stop_diwan(c);
+    dw::wind_down(&c.s, c.s.cfgi("down_wait_s") as f64, &mut |said| println!("kfk: {said}"))?;
+    if a.stop {
+        let cut = kfk_engine::hold_fleet(&c.s, kfk_store::How::Stop)?;
+        if cut.stopped > 0 {
+            println!("kfk: {} agent(s) stopped; their attempts are not counted, and their tasks are back in the queue", cut.stopped);
+        }
+        // only asked: known by a process group's id alone, with no runner alive to vouch for it
+        still("process", &cut.still);
+    } else if a.finish {
+        finish(c)?;
+    }
+    // A runner that holds a task with no attempt waits for the hold to be lifted; and so does every loop. Neither
+    // would outlive a restart of the machine, and a task whose runner died is counted as one. So they are let go
+    // here: the tasks are queued and nobody's, and the loops stay on record, by which kfk up starts them again.
+    kfk_engine::release(&c.s, 5)?;
+    let (ended, left) = kfk_engine::end_loops(&c.s, 5)?;
+    still("loop process", &left);
+    let _ = kfk_engine::recover(&c.s);
+    if a.all {
+        println!("{}", kfk_web::web_stop(&c.s.kh));
+        println!("{}", if kfk_logs::stop(&c.s) { "PostgreSQL stopped" } else { "PostgreSQL was not running" });
+    }
+    let loops = match ended.len() {
+        0 => String::new(),
+        1 => "; 1 loop of kfk exec ended, and is started again by kfk up".to_string(),
+        n => format!("; {n} loops of kfk exec ended, and are started again by kfk up"),
+    };
+    println!("down: nodes stopped{loops}; tasks, accounts and history are untouched. kfk up goes on with the work.");
+    Ok(0)
+}
+
+/// `kfk down --finish`: wait until no attempt is running. An attempt whose check fails has its runner go on to the
+/// next one, which the hold does not let begin: that task is let go of, and waits in the queue for `kfk up`.
+fn finish(c: &Ctx) -> Result<()> {
+    let mut last = usize::MAX;
+    for round in 0u64.. {
+        kfk_engine::release(&c.s, 0)?;
+        // (diwan is stopped: nobody else looks for a runner that died meanwhile)
+        if round % 10 == 9 {
+            let _ = kfk_engine::recover(&c.s);
+        }
+        let at_work = kfk_engine::attempts_at_work(&c.s)?;
+        if at_work.is_empty() {
+            break;
+        }
+        if at_work.len() != last {
+            println!("kfk: waiting for {} attempt(s) to finish (interrupt, and kfk down --stop ends them now):", at_work.len());
+            at_work.iter().for_each(|l| println!("  {l}"));
+            last = at_work.len();
+        }
+        std::thread::sleep(std::time::Duration::from_secs(1));
+    }
+    Ok(())
+}

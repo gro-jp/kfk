@@ -14,7 +14,7 @@ pub struct Did {
     pub still_running: String,
 }
 
-fn line(t: &Task, run: &Option<Run>) -> String {
+pub(crate) fn line(t: &Task, run: &Option<Run>) -> String {
     match run {
         Some(r) => { let d = (now() - r.started).max(0.0) as i64; format!("{} run {} | {}/{} | {}m{:02}s", t.label, r.id, r.model, r.effort, d / 60, d % 60) }
         None => format!("{} about to start", t.label),

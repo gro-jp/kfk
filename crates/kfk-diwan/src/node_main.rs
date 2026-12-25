@@ -37,7 +37,7 @@ pub fn node_main(s: Store, vault: &dyn Vault, name: &str, resume: Option<&str>) 
     args.extend(s.cfg("node_flags").split_whitespace().map(String::from));
     let sid = match (resume, &seat.sid) {
         (Some(why), Some(sid)) => {
-            args.extend(["--resume".to_string(), sid.clone(), format!("kfk: this node was restarted ({why}); your session is kept. Read `kfk status` and `kfk task ls --owner {name} --open`, then continue from the task states.")]);
+            args.extend(["--resume".to_string(), sid.clone(), resume_prompt(why, name)]);
             sid.clone()
         }
         _ => {

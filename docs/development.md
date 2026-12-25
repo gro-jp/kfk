@@ -195,10 +195,11 @@ not kept:
   dash: an argument goes after `--`, an option's value is joined to it (`--spec=-x`, `-s-x`).
 - `help.rs` checks that everything people see has a description of one line; that `kfk` alone prints the help and
   every command answers `-h`, `--help` and `kfk help <command>`; that every example in a help parses; that
-  `kfk up`, `kfk auth`, `kfk config`, `kfk exec`, `kfk swap`, `kfk as`, `kfk logs`, `kfk task add`, `kfk task ls`
-  and `kfk task set` end both helps with the same examples of themselves, and that `kfk --help` says where the data
-  home is and what each exit status means; that a default a help names (`the setting max_agents (8)`) is the one in
-  `DEFAULTS`; and that no line is wider than 80 columns.
+  `kfk up`, `kfk down`, `kfk auth`, `kfk config`, `kfk exec`, `kfk swap`, `kfk as`, `kfk logs`, `kfk fresh`,
+  `kfk handoff`, `kfk brief`, `kfk task add`, `kfk task ls` and `kfk task set` end both helps with the same
+  examples of themselves, and that `kfk --help` says where the data home is and what each exit status means; that
+  a default a help names (`the setting max_agents (8)`) is the one in `DEFAULTS`; and that no line is wider than
+  80 columns.
 - `mod.rs` has their helpers: the walk over the tree as clap builds it, and a splitter of example lines into words
   as a shell splits them.
 

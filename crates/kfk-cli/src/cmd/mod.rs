@@ -2,6 +2,7 @@
 mod accounts;
 mod auth;
 mod config;
+mod down;
 mod fleet;
 mod hidden;
 mod logs;
@@ -22,7 +23,7 @@ use anyhow::Result;
 pub fn dispatch(c: &Ctx, cmd: Cmd) -> Result<i32> {
     match cmd {
         Cmd::Up(a) => fleet::up(c, a.dir, a.fresh),
-        Cmd::Down(a) => fleet::down(c, a.force),
+        Cmd::Down(a) => down::down(c, a),
         Cmd::Attach => fleet::attach(c),
         Cmd::Orch { cmd } => fleet::orch(c, cmd),
         Cmd::Diwan(a) => fleet::diwan(c, &a.action),

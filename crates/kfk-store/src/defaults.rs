@@ -14,6 +14,7 @@ pub const DEFAULTS: &[(&str, &str)] = &[
     ("agent_compact", "150000"),
     ("node_fresh", "120000"),
     ("node_compactions", "3"),
+    ("down_wait_s", "120"),
     ("max_agents", "8"),
     ("max_attempts", "3"),
     ("timeout_s", "1200"),

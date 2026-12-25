@@ -11,12 +11,25 @@ fn outcome(c: &Ctx, id: i64) -> Result<i32> {
         println!("{}", super::task_show::run_line(&r));
     }
     println!("{} {} | {}", t.label, t.status.to_uppercase(), if t.result.is_empty() { &t.title } else { &t.result });
+    // (not left for the work to say: nothing is wrong with a task that only waits for the fleet)
+    if t.status == "todo" && c.s.fleet_hold()?.is_some() {
+        println!("kfk: the fleet is held (kfk down): {} waits in the queue until kfk up", t.label);
+    }
     Ok(if t.status == "done" { 0 } else { 3 })
+}
+
+/// Nothing is started while the fleet is held: said to whoever asks for it, with what lifts the hold.
+fn not_held(c: &Ctx) -> Result<()> {
+    match c.s.fleet_hold()? {
+        Some(hold) => bail!("the fleet is held since {} (kfk down): nothing is started until kfk up, which goes on with the work", kfk_util::stamp(hold.since, "%m-%d %H:%M")),
+        None => Ok(()),
+    }
 }
 
 pub fn run(c: &Ctx, id: &str, detach: bool) -> Result<i32> {
     let t = c.s.find(id)?;
     let l = &t.label;
+    not_held(c)?;
     if let Some(h) = c.s.held_by(t.id)? {
         bail!("{l} is paused{}: kfk task resume {}", if h.id == t.id { String::new() } else { format!(" (held by {})", h.label) }, h.label);
     }
@@ -96,6 +109,7 @@ pub fn summary(c: &Ctx, top: &Task) -> Result<i32> {
 pub fn exec(c: &Ctx, id: &str, jobs: Option<usize>, detach: bool) -> Result<i32> {
     let t = c.s.find(id)?;
     let l = &t.label;
+    not_held(c)?;
     let below = c.s.descendants(t.id)?;
     let kids = kfk_engine::leaves(&below, &[]);
     if kids.is_empty() {
@@ -121,5 +135,10 @@ pub fn exec(c: &Ctx, id: &str, jobs: Option<usize>, detach: bool) -> Result<i32>
     }
     gone(pid);
     recover(&c.s)?; // a runner that died as the loop ended: its task is back in the queue before the count
-    summary(c, &t)
+    let rc = summary(c, &t)?;
+    // (the loop was ended by `kfk down`, and not by the work: what is left is not waiting for anything but the fleet)
+    if c.s.fleet_hold()?.is_some() {
+        println!("kfk: the fleet was taken down while this ran (kfk down). What is left under {l} goes on after kfk up, which starts its loop again; kfk exec {l} then joins it.");
+    }
+    Ok(rc)
 }

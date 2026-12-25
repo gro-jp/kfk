@@ -123,9 +123,11 @@ kfk does none of this, and a node compacts as Claude Code has it.
 
 ## `kfk down` and `kfk up`
 
-`kfk down` stops every node; nothing of the work is in the sessions alone, so nothing is lost. `kfk up` starts cos
-again and, with it, every orchestrator that `kfk down` stopped while it owned open work. Each takes its session up
-again if that is small, and starts with a new one if it has grown. kfk says which do.
+`kfk down` stops every node between two turns: one that is in the middle of a turn is told to end it, and waited
+for ([Taking the fleet down](shutdown.md)). Nothing of the work is in the sessions alone, so nothing is lost.
+`kfk up` starts cos again and, with it, every orchestrator that `kfk down` stopped while it owned open work. Each
+takes its session up again if that is small, and starts with a new one if it has grown. kfk says which do. A fleet
+is not brought back onto conversations that have grown old.
 
 ## By hand
 

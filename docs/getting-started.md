@@ -257,12 +257,18 @@ sessions and agents over the pool. Details: [Accounts](accounts.md).
 ## 8. Stop
 
 ```sh
-kfk down         # stops diwan and every node; tasks, accounts and history are untouched
-kfk web stop     # the web view is a separate service and keeps running until you stop it
+kfk down            # stops diwan and every node; tasks, accounts and history are untouched
+kfk down --stop     # with agents at work: ends them too; their attempts are not counted
+kfk down --finish   # with agents at work: lets them finish the attempts they are on
+kfk web stop        # the web view is a separate service and keeps running (kfk down --all stops it too)
 ```
 
+While agents are at work a plain `kfk down` names them and asks which of the two you mean. After any of them the
+machine can be restarted ([Taking the fleet down](shutdown.md)).
+
 Next time, `kfk up` starts cos again, and with it every orchestrator that `kfk down` stopped while it owned open
-work. The work goes on where it was: it is on record in kfk, not in the sessions. A node takes its session up again
+work, and every loop of `kfk exec` that was running. The work goes on where it was: it is on record in kfk, not in
+the sessions. A node takes its session up again
 while that is small, and starts with a new one once it has grown; the new one reads `kfk brief`, which says what
 the session before left and where every ticket stands ([Sessions](sessions.md)). `kfk up --fresh` (`-F`) gives cos
 a new session however small the one it had.

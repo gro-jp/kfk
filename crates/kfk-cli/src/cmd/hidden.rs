@@ -58,7 +58,7 @@ pub fn attempt(c: &Ctx, run: i64) -> Result<i32> {
 pub fn exec_loop(c: &Ctx, id: i64, jobs: usize) -> Result<i32> {
     let (kh, me) = (c.s.kh.clone(), std::process::id() as i64);
     // (another loop took the ticket in the moment this one was started: this one waits for it, and runs nothing)
-    if let Some(other) = c.s.exec_loop_take(id, me, kfk_util::started(me), &kfk_util::alive_as)? {
+    if let Some(other) = c.s.exec_loop_take(id, me, kfk_util::started(me), jobs as i64, &kfk_util::alive_as)? {
         kfk_engine::gone(other);
         return Ok(0);
     }

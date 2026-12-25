@@ -2,6 +2,7 @@
 mod accounts;
 mod claim;
 mod config;
+mod fleet;
 mod hold;
 mod loops;
 pub mod defaults;
@@ -17,7 +18,9 @@ mod tasks;
 pub mod ticket;
 
 pub use defaults::DEFAULTS;
+pub use fleet::Hold;
 pub use hold::{How, Paused};
+pub use loops::Loop;
 pub use model::*;
 pub use renew::{stage, HANDOFF_MAX, SAID_MAX, TOLD_MAX};
 pub use ticket::{canon, kind_for, kind_name, KINDS};
