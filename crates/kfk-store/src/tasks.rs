@@ -14,6 +14,8 @@ impl Store {
             bail!("class is one of mech, impl, hard, deep (got {:?})", t.class);
         }
         let parent = match t.parent { Some(p) => Some(self.task(p)?), None => None };
+        // (what it reviews is a ticket there is)
+        t.reviews.map(|piece| self.task(piece)).transpose()?;
         let kind = kind_for(&t.kind, parent.as_ref().map(|p| p.kind.as_str()))?;
         self.deps_ok(None, t.parent, &t.dep_ids())?;
         let insert = || {
@@ -27,8 +29,8 @@ impl Store {
             }
             let num = self.next_num(kind, t.parent)?;
             let label = self.label_for(kind, num, parent.as_ref());
-            let sql = "insert into tasks(parent,owner,title,spec,dod,chk,repo,base,class,model,effort,timeout_s,max_attempts,deps,created,updated,kind,num,label,tests,eval) values(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?15,?16,?17,?18,?19,?20)";
-            self.c.execute(sql, params![t.parent, t.owner, t.title, t.spec, t.dod, t.chk, t.repo, t.base, t.class, t.model, t.effort, t.timeout_s, t.max_attempts, t.deps, now(), kind, num, label, t.tests, t.eval])?;
+            let sql = "insert into tasks(parent,owner,title,spec,dod,chk,repo,base,class,model,effort,timeout_s,max_attempts,deps,created,updated,kind,num,label,tests,eval,reviews) values(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?15,?16,?17,?18,?19,?20,?21)";
+            self.c.execute(sql, params![t.parent, t.owner, t.title, t.spec, t.dod, t.chk, t.repo, t.base, t.class, t.model, t.effort, t.timeout_s, t.max_attempts, t.deps, now(), kind, num, label, t.tests, t.eval, t.reviews])?;
             Ok(self.c.last_insert_rowid())
         };
         let id = self.tx(insert)?;
@@ -84,6 +86,10 @@ impl Store {
         v.reverse();
         Ok(v)
     }
+    /// the reviews of a ticket's work, in the order they were added; not those that were dropped
+    pub fn reviews_of(&self, piece: i64) -> Result<Vec<Task>> {
+        self.list(&format!("select {} from tasks where reviews=?1 and status!='cancelled' order by id", rows::TASK.join(",")), [piece], rows::task_in_order)
+    }
     /// the tickets of a kind that were closed (done, failed or dropped) after `since`, the last one first
     pub fn closed_since(&self, kind: &str, since: f64, limit: i64) -> Result<Vec<Task>> {
         self.list("select * from tasks where kind=?1 and status in ('done','failed','cancelled') and updated>?2 order by updated desc, id desc limit ?3", params![kind, since, limit], rows::task)
@@ -113,7 +119,14 @@ impl Store {
                 }
                 ("parent", p.id.to_string())
             }
-            _ => bail!("cannot set {key:?} (one of: title spec dod tests eval check repo base class model effort timeout max_attempts owner deps parent)"),
+            "reviews" => {
+                let piece = self.find(val)?;
+                if piece.id == id {
+                    bail!("{} cannot review itself: reviews=<the ticket whose work it reads>", t.label);
+                }
+                ("reviews", piece.id.to_string())
+            }
+            _ => bail!("cannot set {key:?} (one of: title spec dod tests eval check repo base class model effort timeout max_attempts owner deps parent reviews)"),
         };
         self.c.execute(&format!("update tasks set {col}=?1, updated=?2 where id=?3"), params![val, now(), id])?;
         Ok(())

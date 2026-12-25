@@ -109,6 +109,14 @@ fn a_check_that_never_settles_sets_its_task_aside() {
     assert_eq!((x.status.as_str(), x.attempts, runs.len(), runs[0].check_rc), ("blocked", 0, 1, Some(69)));
     assert!(x.result.starts_with("set aside: its check says what it needs is not there (exit 69): needs owner: xcrun: error: the licence is not agreed to"), "{}", x.result);
     assert!(!x.asks_owner());
+    // A review says so that it asks for changes: that is its verdict, set aside at once and uncounted like the
+    // other, and it is counted as a round in which changes were asked on the work it reads.
+    let review = task(&s, "review 1 of it", "x", "echo 'CHANGES: 2 blocking' >&2; exit 69", "");
+    s.set_field(review.id, "reviews", &t.label).unwrap();
+    let x = done(&s, &s.task(review.id).unwrap(), runner(&s, &review));
+    assert_eq!((x.status.as_str(), x.attempts), ("blocked", 0));
+    assert!(x.result.starts_with("changes asked (exit 69): CHANGES: 2 blocking"), "{}", x.result);
+    assert!(x.asked_changes() && !x.asks_owner());
 }
 
 /// While a check only waits, its attempt holds no place among the agents: another task runs meanwhile.

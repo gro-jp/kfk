@@ -27,6 +27,10 @@ pub fn show(c: &Ctx, t: &Task, json: bool) -> Result<i32> {
     };
     println!("{} [{}{held}] {}\n{} | owner {} | class {} | tries {} | in {} | deps {} | repo {}", t.label, t.status, t.title, t.kind_name(), dash(&t.owner), t.class, t.attempts, t.parent.map(label).unwrap_or_else(|| "-".into()),
              dash(&t.dep_ids().into_iter().map(label).collect::<Vec<_>>().join(",")), dash(&t.repo));
+    if let Some(piece) = t.reviews {
+        let nth = c.s.reviews_of(piece)?.iter().position(|r| r.id == t.id).map(|i| format!(" (review {} of it)", i + 1)).unwrap_or_default();
+        println!("REVIEWS: {}{nth}", label(piece));
+    }
     for (head, v) in [("SPEC", &t.spec), ("DONE WHEN", &t.dod), ("TEST CASES", &t.tests), ("EVAL CRITERIA", &t.eval), ("CHECK", &t.chk), ("RESULT", &t.result)] {
         if !v.trim().is_empty() {
             println!("{head}: {}", v.trim());

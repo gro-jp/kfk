@@ -174,6 +174,9 @@ pub struct Task {
     pub deaths: i64,
     /// which worktree of its own the task is on, counted from none (`tree_name` in kfk-engine)
     pub tree: i64,
+    /// The ticket whose work this task reviews, where it is a review: by it kfk counts the rounds of review that one
+    /// piece of work has had. The check of a review says 0 when it approves, and 69 when it asks for changes.
+    pub reviews: Option<i64>,
     pub result: String,
     pub created: f64,
     pub updated: f64,
@@ -251,6 +254,12 @@ pub struct TaskFilter {
 
 /// what kfk says of a task that its check set aside with 69, before the check's own last lines
 pub const CHECK_UNUSABLE: &str = "its check says what it needs is not there";
+/// and of a review whose check did: that is its verdict
+pub const CHANGES_ASKED: &str = "changes asked";
+/// How many full reviews one piece of work gets, and how often changes may be asked on it before no further round
+/// is planned: what orchestrators and cos are told (`roles/`), and what kfk says as a review is added.
+pub const FULL_REVIEWS: usize = 2;
+pub const ROUNDS: usize = 3;
 
 impl Task {
     pub fn runnable(&self) -> bool {
@@ -260,7 +269,11 @@ impl Task {
     /// says does not count: a task that its check set aside is first the orchestrator's that owns it, which mends
     /// what is missing or asks. (kfk once wrote `needs owner` on such a task too: those are not the owner's either.)
     pub fn asks_owner(&self) -> bool {
-        self.status == "blocked" && self.result.to_lowercase().contains("needs owner") && !self.result.contains(CHECK_UNUSABLE)
+        self.status == "blocked" && self.result.to_lowercase().contains("needs owner") && !self.result.contains(CHECK_UNUSABLE) && !self.asked_changes()
+    }
+    /// a review that asked for changes: its check set it aside with 69, which for a review is its verdict
+    pub fn asked_changes(&self) -> bool {
+        self.reviews.is_some() && self.status == "blocked" && self.result.starts_with(CHANGES_ASKED)
     }
     pub fn dep_ids(&self) -> Vec<i64> {
         self.deps.split(',').filter_map(|d| d.trim().parse().ok()).collect()

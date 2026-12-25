@@ -42,6 +42,20 @@ pub struct MilestoneLine {
     pub title: String,
 }
 
+/// The reviews in the period (the tasks that say what they review, `kfk task add --reviews`): what they took, and
+/// how many rounds the pieces of work they read have had by now.
+#[derive(Default, Debug, Clone, PartialEq, serde::Serialize)]
+pub struct Reviews {
+    pub runs: i64,
+    pub weighted: i64,
+    /// the pieces of work that were reviewed in the period
+    pub pieces: i64,
+    /// the piece with the most rounds of review, and how many
+    pub most: Option<(String, i64)>,
+    /// the pieces on which changes were asked `kfk_store::ROUNDS` times or more
+    pub sent_back: Vec<String>,
+}
+
 #[derive(Default, Debug, Clone, serde::Serialize)]
 pub struct Summary {
     pub since: f64,
@@ -59,6 +73,7 @@ pub struct Summary {
     /// agent runs that were compacted at least once, and how often all of them were
     pub compacted_runs: i64,
     pub run_compactions: i64,
+    pub reviews: Reviews,
 }
 
 impl Summary {
@@ -80,9 +95,15 @@ impl Summary {
 
 pub fn summarise(s: &Store, since: f64, now: f64) -> Result<Summary> {
     let runs = s.runs_since(since)?;
-    let (mut agg, mut classes): (BTreeMap<(String, String), Rung>, BTreeMap<i64, String>) = (BTreeMap::new(), BTreeMap::new());
+    let (mut agg, mut classes): (BTreeMap<(String, String), Rung>, BTreeMap<i64, (String, Option<i64>)>) = (BTreeMap::new(), BTreeMap::new());
+    let (mut reviews, mut pieces) = (Reviews::default(), std::collections::BTreeSet::new());
     for r in &runs {
-        let class = classes.entry(r.task).or_insert_with(|| s.task(r.task).map(|t| t.class).unwrap_or_default()).clone();
+        let (class, piece) = classes.entry(r.task).or_insert_with(|| s.task(r.task).map(|t| (t.class, t.reviews)).unwrap_or_default()).clone();
+        if let Some(piece) = piece {
+            reviews.runs += 1;
+            reviews.weighted += r.weighted();
+            pieces.insert(piece);
+        }
         let model = format!("{}/{}", r.model, r.effort);
         let a = agg.entry((class.clone(), model.clone())).or_insert_with(|| Rung { class, model, ..Default::default() });
         a.runs += 1;
@@ -95,6 +116,17 @@ pub fn summarise(s: &Store, since: f64, now: f64) -> Result<Summary> {
             "fail" => a.fail += 1,
             "limit" => a.limit += 1,
             _ => {}
+        }
+    }
+    // (how the pieces that were reviewed in the period stand: by every review they have had, whenever)
+    reviews.pieces = pieces.len() as i64;
+    for piece in pieces {
+        let (label, all) = (s.task(piece)?.label, s.reviews_of(piece)?);
+        if all.iter().filter(|r| r.asked_changes()).count() >= kfk_store::ROUNDS {
+            reviews.sent_back.push(label.clone());
+        }
+        if reviews.most.as_ref().is_none_or(|m| (all.len() as i64) > m.1) {
+            reviews.most = Some((label, all.len() as i64));
         }
     }
     let spend = s.spend_since(since)?;
@@ -122,5 +154,6 @@ pub fn summarise(s: &Store, since: f64, now: f64) -> Result<Summary> {
         contexts: contexts(s, since)?,
         compacted_runs: runs.iter().filter(|r| r.compactions > 0).count() as i64,
         run_compactions: runs.iter().map(|r| r.compactions).sum(),
+        reviews,
     })
 }

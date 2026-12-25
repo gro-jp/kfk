@@ -237,8 +237,21 @@ agent reads it and says what must change), kfk's instructions bound the rounds:
 
 A model that reviews finds something more each time, so rounds without a limit do not end: on one fleet they took
 three quarters of what the agents spent in a week. The bound is in the role prompts
-([`roles/orch.md`](../roles/orch.md), [`roles/cos.md`](../roles/cos.md)), which a node reads when it starts. kfk
-does not count the rounds yet.
+([`roles/orch.md`](../roles/orch.md), [`roles/cos.md`](../roles/cos.md)), which a node reads when it starts.
+
+kfk counts the rounds of the reviews that say what they read:
+
+```sh
+kfk task add "review of the importer" --parent M-3 --reviews T-12 --class hard \
+  --spec "..." --dod "..." --check 'bash review-in-form.sh'     # 0: it approves; 69: it asks for changes
+```
+
+A review whose check says 69 is set `blocked` at once with `changes asked` and the check's last lines, uncounted
+and with no dearer model: that is its verdict, and its orchestrator's to act on. As a third review of the same
+ticket is added, kfk says on stderr that it only checks the findings before it; once changes were asked three
+times, that there is no further round. It refuses nothing: what happens then is decided by cos or by you, and may
+be one more round. `kfk task show` says which review of its piece a review is, and `kfk report` what the reviews
+of the period took, the piece with the most rounds, and the pieces that were sent back three times or more.
 
 ## Finishing a stream
 

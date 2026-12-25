@@ -26,6 +26,7 @@ pub fn json(c: &Ctx, t: &Task) -> Result<serde_json::Value> {
     v["parent"] = t.parent.map(label).into();
     v["deps"] = t.dep_ids().into_iter().map(label).collect::<Vec<_>>().join(",").into();
     v["asks_owner"] = t.asks_owner().into();
+    v["reviews"] = t.reviews.map(label).into();
     Ok(v)
 }
 
@@ -43,8 +44,9 @@ fn add(c: &Ctx, a: AddArgs) -> Result<i32> {
     // a ticket on its own with an owner is what a stream was: a milestone
     let kind = a.kind.unwrap_or_else(|| if parent.is_none() && a.owner.is_some() { "milestone".into() } else { String::new() });
     let deps = a.dep.iter().map(|d| c.s.find(d).map(|t| t.id.to_string())).collect::<Result<Vec<_>>>()?;
+    let reviews = match &a.reviews { Some(piece) => Some(c.s.find(piece)?.id), None => None };
     let t = Task {
-        parent: parent.as_ref().map(|p| p.id), kind,
+        parent: parent.as_ref().map(|p| p.id), kind, reviews,
         owner: inherit(a.owner, |p| &p.owner, std::env::var("KFK_SEAT").unwrap_or_default()),
         repo: inherit(repo, |p| &p.repo, c.s.cfg("project_dir")),
         title: a.title, spec: text(a.spec)?, dod: text(a.dod)?, chk: a.check.unwrap_or_default(), tests: text(a.tests)?, eval: text(a.eval)?, base: a.base.unwrap_or_default(), class: a.class,
@@ -53,7 +55,7 @@ fn add(c: &Ctx, a: AddArgs) -> Result<i32> {
     let t = c.s.task(c.s.add_task(&t)?)?;
     let leaf = matches!(t.kind.as_str(), "task" | "sub");
     // (on stderr: what a script reads of this command is the label alone)
-    kfk_engine::doubts(&t.spec, &t.chk).iter().filter(|_| leaf).for_each(|d| eprintln!("kfk: note: {}: {d}", t.label));
+    kfk_engine::doubts(&t.spec, &t.chk).iter().filter(|_| leaf).chain(&kfk_engine::review_notes(&c.s, &t)?).for_each(|d| eprintln!("kfk: note: {}: {d}", t.label));
     println!("{}{}", t.label, if leaf && !t.runnable() { "  (it cannot run until it has a spec, a definition of done and a check)" } else { "" });
     Ok(0)
 }
@@ -121,7 +123,8 @@ pub fn task(c: &Ctx, cmd: Option<TaskCmd>) -> Result<i32> {
                 c.s.set_field(t.id, k, &text(Some(v.to_string()))?)?;
             }
             let now = c.s.task(t.id)?;
-            kfk_engine::doubts(&now.spec, &now.chk).iter().filter(|_| matches!(now.kind.as_str(), "task" | "sub")).for_each(|d| eprintln!("kfk: note: {}: {d}", t.label));
+            let said = if kv.iter().any(|x| x.starts_with("reviews=")) { kfk_engine::review_notes(&c.s, &now)? } else { vec![] };
+            kfk_engine::doubts(&now.spec, &now.chk).iter().filter(|_| matches!(now.kind.as_str(), "task" | "sub")).chain(&said).for_each(|d| eprintln!("kfk: note: {}: {d}", t.label));
             println!("{} updated", t.label);
             Ok(0)
         }

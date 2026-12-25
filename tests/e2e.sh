@@ -96,6 +96,17 @@ for why in "set aside: its check says what it needs is not there (exit 69): REVI
 cl task block "$(cl task add "stuck" -p M-1 | cut -d" " -f1)" -r "no account has headroom" > /dev/null
 ok "kfk status names what waits for the owner, and counts what else is blocked by who owns it" 'cl status > "$T/status-needs.out" && [ "$(grep -c "^needs you: " "$T/status-needs.out")" = 1 ] && grep -qx "needs you: $NEEDS (o1): needs owner: which region?" "$T/status-needs.out" && grep -qx "blocked otherwise: 3 (o2 2, - 1): theirs to mend or to ask about (kfk task ls --status blocked)" "$T/status-needs.out" && ! grep -q "^blocked T-" "$T/status-needs.out"'
 ok "and says of each blocked ticket whether it waits for the owner, as JSON" '[ "$(cl status --json | python3 -c "import json, sys; print(sorted(t[\"asks_owner\"] for t in json.load(sys.stdin)[\"blocked\"]))")" = "[False, False, False, True]" ] && [ "$(cl task show "$NEEDS" --json | python3 -c "import json, sys; print(json.load(sys.stdin)[\"asks_owner\"])")" = True ]'
+# A review says what it reads (--reviews): kfk counts the rounds of review of that piece of work, and says where it
+# stands once that matters. It refuses nothing: what happens after a third "changes asked" is decided by cos or
+# the owner.
+PIECE=$(cl task add "the importer" -p M-1 | cut -d" " -f1)
+rev() { cl task add "review $1" -p M-1 -R "$PIECE" 2> "$T/review-$1.err" | cut -d" " -f1; }
+REV1=$(rev 1); REV2=$(rev 2); REV3=$(rev 3)
+ok "the first two reviews of a piece of work are full ones; the third is told that it only checks the findings before it" '[ -n "$REV1" ] && [ ! -s "$T/review-1.err" ] && [ ! -s "$T/review-2.err" ] && grep -qx "kfk: note: $REV3: $PIECE has had its 2 full reviews: this one only checks that the findings before it were mended (its spec names them)" "$T/review-3.err"'
+for r in $REV1 $REV2 $REV3; do cl task block "$r" -r "changes asked (exit 69): two findings" > /dev/null; done
+REV4=$(rev 4)
+ok "once changes were asked three times, a further review is told that there is no further round" 'grep -qx "kfk: note: $REV4: changes were asked 3 times on $PIECE: no further round. What happens next is decided above its orchestrator (M-<m> ask: ...)" "$T/review-4.err"'
+ok "a review says what it reads and which review of it it is, and a task is made one with reviews=<ticket>" 'cl task show "$REV2" | grep -qx "REVIEWS: $PIECE (review 2 of it)" && [ "$(cl task show "$REV2" --json | python3 -c "import json, sys; print(json.load(sys.stdin)[\"reviews\"])")" = "$PIECE" ] && cl task set "$NEEDS" reviews="$PIECE" 2> "$T/review-set.err" | grep -qx "$NEEDS updated" && grep -q "^kfk: note: $NEEDS: changes were asked 3 times on $PIECE" "$T/review-set.err" && ! cl task set "$PIECE" reviews="$PIECE" 2> /dev/null'
 ok "kfk config <key> -u does what --unset does" 'cl config max_agents 5 > /dev/null && cl config max_agents -u > "$T/unset-short.out" && [ "$(KFK_HOME="$T/cli" named max_agents)" = null ] && cl config max_agents 5 > /dev/null && [ "$(KFK_HOME="$T/cli" named max_agents)" = 5 ] && cl config max_agents --unset | cmp -s - "$T/unset-short.out" && [ "$(KFK_HOME="$T/cli" named max_agents)" = null ] && grep -qx "max_agents = [0-9]* (the default)" "$T/unset-short.out"'
 
 # Settings are a file in the data home, settings.json. It names what was set and nothing else: every other key is

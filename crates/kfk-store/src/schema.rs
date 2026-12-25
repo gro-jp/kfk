@@ -113,6 +113,8 @@ pub const ADDED: &[&str] = &[
     "alter table sessions add column compactions integer default 0",
     "alter table sessions add column idle_compactions integer default 0",
     "alter table runs add column compactions integer default 0",
+    // The ticket whose work a task reviews: by it the rounds of review of one piece of work are counted.
+    "alter table tasks add column reviews integer",
 ];
 
 /// Settings renamed after the first release, each as (the name before, the name now). It is one list, written out

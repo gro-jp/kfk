@@ -111,6 +111,34 @@ fn a_ticket_waits_for_the_owner_when_a_node_said_so_and_not_when_a_check_did() {
 }
 
 #[test]
+fn the_reviews_of_a_piece_of_work_are_those_that_say_they_read_it() {
+    let s = temp();
+    let (work, other) = (s.add_task(&t("the importer", None)).unwrap(), s.add_task(&t("another piece", None)).unwrap());
+    let review = |title: &str, piece: i64| s.add_task(&Task { reviews: Some(piece), ..t(title, None) }).unwrap();
+    let (first, second, dropped, elsewhere) = (review("review 1", work), review("review 2", work), review("dropped", work), review("of the other", other));
+    s.set_status(dropped, "cancelled", None).unwrap();
+    // in the order they were added, without the one that was dropped; read at once or alone, a review says what it reads
+    assert_eq!(s.reviews_of(work).unwrap().iter().map(|r| (r.id, r.reviews)).collect::<Vec<_>>(), [(first, Some(work)), (second, Some(work))]);
+    assert_eq!((s.reviews_of(other).unwrap()[0].id, s.reviews_of(first).unwrap().len(), s.task(work).unwrap().reviews), (elsewhere, 0, None));
+    assert!(s.all_tasks().unwrap().iter().all(|one| one.reviews == s.task(one.id).unwrap().reviews));
+    // what it reads is a ticket there is
+    assert!(s.add_task(&Task { reviews: Some(999), ..t("of nothing", None) }).unwrap_err().to_string().starts_with("no ticket"));
+    // a task is made a review, or one of another piece, by its label; never one of itself
+    let plain = s.add_task(&t("plain", None)).unwrap();
+    s.set_field(plain, "reviews", &s.task(other).unwrap().label).unwrap();
+    assert_eq!(s.reviews_of(other).unwrap().iter().map(|r| r.id).collect::<Vec<_>>(), [elsewhere, plain]);
+    assert!(s.set_field(plain, "reviews", &s.task(plain).unwrap().label).unwrap_err().to_string().contains("cannot review itself"));
+    assert!(s.set_field(plain, "reviews", "T-999").is_err());
+    // A review that its check set aside asked for changes. That is its verdict: it calls for nobody, whatever the
+    // check printed. One that passed did not, and a task that is no review is not read so.
+    s.set_status(first, "blocked", Some(&format!("{CHANGES_ASKED} (exit 69): needs owner: two findings"))).unwrap();
+    s.set_status(second, "done", Some("check passed")).unwrap();
+    s.set_status(work, "blocked", Some(&format!("{CHANGES_ASKED} (exit 69): x"))).unwrap();
+    let asked = |id: i64| s.task(id).unwrap().asked_changes();
+    assert!(asked(first) && !asked(second) && !asked(work) && !asked(elsewhere) && !s.task(first).unwrap().asks_owner());
+}
+
+#[test]
 fn what_is_beneath_a_ticket_is_found_at_any_depth() {
     let s = temp();
     let g = add(&s, "goal", "goal", None);
