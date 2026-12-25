@@ -78,7 +78,9 @@ fn cos_is_shown_the_goals_the_milestones_what_closed_what_waits_for_the_owner_an
     let t = ticket(&s, "task", "the parser", Some(m1.id), "o1");
     at(&s, &t, "blocked", "needs owner: which encoding do the files have?");
     let other = ticket(&s, "task", "the loader", Some(m2.id), "o2");
-    at(&s, &other, "blocked", "its worktree cannot be worked in");
+    // (set aside by its check: blocked, and its orchestrator's, though kfk once wrote on such a task that it needs
+    // the owner)
+    at(&s, &other, "blocked", "needs owner: its check says what it needs is not there (exit 69): no licence");
     let bare = ticket(&s, "goal", "write the manual", None, "cos");
     at(&s, &bare, "blocked", "needs owner: for whom?");
     s.c.execute("update tasks set paused=1 where id=?1", [bare.id]).unwrap();

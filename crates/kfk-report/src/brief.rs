@@ -86,7 +86,7 @@ fn cos_page(s: &Store, seat: &Seat, t: f64, out: &mut Vec<String>) -> Result<()>
         out.extend(closed.iter().map(|k| format!("  {} {} ({}, {} ago){}", k.label, k.status, if k.owner.is_empty() { "-" } else { &k.owner }, ago(Some(k.updated), t), if k.result.is_empty() { String::new() } else { format!(": {}", cut(&k.result, 100)) })));
     }
     let blocked = s.tasks(&TaskFilter { status: Some("blocked".into()), limit: 500, ..Default::default() })?;
-    let needs: Vec<&Task> = blocked.iter().filter(|k| k.result.starts_with("needs owner")).collect();
+    let needs: Vec<&Task> = blocked.iter().filter(|k| k.asks_owner()).collect();
     if !blocked.is_empty() {
         out.push(format!("blocked tickets: {}, {} of them waiting for the owner (kfk task ls --status blocked){}", blocked.len(), needs.len(), if needs.is_empty() { "" } else { "; the newest of those:" }));
         out.extend(needs.iter().rev().take(5).map(|k| format!("  {} ({}): {}", k.label, if k.owner.is_empty() { "-" } else { &k.owner }, cut(&k.result, 140))));

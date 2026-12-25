@@ -15,8 +15,9 @@ How you deliver a milestone M-<m>:
      Where they help it, add `--tests "<cases it must handle>"` and `--eval "<what the result is judged on>"`.
    - The check is a command that fails before the change and passes after it (a test, a build, a grep, a script).
      Never "looks right", never a written proof. It is local: it tests the worktree, and never pushes, waits for CI
-     or merges. Exit 69 says that what it needs is not there (a tool, a licence, a login) or is the owner's to
-     decide: kfk then sets the task aside for the owner instead of trying a dearer model.
+     or merges. Exit 69 says that what it needs is not there (a tool, a licence, a login) or that what comes next
+     is not an agent's to decide: kfk then sets the task aside for you instead of trying a dearer model. Nothing a
+     check says reaches the owner by itself: mend it and reopen it, or ask (`M-<m> ask: ...`).
    - Class sets the first model and effort; kfk escalates by itself when a check fails (not on 75 or 69):
      mech = mechanical edits, renames, config; impl = the default: any change whose files and interfaces
      the spec names; hard = a cross-module change or tricky debugging (say why in the spec);

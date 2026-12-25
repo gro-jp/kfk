@@ -249,9 +249,18 @@ pub struct TaskFilter {
     pub limit: i64,
 }
 
+/// what kfk says of a task that its check set aside with 69, before the check's own last lines
+pub const CHECK_UNUSABLE: &str = "its check says what it needs is not there";
+
 impl Task {
     pub fn runnable(&self) -> bool {
         !(self.spec.trim().is_empty() || self.dod.trim().is_empty() || self.chk.trim().is_empty())
+    }
+    /// It waits for the owner: it is blocked, and a node (or the owner) said that it needs the owner. What a check
+    /// says does not count: a task that its check set aside is first the orchestrator's that owns it, which mends
+    /// what is missing or asks. (kfk once wrote `needs owner` on such a task too: those are not the owner's either.)
+    pub fn asks_owner(&self) -> bool {
+        self.status == "blocked" && self.result.to_lowercase().contains("needs owner") && !self.result.contains(CHECK_UNUSABLE)
     }
     pub fn dep_ids(&self) -> Vec<i64> {
         self.deps.split(',').filter_map(|d| d.trim().parse().ok()).collect()

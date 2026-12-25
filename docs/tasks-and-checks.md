@@ -59,8 +59,11 @@ done, and the next attempt climbs the ladder, with two exceptions that a check c
   ordinary failure, whose output the next attempt sees). If it still says 75 then, the task is set `blocked`,
   uncounted, with no dearer model: `kfk run` goes on, on the same rung (`kfk task reopen` starts from the first).
 - **69, "what it needs is not there"**: a tool, a licence or a login is missing (git exits 69 while Xcode's licence
-  is not accepted), or what comes next is the owner's to decide; never for a request that failed, which is 75 or an
-  ordinary failure. The task is set `blocked` at once with `needs owner:` and the check's last lines, uncounted.
+  is not accepted), or what comes next is not an agent's to decide; never for a request that failed, which is 75 or
+  an ordinary failure. The task is set `blocked` at once, uncounted, with `set aside:` and the check's last lines,
+  and no dearer model is tried. It is then the orchestrator's that owns it: to mend and reopen, or to ask about.
+  A check does not put a task under "Needs you", whatever it prints: only a node, or you, do that, with
+  `kfk task block <task> --result "needs owner: ..."`.
 
 Write checks to test the worktree only: a check never pushes, merges or waits. Where it depends on something outside
 that settles by itself (a build elsewhere, a service starting), it looks once and says 75, and kfk asks again. Until

@@ -28,6 +28,11 @@ fn a_ticket_takes_the_most_urgent_lane_beneath_it() {
     assert_eq!(lane(&t("blocked", None, "no account has headroom"), &NONE, false), Lane::Stuck);
     assert_eq!(lane(&t("blocked", None, "Needs owner: which region?"), &NONE, false), Lane::NeedsYou);
     assert_eq!(lane(&t("todo", None, ""), &[kid("running"), t("blocked", Some(1), "needs owner: x")], false), Lane::NeedsYou);
+    // What a check set aside is stuck, and its orchestrator's: as kfk says it now, and as it once did.
+    for said in ["set aside: its check says what it needs is not there (exit 69): REVIEW SAYS CHANGES", "needs owner: its check says what it needs is not there (exit 69): no licence"] {
+        assert_eq!(lane(&t("blocked", None, said), &NONE, false), Lane::Stuck, "{said}");
+        assert_eq!(lane(&t("todo", None, ""), &[kid("todo"), t("blocked", Some(1), said)], false), Lane::Stuck, "{said}");
+    }
     assert_eq!(lane(&t("done", None, ""), &[kid("failed")], false), Lane::Done);
     assert_eq!(lane(&t("cancelled", None, ""), &[kid("running")], false), Lane::Dropped);
 }

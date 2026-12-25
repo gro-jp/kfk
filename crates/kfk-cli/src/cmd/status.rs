@@ -4,12 +4,17 @@ use anyhow::Result;
 use kfk_usage::{util, LOGIN};
 use kfk_util::{ago, ktok, now, table, weighted};
 
+/// the blocked tickets, the newest last
+fn blocked(c: &Ctx, limit: i64) -> Result<Vec<kfk_store::Task>> {
+    c.s.tasks(&kfk_store::TaskFilter { status: Some("blocked".into()), limit, ..Default::default() })
+}
+
 pub fn status(c: &Ctx, json: bool) -> Result<i32> {
     kfk_engine::recover(&c.s)?;
     let (seats, running) = (c.s.seats()?, c.s.running()?);
     let label = |id: i64| c.s.task(id).map(|t| t.label).unwrap_or_default();
     if json {
-        let blocked = c.s.tasks(&kfk_store::TaskFilter { status: Some("blocked".into()), limit: 200, ..Default::default() })?.iter().map(|t| super::task::json(c, t)).collect::<Result<Vec<_>>>()?;
+        let blocked = blocked(c, 200)?.iter().map(|t| super::task::json(c, t)).collect::<Result<Vec<_>>>()?;
         let running = running.iter().map(|r| super::task::run_json(c, r)).collect::<Result<Vec<_>>>()?;
         println!("{}", serde_json::json!({"fleet_up": kfk_diwan::session_up(&c.s), "held_since": c.s.fleet_hold()?.map(|h| h.since), "diwan": kfk_diwan::diwan_pid(&c.s.kh), "seats": seats, "running": running, "blocked": blocked}));
         return Ok(0);
@@ -35,9 +40,23 @@ pub fn status(c: &Ctx, json: bool) -> Result<i32> {
         let title: String = c.s.task(r.task).map(|t| t.title).unwrap_or_default().chars().take(60).collect();
         println!("  {} run {} | {}/{} slot {} | {} | {title}", label(r.task), r.id, r.model, r.effort, slot_name(Some(r.slot)), ago(Some(r.started), now()));
     }
-    let need: Vec<_> = c.s.tasks(&kfk_store::TaskFilter { status: Some("blocked".into()), limit: 20, ..Default::default() })?;
-    for t in &need {
-        println!("blocked {} ({}): {}", t.label, if t.owner.is_empty() { "-" } else { &t.owner }, t.result);
+    // What waits for the owner, each with what it asks. Of the rest that is blocked only how much, by the node that
+    // owns it: that is the node's to mend or to ask about, and can be a great deal (every task a check set aside).
+    let (asks, rest): (Vec<_>, Vec<_>) = blocked(c, 5000)?.into_iter().partition(|t| t.asks_owner());
+    let own = |t: &kfk_store::Task| if t.owner.is_empty() { "-".to_string() } else { t.owner.clone() };
+    for t in &asks {
+        println!("needs you: {} ({}): {}", t.label, own(t), t.result);
+    }
+    if !rest.is_empty() {
+        let mut by: Vec<(String, usize)> = vec![];
+        for t in &rest {
+            match by.iter_mut().find(|x| x.0 == own(t)) {
+                Some(x) => x.1 += 1,
+                None => by.push((own(t), 1)),
+            }
+        }
+        by.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+        println!("blocked otherwise: {} ({}): theirs to mend or to ask about (kfk task ls --status blocked)", rest.len(), by.iter().map(|(who, n)| format!("{who} {n}")).collect::<Vec<_>>().join(", "));
     }
     let day = c.s.runs_since(now() - 86400.0)?;
     let nodes: i64 = c.s.spend_since(now() - 86400.0)?.iter().map(|x| x.weighted()).sum();

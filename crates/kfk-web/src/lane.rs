@@ -75,10 +75,6 @@ impl Lane {
     }
 }
 
-fn asks_owner(t: &Task) -> bool {
-    t.status == "blocked" && t.result.to_lowercase().contains("needs owner")
-}
-
 /// Of the tickets beneath one, those that still say where it stands (the rule of `kfk_engine::tally`): what an
 /// agent is on, wherever it is; otherwise not the dropped ones, nothing under a dropped one (work that was failing
 /// under a milestone that was then dropped holds nothing up any more), and nothing that was left open under a
@@ -107,7 +103,7 @@ pub fn lane<K: Borrow<Task>>(t: &Task, kids: &[K], held: bool) -> Lane {
         "cancelled" => Lane::Dropped,
         "done" => Lane::Done,
         _ if held => Lane::Paused,
-        _ if asks_owner(t) || open.iter().any(|k| asks_owner(k)) => Lane::NeedsYou,
+        _ if t.asks_owner() || open.iter().any(|k| k.asks_owner()) => Lane::NeedsYou,
         "failed" | "blocked" => Lane::Stuck,
         _ if any("running") => Lane::InFlight,
         _ if any("failed") || any("blocked") => Lane::Stuck,
