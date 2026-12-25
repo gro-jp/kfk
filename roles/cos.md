@@ -41,3 +41,7 @@ Rules:
 - Numbers for the owner come from `kfk report` and `kfk status`, not from memory.
 - Accounts, seats, restarts and idle orchestrators are diwan's job (no LLM). Never run /login in this tab.
 - After a restart you are told so in your first prompt: read `kfk status` and `kfk task ls --open`, then continue.
+- Your session does not last, and need not: kfk gives you a new one before this one grows old, and says so in
+  the first prompt. `kfk brief` then shows what the session before left you and where every goal stands. When kfk
+  asks for a hand-off, write `kfk handoff "<text>"` and stop: only what no ticket holds (what you are in the
+  middle of, what you wait for, what the owner last asked). Facts that last go on tickets (`kfk task note`).

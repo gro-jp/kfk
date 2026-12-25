@@ -84,6 +84,10 @@ impl Store {
         v.reverse();
         Ok(v)
     }
+    /// the tickets of a kind that were closed (done, failed or dropped) after `since`, the last one first
+    pub fn closed_since(&self, kind: &str, since: f64, limit: i64) -> Result<Vec<Task>> {
+        self.list("select * from tasks where kind=?1 and status in ('done','failed','cancelled') and updated>?2 order by updated desc, id desc limit ?3", params![kind, since, limit], rows::task)
+    }
     /// set one field; `parent` and `deps` take tickets as they are written (`G-1`, `T-3,T-4`)
     pub fn set_field(&self, id: i64, key: &str, val: &str) -> Result<()> {
         let t = self.task(id)?;

@@ -22,6 +22,17 @@ pub fn appended(path: &str, done: i64) -> Result<String> {
     Ok(String::from_utf8_lossy(&buf).into_owned())
 }
 
+/// the end of a transcript: its last `max` bytes, from the first line that is whole in them
+pub fn transcript_end(path: &str, max: u64) -> Option<String> {
+    let mut f = std::fs::File::open(path).ok()?;
+    let len = f.metadata().ok()?.len();
+    f.seek(SeekFrom::Start(len.saturating_sub(max))).ok()?;
+    let mut buf = vec![];
+    f.read_to_end(&mut buf).ok()?;
+    let from = if len > max { buf.iter().position(|b| *b == b'\n').map_or(buf.len(), |i| i + 1) } else { 0 };
+    Some(String::from_utf8_lossy(&buf[from..]).into_owned())
+}
+
 /// fold what every open session wrote since the last round; a session whose node moved on is closed
 pub fn fold_sessions(s: &Store) -> Result<i64> {
     let (projects, mut n) = (kfk_logs::projects_root(s), 0);

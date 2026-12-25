@@ -33,10 +33,12 @@ pub fn up(c: &Ctx, dir: Option<String>, fresh: bool) -> Result<i32> {
         println!("kfk: note - {} {is} in the directory {it} started in; a node starts in {dir} when it is next started{}", stay.join(", "), if stay.iter().any(|s| s == "cos") { " (cos: kfk down, then kfk up)" } else { "" });
     }
     c.s.put_seat("cos", "cos", &c.s.cfg("cos_model"), &c.s.cfg("cos_effort"))?;
-    // What is started: cos when its node is not up, and every orchestrator whose node is gone though nothing
-    // stopped it. Each is put on the account that suits it now, by what every account says when it is asked
-    // about its model (answers younger than probe_fresh_s are taken as they are); cos is placed first.
-    let starting: Vec<kfk_store::Seat> = c.s.seats()?.into_iter().filter(|s| (s.role == "cos" || s.state == "up") && dw::node_state(&c.s, s) != "up").collect();
+    // What is started: cos when its node is not up; every orchestrator whose node is gone though nothing stopped
+    // it; and every orchestrator that `kfk down` stopped while it owned open work (state `down`). Each is put on
+    // the account that suits it now, by what every account says when it is asked about its model (answers younger
+    // than probe_fresh_s are taken as they are); cos is placed first.
+    let wanted = |s: &kfk_store::Seat| s.role == "cos" || s.state == "up" || (s.state == "down" && c.s.busy(&s.seat).unwrap_or(false));
+    let starting: Vec<kfk_store::Seat> = c.s.seats()?.into_iter().filter(|s| wanted(s) && dw::node_state(&c.s, s) != "up").collect();
     let asked = if starting.is_empty() { dw::Warmed::default() } else { dw::warm(&c.s, c.v.as_ref(), &starting.iter().map(|s| s.model.as_str()).collect::<Vec<_>>(), c.s.cfgi("probe_fresh_s") as f64)? };
     for line in asked.lines() {
         println!("kfk: {line}");
@@ -55,9 +57,15 @@ pub fn up(c: &Ctx, dir: Option<String>, fresh: bool) -> Result<i32> {
         go.push(seat);
     }
     for seat in go {
-        // cos is the owner's conversation: it is resumed unless a new one is asked for
-        let resume = seat.sid.is_some() && (seat.role != "cos" || !fresh);
-        dw::start_node(&c.s, &seat.seat, resume.then_some("kfk up"))?;
+        // A node takes its session up again while that is small. One that has grown is not taken up (`spent`), and
+        // neither is the one of cos when a new one is asked for: the node starts a new session, which picks its
+        // work up from the store (kfk brief).
+        let new = if fresh && seat.role == "cos" { Some("asked for with kfk up --fresh".to_string()) } else { dw::spent(seat, c.s.cfgi("node_fresh")) }.filter(|_| seat.sid.is_some());
+        if let Some(why) = &new {
+            c.s.seat_renewed(&seat.seat, why)?;
+            println!("kfk: {} starts with a new session ({why}); it picks its work up from kfk brief", seat.seat);
+        }
+        dw::start_node(&c.s, &seat.seat, (seat.sid.is_some() && new.is_none()).then_some("kfk up"))?;
     }
     println!("{}", dw::diwan_start(&c.s.kh)?);
     match kfk_web::web_start(&c.s.kh, &c.s.cfg("web_addr")) {
@@ -95,6 +103,8 @@ pub fn down(c: &Ctx, force: bool) -> Result<i32> {
     for s in c.s.seats()? {
         if s.state == "up" {
             dw::stop_node(&c.s, &s.seat, "kfk down")?;
+            // (not `stopped`: what this command stops with open work, `kfk up` starts again)
+            c.s.seat_state(&s.seat, "down")?;
         }
     }
     println!("down: nodes stopped; tasks, accounts and history are untouched");
@@ -158,7 +168,7 @@ pub fn diwan(c: &Ctx, action: &str) -> Result<i32> {
         }
         "status" => {
             println!("diwan: {}", dw::diwan_pid(&c.s.kh).map(|p| format!("running, pid {p}")).unwrap_or_else(|| "not running".into()));
-            for (ts, _, kind, data) in c.s.events(None, &["rotate", "requeued", "node-start", "node-stop", "swap", "settings"], 10)? {
+            for (ts, _, kind, data) in c.s.events(None, &["rotate", "renew", "requeued", "node-start", "node-stop", "swap", "settings"], 10)? {
                 println!("  {} {kind} {data}", kfk_util::stamp(ts, "%m-%d %H:%M"));
             }
         }

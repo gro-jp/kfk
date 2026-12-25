@@ -8,6 +8,7 @@ mod logs;
 mod report;
 mod run;
 mod seats;
+mod session;
 mod start_dir;
 mod status;
 mod task;
@@ -37,6 +38,9 @@ pub fn dispatch(c: &Ctx, cmd: Cmd) -> Result<i32> {
         Cmd::Swap(a) => seats::swap(c, &a.seat, a.slot, !a.no_restart),
         Cmd::Seat { cmd } => seats::seat(c, cmd),
         Cmd::As(a) => seats::run_as(c, &a.who, &a.argv),
+        Cmd::Fresh(a) => session::fresh(c, &a.seat, a.now),
+        Cmd::Handoff(a) => session::handoff(c, a.text, a.seat),
+        Cmd::Brief(a) => session::brief(c, a.seat),
         Cmd::Task { cmd } => task::task(c, cmd),
         Cmd::Run(a) => run::run(c, &a.id, a.detach),
         Cmd::Exec(a) => run::exec(c, &a.id, a.jobs, a.detach),
@@ -47,6 +51,7 @@ pub fn dispatch(c: &Ctx, cmd: Cmd) -> Result<i32> {
         Cmd::Config(a) => config::config(c, a.key, a.value, a.unset),
         Cmd::Node { seat, resume } => hidden::node(seat, resume),
         Cmd::Statusline => hidden::statusline(c),
+        Cmd::Hook { event } => hidden::hook(c, &event),
         Cmd::DiwanLoop => hidden::diwan_loop(c),
         Cmd::Runner { id } => hidden::runner(c, id),
         Cmd::Attempt { run } => hidden::attempt(c, run),

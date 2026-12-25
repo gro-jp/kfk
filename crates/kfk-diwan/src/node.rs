@@ -55,6 +55,13 @@ pub fn orch_start(s: &Store, vault: &dyn Vault, model: Option<&str>, effort: Opt
     let asked = warm(s, vault, &[model], s.cfgi("probe_fresh_s") as f64)?;
     let name = s.free_orch(max)?.ok_or_else(full)?;
     s.put_seat(&name, "orch", model, effort)?;
+    // The name may be one that still owns open work (its node was stopped with it): the new session is told to pick
+    // that up. Otherwise what the node that had the name left for a next session is not for this one.
+    if s.busy(&name)? {
+        s.seat_renewed(&name, "its node was started again with kfk orch start")?;
+    } else {
+        s.seat_forget(&name)?;
+    }
     s.seat_fresh(&name)?; // a fresh context, and a fresh choice of account
     let p = place_asked(s, vault, &name, None, &asked)?;
     if let Some(e) = p.unreadable {

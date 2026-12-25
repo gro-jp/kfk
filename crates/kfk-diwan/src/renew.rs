@@ -1,0 +1,244 @@
+//! A node's session is replaced by a new one before it grows old. A session is a cache of the work, not its record:
+//! the record is the store. So a node is not left to compact one conversation for weeks, each summary longer than
+//! the one before; once its context has reached `node_fresh`, or it was compacted, it is asked for a hand-off
+//! (`kfk handoff`): told so in the middle of its turn, and asked as the turn ends. diwan then starts a new session,
+//! which picks the work up from the store (`kfk brief`). Claude Code tells kfk of a tool call that ended, of the end
+//! of a turn, and of a compaction, through the hooks in the node's settings file (`node_settings`); no model is
+//! asked anything here. docs/sessions.md says how it goes.
+use crate::prelude::*;
+use kfk_store::{stage, HANDOFF_MAX};
+
+/// A session younger than this is not replaced for its size: one that starts above `node_fresh` (a setting below
+/// what a new session holds) would otherwise be replaced at the end of every turn.
+pub const YOUNG_S: f64 = 600.0;
+
+/// a node in whose window someone typed less than this long ago is not given a new session yet
+pub const ATTENDED_S: f64 = 180.0;
+
+/// what the summary of a compaction is asked to keep to, in a node that is given new sessions
+pub const SUMMARY: &str = "kfk: what this node has done is on record in kfk (tickets and their notes), and its session is replaced by a new one when this turn ends. So keep this summary short, at most 800 words: what you are in the middle of and its next step, what you need to finish this turn, what you wait for and from whom, and what you were told that no ticket or note holds yet. Leave out earlier messages, finished work, and everything a ticket holds.";
+
+/// what the hook at the end of a turn answers
+#[derive(Debug, PartialEq)]
+pub enum Verdict {
+    /// the turn ends
+    Go,
+    /// the node is asked for its hand-off first, in these words
+    Ask(String),
+}
+
+/// The settings a node's Claude Code is started with: its status line, messages from the other nodes, and the hooks
+/// by which it tells kfk of a turn that begins, of each tool call that ended in it, of its end, and of a
+/// compaction. `exe` is this kfk.
+pub fn node_settings(exe: &str) -> Value {
+    let run = |event: &str| serde_json::json!([{"hooks": [{"type": "command", "command": format!("'{exe}' _hook {event}"), "timeout": 60}]}]);
+    let mut after = run("compact");
+    after[0]["matcher"] = "compact".into();
+    serde_json::json!({
+        "statusLine": {"type": "command", "command": format!("'{exe}' _statusline")},
+        "crossSessionInbound": "accept",
+        "hooks": {"Stop": run("stop"), "UserPromptSubmit": run("prompt"), "PostToolUse": run("tool"), "PreCompact": run("precompact"), "SessionStart": after},
+    })
+}
+
+/// what a node is told first in a new session that takes over from one before it; `why` says of that one why it was
+/// replaced ("its context had reached 123k")
+pub fn pickup_prompt(why: &str) -> String {
+    format!("kfk: you start with a new session. The one before yours was replaced ({why}); the work was not lost: it is on record in kfk. Run `kfk brief` now: it shows what that session left for you and where every ticket of yours stands. Then continue from there.")
+}
+
+/// The size of the context the last answer in a transcript was given with: input, cache write and cache read of the
+/// last message of the node itself (not of an agent it started) in `tail`, the end of the transcript.
+pub fn tail_ctx(tail: &str) -> Option<i64> {
+    tail.lines().rev().find_map(|line| {
+        let v: Value = serde_json::from_str(line).ok()?;
+        if v.get("type")?.as_str()? != "assistant" || v.get("isSidechain").and_then(Value::as_bool).unwrap_or(false) {
+            return None;
+        }
+        let u = v.pointer("/message/usage")?;
+        Some(["input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"].iter().map(|k| u.get(k).and_then(Value::as_i64).unwrap_or(0)).sum())
+    })
+}
+
+fn times(n: i64) -> String {
+    if n == 1 { "once".into() } else { format!("{n} times") }
+}
+
+/// Why a session has grown past what a new one is given for: it was compacted, or its context (`ctx`) has reached
+/// `fresh` (the setting `node_fresh`; 0: no session is replaced for what it has grown to).
+fn grown(seat: &Seat, ctx: Option<i64>, fresh: i64) -> Option<String> {
+    if fresh <= 0 {
+        return None;
+    }
+    if seat.compactions > 0 {
+        return Some(format!("it had been compacted {}", times(seat.compactions)));
+    }
+    ctx.filter(|c| *c >= fresh).map(|c| format!("its context had reached {}", ktok(c)))
+}
+
+/// Why the session of a seat is due for a new one at the end of a turn, at `t`: it has grown (`grown`). One that
+/// only has the size, and is still young, is left: it started that large.
+pub fn due(seat: &Seat, ctx: Option<i64>, fresh: i64, t: f64) -> Option<String> {
+    grown(seat, ctx, fresh).filter(|_| seat.compactions > 0 || t - seat.since.unwrap_or(t) >= YOUNG_S)
+}
+
+/// Why a node that starts does not take up the session its seat had (`kfk up`, a node that had exited): its
+/// hand-off is written, or it has grown, and would be replaced at the end of its next turn anyway. `None`: it is
+/// taken up again.
+pub fn spent(seat: &Seat, fresh: i64) -> Option<String> {
+    seat.sid.as_ref()?;
+    if seat.renew >= stage::HANDED {
+        return Some(seat.renew_why.clone().unwrap_or_else(|| "it had handed over".into()));
+    }
+    grown(seat, seat.ctx, fresh)
+}
+
+/// Why diwan gives the node of a seat a new session in this round, and whether it does so whoever is typing in its
+/// window: its session was compacted `max` times (the setting `node_compactions`; 0: never for that) within one
+/// turn, which has not ended, and is replaced in the middle of it; or its turn has ended with the hand-off asked
+/// for. Compactions of earlier turns do not count for the first, and with `fresh` (the setting `node_fresh`) at 0
+/// no session is replaced for them at all.
+pub fn renew_now(seat: &Seat, max: i64, fresh: i64) -> Option<(String, bool)> {
+    let in_turn = seat.compactions - seat.compactions_seen;
+    if fresh > 0 && max > 0 && in_turn >= max {
+        return Some((format!("it had been compacted {} in one turn, which had not ended", times(in_turn)), true));
+    }
+    (seat.renew == stage::READY).then(|| (seat.renew_why.clone().unwrap_or_else(|| "a new session was asked for".into()), false))
+}
+
+/// what tmux is asked to say of each terminal on its server, for `typed_ago_in`
+pub const CLIENTS: &str = "#{client_activity}\t#{session_group}\t#{session_name}\t#{window_name}";
+
+/// How long ago someone last typed in the window of `seat`, by what tmux lists of every terminal on its server
+/// (`CLIENTS`), one a line: when it last had a key from its user (seconds since the epoch), the group of its
+/// session, its session, and the window it shows. The terminals that count are those on the fleet's `session` and
+/// those on a session grouped with it: a terminal in the web view has a session of its own, in the fleet's group.
+pub fn typed_ago_in(clients: &str, session: &str, seat: &str, t: f64) -> Option<f64> {
+    let typed = |line: &str| {
+        let f: Vec<&str> = line.split('\t').collect();
+        let ours = f.len() == 4 && (f[1] == session || f[2] == session) && f[3] == seat;
+        ours.then(|| f[0].parse::<f64>().ok()).flatten()
+    };
+    clients.lines().filter_map(typed).map(|at| t - at).min_by(f64::total_cmp)
+}
+
+/// what a node is asked at the end of a turn after which its session is replaced; `left` is how many background
+/// commands and scheduled wake-ups the session still has
+fn ask(why: &str, left: (usize, usize)) -> String {
+    let some = |n: usize, what: &str| (n > 0).then(|| format!("{n} {what}{}", if n == 1 { "" } else { "s" }));
+    let ends: Vec<String> = [some(left.0, "background command"), some(left.1, "scheduled wake-up")].into_iter().flatten().collect();
+    let ends = if ends.is_empty() { String::new() } else { format!(" This session still has {}: they end with it, so name in the hand-off what the next session has to start again.", ends.join(" and ")) };
+    format!("kfk: this session is replaced by a new one now ({why}). The work goes on from what kfk has on record, so put on record what is only in this conversation. First, lasting facts and decisions as notes on their tickets: `kfk task note <label> \"...\"`. Then the hand-off for the session that follows you: `kfk handoff \"<text>\"` (at most {HANDOFF_MAX} characters; `kfk handoff -` reads it from standard input). It says what no ticket holds: what you are in the middle of and its next step, what you wait for and from whom, and what you were last told that is not on a ticket yet.{ends} Then stop, and start nothing new.")
+}
+
+/// A tool call has ended in the seat's node, in the middle of a turn, at `t`. A session that has grown by then
+/// (`due`) is told so now, once, while it has room to hand over: a long turn would reach its compaction before its
+/// end. From then on a new session is due: the node is asked as its turn ends, unless its hand-off is written.
+pub fn mid_turn(s: &Store, seat: &Seat, ctx: Option<i64>, t: f64) -> Result<Option<String>> {
+    if seat.renew != stage::NONE {
+        return Ok(None);
+    }
+    let Some(why) = due(seat, ctx, s.cfgi("node_fresh"), t) else { return Ok(None) };
+    s.seat_renew(&seat.seat, stage::DUE, Some(&why))?;
+    Ok(Some(format!("kfk: this session is replaced by a new one when this turn ends ({why}). The work goes on from what kfk has on record. Finish the step you are in, and start no new one. Put lasting facts and decisions on their tickets (`kfk task note <label> \"...\"`), write the hand-off for the session that follows you (`kfk handoff \"<text>\"`, at most {HANDOFF_MAX} characters: what you are in the middle of and its next step, what you wait for and from whom, what you were last told that no ticket holds), and end the turn.")))
+}
+
+/// The end of a turn of the seat's node, at `t`. What it said last is kept. A session that is due for a new one is
+/// asked for its hand-off, once; when its turn ends again, with the hand-off or without, it is ready for diwan.
+pub fn turn_end(s: &Store, seat: &Seat, ctx: Option<i64>, said: &str, left: (usize, usize), t: f64) -> Result<Verdict> {
+    s.seat_turn(&seat.seat)?;
+    let why = match seat.renew {
+        stage::READY => return Ok(Verdict::Go),
+        stage::ASKED | stage::HANDED => {
+            // (a turn that began after the last word on record, with the hand-off written or the node asked for
+            // it: what the node answered is kept, beside what it was told)
+            if seat.told_at.is_some_and(|told| told > seat.said_at.unwrap_or(0.0).max(seat.handoff_at.unwrap_or(0.0))) {
+                s.seat_said(&seat.seat, said)?;
+            }
+            s.seat_renew(&seat.seat, stage::READY, None)?;
+            return Ok(Verdict::Go);
+        }
+        stage::DUE => Some(seat.renew_why.clone().unwrap_or_else(|| "a new session was asked for".into())),
+        _ => due(seat, ctx, s.cfgi("node_fresh"), t),
+    };
+    // (what it said before it was asked: what it says after is that the hand-off is written)
+    s.seat_said(&seat.seat, said)?;
+    let Some(why) = why else { return Ok(Verdict::Go) };
+    s.seat_renew(&seat.seat, stage::ASKED, Some(&why))?;
+    Ok(Verdict::Ask(ask(&why, left)))
+}
+
+/// What a node was told, as it is kept: a message of another node as `<its name>: <the message>`, without what
+/// Claude Code wraps it in; anything else as it is.
+pub fn heard(prompt: &str) -> String {
+    let prompt = prompt.trim();
+    let message = || {
+        let inner = prompt.strip_prefix("<cross-session-message")?.strip_suffix("</cross-session-message>")?;
+        let (head, text) = inner.split_once('>')?;
+        let from = head.split_once("from-name=\"")?.1.split_once('"')?.0;
+        Some(format!("{from}: {}", text.trim()))
+    };
+    message().unwrap_or_else(|| prompt.to_string())
+}
+
+/// A turn begins in the seat's node, with `prompt`. What the node is told is kept (`heard`): a prompt of its owner,
+/// a message of another node; not what kfk tells it as it starts, nor the notice that a background command has
+/// ended. One whose last turn had ended ready for a new session, and which diwan has not replaced yet, is at work
+/// again: it is replaced when this turn ends, and not in the middle of it. One that was asked for its hand-off in a
+/// turn that never ended (it was interrupted) is asked again when this one ends.
+pub fn turn_begins(s: &Store, seat: &Seat, prompt: &str) -> Result<()> {
+    s.seat_turn(&seat.seat)?;
+    let prompt = prompt.trim();
+    if !prompt.is_empty() && !prompt.starts_with("kfk: ") && !prompt.starts_with("<task-notification") {
+        s.seat_told(&seat.seat, &heard(prompt))?;
+    }
+    match seat.renew {
+        stage::READY => s.seat_renew(&seat.seat, stage::ASKED, None),
+        stage::ASKED => s.seat_renew(&seat.seat, stage::DUE, None),
+        _ => Ok(()),
+    }
+}
+
+/// The seat's session was compacted: it is counted, and a node that is given new sessions is told that this one
+/// ends with its turn.
+pub fn compacted(s: &Store, seat: &Seat) -> Result<Option<String>> {
+    let n = s.seat_compacted(&seat.seat)?;
+    if s.cfgi("node_fresh") <= 0 {
+        return Ok(None);
+    }
+    Ok(Some(format!("kfk: this session was compacted ({} by now). kfk replaces a session that was compacted with a new one when its turn ends: the work goes on from what kfk has on record. Bring what you are doing to a point where it can be left, put what matters on its tickets (`kfk task note <label> \"...\"`), write the hand-off for the session that follows you (`kfk handoff \"<what it has to know that no ticket holds>\"`) and end the turn. Start nothing new in this session.", times(n))))
+}
+
+/// how much of the end of a transcript is read for the size of the context: the last answer is in it, also after a
+/// long result of a tool
+pub const TAIL: u64 = 1 << 20;
+
+/// What a hook of a node's Claude Code is answered: `event` is the hook kfk was called for (`node_settings`),
+/// `input` what Claude Code says of it. A hook that names no seat kfk knows is answered nothing, and changes
+/// nothing.
+pub fn hook(s: &Store, name: &str, event: &str, input: &str) -> Result<Option<String>> {
+    let d: Value = serde_json::from_str(input).unwrap_or(Value::Null);
+    let Some(seat) = s.seat(name)? else { return Ok(None) };
+    // the size of the node's context: by the end of its transcript, else as its status line last gave it
+    let ctx = || d.get("transcript_path").and_then(Value::as_str).and_then(|path| transcript_end(path, TAIL)).and_then(|x| tail_ctx(&x)).or(seat.ctx);
+    let block = |reason: String| serde_json::json!({"decision": "block", "reason": reason}).to_string();
+    match event {
+        // (a tool call of an agent the node started is not a step of the node's own turn; and a node that is asked
+        // already is not told twice, so its transcript is not read for it)
+        "tool" if d.get("agent_id").is_some() || seat.renew != stage::NONE => Ok(None),
+        "tool" => Ok(mid_turn(s, &seat, ctx(), now())?.map(block)),
+        "stop" => {
+            let ctx = ctx();
+            let n = |k: &str| d.get(k).and_then(Value::as_array).map_or(0, |a| a.len());
+            let said = d.get("last_assistant_message").and_then(Value::as_str).unwrap_or("");
+            Ok(match turn_end(s, &seat, ctx, said, (n("background_tasks"), n("session_crons")), now())? {
+                Verdict::Go => None,
+                Verdict::Ask(reason) => Some(block(reason)),
+            })
+        }
+        "prompt" => turn_begins(s, &seat, d.get("prompt").and_then(Value::as_str).unwrap_or("")).map(|_| None),
+        "compact" => compacted(s, &seat),
+        "precompact" => Ok((s.cfgi("node_fresh") > 0).then(|| SUMMARY.to_string())),
+        _ => Ok(None),
+    }
+}

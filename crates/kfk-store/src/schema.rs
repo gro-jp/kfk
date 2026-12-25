@@ -23,6 +23,7 @@ create table if not exists sessions(sid text primary key, seat text, role text, 
   started real, ended real, path text default '', bytes_done integer default 0, last text default '');
 create table if not exists spend(sid text, hour integer, in_tok integer default 0, cw_tok integer default 0,
   cr_tok integer default 0, out_tok integer default 0, turns integer default 0, primary key(sid, hour));
+create table if not exists loops(task integer primary key, pid integer, born integer);
 create index if not exists tasks_parent on tasks(parent, status);
 create index if not exists runs_task on runs(task);
 ";
@@ -71,6 +72,25 @@ pub const ADDED: &[&str] = &[
     // When diwan last asked every account for the node, at its limit, and found no other place for it: it does not
     // ask them all again for it before probe_every_s has passed. A kfk from before does not read it.
     "alter table seats add column stuck real",
+    // A node's session is replaced by a new one before it grows old (v0.0.18, docs/sessions.md). How often the
+    // session the seat has now was compacted; where its replacement stands (`renew::stage`) and why; what the
+    // session left for the next one (`kfk handoff`) and when; what its node last said as a turn ended, and what it
+    // was last told as one began, and when. How often the session had been compacted when a turn of its node last
+    // began or ended: what was added since is the turn's own. Which session the hand-off was written in, and
+    // whether a session has been replaced since that wrote none (the hand-off is an older one then). A kfk from
+    // before reads none of them.
+    "alter table seats add column compactions integer default 0",
+    "alter table seats add column renew integer default 0",
+    "alter table seats add column renew_why text",
+    "alter table seats add column handoff text",
+    "alter table seats add column handoff_at real",
+    "alter table seats add column said text",
+    "alter table seats add column said_at real",
+    "alter table seats add column told text",
+    "alter table seats add column told_at real",
+    "alter table seats add column compactions_seen integer default 0",
+    "alter table seats add column handoff_sid text",
+    "alter table seats add column handoff_old integer default 0",
 ];
 
 /// Settings renamed after the first release, each as (the name before, the name now). It is one list, written out

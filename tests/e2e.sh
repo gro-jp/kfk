@@ -65,7 +65,7 @@ helps() {
   for c in $(cl "$@" -h 2>/dev/null | sed -n '/^Commands:$/,/^$/p' | awk '/^  [a-z]/ && $1 != "help" { print $1 }'); do helps "$@" "$c"; done
 }
 helps > "$T/helps.out"
-ok "-h and --help of every command that people see, however deep, exit 0 and give its usage" '! grep "^NOT " "$T/helps.out" && [ "$(grep -c "^kfk" "$T/helps.out")" = 44 ] && grep -qx "kfk task add" "$T/helps.out" && grep -qx "kfk orch start" "$T/helps.out" && grep -qx "kfk seat set" "$T/helps.out" && grep -qx "kfk seat auto" "$T/helps.out"'
+ok "-h and --help of every command that people see, however deep, exit 0 and give its usage" '! grep "^NOT " "$T/helps.out" && [ "$(grep -c "^kfk" "$T/helps.out")" = 47 ] && grep -qx "kfk task add" "$T/helps.out" && grep -qx "kfk orch start" "$T/helps.out" && grep -qx "kfk seat set" "$T/helps.out" && grep -qx "kfk seat auto" "$T/helps.out"'
 # (the paragraph under an option is in the long help only: two short ones, or two that are empty, are not the same)
 ok "kfk help task add says what kfk task add --help says" '$K help task add > "$T/help-add.out" && $K task add --help | cmp -s - "$T/help-add.out" && grep -q "Exit status 75 says not yet" "$T/help-add.out"'
 # A ticket that is added with the letters is the one that is added with the long forms: kfk task show --json says the
@@ -450,6 +450,59 @@ ok "the grid is filtered, sorted and cut by the server" '[ "$(curl -sf "$W/grid?
 ok "a ticket is paused and resumed from a page" 'curl -sf -X POST -H "Origin: $W" -H "HX-Request: true" $W/item/M-1/pause | grep -q "M-1 paused" && $K task show M-1 | grep -q "paused" && curl -sf -X POST -H "Origin: $W" -H "HX-Request: true" $W/item/M-1/resume | grep -q "M-1 resumed" && ! $K task show M-1 | grep -q "paused"'
 ok "and from nowhere else" '[ "$(curl -s -o /dev/null -w "%{http_code}" -X POST -H "HX-Request: true" $W/item/M-1/pause)" = 403 ] && [ "$(curl -s -o /dev/null -w "%{http_code}" -X POST -H "Origin: https://evil.example" -H "HX-Request: true" $W/item/M-1/pause)" = 403 ] && $K config web_actions off >/dev/null && [ "$(curl -s -o /dev/null -w "%{http_code}" -X POST -H "Origin: $W" -H "HX-Request: true" $W/item/M-1/pause)" = 403 ] && $K config web_actions on >/dev/null && ! $K task show M-1 | grep -q "paused"'
 ok "web stops" '$K web stop | grep -q "web stopped" && sleep 1 && ! curl -sf -m 2 http://127.0.0.1:$PORT/healthz >/dev/null'
+# A node's session is replaced by a new one before it grows old, and the new one picks the work up from the store
+# (docs/sessions.md). The fake claude runs no hooks: what Claude Code tells kfk at the end of a turn and after a
+# compaction is told here by hand, as the node would (`hook <seat> <event>`, with what Claude Code says on standard
+# input). The keeper is running, a round a second, and it is the keeper that starts the new session.
+sid() { sqlite3 "$KFK_HOME/kfk.db" "select sid from seats where seat=\"$1\""; }
+hook() { KFK_SEAT=$1 $K _hook "$2"; }
+win() { tmux -L "$KFK_TMUX_SOCKET" capture-pane -p -J -S - -t "=kfk:=$1" | tr -d "\n"; }
+# waits until the seat is on another session than $2, which is then there to be asked about
+moved() { local n; for n in $(seq 60); do [ -n "$(sid "$1")" ] && [ "$(sid "$1")" != "$2" ] && return 0; sleep 0.25; done; return 1; }
+ok "a node is started with the hooks that tell kfk of its turns and its compactions" 'python3 -c "import json, sys; h = json.load(open(sys.argv[1]))[\"hooks\"]; sys.exit(sorted(h) != [\"PostToolUse\", \"PreCompact\", \"SessionStart\", \"Stop\", \"UserPromptSubmit\"] or not h[\"Stop\"][0][\"hooks\"][0][\"command\"].endswith(\" _hook stop\") or h[\"SessionStart\"][0][\"matcher\"] != \"compact\")" "$KFK_HOME/nodes/cos.settings.json"'
+N=$($K orch start); IDLE=$($K orch start)
+MS=$($K task add "sessions" --kind milestone --owner "$N" --spec s --dod d --check true)
+SLOW=$($K task add "slow one" --parent "$MS" --class mech --spec "SLOW write good" --dod d --check 'grep -q good out.txt')
+sleep 1; S1=$(sid "$N")
+ok "the end of a turn of a session that has not grown is let go, and what the node said is kept" '[ -n "$S1" ] && [ -z "$(echo "{\"last_assistant_message\":\"waiting for $MS\"}" | hook $N stop)" ] && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select said from seats where seat=\"$N\"")" = "waiting for $MS" ]'
+ok "a hand-off that a node writes in a small session is kept, and the session goes on" 'KFK_SEAT=$N $K handoff "nothing in flight" | grep -q "^$N: hand-off kept (17 characters). This session goes on" && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select renew from seats where seat=\"$N\"")" = 0 ]'
+# In the middle of a long turn no end of a turn comes: a session that has grown by then is told after a tool call.
+sqlite3 "$KFK_HOME/kfk.db" "update seats set ctx=130000, since=since-700 where seat=\"$IDLE\""
+ok "a node whose session grows in the middle of a turn is told once, and not for a tool call of an agent it started" '[ -z "$(echo "{\"agent_id\":\"a1\"}" | hook $IDLE tool)" ] && echo "{\"tool_name\":\"Bash\"}" | hook $IDLE tool | grep -q "this session is replaced by a new one when this turn ends (its context had reached 130k)" && [ -z "$(echo "{}" | hook $IDLE tool)" ] && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select renew from seats where seat=\"$IDLE\"")" = 1 ]'
+sqlite3 "$KFK_HOME/kfk.db" "update seats set ctx=null, renew=0, renew_why=null where seat=\"$IDLE\""
+ok "kfk fresh asks for a new session, which comes as the turn ends" '$K fresh $N | grep -q "^$N: asked for its hand-off as its turn ends" && $K fresh $N | grep -q "^$N: a new session is on its way already" && [ "$(sid $N)" = "$S1" ] && ! $K fresh o9 2>/dev/null'
+ok "at the end of its turn the node is asked for its hand-off, with what its session still has running" 'echo "{\"background_tasks\":[{\"id\":\"b1\"}]}" | hook $N stop > "$T/ask.out" && python3 -c "import json, sys; d = json.load(open(sys.argv[1])); r = d[\"reason\"]; sys.exit(d[\"decision\"] != \"block\" or \"(asked for with kfk fresh)\" not in r or \"kfk handoff\" not in r or \"1 background command\" not in r)" "$T/ask.out"'
+ok "a hand-off that is too long is refused, and one that fits is kept and ends the session with the turn" '! KFK_SEAT=$N $K handoff "$(printf "x%.0s" $(seq 6001))" 2> "$T/long.err" && grep -q "the hand-off has 6001 characters, and may have 6000" "$T/long.err" && echo "$MS: the slow one runs; merge its branch when it passes" | KFK_SEAT=$N $K handoff - | grep -q "^$N: hand-off kept (55 characters). This session ends with this turn" && $K handoff -s $N | grep -qx "$MS: the slow one runs; merge its branch when it passes" && [ "$(sid $N)" = "$S1" ]'
+: | hook "$N" stop > "$T/go.out"; moved "$N" "$S1"
+ok "when its turn ends again it is let go, and the keeper starts it with a new session that is told to pick its work up" '[ ! -s "$T/go.out" ] && [ "$(sid $N)" != "$S1" ] && { for i in $(seq 40); do win $N | grep -q -- "--session-id $(sid $N) kfk: you start with a new session. The one before yours was replaced (asked for with kfk fresh)" && break; sleep 0.25; done; win $N | grep -q -- "--session-id $(sid $N) kfk: you start with a new session. The one before yours was replaced (asked for with kfk fresh)"; } && ! win $N | grep -q -- "--resume" && $K diwan | grep -q "renew $N: new session (asked for with kfk fresh)"'
+echo '{"prompt":"cos: the slow one first"}' | hook "$N" prompt
+ok "kfk brief shows the new session what the one before left, and where its work stands" '$K brief $N > "$T/brief.out" && grep -q "^the last thing it was told, .* ago, which it had not answered: cos: the slow one first$" "$T/brief.out" && grep -q "^left for you by the session before, " "$T/brief.out" && grep -qx "$MS: the slow one runs; merge its branch when it passes" "$T/brief.out" && grep -qx "$MS todo | 1 below: 1 todo | sessions" "$T/brief.out" && KFK_SEAT=$N $K brief | grep -q "^kfk brief for $N (orchestrator), " && $K brief cos | grep -q "^open goals and their open milestones" && ! $K brief 2> "$T/brief.err" && grep -q "^kfk: name the seat" "$T/brief.err"'
+S2=$(sid "$N")
+ok "a compaction is counted, its summary is asked to be short, and the node is told that its session ends with the turn" 'echo "{}" | hook $N compact | grep -q "^kfk: this session was compacted (once by now)" && echo "{}" | hook $N precompact | grep -q "^kfk: what this node has done is on record in kfk" && echo "{}" | hook $N stop | grep -q "(it had been compacted once)" && [ -z "$(echo "{}" | hook $N prompt)" ] && [ "$(sid $N)" = "$S2" ]'
+# (the compaction before that turn ended is not counted against the one that began: two more in it are not three)
+echo '{}' | hook "$N" compact > /dev/null; echo '{}' | hook "$N" compact > /dev/null; $K diwan once > /dev/null
+ok "compactions of an earlier turn do not count for replacing a session in the middle of a turn" '[ "$(sid $N)" = "$S2" ] && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select compactions || \" \" || compactions_seen from seats where seat=\"$N\"")" = "3 1" ]'
+echo '{}' | hook "$N" compact > /dev/null; moved "$N" "$S2"
+ok "a session that was compacted three times in one turn is replaced without waiting for the end of that turn" '[ "$(sid $N)" != "$S2" ] && $K diwan | grep -q "renew $N: new session (it had been compacted 3 times in one turn, which had not ended)"'
+S3=$(sid "$N")
+ok "kfk fresh --now starts the node with a new session at once" '$K fresh $N --now | grep -q "^$N: started again with a new session" && moved $N "$S3"'
+# One loop runs the work under a ticket: a second `kfk exec` on it (of the session that came after the one that
+# started the first, say) joins that loop, and starts none of its own.
+MSID=$(sqlite3 "$KFK_HOME/kfk.db" "select id from tasks where label=\"$MS\""); $K exec "$MS" --detach > /dev/null; sleep 1; $K exec "$MS" --detach > /dev/null; sleep 1
+ok "a second kfk exec on a ticket joins the loop that runs it" '[ "$(pgrep -f "$K _exec $MSID " | wc -l | tr -d " ")" = 1 ] && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select count(*) from loops where task=$MSID")" = 1 ]'
+# `kfk down` stops every node, and `kfk up` starts again the orchestrators it stopped that own open work: each takes
+# its session up again while that is small, and starts a new one where it has grown. One that owned nothing stays
+# stopped.
+S4=$(sid "$N"); $K down --force > /dev/null
+($K up > "$T/up-orch.out" 2>&1 < /dev/null) & drawn $!
+ok "kfk up starts the orchestrator that owned open work again, on the session it had, and no other" 'sleep 1; $K status | grep -qE "^$N +up" && $K status | grep -qE "^$IDLE +stopped" && [ "$(sid $N)" = "$S4" ] && win $N | grep -q -- "--resume $S4 kfk: this node was restarted (kfk up)" && ! grep -q "new session" "$T/up-orch.out"'
+$K down --force > /dev/null; sqlite3 "$KFK_HOME/kfk.db" "update seats set ctx=150000 where seat=\"$N\""
+($K up > "$T/up-grown.out" 2>&1 < /dev/null) & drawn $!
+ok "a session that has grown is not taken up again: the node starts a new one and picks its work up" 'moved $N "$S4" && grep -qxF "kfk: $N starts with a new session (its context had reached 150k); it picks its work up from kfk brief" "$T/up-grown.out" && { for i in $(seq 40); do win $N | grep -q "The one before yours was replaced (its context had reached 150k)" && break; sleep 0.25; done; win $N | grep -q "The one before yours was replaced (its context had reached 150k)"; } && win cos | grep -q -- "--resume"'
+# (left as it was found: the agent stopped, the milestone dropped, the two orchestrators stopped, the web view off)
+$K task pause "$SLOW" --stop > /dev/null 2>&1; $K task cancel "$MS" > /dev/null; for i in $(seq 40); do pgrep -f "$K _exec $MSID " > /dev/null || break; sleep 0.25; done
+ok "the loop ends when nothing is left for it, and is on record no longer" '! pgrep -f "$K _exec $MSID " > /dev/null && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select count(*) from loops where task=$MSID")" = 0 ]'
+$K orch stop "$N" > /dev/null; $K orch stop "$IDLE" > /dev/null; $K web stop > /dev/null 2>&1
 ok "down" '$K down | grep -q "^down" && ! tmux -L $KFK_TMUX_SOCKET has-session -t "=kfk" 2>/dev/null'
 # Where the fleet starts: with --dir in the directory that is named, which is the default from then on; without
 # it in the default. Where that cannot be (it is not there, or is no directory), kfk asks, and what it offers

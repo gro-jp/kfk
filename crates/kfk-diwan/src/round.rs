@@ -47,13 +47,22 @@ fn revive(s: &Store, vault: &dyn Vault, seat: &Seat, st: &str) -> Result<Option<
     }
     hist.push(t);
     s.seat_restarts(&seat.seat, &hist)?;
-    start_node(s, &seat.seat, if seat.sid.is_some() && hist.len() < 3 { Some("it had exited") } else { None })?;
-    Ok(Some(format!("restarted {} ({st}){}", seat.seat, if p.moved() { format!("; {}", p.why) } else { String::new() })))
+    // Its session is taken up again, unless it is one that has grown (`spent`) or the node keeps exiting with it: then
+    // the node starts a new one, and picks its work up from the store.
+    let new = if hist.len() >= 3 { Some("its node had exited three times within the hour".to_string()) } else { spent(seat, s.cfgi("node_fresh")) }.filter(|_| seat.sid.is_some());
+    if let Some(why) = &new {
+        s.seat_renewed(&seat.seat, why)?;
+    }
+    start_node(s, &seat.seat, if seat.sid.is_some() && new.is_none() { Some("it had exited") } else { None })?;
+    Ok(Some(format!("restarted {} ({st}){}{}", seat.seat, new.map(|why| format!(", with a new session ({why})")).unwrap_or_default(), if p.moved() { format!("; {}", p.why) } else { String::new() })))
 }
 
 /// a live node: stop it when idle, note what its pane waits for, move it off an account at its limit
 fn tend(s: &Store, vault: &dyn Vault, seat: &Seat) -> Result<Vec<String>> {
     if let Some(act) = idle(s, seat)? {
+        return Ok(vec![act]);
+    }
+    if let Some(act) = renewed(s, seat)? {
         return Ok(vec![act]);
     }
     let wait = pane_wait(&capture(s, &seat.seat));
@@ -83,6 +92,30 @@ fn tend(s: &Store, vault: &dyn Vault, seat: &Seat) -> Result<Vec<String>> {
     s.event(None, "rotate", &msg);
     acts.push(format!("rotated {msg}"));
     Ok(acts)
+}
+
+/// A node whose session is due for a new one gets it (`renew_now`): its window is started again without the session
+/// it had, and the new one picks the work up from the store. Not while someone is typing in its window, unless the
+/// session is one that has to go whoever is there.
+fn renewed(s: &Store, seat: &Seat) -> Result<Option<String>> {
+    // (the seat as it stands now, and not as it stood when the round began: the nodes before it may have taken a
+    // while, accounts are asked for them, and a turn may have begun in this one since)
+    let Some(seat) = s.seat(&seat.seat)? else { return Ok(None) };
+    let Some((why, forced)) = renew_now(&seat, s.cfgi("node_compactions"), s.cfgi("node_fresh")) else { return Ok(None) };
+    if !forced && typed_ago(s, &seat.seat).is_some_and(|ago| ago < ATTENDED_S) {
+        return Ok(None);
+    }
+    // (a session whose turn had ended is given up only while that still holds: a turn that begins in this very
+    // moment keeps it, and it is replaced when that turn ends)
+    if forced {
+        s.seat_renewed(&seat.seat, &why)?;
+    } else if !s.seat_renewed_from(&seat.seat, &why, kfk_store::stage::READY)? {
+        return Ok(None);
+    }
+    start_node(s, &seat.seat, None)?;
+    let msg = format!("{}: new session ({why})", seat.seat);
+    s.event(None, "renew", &msg);
+    Ok(Some(msg))
 }
 
 /// an orchestrator with no open task for `orch_idle_s` is stopped

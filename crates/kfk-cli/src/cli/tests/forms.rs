@@ -16,6 +16,8 @@ const AGREED: &[(&str, &str)] = &[
     ("kfk check", "m:model"),
     ("kfk rm", "y:yes"),
     ("kfk swap", "n:no-restart"),
+    ("kfk fresh", "n:now"),
+    ("kfk handoff", "s:seat"),
     ("kfk run", "d:detach"),
     ("kfk exec", "j:jobs d:detach"),
     ("kfk config", "u:unset"),
@@ -84,10 +86,11 @@ fn what_kfk_starts_for_itself_has_no_short_form() {
         }
     }
     // (they are there, and are still parsed as before: what follows the log of `_launch` is handed on as it is)
-    assert!(commands().iter().filter(|c| !c.1).count() >= 8);
+    assert!(commands().iter().filter(|c| !c.1).count() >= 9);
     assert_eq!(parse("kfk task ls --streams").unwrap(), Cli { cmd: Cmd::Task { cmd: Some(TaskCmd::Ls(LsArgs { streams: true, limit: 60, ..Default::default() })) } });
     assert_eq!(parse("kfk _node o1 --resume 'kfk up'").unwrap(), Cli { cmd: Cmd::Node { seat: "o1".into(), resume: Some("kfk up".into()) } });
     assert_eq!(parse("kfk _node o1").unwrap(), Cli { cmd: Cmd::Node { seat: "o1".into(), resume: None } });
+    assert_eq!(parse("kfk _hook stop").unwrap(), Cli { cmd: Cmd::Hook { event: "stop".into() } });
     assert_eq!(parse("kfk _launch run.log _exec 7 0 -x --y").unwrap(), Cli { cmd: Cmd::Launch { log: "run.log".into(), argv: ["_exec", "7", "0", "-x", "--y"].map(String::from).to_vec() } });
     // (also where its first word begins with a dash, -h among them)
     assert_eq!(parse("kfk _launch run.log -x -h _exec").unwrap(), Cli { cmd: Cmd::Launch { log: "run.log".into(), argv: ["-x", "-h", "_exec"].map(String::from).to_vec() } });
@@ -107,6 +110,8 @@ fn a_short_form_means_what_its_long_form_means() {
     same("kfk rm 3 -y", "kfk rm 3 --yes");
     same("kfk check 0,2 -m fable", "kfk check 0,2 --model fable");
     same("kfk swap o1 3 -n", "kfk swap o1 3 --no-restart");
+    same("kfk fresh o1 -n", "kfk fresh o1 --now");
+    same("kfk handoff 'T-4 runs' -s o1", "kfk handoff 'T-4 runs' --seat o1");
     same("kfk run T-1 -d", "kfk run T-1 --detach");
     same("kfk exec M-1 -j 2 -d", "kfk exec M-1 --jobs 2 --detach");
     same("kfk config max_agents -u", "kfk config max_agents --unset");
@@ -130,6 +135,23 @@ fn a_short_form_means_what_its_long_form_means() {
     let Cmd::Task { cmd: Some(TaskCmd::Add(a)) } = parse("kfk task add t -c 'make test' -T 600 -a 2 -D T-1 -D T-2").unwrap().cmd else { panic!("not a task add") };
     assert_eq!((a.check.as_deref(), a.timeout, a.max_attempts, a.dep.len(), a.class.as_str()), (Some("make test"), Some(600), Some(2), 2, "impl"));
     assert_eq!(parse("kfk task pause T-1 -s -F").unwrap_err().kind(), ErrorKind::ArgumentConflict);
+}
+
+#[test]
+fn a_hand_off_is_a_text_a_dash_for_standard_input_or_nothing_to_read_it_back() {
+    let handoff = |line: &str| match parse(line).map(|c| c.cmd) {
+        Ok(Cmd::Handoff(a)) => (a.text, a.seat),
+        _ => panic!("not a hand-off: {line}"),
+    };
+    assert_eq!(handoff("kfk handoff 'M-2: T-4 runs'"), (Some("M-2: T-4 runs".into()), None));
+    assert_eq!(handoff("kfk handoff -"), (Some("-".into()), None));
+    assert_eq!(handoff("kfk handoff -s o2"), (None, Some("o2".into())));
+    assert_eq!(handoff("kfk handoff"), (None, None));
+    // a new session is asked for by seat, and a brief is the caller's own where no seat is named
+    assert_eq!(parse("kfk fresh").unwrap_err().kind(), ErrorKind::MissingRequiredArgument);
+    assert!(matches!(parse("kfk fresh cos").unwrap().cmd, Cmd::Fresh(a) if a.seat == "cos" && !a.now));
+    assert!(matches!(parse("kfk brief").unwrap().cmd, Cmd::Brief(a) if a.seat.is_none()));
+    assert!(matches!(parse("kfk brief o2").unwrap().cmd, Cmd::Brief(a) if a.seat.as_deref() == Some("o2")));
 }
 
 #[test]

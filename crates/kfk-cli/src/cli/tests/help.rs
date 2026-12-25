@@ -33,7 +33,7 @@ fn kfk_alone_says_its_help_and_every_command_has_one() {
         n += 1;
     }
     // (as many as there are: one that drops out of the lists is missed here; a command that is added counts one more)
-    assert_eq!(n, 44, "commands that people see");
+    assert_eq!(n, 47, "commands that people see");
     // commands that do something when nothing more is said still do it
     for line in ["kfk task", "kfk seat", "kfk config", "kfk diwan", "kfk logs", "kfk web", "kfk accounts", "kfk ls"] {
         assert!(parse(line).is_ok(), "{line}");
@@ -56,7 +56,7 @@ fn every_example_in_a_help_is_a_command_line_that_is_accepted() {
 
 #[test]
 fn the_commands_whose_form_is_not_obvious_end_their_help_with_examples_of_themselves() {
-    for name in ["kfk up", "kfk auth", "kfk config", "kfk task add", "kfk task ls", "kfk task set", "kfk exec", "kfk swap", "kfk as", "kfk logs"] {
+    for name in ["kfk up", "kfk auth", "kfk config", "kfk task add", "kfk task ls", "kfk task set", "kfk exec", "kfk swap", "kfk as", "kfk logs", "kfk fresh", "kfk handoff", "kfk brief"] {
         let mut c = commands().into_iter().find(|c| c.0 == name).unwrap().2;
         let (short, long) = (examples(&c.render_help().to_string()), examples(&c.render_long_help().to_string()));
         assert!(short.len() >= 2 && short == long, "{name} -h and --help: {short:?} {long:?}");

@@ -9,12 +9,18 @@ Examples:
 
 /// start cos, diwan and the web view
 ///
-/// cos is the chief of staff: the session you talk to (kfk attach). It
-/// resumes its last conversation. An orchestrator whose node is gone though
-/// nothing stopped it (after a reboot, or when its Claude Code has exited)
-/// is started again; one that was stopped (by kfk down, by kfk orch stop, or
-/// by diwan for being idle) stays stopped. What is running already is left
-/// as it is.
+/// cos is the chief of staff: the session you talk to (kfk attach). An
+/// orchestrator whose node is gone though nothing stopped it (after a
+/// reboot, or when its Claude Code has exited) is started again, and so is
+/// one that kfk down stopped while it owned open work. One that was stopped
+/// by kfk orch stop, or by diwan for being idle, stays stopped. What is
+/// running already is left as it is.
+///
+/// A node that is started takes its session up again while that is small.
+/// One whose session has grown (its context has reached the setting
+/// node_fresh (120000), in tokens, or it was compacted) starts with a new
+/// one, and kfk says so: the work is on record in kfk, and the new session
+/// picks it up from kfk brief.
 ///
 /// Before a node starts, every account that is on and holds a token is asked
 /// about the node's model with one small call (answers younger than the
@@ -45,17 +51,20 @@ pub struct UpArgs {
     /// directory, or with nothing to read, kfk starts nothing and fails
     /// (a script passes --dir).
     #[arg(short, long, verbatim_doc_comment)] pub dir: Option<String>,
-    /// give cos a new conversation instead of resuming its last one
+    /// give cos a new session, however small the one it had
     ///
     /// Only for a cos that this command starts: one that is running
-    /// keeps its conversation (kfk down, then kfk up --fresh).
+    /// keeps its session (kfk fresh cos gives it a new one). The new
+    /// session picks the work up from kfk brief.
     #[arg(short = 'F', long, verbatim_doc_comment)] pub fresh: bool,
 }
 
 /// stop diwan and every node; tasks, accounts and history are untouched
 ///
 /// Refused while attempts are still running, unless --force. The web view
-/// keeps running (kfk web stop).
+/// keeps running (kfk web stop). Nothing of the work is lost: it is on
+/// record in kfk, not in the sessions. kfk up starts cos again, and the
+/// orchestrators that this stopped while they owned open work.
 #[cfg_attr(test, derive(Debug, PartialEq))]
 #[derive(Args)]
 #[command(verbatim_doc_comment)]

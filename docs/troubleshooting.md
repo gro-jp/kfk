@@ -77,9 +77,9 @@ Each of these starts the node in the default directory as it is at that moment
 ([diwan](diwan.md#starting-a-node)), and asks Claude Code for the session the node had (`--resume`), where a
 restart keeps the session. Nothing more is said then. So after the default was changed under a fleet that is
 running, a node can turn up in the new directory hours later. To have the fleet there at once: `kfk down`, then
-`kfk up`. `kfk down` stops the orchestrators too, and `kfk up` does not start those again; one that is started
-after that is started in the new directory. If a node does not come back with its conversation, see **cos keeps
-restarting** below.
+`kfk up`. `kfk down` stops the orchestrators too, and `kfk up` starts again those that own open work, in the new
+directory. A node that comes back with a new session instead of the one it had is meant to: see **A node started
+with a new session** below.
 
 **`kfk up` says cos is waiting for the owner**
 Claude Code is showing a dialog: folder trust, or the first-use warning for bypass-permissions mode. Run
@@ -95,6 +95,27 @@ Claude Code is not on the `PATH` kfk sees. Either fix `PATH` or `export KFK_CLAU
 `kfk diwan` shows the restarts; `kfk attach` shows the node's screen and its exit line. diwan gives up after three
 restarts in an hour. The usual causes are an account that needs a new sign-in (`kfk check`) and a session that can
 no longer be resumed (`kfk down && kfk up --fresh`).
+
+**A node started with a new session, and says it runs `kfk brief`**
+
+That is how kfk keeps a node from growing old: a session whose context has reached `node_fresh` (120000 tokens), or
+that was compacted, is replaced by a new one, and the new one picks the work up from the store
+([Sessions](sessions.md)). `kfk diwan` lists it with the reason (`renew cos: new session (its context had reached
+123k)`), and `kfk brief <seat>` shows what the new session was given. Nothing of the work is in a session alone;
+what a node knew that no ticket holds is in its hand-off (`kfk handoff -s <seat>` prints it).
+
+**A node keeps compacting, or spends minutes on "Compacting conversation"**
+
+It should not: a session is replaced before it gets there. Check, in this order:
+
+- `kfk seat ls`: the context of the node. Far above `node_fresh` means the node was not asked for its hand-off.
+- `kfk config node_fresh`: `0` turns the replacement off.
+- `<data home>/nodes/<seat>.settings.json` names five hooks (`Stop`, `UserPromptSubmit`, `PostToolUse`,
+  `PreCompact`, `SessionStart`). A node that was started by a kfk before v0.0.18 has none until it is next started:
+  `kfk fresh <seat> --now` starts it with a new session at once.
+- `kfk diwan`: it has to be running, since it is diwan that starts the new session.
+
+`kfk fresh <seat>` asks a node for its hand-off as its turn ends, and `kfk fresh <seat> --now` does not wait.
 
 **kfk uses the wrong data home**
 `kfk status` prints `data: <path>` on its first line. The order is `$KFK_HOME`, then `~/.config/kfk/home`, then

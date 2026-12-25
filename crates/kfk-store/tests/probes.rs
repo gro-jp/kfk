@@ -167,14 +167,18 @@ fn a_database_of_the_released_version_opens_and_its_seats_stay_where_they_were()
         let c = pick_node(&places(&s, seat), &Need { model: &seat.model, ..need(seat, t) }).unwrap();
         assert_eq!((Some(c.slot), c.kept, c.known, c.tier), (seat.slot, true, false, Tier::Unread));
     }
-    // then cos, on fable, leaves the account that is full for fable; the orchestrator, on opus, has no reason to
-    s.record_probe(0, "fable", Said::Full, &reported(FABLE_FULL)).unwrap();
-    s.record_probe(1, "fable", Said::Ok, &reported(FABLE_ROOM)).unwrap();
-    s.record_probe(0, "opus", Said::Ok, &reported(OPUS_ROOM)).unwrap();
+    // then cos, on fable, leaves the account that is full for fable; the orchestrator, on opus, has no reason to.
+    // (The answers are the ones that were measured, with the time their windows reset at put three days from now:
+    // a window whose reset has passed is full no longer, whatever it said.)
+    let resets = kfk_util::now() as i64 + 3 * 86400;
+    let later = |line: &str| reported(&line.replace("1797066000", &resets.to_string()).replace("1796990400", &resets.to_string()));
+    s.record_probe(0, "fable", Said::Full, &later(FABLE_FULL)).unwrap();
+    s.record_probe(1, "fable", Said::Ok, &later(FABLE_ROOM)).unwrap();
+    s.record_probe(0, "opus", Said::Ok, &later(OPUS_ROOM)).unwrap();
     s.record_probe(1, "opus", Said::Ok, &Wins::new()).unwrap();
     let t = kfk_util::now();
     let c = pick_node(&places(&s, &cos), &Need { model: &cos.model, ..need(&cos, t) }).unwrap();
-    assert_eq!((c.slot, c.kept, c.tier, c.was.map(|w| (w.tier, w.reset))), (1, false, Tier::Own, Some((Tier::Full, Some(1797066000.0)))));
+    assert_eq!((c.slot, c.kept, c.tier, c.was.map(|w| (w.tier, w.reset))), (1, false, Tier::Own, Some((Tier::Full, Some(resets as f64)))));
     let c = pick_node(&places(&s, &o1), &Need { model: &o1.model, ..need(&o1, t) }).unwrap();
     assert_eq!((c.slot, c.kept, c.tier), (1, true, Tier::Own));
     // A kfk of the released version that is still running goes on reading and writing: it finds its columns by
