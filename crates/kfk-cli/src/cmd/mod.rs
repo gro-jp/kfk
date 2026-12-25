@@ -6,6 +6,7 @@ mod down;
 mod fleet;
 mod hidden;
 mod logs;
+mod notify;
 mod report;
 mod resume;
 mod run;
@@ -44,6 +45,7 @@ pub fn dispatch(c: &Ctx, cmd: Cmd) -> Result<i32> {
         Cmd::Attach => fleet::attach(c),
         Cmd::Orch { cmd } => fleet::orch(c, cmd),
         Cmd::Diwan(a) => fleet::diwan(c, &a.action),
+        Cmd::Notify(a) => notify::notify(c, &a.action),
         Cmd::Status(a) => status::status(c, a.json),
         Cmd::Report(a) => report::report(c, a.days),
         Cmd::Auth(a) => auth::auth(c, a.slots, a.paste, a.from_log, a.label),

@@ -127,6 +127,7 @@ pub enum Cmd {
     Wait(run::WaitArgs),
     // the services (services.rs)
     Diwan(services::DiwanArgs),
+    Notify(services::NotifyArgs),
     Logs(services::LogsArgs),
     Web(services::WebArgs),
     // the settings (config.rs)

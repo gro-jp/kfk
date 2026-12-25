@@ -160,6 +160,7 @@ The options of `kfk task ls`:
 | Command | Does |
 | --- | --- |
 | `kfk diwan [start \| stop \| status \| once]` | The zero-LLM layer that keeps the nodes up. Without an action, `status`: whether it runs, and its last ten events. `once` does one round now, in this command, and prints what it did; it does not copy transcripts into the log archive, which the process in the background does after each round (`kfk logs sync` does it by hand). |
+| `kfk notify [status \| slack \| test \| off]` | Where diwan says that the fleet as a whole is in trouble: one line to a Slack webhook of yours ([Notices](diwan.md#notices)). Without an action, `status`: whether notices are on, and the last five. `slack` turns them on: it asks for the webhook without showing it (or reads it from standard input), keeps it in the Keychain and sends a line to try it. `test` sends one line now. `off` turns them off and forgets the webhook. |
 | `kfk web [start \| stop \| status \| run]` | The web view. Without an action, `status`. `run` serves from this command until it is stopped. |
 | `kfk logs [init \| sync \| status \| stop]` | The PostgreSQL log archive. Without an action, `status`. `stop` stops its PostgreSQL; while diwan runs, it starts it again after its next round. |
 | `kfk logs cat <PATH>` | Prints an archived file to standard output, each line as PostgreSQL keeps it (the same JSON, not the same bytes). `PATH` is the full path the file was archived under. The archive's PostgreSQL has to be running (`kfk logs sync` starts it). |

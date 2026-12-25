@@ -35,6 +35,38 @@ pub struct DiwanArgs {
     pub action: String,
 }
 
+/// notices of fleet trouble to Slack: status | slack | test | off
+///
+/// One line to a Slack webhook of yours when the fleet as a whole is in
+/// trouble: its tmux session is gone, a node is at a usage limit and no
+/// account has room for it, or a node cannot start or waits for you (a trust
+/// dialog, a sign-in). Each trouble is said once, when it has lasted the
+/// seconds of the setting notice_after_s (180). A line names seats and never
+/// a ticket. It is off until you turn it on, and it is the one request to a
+/// network that kfk makes itself. diwan cannot say that the machine went
+/// down, or that diwan itself was stopped.
+#[cfg_attr(test, derive(Debug, PartialEq))]
+#[derive(Args)]
+#[command(after_help = EX_NOTIFY, verbatim_doc_comment)]
+pub struct NotifyArgs {
+    /// status | slack | test | off
+    ///
+    /// status  whether notices are on, and the last five that were said
+    /// slack   turn them on: asks for the webhook without showing it, or
+    ///         reads it from standard input; keeps it where kfk keeps its
+    ///         tokens (the Keychain) and sends one line to try it
+    /// test    send one line now
+    /// off     turn them off and forget the webhook
+    #[arg(default_value = "status", verbatim_doc_comment)]
+    pub action: String,
+}
+
+const EX_NOTIFY: &str = "\
+Examples:
+  kfk notify slack    # asks for the webhook, keeps it, sends a test line
+  kfk notify          # whether notices are on, and the last ones
+  kfk notify off";
+
 /// the PostgreSQL log archive: init | sync | status | stop | cat
 ///
 /// Every transcript that Claude Code keeps under ~/.claude/projects (or under

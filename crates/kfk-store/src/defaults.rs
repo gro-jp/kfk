@@ -33,6 +33,8 @@ pub const DEFAULTS: &[(&str, &str)] = &[
     ("probe_every_s", "1800"),
     ("diwan_every", "30"),
     ("orch_idle_s", "1800"),
+    ("notify", "off"),
+    ("notice_after_s", "180"),
     ("pg_bin", ""),
     ("pg_port", "54329"),
     ("claude_projects", ""),
