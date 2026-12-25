@@ -78,11 +78,12 @@ first saw it.
 
 A session of 300000 tokens cannot be taken up by a model that takes 200000. That happens where a seat is given
 another model, and where one account gives a model less than another does. So kfk keeps what each model takes on
-each account, as the status line of a node that ran there said it, and looks once more as a node starts, when the
-account it starts on is decided: a session that would leave the node no room there (three tenths of what the
-model takes, 80000 at least) is not taken up, and the node starts a new one. Where no node has run the model on
-that account yet, kfk assumes the least a model takes, 200000: a session above 120000 is then not taken up, once
-for that model and account.
+each account. The account says it when kfk asks it about the model, which it does before it starts a node
+([Accounts](accounts.md#for-a-node)), and so does the status line of a node that runs there. As a node starts,
+when the account it starts on is decided, kfk looks once more: a session that would leave the node no room there
+(three tenths of what the model takes, 80000 at least) is not taken up, and the node starts a new one. Where
+neither has said it (the account gave no answer, or its Claude Code does not report it), kfk assumes the least a
+model takes, 200000: a session above 120000 is then not taken up.
 
 ```
 renew o3: new session (its context of 300k leaves no room in the 200k that opus takes on its account)

@@ -217,6 +217,9 @@ fn what_a_model_takes_on_an_account_is_kept_as_a_node_that_ran_there_said_it() {
     s.window_seen("opus", 3, 1_000_000).unwrap();
     s.window_seen("opus", 4, 1_000_000).unwrap();
     assert_eq!((s.window_of("opus", 3).unwrap(), s.window_of("opus", 4).unwrap()), (Some(1_000_000), Some(1_000_000)));
+    // it is kept for the family of the model, under whatever name it was said or is asked for
+    s.window_seen("claude-sonnet-5-6", 4, 1_000_000).unwrap();
+    assert_eq!((s.window_of("sonnet", 4).unwrap(), s.window_of("claude-opus-5-6", 4).unwrap()), (Some(1_000_000), Some(1_000_000)));
     // a new sign-in for a slot is another account: nothing is known of what a model takes on it
     s.put_account(3, "another", "").unwrap();
     assert_eq!((s.window_of("opus", 3).unwrap(), s.window_of("haiku", 3).unwrap(), s.window_of("opus", 4).unwrap()), (None, None, Some(1_000_000)));

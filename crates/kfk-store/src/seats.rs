@@ -102,17 +102,19 @@ impl Store {
         self.c.execute("update seats set acted_ctx=coalesce(ctx, ctx0, 0) where seat=?1 and acted_ctx is null and sid is not null", [name])?;
         Ok(())
     }
-    /// A node that runs `model` on the account in `slot` says, with its status line, that the model takes `window`
-    /// tokens there. Written only where it is news: a status line comes with every answer.
+    /// `model` takes `window` tokens at most on the account in `slot`: a node that runs it there says so with its
+    /// status line, and the account itself when it is asked about the model (`kfk_engine::probe`). Kept for the
+    /// model's family, as what an account answers is (`kfk_usage::fam`); 0: it was not said, and nothing changes.
+    /// Written only where it is news: a status line comes with every answer.
     pub fn window_seen(&self, model: &str, slot: i64, window: i64) -> Result<()> {
         if window > 0 && self.window_of(model, slot)? != Some(window) {
-            self.c.execute("insert into model_windows(model,slot,window) values(?1,?2,?3) on conflict(model,slot) do update set window=excluded.window", params![model, slot, window])?;
+            self.c.execute("insert into model_windows(model,slot,window) values(?1,?2,?3) on conflict(model,slot) do update set window=excluded.window", params![kfk_usage::fam(model), slot, window])?;
         }
         Ok(())
     }
-    /// what `model` takes on the account in `slot`, where a node has run with it there
+    /// what `model` takes at most on the account in `slot`, where that was said (`window_seen`)
     pub fn window_of(&self, model: &str, slot: i64) -> Result<Option<i64>> {
-        Ok(self.c.query_row("select window from model_windows where model=?1 and slot=?2", params![model, slot], |r| r.get(0)).optional()?)
+        Ok(self.c.query_row("select window from model_windows where model=?1 and slot=?2", params![kfk_usage::fam(model), slot], |r| r.get(0)).optional()?)
     }
     pub fn seat_restarts(&self, name: &str, r: &[f64]) -> Result<()> {
         self.c.execute("update seats set restarts=?1 where seat=?2", params![serde_json::to_string(r)?, name])?;

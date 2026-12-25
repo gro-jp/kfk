@@ -110,6 +110,23 @@ fn every_model_counts_and_an_older_stream_adds_up_its_turns() {
     // a later result with `modelUsage` holds all that came before it
     let mixed = format!("{}\n{}", old.lines().next().unwrap(), result(3, 0.1, [9, 9, 9, 9], &[("m", [7, 7, 7, 7])], "c"));
     assert_eq!(parse(&mixed).out, 7);
+    // none of them says what its model takes at most
+    assert_eq!((o.window, parse(&s).window, parse(&mixed).window), (0, 0, 0));
+}
+
+/// A result says what each model takes at most. The one that read the most did the work: that is what the session
+/// can hold. A later result that does not say it leaves what was said.
+#[test]
+fn a_result_says_what_the_model_that_did_the_work_takes() {
+    let says = |models: &str| format!(r#"{{"type":"result","is_error":false,"num_turns":1,"result":"OK","usage":{{}},"modelUsage":{{{models}}}}}"#);
+    let one = says(r#""claude-opus-5-6":{"inputTokens":398,"outputTokens":4,"contextWindow":1000000,"maxOutputTokens":128000}"#);
+    assert_eq!(parse(&one).window, 1_000_000);
+    let two = says(r#""claude-haiku-5-5":{"inputTokens":20,"outputTokens":4,"contextWindow":200000},"claude-opus-5-6":{"inputTokens":3,"cacheReadInputTokens":90000,"cacheCreationInputTokens":500,"outputTokens":4,"contextWindow":1000000}"#);
+    assert_eq!(parse(&two).window, 1_000_000);
+    let small = says(r#""claude-haiku-5-5":{"inputTokens":398,"outputTokens":4,"contextWindow":200000}"#);
+    assert_eq!(parse(&small).window, 200_000);
+    assert_eq!(parse(&format!("{small}\n{}", says(r#""claude-haiku-5-5":{"inputTokens":400,"outputTokens":4}"#))).window, 200_000);
+    assert_eq!(parse(&says(r#""m":{"inputTokens":1,"contextWindow":0}"#)).window, 0);
 }
 
 /// What a session has used so far never shrinks: a later result that says nothing (a crash) does not undo it.
