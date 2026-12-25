@@ -62,7 +62,7 @@ SIGTERM stops the questions that are running (`kfk_engine::stop_questions`), and
 | `kfk-token` | Reading a token back from a sign-in transcript; the vault (Keychain) | – |
 | `kfk-store` | The SQLite store: accounts, seats, tasks, runs, sessions, events; and the settings file | usage, util, stream |
 | `kfk-report` | Delivery and token numbers over a period | store, util |
-| `kfk-engine` | One attempt: worktree, prompt, launch, timeout, check; the task runner; the executor of everything under a ticket; the removal of the worktrees of closed tasks (`tidy.rs`); the small calls that ask an account whether it works (`ping`) and how full it is (`probe`) | store, stream, route, roles, token, usage, util |
+| `kfk-engine` | One attempt: worktree, prompt, launch, timeout, check; the task runner; the executor of everything under a ticket; the removal of the worktrees of closed tasks (`tidy.rs`); where every open milestone stands, by the rule a loop starts tasks with (`stand.rs`); the small calls that ask an account whether it works (`ping`) and how full it is (`probe`) | store, stream, route, roles, token, usage, util |
 | `kfk-logs` | The PostgreSQL archive: find files, sync incrementally, read back | store, util |
 | `kfk-diwan` | Nodes in tmux, asking the accounts and placing a node on one (`warm.rs`), account moves, the round, the daemon, the status line, the notices to the owner (`notice.rs`) | engine, logs, spend, roles, store, token, usage, util |
 | `kfk-term` | A terminal on a node: who may open one, the wire messages, a tmux client on a pty | – |
