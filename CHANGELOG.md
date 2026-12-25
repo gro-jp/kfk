@@ -3,6 +3,28 @@
 Versions are `v<0-99>.<0-99>.<0-99>`, counting up by one with every release. Newest first. The release job writes
 this file, from what the pull requests say under [`changes/`](changes/README.md).
 
+## v0.0.24 (2026-12-25)
+
+- **diwan can tell you when the fleet as a whole is in trouble.** `kfk notify slack` asks for a Slack webhook of
+  yours (without showing it, or from standard input), keeps it in the Keychain and sends a line to try it. From
+  then on diwan posts one line there when the tmux session is gone while nodes were to run, when a node is at a
+  usage limit and no other account has room for it, and when a node cannot start or waits for what only you can
+  give (a trust dialog, a sign-in). Each trouble is said once, when it has lasted three minutes (`notice_after_s`),
+  and never twice within an hour. A line names seats and never a ticket. It is off until you turn it on
+  (`kfk notify off` turns it off again and forgets the webhook), and it is the one request to a network that kfk
+  makes itself: `curl` is given the webhook on its standard input. diwan cannot say that the machine went down, or
+  that diwan itself was stopped.
+- **kfk counts the rounds of review.** A review says what it reads: `kfk task add ... --reviews <ticket>` (or
+  `kfk task set <task> reviews=<ticket>`). Its check says 0 when it approves and 69 when it asks for changes; a
+  review that asks for changes is set aside at once as `changes asked`, uncounted and with no dearer model. Each
+  such verdict is a round of review of that ticket's work, whether a new review gave it or one that was opened
+  again after the mend. As a review is added or opened again, kfk says where the work stands once that matters:
+  that this one only checks the findings before it, when the work has its two full reviews; and that there is no
+  further round, once changes were asked three times. It refuses nothing: what happens then is decided by cos or
+  by you. `kfk task show` says how the rounds stand, on a review and on the ticket it reads; `kfk report` says
+  what the reviews of the period took, which piece of work has had the most rounds, and which were sent back
+  three times or more. Reviews that were added before, or without `--reviews`, are not counted.
+
 ## v0.0.23 (2026-12-25)
 
 - **"Needs you" lists what is asked of you, and nothing else.** A task that its check set aside with exit status
