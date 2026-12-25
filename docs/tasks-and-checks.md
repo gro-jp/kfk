@@ -285,6 +285,10 @@ kfk task reopen 3
 kfk task note 3 "decided: store amounts in minor units"                # a decision, kept with the task
 ```
 
+What a ticket asked you is its result while it is blocked. Once you have answered and it is reopened (or closed
+without a new result), the question is taken off the ticket and kept among its notes (`it had asked: ...`), so
+that a ticket that is to do does not look as if it still waited for you. Any other result stays as it is.
+
 ## Listing
 
 ```sh
