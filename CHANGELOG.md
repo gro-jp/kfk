@@ -3,6 +3,28 @@
 Versions are `v<0-99>.<0-99>.<0-99>`, counting up by one with every release. Newest first. The release job writes
 this file, from what the pull requests say under [`changes/`](changes/README.md).
 
+## v0.0.23 (2026-12-25)
+
+- **"Needs you" lists what is asked of you, and nothing else.** A task that its check set aside with exit status
+  69 was marked `needs owner`, and stood under "Needs you" with its milestone and goal. Checks that say 69 for
+  "the review asks for changes" or "set aside" filled the list: on one fleet 146 of 149 entries came from a check,
+  and the three questions that cos and an orchestrator had for the owner stood among them. Now only a ticket that
+  a node, or you, block with `needs owner` waits for you. A task that its check set aside is marked `set aside:`
+  and is its orchestrator's to mend or to ask about; it stands under Stuck. Tasks that were marked before are
+  read the same way: nothing needs to be changed on them.
+- **`kfk status` names what waits for you.** It printed the twenty newest blocked tickets, whatever they waited
+  for. Now each ticket that waits for you has a line, `needs you: <ticket> (<owner>): <what it asks>`, and one line
+  says how many others are blocked, by the node that owns them. In `--json` output every ticket says so with
+  `asks_owner`: `kfk status --json | jq '.blocked[] | select(.asks_owner)'`.
+- **Review rounds are bounded.** kfk's instructions for orchestrators and cos now say: one piece of work gets at
+  most two full reviews; a review after those only checks that the findings before it were mended; and when
+  changes are asked a third time there is no further round: the orchestrator asks cos, and what happens next is
+  the owner's to decide (accept it with a follow-up, cut the scope, or one more round). A model that reviews finds
+  something more each time, so rounds without a limit do not end: on one fleet three quarters of what the agents
+  spent in a week went to reviews and the fixes they asked for, and single pieces of work reached a thirteenth
+  round. A node reads its instructions when it starts, so each gets the rule with its next session. kfk does not
+  count the rounds yet: that, and their share in `kfk report`, comes next.
+
 ## v0.0.22 (2026-12-25)
 
 - **`kfk up` in another terminal ends a `kfk down` that still waits.** A `kfk down` that was waiting (for a node to
