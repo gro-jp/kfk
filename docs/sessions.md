@@ -33,7 +33,9 @@ Two sizes matter, and kfk sets both:
 - **Where a session compacts.** kfk tells each Claude Code it starts (`cos_compact`, `orch_compact`,
   `agent_compact`: 500000 tokens each). Claude Code compacts no later than where the model ends, whatever it is
   asked for: a model that takes one million tokens compacts at 500000, one that takes 200000 at 200000. kfk reads
-  what the model takes from the node's status line.
+  what the model takes from the node's status line. A setting that is changed reaches a node at its next start:
+  a node that runs goes on compacting where it was started to, and says so with its status line too, so kfk
+  replaces its session by that and not by the setting.
 - **Where a node's session is replaced** (`node_fresh`, 350000 tokens). Never so close to the first size that the
   node has no room to hand over: at most that size less three tenths of it, and less 80000 at least. A session
   that compacts at 500000 is so replaced at 350000, and one that compacts at 200000 at 120000, whatever the
@@ -57,13 +59,35 @@ compacted at least once at 150000, which took 12% of all the time agents worked.
 | The session was compacted `node_compactions` (3) times in one turn, which has not ended | diwan starts the node with a new session in the middle of the turn, without a hand-off. Compactions of earlier turns do not count for this. |
 | The session was compacted between two turns | Nothing: the session goes on from the summary, which is asked to be short ([Compaction](#compaction)). |
 | `kfk fresh <seat>` | The node is asked for its hand-off as its turn ends; `--now` does not wait, and asks for none. |
-| A node is started (`kfk up`, or diwan after its Claude Code has exited) and the session it had has grown or run for `node_age_h` hours, or had handed over | It starts with a new session, not with the one it had. |
+| A node is started (`kfk up`, or diwan after its Claude Code has exited) and the session it had has grown, or had handed over | It starts with a new session, not with the one it had. |
+| A node is started, and the session it had does not fit what its model takes on the account it starts on | The same ([Where a session fits](#where-a-session-fits)). |
 | A node exits for the third time within the hour | The third start is with a new session. |
 | `kfk up --fresh` | cos starts with a new session, however small the one it had. |
 
-A session that is small is taken up again when its node starts (`claude --resume`), as before. A session is not
-replaced for its size before it has grown by 20000 tokens since kfk first saw it: one that starts above
-`node_fresh` would be replaced at the end of every turn.
+A session that is small is taken up again when its node starts (`claude --resume`), as before; so is one that has
+only aged, however long the fleet was down: it is asked for its hand-off as its next turn ends, which a session
+that is given up at the start is not.
+
+A session is not replaced for its size before it has done some work with it: grown by 20000 tokens since its
+first step on the work (`kfk task add`, `kfk task note`, `kfk exec`, ...). What it read to pick the work up is not
+what it has grown by: replaced as soon as it had read that, it would leave the same reading to the next one, and
+the node would get nowhere. One that takes no such step is replaced once it has grown by 130000 tokens since kfk
+first saw it.
+
+### Where a session fits
+
+A session of 300000 tokens cannot be taken up by a model that takes 200000. That happens where a seat is given
+another model, and where one account gives a model less than another does. So kfk keeps what each model takes on
+each account, as the status line of a node that ran there said it, and looks once more as a node starts, when the
+account it starts on is decided: a session that would leave the node no room there (three tenths of what the
+model takes, 80000 at least) is not taken up, and the node starts a new one. Where no node has run the model on
+that account yet, kfk assumes the least a model takes, 200000: a session above 120000 is then not taken up, once
+for that model and account.
+
+```
+renew o3: new session (its context of 300k leaves no room in the 200k that opus takes on its account)
+renew o4: new session (its context had reached 300k, and what opus takes on its account is not known yet)
+```
 
 A node that moves to another account at a usage limit keeps its session. If that session has grown, it is replaced
 at the end of the node's next turn, with a hand-off, like any other.
@@ -145,7 +169,7 @@ Anyone can read it at any time; it changes nothing.
 ## Compaction
 
 A node's session is compacted in two ways, and kfk treats them differently. It tells them apart by whether a turn
-of the node is open, as the node's hooks say.
+of the node is open, as the node's hooks say, and by how large the context was before (below).
 
 **In the middle of a turn: the context is full.** That is the brake for a turn that grows past everything in one
 go (`cos_compact` and `orch_compact`, 500000); a session is replaced long before it. When it does happen, kfk asks
@@ -161,6 +185,12 @@ words, the same rule: what the node is in the middle of and waits for, nothing t
 node where the rest is (`kfk status`, `kfk task ls`, `kfk task show`). `/compact` typed into a node's window
 between two turns is the same. Such a session does not live for ever on summaries of summaries: it is replaced
 after `node_age_h` hours.
+
+kfk tells the two apart by the node's hooks and by the size of the context before the compaction. A turn that is
+open does not say by itself that the context was full: a turn that you interrupted with Esc has no end that
+Claude Code tells kfk of, so the node counts as in a turn while it only waits. A context that was full had grown
+into the room that is kept below where the session compacts (350000 of 500000). A compaction below that is one of
+a conversation that was left alone, whatever the hooks said last.
 
 Each compaction is an event (`kfk diwan` lists `compact o3: between turns, at 231k`), and `kfk report` counts both
 kinds for every node.

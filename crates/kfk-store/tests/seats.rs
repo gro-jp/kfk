@@ -14,7 +14,7 @@ fn seats_lifecycle() {
     s.put_seat("o2", "orch", "opus", "high").unwrap();
     s.seat_started("o2", "sid-2", 4243).unwrap();
     assert_eq!(s.free_orch(2).unwrap(), None);
-    s.seat_ctx("o1", 1234, 0).unwrap();
+    s.seat_ctx("o1", 1234, 0, 0).unwrap();
     s.seat_restarts("o1", &[1.0, 2.0]).unwrap();
     s.seat_idle("o1", Some(5.0)).unwrap();
     let o = s.seat("o1").unwrap().unwrap();
@@ -116,10 +116,10 @@ fn the_first_size_seen_of_a_session_is_kept_and_so_is_what_its_model_takes() {
     let had = |s: &Store| s.seat("o1").unwrap().map(|o| (o.ctx, o.ctx0, o.window)).unwrap();
     assert_eq!(had(&s), (None, None, None));
     // a status line that names no size yet says nothing of what the session started with
-    s.seat_ctx("o1", 0, 0).unwrap();
+    s.seat_ctx("o1", 0, 0, 0).unwrap();
     assert_eq!(had(&s), (Some(0), None, None));
-    s.seat_ctx("o1", 51_000, 1_000_000).unwrap();
-    s.seat_ctx("o1", 90_000, 0).unwrap(); // (one that does not say what the model takes leaves that as it was)
+    s.seat_ctx("o1", 51_000, 1_000_000, 0).unwrap();
+    s.seat_ctx("o1", 90_000, 0, 0).unwrap(); // (one that does not say what the model takes leaves that as it was)
     assert_eq!(had(&s), (Some(90_000), Some(51_000), Some(1_000_000)));
     assert_eq!(s.session("A").unwrap().unwrap().ctx0, Some(51_000));
     // the node is started again on the same session: it started with what it started with
@@ -132,7 +132,7 @@ fn the_first_size_seen_of_a_session_is_kept_and_so_is_what_its_model_takes() {
     s.c.execute("update sessions set started=started-?1 where sid='B'", [SEEN_START_S + 5.0]).unwrap();
     s.seat_started("o1", "B", 3).unwrap();
     assert_eq!(had(&s), (None, None, Some(1_000_000)));
-    s.seat_ctx("o1", 230_000, 200_000).unwrap();
+    s.seat_ctx("o1", 230_000, 200_000, 0).unwrap();
     assert_eq!(had(&s), (Some(230_000), Some(230_000), Some(200_000)));
     assert_eq!(s.session("B").unwrap().unwrap().ctx0, None);
     // a session that is given up leaves nothing to measure the next one from
@@ -149,18 +149,33 @@ fn the_first_step_a_node_takes_on_its_work_in_a_session_is_put_on_record() {
     s.seat_started("o1", "A", 1).unwrap();
     let a = s.session("A").unwrap().unwrap();
     assert_eq!((a.ctx0, a.acted, a.acted_ctx, a.compactions, a.idle_compactions), (None, None, None, 0, 0));
-    s.seat_ctx("o1", 50_000, 0).unwrap();
-    s.seat_ctx("o1", 88_000, 0).unwrap();
+    s.seat_ctx("o1", 50_000, 0, 0).unwrap();
+    s.seat_ctx("o1", 88_000, 0, 0).unwrap();
     s.seat_acted("o1").unwrap();
     let a = s.session("A").unwrap().unwrap();
     assert_eq!((a.ctx0, a.acted_ctx), (Some(50_000), Some(88_000)));
     assert!(kfk_util::now() - a.acted.unwrap() < 5.0);
     // the first one only: what it does after that is its work
-    s.seat_ctx("o1", 120_000, 0).unwrap();
+    s.seat_ctx("o1", 120_000, 0, 0).unwrap();
     s.c.execute("update sessions set acted=acted-60 where sid='A'", []).unwrap();
     s.seat_acted("o1").unwrap();
     let again = s.session("A").unwrap().unwrap();
     assert_eq!((again.acted, again.acted_ctx), (a.acted.map(|t| t - 60.0), Some(88_000)));
+    // The seat has it too, for as long as it has that session: what the session has grown by is measured from
+    // there. A session that is taken up again keeps it; a new one, and a seat whose session was given up, has none.
+    let had = |s: &Store| s.seat("o1").unwrap().unwrap().acted_ctx;
+    assert_eq!(had(&s), Some(88_000));
+    s.seat_started("o1", "A", 2).unwrap();
+    assert_eq!(had(&s), Some(88_000));
+    s.seat_started("o1", "B", 3).unwrap();
+    assert_eq!(had(&s), None);
+    // (a step before the node has said how large its context is counts from nothing)
+    s.seat_acted("o1").unwrap();
+    assert_eq!(had(&s), Some(0));
+    s.seat_renewed("o1", "x").unwrap();
+    assert_eq!(had(&s), None);
+    s.seat_acted("o1").unwrap(); // (no session: nothing to measure from)
+    assert_eq!(had(&s), None);
 }
 
 #[test]
@@ -170,9 +185,39 @@ fn a_session_compacts_where_kfk_asks_for_it_or_where_its_model_ends_if_that_is_s
     let at = |s: &Store, set: i64| s.seat("o1").unwrap().unwrap().compacts_at(set);
     // nothing is known of the model yet: the setting, or nothing
     assert_eq!((at(&s, 500_000), at(&s, 0)), (500_000, 0));
-    s.seat_ctx("o1", 50_000, 1_000_000).unwrap();
+    s.seat_ctx("o1", 50_000, 1_000_000, 0).unwrap();
     assert_eq!((at(&s, 500_000), at(&s, 0)), (500_000, 1_000_000));
     // a model that takes less than kfk asks for compacts where it ends
-    s.seat_ctx("o1", 50_000, 200_000).unwrap();
+    s.seat_ctx("o1", 50_000, 200_000, 0).unwrap();
     assert_eq!((at(&s, 500_000), at(&s, 150_000), at(&s, 0)), (200_000, 150_000, 200_000));
+    // A node says what its Claude Code was started to compact at: that is where the node that runs compacts,
+    // whatever the setting is by now. A node that is started now is started with the setting.
+    s.seat_ctx("o1", 50_000, 1_000_000, 200_000).unwrap();
+    let o = s.seat("o1").unwrap().unwrap();
+    assert_eq!((o.cap, o.compacts_at(500_000), o.compacts_at(0), o.would_compact_at(500_000), o.would_compact_at(0)), (Some(200_000), 200_000, 200_000, 500_000, 1_000_000));
+    // (a status line that does not say it leaves what was said)
+    s.seat_ctx("o1", 60_000, 0, 0).unwrap();
+    assert_eq!(s.seat("o1").unwrap().unwrap().cap, Some(200_000));
+    // the node that starts says its own
+    s.seat_started("o1", "A", 1).unwrap();
+    let o = s.seat("o1").unwrap().unwrap();
+    assert_eq!((o.cap, o.window, o.compacts_at(500_000)), (None, Some(1_000_000), 500_000));
+}
+
+#[test]
+fn what_a_model_takes_on_an_account_is_kept_as_a_node_that_ran_there_said_it() {
+    let s = temp();
+    assert_eq!(s.window_of("opus", 3).unwrap(), None);
+    s.window_seen("opus", 3, 1_000_000).unwrap();
+    s.window_seen("opus", 4, 200_000).unwrap();
+    s.window_seen("haiku", 3, 200_000).unwrap();
+    s.window_seen("fable", 3, 0).unwrap(); // (a status line that did not say it)
+    assert_eq!((s.window_of("opus", 3).unwrap(), s.window_of("opus", 4).unwrap(), s.window_of("haiku", 3).unwrap(), s.window_of("fable", 3).unwrap()), (Some(1_000_000), Some(200_000), Some(200_000), None));
+    // said again, the same and then another: the last one stands
+    s.window_seen("opus", 3, 1_000_000).unwrap();
+    s.window_seen("opus", 4, 1_000_000).unwrap();
+    assert_eq!((s.window_of("opus", 3).unwrap(), s.window_of("opus", 4).unwrap()), (Some(1_000_000), Some(1_000_000)));
+    // a new sign-in for a slot is another account: nothing is known of what a model takes on it
+    s.put_account(3, "another", "").unwrap();
+    assert_eq!((s.window_of("opus", 3).unwrap(), s.window_of("haiku", 3).unwrap(), s.window_of("opus", 4).unwrap()), (None, None, Some(1_000_000)));
 }

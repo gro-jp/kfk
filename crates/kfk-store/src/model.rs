@@ -72,16 +72,27 @@ pub struct Seat {
     pub wound: Option<f64>,
     /// what the model of its node takes at most, in tokens, as the node's status line says; `None` until it has
     pub window: Option<i64>,
-    /// how large the context of the session it has was when it was first seen: what the session has grown by is
-    /// measured from it (`Store::seat_ctx`)
+    /// how large the context of the session it has was when it was first seen (`Store::seat_ctx`)
     pub ctx0: Option<i64>,
+    /// What its node's Claude Code was started to compact at, in tokens, as the node says of its own environment
+    /// with its status line; `None` until it has. A setting that was changed since reaches a node at its next start.
+    pub cap: Option<i64>,
+    /// how large the context of the session it has was at its first step on the work (`Store::seat_acted`): what
+    /// the session has grown by is measured from there
+    pub acted_ctx: Option<i64>,
 }
 
 impl Seat {
-    /// The size at which the session of its node compacts, in tokens: `set` (the setting `cos_compact` or
-    /// `orch_compact`; 0: none is set), or what its model takes at most where that is less. Claude Code compacts no
-    /// later than there, whatever it is asked for. 0: neither is known.
+    /// The size at which the session of the node that runs now compacts, in tokens: what its Claude Code was started
+    /// with, where the node has said so, and else `set` (the setting `cos_compact` or `orch_compact`; 0: none is
+    /// set); or what its model takes at most where that is less. Claude Code compacts no later than there, whatever
+    /// it is asked for. 0: neither is known.
     pub fn compacts_at(&self, set: i64) -> i64 {
+        self.would_compact_at(self.cap.filter(|c| *c > 0).unwrap_or(set))
+    }
+    /// The same of a node that is started now, with `set`: what the node that ran before was started with says
+    /// nothing of it.
+    pub fn would_compact_at(&self, set: i64) -> i64 {
         match (set > 0, self.window.filter(|w| *w > 0)) {
             (true, Some(w)) => set.min(w),
             (true, None) => set,

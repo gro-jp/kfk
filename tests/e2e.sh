@@ -474,10 +474,23 @@ sqlite3 "$KFK_HOME/kfk.db" "update seats set ctx=360000 where seat=\"$IDLE\""
 ok "a node whose session grows in the middle of a turn is told once, and not for a tool call of an agent it started" '[ -z "$(echo "{\"agent_id\":\"a1\"}" | hook $IDLE tool)" ] && echo "{\"tool_name\":\"Bash\"}" | hook $IDLE tool | grep -q "this session is replaced by a new one when this turn ends (its context had reached 360k)" && [ -z "$(echo "{}" | hook $IDLE tool)" ] && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select renew from seats where seat=\"$IDLE\"")" = 1 ]'
 # A model that takes less than kfk asks for compacts where it ends: its session is replaced with room to spare below
 # that, whatever the setting says. The status line of the node says what its model takes.
+# What a session has grown by is measured from its first step on the work: what it read to pick the work up (50k to
+# 110k here) is not growth, and it is not replaced for that.
 sqlite3 "$KFK_HOME/kfk.db" "update seats set ctx=null, renew=0, renew_why=null where seat=\"$IDLE\""
-for size in 50000 125000; do echo '{"model":{"id":"claude-sonnet-5-6","display_name":"Sonnet"},"context_window":{"context_window_size":200000,"current_usage":{"input_tokens":'$size'}}}' | KFK_SEAT=$IDLE $K _statusline > /dev/null; done
-ok "a session on a model that takes 200k is replaced at 120k, whatever node_fresh says" '[ "$(sqlite3 "$KFK_HOME/kfk.db" "select window || \" \" || ctx from seats where seat=\"$IDLE\"")" = "200000 125000" ] && echo "{\"tool_name\":\"Bash\"}" | hook $IDLE tool | grep -q "(its context had reached 125k)"'
-sqlite3 "$KFK_HOME/kfk.db" "update seats set ctx=null, ctx0=null, window=null, renew=0, renew_why=null where seat=\"$IDLE\""
+said() { echo '{"model":{"id":"claude-sonnet-5-6","display_name":"Sonnet"},"context_window":{"context_window_size":'$1',"current_usage":{"input_tokens":'$2'}}}'; }
+said 200000 50000 | KFK_SEAT=$IDLE $K _statusline > /dev/null; said 200000 125000 | KFK_SEAT=$IDLE $K _statusline > /dev/null
+ok "a session that has only read, on a model that takes 200k, is not replaced for what it read" '[ "$(sqlite3 "$KFK_HOME/kfk.db" "select window || \" \" || ctx || \" \" || ctx0 from seats where seat=\"$IDLE\"")" = "200000 125000 50000" ] && [ -z "$(echo "{\"tool_name\":\"Bash\"}" | hook $IDLE tool)" ] && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select renew from seats where seat=\"$IDLE\"")" = 0 ]'
+KFK_SEAT=$IDLE $K task note "$MS" "read it: the slow one is not mine" > /dev/null; said 200000 144000 | KFK_SEAT=$IDLE $K _statusline > /dev/null
+ok "nor before it has grown by 20k since its first step on the work" '[ "$(sqlite3 "$KFK_HOME/kfk.db" "select acted_ctx from seats where seat=\"$IDLE\"")" = 125000 ] && [ -z "$(echo "{\"tool_name\":\"Bash\"}" | hook $IDLE tool)" ]'
+said 200000 146000 | KFK_SEAT=$IDLE $K _statusline > /dev/null
+ok "a session on a model that takes 200k is replaced at 120k then, whatever node_fresh says" 'echo "{\"tool_name\":\"Bash\"}" | hook $IDLE tool | grep -q "(its context had reached 146k)"'
+# A setting that is changed reaches a node at its next start. A node says with its status line what its Claude Code
+# was started to compact at, and its session is replaced by that, whatever the setting and its model would allow.
+sqlite3 "$KFK_HOME/kfk.db" "update seats set ctx=null, ctx0=null, acted_ctx=null, window=null, renew=0, renew_why=null where seat=\"$IDLE\""
+said 1000000 50000 | KFK_SEAT=$IDLE CLAUDE_CODE_AUTO_COMPACT_WINDOW=200000 $K _statusline > /dev/null; KFK_SEAT=$IDLE $K task note "$MS" "still not mine" > /dev/null
+said 1000000 125000 | KFK_SEAT=$IDLE CLAUDE_CODE_AUTO_COMPACT_WINDOW=200000 $K _statusline > /dev/null
+ok "a node that was started to compact at 200k is replaced at 120k, whatever the setting is by now" '[ "$(sqlite3 "$KFK_HOME/kfk.db" "select cap || \" \" || window from seats where seat=\"$IDLE\"")" = "200000 1000000" ] && $K config orch_compact | grep -q 500000 && echo "{\"tool_name\":\"Bash\"}" | hook $IDLE tool | grep -q "(its context had reached 125k)"'
+sqlite3 "$KFK_HOME/kfk.db" "update seats set ctx=null, ctx0=null, acted_ctx=null, cap=null, window=null, renew=0, renew_why=null where seat=\"$IDLE\""
 # Claude Code compacts a long conversation that was left alone: between two turns the session goes on from the
 # summary, which is asked to be short, and nothing is counted against it.
 ok "a compaction between two turns leaves the session be, and asks for a summary to go on from" '[ -z "$(echo "{}" | hook $IDLE stop)" ] && echo "{}" | hook $IDLE precompact | grep -q "^kfk: this session goes on from this summary" && echo "{}" | hook $IDLE compact | grep -q "^kfk: this session was compacted while nothing ran in it, and goes on from the summary" && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select s.compactions || \" \" || s.renew || \" \" || x.idle_compactions from seats s join sessions x on x.sid=s.sid where s.seat=\"$IDLE\"")" = "0 0 1" ] && [ -z "$(echo "{}" | hook $IDLE stop)" ] && $K diwan | grep -q "compact $IDLE: between turns"'
@@ -511,6 +524,17 @@ ok "kfk up starts the orchestrator that owned open work again, on the session it
 $K down --nodes > /dev/null; sqlite3 "$KFK_HOME/kfk.db" "update seats set ctx=360000 where seat=\"$N\""
 ($K up > "$T/up-grown.out" 2>&1 < /dev/null) & drawn $!
 ok "a session that has grown is not taken up again: the node starts a new one and picks its work up" 'moved $N "$S4" && grep -qxF "kfk: $N starts with a new session (its context had reached 360k); it picks its work up from kfk brief" "$T/up-grown.out" && { for i in $(seq 40); do win $N | grep -q "The one before yours was replaced (its context had reached 360k)" && break; sleep 0.25; done; win $N | grep -q "The one before yours was replaced (its context had reached 360k)"; } && win cos | grep -q -- "--resume"'
+# A session is taken up only where it fits what the seat's model takes on the account the node starts on, which a
+# node that ran there has said with its status line. Where none has, the least a model takes is assumed: a session
+# of 300k, below what a new one is given for, is then not taken up.
+S6=$(sid "$N"); $K down --nodes > /dev/null; sqlite3 "$KFK_HOME/kfk.db" "update seats set ctx=300000 where seat=\"$N\""
+($K up > "$T/up-unknown.out" 2>&1 < /dev/null) & drawn $!
+ok "a session is not taken up where what its model takes on the account is not known yet, and kfk says so" 'moved $N "$S6" && ! grep -q "$N starts with a new session" "$T/up-unknown.out" && $K diwan | grep -q "renew $N: new session (its context had reached 300k, and what .* takes on its account is not known yet)" && { for i in $(seq 40); do win $N | grep -q "The one before yours was replaced (its context had reached 300k, and what" && break; sleep 0.25; done; win $N | grep -q "The one before yours was replaced (its context had reached 300k, and what"; }'
+S7=$(sid "$N"); $K down --nodes > /dev/null; sqlite3 "$KFK_HOME/kfk.db" "update seats set ctx=300000 where seat=\"$N\""
+NMODEL=$(sqlite3 "$KFK_HOME/kfk.db" "select model from seats where seat=\"$N\"")
+for slot in $(sqlite3 "$KFK_HOME/kfk.db" "select slot from accounts union select slot from seats where slot is not null"); do said 1000000 300000 | KFK_SEAT=$N KFK_SLOT=$slot KFK_MODEL=$NMODEL $K _statusline > /dev/null; done
+($K up > "$T/up-known.out" 2>&1 < /dev/null) & drawn $!
+ok "and is taken up once a node has said that its model takes a million there" 'sleep 1; [ "$(sid $N)" = "$S7" ] && { for i in $(seq 40); do win $N | grep -q -- "--resume $S7 kfk: this node was restarted" && break; sleep 0.25; done; win $N | grep -q -- "--resume $S7 kfk: this node was restarted"; } && ! $K diwan | grep -q "renew $N: new session (its context of 300k"'
 # Taking the fleet down so that `kfk up` goes on with the work (docs/shutdown.md). The agent of the slow task is at
 # work under the loop of its milestone, and the orchestrator is in the middle of a turn, by what its hooks say.
 db() { sqlite3 "$KFK_HOME/kfk.db" "$1"; }

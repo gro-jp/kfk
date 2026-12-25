@@ -71,9 +71,9 @@ fn the_sessions_of_each_node_are_summed_up_with_what_a_new_one_reads_before_its_
     let session = |seat: &str, sid: &str, start: i64, at_first_step: Option<i64>, forced: i64, idle: i64| {
         s.session_open(sid, seat, "orch", 1, "opus", "high").unwrap();
         s.seat_started(seat, sid, 1).unwrap();
-        s.seat_ctx(seat, start, 1_000_000).unwrap();
+        s.seat_ctx(seat, start, 1_000_000, 0).unwrap();
         if let Some(ctx) = at_first_step {
-            s.seat_ctx(seat, ctx, 0).unwrap();
+            s.seat_ctx(seat, ctx, 0, 0).unwrap();
             s.seat_acted(seat).unwrap();
         }
         for (idle, times) in [(false, forced), (true, idle)] {

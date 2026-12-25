@@ -359,6 +359,7 @@ Where the data home comes from, in order: `$KFK_HOME`; the path in `~/.config/kf
 | `CLAUDE_CODE_AUTO_COMPACT_WINDOW` | Nodes and agents | The compaction size above. |
 | `KFK_SEAT`, `KFK_ROLE`, `KFK_ACCOUNT` | Nodes | The seat name (`cos`, `o1`), `cos` or `orch`, the account label. |
 | `KFK_SLOT` | Nodes and agents | The slot number (`-1` for the saved login). |
+| `KFK_MODEL` | Nodes | The model the node was started with, as the seat has it (`opus`, `fable`): with it the node's status line says what that model takes on its account. |
 | `KFK_TASK` | Agents and checks | The task's number: `12` for `T-12`, `12.1` for a sub task, so `kfk/T$KFK_TASK` is its branch (`kfk/T$KFK_TASK-2` once it has been given another worktree). For a goal or a milestone, its label. |
 | `KFK_DIR` | Checks | The directory the check runs in. |
 | `KFK_ATTEMPT` | Agents and checks | The attempt's mark, a random value that everything the attempt starts inherits. By it kfk finds, and says, what an attempt left running. |

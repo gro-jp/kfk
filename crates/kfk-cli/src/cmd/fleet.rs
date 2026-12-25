@@ -97,7 +97,7 @@ pub fn up(c: &Ctx, dir: Option<String>, fresh: bool) -> Result<i32> {
         // A node takes its session up again while that is small. One that has grown is not taken up (`spent`), and
         // neither is the one of cos when a new one is asked for: the node starts a new session, which picks its
         // work up from the store (kfk brief).
-        let new = if fresh && seat.role == "cos" { Some("asked for with kfk up --fresh".to_string()) } else { dw::spent(&c.s, seat, kfk_util::now())? }.filter(|_| seat.sid.is_some());
+        let new = if fresh && seat.role == "cos" { Some("asked for with kfk up --fresh".to_string()) } else { dw::spent(&c.s, seat) }.filter(|_| seat.sid.is_some());
         if let Some(why) = &new {
             c.s.seat_renewed(&seat.seat, why)?;
             println!("kfk: {} starts with a new session ({why}); it picks its work up from kfk brief", seat.seat);

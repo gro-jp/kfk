@@ -2,13 +2,20 @@ use kfk_diwan::*;
 use kfk_store::{stage, Seat, Store};
 use serde_json::Value;
 
-/// a seat whose node is up on a session, as the store has it
+/// a seat whose node is up on a session that has taken its first step on the work, as the store has it
 fn node(s: &Store, name: &str) -> Seat {
     s.put_seat(name, if name == "cos" { "cos" } else { "orch" }, "opus", "high").unwrap();
     s.seat_started(name, "sid-1", 1).unwrap();
+    // (what a session has grown by is measured from that step: here from nothing)
+    s.seat_acted(name).unwrap();
     // (in these tests a session is replaced at 120k, far below where it compacts)
     s.set_cfg("node_fresh", "120000").unwrap();
     seat(s, name)
+}
+/// the seat's node starts a session, which takes its first step on the work at once
+fn starts(s: &Store, name: &str, sid: &str) {
+    s.seat_started(name, sid, 2).unwrap();
+    s.seat_acted(name).unwrap();
 }
 fn seat(s: &Store, name: &str) -> Seat {
     s.seat(name).unwrap().unwrap()
@@ -83,9 +90,9 @@ fn a_session_is_replaced_while_its_node_has_room_to_hand_over_before_it_compacts
     assert_eq!((fresh_of(&s, &o), fresh_of(&s, &c)), (350_000, 350_000));
     s.set_cfg("orch_compact", "400000").unwrap();
     assert_eq!((fresh_of(&s, &o), fresh_of(&s, &c)), (280_000, 350_000));
-    s.seat_ctx("cos", 50_000, 200_000).unwrap();
+    s.seat_ctx("cos", 50_000, 200_000, 0).unwrap();
     assert_eq!(fresh_of(&s, &seat(&s, "cos")), 120_000);
-    s.seat_ctx("cos", 50_000, 1_000_000).unwrap();
+    s.seat_ctx("cos", 50_000, 1_000_000, 0).unwrap();
     assert_eq!(fresh_of(&s, &seat(&s, "cos")), 350_000);
 }
 
@@ -98,12 +105,27 @@ fn a_session_is_due_for_a_new_one_when_it_has_grown_past_what_a_new_one_is_given
     assert_eq!(due(&o, None, 120_000), None);
     // it has reached it
     assert_eq!(due(&o, Some(123_456), 120_000).as_deref(), Some("its context had reached 123k"));
-    // one that started that large is left until it has grown since it was first seen
-    s.seat_ctx("o1", 110_000, 0).unwrap();
+    // What a session read to pick its work up is not what it has grown by: one that took its first step on the
+    // work at 110k is left until it has grown since. Replaced at once, it would leave the same reading to the next.
+    s.seat_started("o1", "sid-2", 2).unwrap();
+    s.seat_ctx("o1", 50_000, 0, 0).unwrap();
+    s.seat_ctx("o1", 110_000, 0, 0).unwrap();
+    s.seat_acted("o1").unwrap();
     let o = seat(&s, "o1");
-    assert_eq!(o.ctx0, Some(110_000));
+    assert_eq!((o.ctx0, o.acted_ctx), (Some(50_000), Some(110_000)));
     assert_eq!(due(&o, Some(110_000 + GROWN - 1), 120_000), None);
     assert_eq!(due(&o, Some(110_000 + GROWN), 120_000).as_deref(), Some("its context had reached 130k"));
+    // (the first step only: a later one does not move it)
+    s.seat_ctx("o1", 128_000, 0, 0).unwrap();
+    s.seat_acted("o1").unwrap();
+    assert_eq!(seat(&s, "o1").acted_ctx, Some(110_000));
+    // one that has taken no step yet is left until it has read more than picking its work up takes
+    s.seat_started("o1", "sid-3", 3).unwrap();
+    s.seat_ctx("o1", 50_000, 0, 0).unwrap();
+    let o = seat(&s, "o1");
+    assert_eq!((o.ctx0, o.acted_ctx), (Some(50_000), None));
+    assert_eq!(due(&o, Some(50_000 + PICKUP - 1), 120_000), None);
+    assert_eq!(due(&o, Some(50_000 + PICKUP), 120_000).as_deref(), Some("its context had reached 180k"));
     // a session that was compacted in the middle of a turn is due whatever its size
     s.seat_compacted("o1", false).unwrap();
     assert_eq!(due(&seat(&s, "o1"), Some(40_000), 120_000).as_deref(), Some("it had been compacted once"));
@@ -114,16 +136,15 @@ fn a_session_is_due_for_a_new_one_when_it_has_grown_past_what_a_new_one_is_given
 }
 
 #[test]
-fn a_node_that_starts_takes_its_session_up_again_unless_that_has_grown_aged_or_handed_over() {
+fn a_node_that_starts_takes_its_session_up_again_unless_that_has_grown_or_handed_over() {
     let s = Store::temp();
     let o = node(&s, "o1");
-    let now = kfk_util::now();
-    let spent_now = |s: &Store| spent(s, &seat(s, "o1"), now).unwrap();
-    assert_eq!(spent(&s, &o, now).unwrap(), None); // (its context is not known: a session that has said nothing yet)
-    s.seat_ctx("o1", 100_000, 0).unwrap();
+    let spent_now = |s: &Store| spent(s, &seat(s, "o1"));
+    assert_eq!(spent(&s, &o), None); // (its context is not known: a session that has said nothing yet)
+    s.seat_ctx("o1", 100_000, 0, 0).unwrap();
     assert_eq!(spent_now(&s), None);
     // grown: not taken up
-    s.seat_ctx("o1", 166_000, 0).unwrap();
+    s.seat_ctx("o1", 166_000, 0, 0).unwrap();
     assert_eq!(spent_now(&s).as_deref(), Some("its context had reached 166k"));
     s.set_cfg("node_fresh", "0").unwrap();
     assert_eq!(spent_now(&s), None);
@@ -134,17 +155,58 @@ fn a_node_that_starts_takes_its_session_up_again_unless_that_has_grown_aged_or_h
     assert_eq!(spent_now(&s).as_deref(), Some("asked for with kfk fresh"));
     // asked for its hand-off, with none written yet: taken up again, to write it
     s.set_cfg("node_fresh", "120000").unwrap();
-    s.seat_ctx("o1", 1000, 0).unwrap();
+    s.seat_ctx("o1", 1000, 0, 0).unwrap();
     s.seat_renew("o1", stage::ASKED, None).unwrap();
     assert_eq!(spent_now(&s), None);
-    // it has run for longer than a session is kept: not taken up, small as it is
+    // Not for its age: one that has run for longer than a session is kept is small enough to take up, and is asked
+    // for its hand-off as its next turn ends. Given up here it would not be asked, and the hours a fleet was down
+    // would count against every session it had.
     s.session_open("sid-1", "o1", "orch", 1, "opus", "high").unwrap();
+    s.c.execute("update sessions set started=started-25.5*3600 where sid='sid-1'", []).unwrap();
+    assert_eq!(aged(&s, &seat(&s, "o1"), kfk_util::now()).unwrap().as_deref(), Some("it had run for 25 hours"));
     assert_eq!(spent_now(&s), None);
-    assert_eq!(spent(&s, &seat(&s, "o1"), now + 25.5 * 3600.0).unwrap().as_deref(), Some("it had run for 25 hours"));
+    assert_eq!(turn_due(&s, &seat(&s, "o1"), Some(1000), kfk_util::now()).unwrap().as_deref(), Some("it had run for 25 hours"));
+    // By where the session of the node that starts will compact, which the settings say, and not by what the node
+    // that ran was started with: that one compacted at 200k, and was replaced at 120k.
+    s.seat_renew("o1", stage::NONE, None).unwrap();
+    s.set_cfg("node_fresh", "350000").unwrap();
+    s.seat_ctx("o1", 150_000, 1_000_000, 200_000).unwrap();
+    assert_eq!(fresh_of(&s, &seat(&s, "o1")), 120_000);
+    assert_eq!(turn_due(&s, &seat(&s, "o1"), Some(150_000), 0.0).unwrap().as_deref(), Some("its context had reached 150k"));
+    assert_eq!(spent_now(&s), None);
+    // (and where the setting was lowered to that since, the node that starts could not hold it either)
+    s.set_cfg("orch_compact", "200000").unwrap();
+    assert_eq!(spent_now(&s).as_deref(), Some("its context had reached 150k"));
     // a seat without a session has none to take up
     s.seat_renewed("o1", "x").unwrap();
     s.seat_renew("o1", stage::READY, None).unwrap();
-    assert_eq!(spent(&s, &seat(&s, "o1"), now + 25.5 * 3600.0).unwrap(), None);
+    assert_eq!(spent_now(&s), None);
+}
+
+#[test]
+fn a_session_is_taken_up_only_where_it_fits_what_its_model_takes_on_the_account() {
+    let s = Store::temp();
+    let o = node(&s, "o1");
+    // how large it is is not known: nothing says that it does not fit
+    assert_eq!(too_large(&s, &o, 3).unwrap(), None);
+    // No node has run opus on the account in slot 3 yet. The least a model takes is assumed of it there: a session
+    // fits while it leaves room in that.
+    s.seat_ctx("o1", 119_000, 0, 0).unwrap();
+    assert_eq!(too_large(&s, &seat(&s, "o1"), 3).unwrap(), None);
+    s.seat_ctx("o1", 300_000, 0, 0).unwrap();
+    assert_eq!(too_large(&s, &seat(&s, "o1"), 3).unwrap().as_deref(), Some("its context had reached 300k, and what opus takes on its account is not known yet"));
+    // one has, and said that it takes a million there: the session fits
+    s.window_seen("opus", 3, 1_000_000).unwrap();
+    assert_eq!(too_large(&s, &seat(&s, "o1"), 3).unwrap(), None);
+    // not on an account where the model takes 200k
+    s.window_seen("opus", 4, 200_000).unwrap();
+    assert_eq!(too_large(&s, &seat(&s, "o1"), 4).unwrap().as_deref(), Some("its context of 300k leaves no room in the 200k that opus takes on its account"));
+    // and a seat that was given another model says nothing of that one
+    s.put_seat("o1", "orch", "haiku", "high").unwrap();
+    assert!(too_large(&s, &seat(&s, "o1"), 3).unwrap().unwrap().ends_with("what haiku takes on its account is not known yet"));
+    // a seat without a session has none to take up
+    s.seat_renewed("o1", "x").unwrap();
+    assert_eq!(too_large(&s, &seat(&s, "o1"), 4).unwrap(), None);
 }
 
 #[test]
@@ -362,11 +424,11 @@ fn a_compaction_in_the_middle_of_a_turn_is_counted_and_the_node_is_told_that_its
     node(&s, "o1");
     s.session_open("sid-1", "o1", "orch", 1, "opus", "high").unwrap();
     s.seat_in_turn("o1", true).unwrap();
-    s.seat_ctx("o1", 467_000, 0).unwrap();
+    s.seat_ctx("o1", 467_000, 0, 0).unwrap();
     let o = seat(&s, "o1");
-    let said = compacted(&s, &o).unwrap().unwrap();
+    let said = compacted(&s, &o, o.ctx).unwrap().unwrap();
     assert!(said.starts_with("kfk: this session was compacted (once by now).") && said.contains("`kfk handoff") && said.ends_with("Start nothing new in this session."), "{said}");
-    assert!(compacted(&s, &o).unwrap().unwrap().contains("(2 times by now)"));
+    assert!(compacted(&s, &o, o.ctx).unwrap().unwrap().contains("(2 times by now)"));
     assert_eq!(seat(&s, "o1").compactions, 2);
     // on record with the session, and in the fleet's history
     let on_record = s.session("sid-1").unwrap().unwrap();
@@ -374,8 +436,43 @@ fn a_compaction_in_the_middle_of_a_turn_is_counted_and_the_node_is_told_that_its
     assert_eq!(s.events(None, &["compact"], 9).unwrap().last().unwrap().3, "o1: in the middle of a turn, at 467k");
     // where no session is replaced for what it has grown to, it is counted and nothing is said
     s.set_cfg("node_fresh", "0").unwrap();
-    assert_eq!(compacted(&s, &o).unwrap(), None);
+    assert_eq!(compacted(&s, &o, o.ctx).unwrap(), None);
     assert_eq!(seat(&s, "o1").compactions, 3);
+}
+
+#[test]
+fn a_turn_that_is_open_does_not_say_by_itself_that_a_compaction_came_from_a_full_context() {
+    let s = Store::temp();
+    node(&s, "o1");
+    s.session_open("sid-1", "o1", "orch", 1, "opus", "high").unwrap();
+    // A turn that was interrupted has no end that kfk is told of: the node counts as in a turn while it only waits.
+    // Its session compacts at 500k, and was left alone at 230k: Claude Code compacted a conversation that waited.
+    s.seat_in_turn("o1", true).unwrap();
+    s.seat_ctx("o1", 230_000, 0, 0).unwrap();
+    let o = seat(&s, "o1");
+    assert!(!full(&s, &o, o.ctx));
+    assert!(compacted(&s, &o, o.ctx).unwrap().unwrap().starts_with("kfk: this session was compacted while nothing ran in it"));
+    assert_eq!((seat(&s, "o1").compactions, s.session("sid-1").unwrap().unwrap().idle_compactions), (0, 1));
+    assert_eq!(s.events(None, &["compact"], 9).unwrap().last().unwrap().3, "o1: between turns, at 230k");
+    // and the summary is asked for as one the session goes on from, by what the transcript says of its size
+    let path = format!("{}/t.jsonl", s.kh);
+    std::fs::write(&path, format!("{}\n", answer(1000, 0, 229_000, false))).unwrap();
+    assert_eq!(hook(&s, "o1", "precompact", &format!(r#"{{"transcript_path":"{path}"}}"#)).unwrap().as_deref(), Some(SUMMARY_IDLE));
+    assert!(hook(&s, "o1", "compact", &format!(r#"{{"transcript_path":"{path}"}}"#)).unwrap().unwrap().contains("while nothing ran in it"));
+    // A context that was full had grown into the room that is kept below where the session compacts: 350k of 500k.
+    assert!(!full(&s, &o, Some(349_999)) && full(&s, &o, Some(350_000)));
+    std::fs::write(&path, format!("{}\n", answer(1000, 0, 460_000, false))).unwrap();
+    assert_eq!(hook(&s, "o1", "precompact", &format!(r#"{{"transcript_path":"{path}"}}"#)).unwrap().as_deref(), Some(SUMMARY));
+    assert!(hook(&s, "o1", "compact", &format!(r#"{{"transcript_path":"{path}"}}"#)).unwrap().unwrap().contains("compacted (once by now)"));
+    // By where the node that runs compacts: one that was started to compact at 200k was full at 230k.
+    s.seat_ctx("o1", 230_000, 0, 200_000).unwrap();
+    assert!(full(&s, &seat(&s, "o1"), Some(230_000)));
+    // Where a size is not known, the open turn decides; and no turn is open between turns, whatever the size.
+    assert!(full(&s, &o, None) && full(&s, &o, Some(0)));
+    s.set_cfg("orch_compact", "0").unwrap();
+    assert!(full(&s, &o, Some(230_000)));
+    s.seat_in_turn("o1", false).unwrap();
+    assert!(!full(&s, &seat(&s, "o1"), Some(460_000)) && !full(&s, &seat(&s, "o1"), None));
 }
 
 #[test]
@@ -384,7 +481,7 @@ fn a_compaction_between_turns_leaves_the_session_to_go_on_from_its_summary() {
     let o = node(&s, "o1");
     s.session_open("sid-1", "o1", "orch", 1, "opus", "high").unwrap();
     // Claude Code compacted a conversation that was left alone: the node is told where the rest is
-    let said = compacted(&s, &o).unwrap().unwrap();
+    let said = compacted(&s, &o, o.ctx).unwrap().unwrap();
     assert!(said.starts_with("kfk: this session was compacted while nothing ran in it, and goes on from the summary.") && said.contains("`kfk task ls --owner o1 --open`"), "{said}");
     // it is not counted against the session: nothing is due, in the middle of a turn or at its end
     let o = seat(&s, "o1");
@@ -404,7 +501,7 @@ fn a_compaction_between_turns_leaves_the_session_to_go_on_from_its_summary() {
     // where no session is replaced for what it has grown to, nothing is said of one between turns either
     s.set_cfg("node_fresh", "0").unwrap();
     s.seat_in_turn("o1", false).unwrap();
-    assert_eq!(compacted(&s, &seat(&s, "o1")).unwrap(), None);
+    assert_eq!(compacted(&s, &seat(&s, "o1"), None).unwrap(), None);
     assert_eq!(s.session("sid-1").unwrap().unwrap().idle_compactions, 2);
 }
 
@@ -442,12 +539,13 @@ fn a_hook_of_a_node_is_answered_by_what_it_is_for() {
     // without a transcript to read, the size is the one the status line last gave; what is no JSON says nothing
     s.seat_started("o1", "sid-2", 2).unwrap();
     assert_eq!(hook(&s, "o1", "stop", "not json").unwrap(), None);
-    s.seat_ctx("o1", 50_000, 0).unwrap();
-    s.seat_ctx("o1", 125_000, 0).unwrap();
+    s.seat_ctx("o1", 50_000, 0, 0).unwrap();
+    s.seat_acted("o1").unwrap();
+    s.seat_ctx("o1", 125_000, 0, 0).unwrap();
     assert!(hook(&s, "o1", "stop", r#"{"transcript_path":"/nonexistent/t.jsonl"}"#).unwrap().unwrap().contains("its context had reached 125k"));
     // a tool call that ends in a session that has grown: the node is told in the middle of its turn, by what its
     // transcript says; not for a tool call of an agent it started, and not twice
-    s.seat_started("o1", "sid-3", 3).unwrap();
+    starts(&s, "o1", "sid-3");
     let tool = |more: &str| hook(&s, "o1", "tool", &format!(r#"{{"transcript_path":"{path}","tool_name":"Bash"{more}}}"#)).unwrap();
     assert_eq!(tool(r#","agent_id":"a1","agent_type":"general-purpose""#), None);
     assert_eq!(seat(&s, "o1").renew, stage::NONE);
