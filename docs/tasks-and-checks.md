@@ -299,3 +299,36 @@ kfk task show 6 --json
 
 The letters of these options: `-k, --kind`, `-p, --parent`, `-o, --owner`, `-O, --open`, `-s, --status`,
 `-j, --json` and `-n, --limit` (`kfk task ls -Oo o1` is the fourth line).
+
+## Where the work stands
+
+`kfk status` says in two lines where the open milestones stand and why the tasks that are to do beneath them have
+not begun; `kfk report` says which milestones, who owns them, and which has stood still the longest:
+
+```
+open milestones: 9 | 3 at work | 1 waiting for another ticket | 4 finished beneath and not closed | 1 not cut into tasks yet
+tasks to do beneath them: 6 | 2 can start, and a loop is there to start them | 4 wait for a ticket that is at work
+```
+
+No model reads the tickets for this. It is the rule by which a loop starts tasks ([Running](#running)), asked of
+every open milestone at once: a milestone is open until it is done or cancelled. It stands in the first of these
+ways that holds:
+
+| A milestone is | when |
+|---|---|
+| at work | an agent is on a task beneath it |
+| paused | it is paused, or a ticket over it is (and, further down this list, where all that is to do beneath it is paused) |
+| with a task that can start | a task beneath it is to do, whole, and waits for nothing |
+| blocked or failed itself | its own status says so: what it waits for is in its result |
+| not cut into tasks yet | nothing is beneath it |
+| waiting for another ticket | what is to do beneath it waits for a ticket that is to do or at work, under it or elsewhere |
+| with only blocked or failed work left | what is open beneath it is blocked or failed, or waits behind such a ticket: its orchestrator's to mend, or to ask about |
+| finished beneath and not closed | every ticket beneath it is closed, or waits only to be closed itself: it waits for its orchestrator, or for what its notes say (a merge, a date, an answer) |
+
+A task that is to do has not begun for the first of these reasons that holds: it is paused (or a ticket over it
+is); it has no spec, no definition of done or no check; it can start, and then either a loop is there to start it
+(`kfk exec` runs for the milestone, a ticket over it, or the task it is a part of) or none is, and `kfk report`
+names the milestones where that is so; or it waits for a ticket, and then for the worst of those it waits for: one
+that is blocked, failed, cancelled or gone (as things are it never begins), one that is to do, one that is at work.
+Its own dependencies count and those of every ticket over it, as for a loop. A fleet that is held (`kfk down`) is
+not looked at here: `kfk status` says that in a line of its own.

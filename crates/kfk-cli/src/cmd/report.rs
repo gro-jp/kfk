@@ -1,7 +1,7 @@
 //! delivery and token numbers over a period
 use crate::ctx::Ctx;
 use anyhow::Result;
-use kfk_util::{ktok, now, stamp, table};
+use kfk_util::{ago, ktok, now, stamp, table};
 
 pub fn report(c: &Ctx, days: f64) -> Result<i32> {
     let r = kfk_report::summarise(&c.s, now() - 86400.0 * days, now())?;
@@ -9,6 +9,7 @@ pub fn report(c: &Ctx, days: f64) -> Result<i32> {
     println!("since {} ({days} days). Weighted = input-token equivalents (cache write 1.25x, cache read 0.1x, output 5x).\n", stamp(r.since, "%F %H:%M"));
     println!("tasks passed: {} ({} on the first attempt) of {} agent runs | weighted tokens: agents {}, nodes (cos and orchestrators) {}, total {}", r.passed, r.first_try, r.runs, ktok(r.agents), ktok(r.nodes), ktok(r.total()));
     println!("per passed task: {} all in ({} agents only) | coordination share {}% | agent cost as the CLI reports it (API-equivalent) ${:.2}", per(r.per_pass()), per(r.per_pass_agents()), r.coordination(), r.cost);
+    println!("agents at work at once: {:.1} on average and {} at the most, of {} allowed (max_agents); by the attempts that began in the period", r.at_once, r.at_most, c.s.cfgi("max_agents"));
     if r.reviews.runs > 0 {
         let v = &r.reviews;
         println!("reviews (tasks added with --reviews): {} runs, {} ({}% of what the agents spent), of {} piece(s) of work{}{}", v.runs, ktok(v.weighted), 100 * v.weighted / r.agents.max(1), v.pieces,
@@ -33,6 +34,17 @@ pub fn report(c: &Ctx, days: f64) -> Result<i32> {
     if !r.milestones.is_empty() {
         let rows: Vec<Vec<String>> = r.milestones.iter().map(|s| vec![s.label.clone(), s.status.clone(), if s.owner.is_empty() { "-".into() } else { s.owner.clone() }, format!("{}/{}", s.done, s.children), ktok(s.weighted), s.title.chars().take(60).collect()]).collect();
         println!("\n{}", table(&["milestone", "status", "owner", "tasks", "weighted", "title"], &rows));
+    }
+    // where the open work stands now, whatever the period: by the rule a loop starts tasks with, and no model
+    let st = kfk_engine::standing(&c.s, &kfk_util::alive_as)?;
+    if !st.miles.is_empty() {
+        let rows: Vec<Vec<String>> = st.by_stand().iter().map(|(stand, v)| vec![stand.words().to_string(), v.len().to_string(), format!("{} ({})", v[0].task.label, ago(Some(v[0].still), now())), super::status::by_owner(v.iter().map(|m| &m.task))]).collect();
+        println!("\nwhere the open work stands now:\n{}", table(&["open milestones", "how many", "still the longest", "by owner"], &rows));
+        println!("{}", st.todo_line());
+        let idle: Vec<&str> = st.miles.iter().filter(|m| m.todo.contains(&kfk_engine::Why::NoLoop)).map(|m| m.task.label.as_str()).collect();
+        if !idle.is_empty() {
+            println!("what can start and has no loop is under: {} (kfk exec <milestone> starts one)", idle.join(", "));
+        }
     }
     Ok(0)
 }

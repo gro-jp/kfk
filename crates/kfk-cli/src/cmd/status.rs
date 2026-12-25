@@ -4,6 +4,20 @@ use anyhow::Result;
 use kfk_usage::{util, LOGIN};
 use kfk_util::{ago, ktok, now, table, weighted};
 
+/// how many of the tickets each owner has, the one with the most first: "o5 12, o2 3, - 1"
+pub fn by_owner<'a>(tickets: impl Iterator<Item = &'a kfk_store::Task>) -> String {
+    let mut by: Vec<(String, usize)> = vec![];
+    for t in tickets {
+        let own = if t.owner.is_empty() { "-".to_string() } else { t.owner.clone() };
+        match by.iter_mut().find(|x| x.0 == own) {
+            Some(x) => x.1 += 1,
+            None => by.push((own, 1)),
+        }
+    }
+    by.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+    by.iter().map(|(who, n)| format!("{who} {n}")).collect::<Vec<_>>().join(", ")
+}
+
 /// the blocked tickets, the newest last
 fn blocked(c: &Ctx, limit: i64) -> Result<Vec<kfk_store::Task>> {
     c.s.tasks(&kfk_store::TaskFilter { status: Some("blocked".into()), limit, ..Default::default() })
@@ -35,7 +49,8 @@ pub fn status(c: &Ctx, json: bool) -> Result<i32> {
         println!("{}: {}", s.seat, s.note);
     }
     let waiting = running.iter().filter(|r| r.pending_since.is_some()).count();
-    println!("\nagents running: {} of {}{}", running.len() - waiting, c.s.cfgi("max_agents"), if waiting > 0 { format!(" (and {waiting} check(s) that wait for something outside: no agent, no place)") } else { String::new() });
+    println!("\norchestrators up: {} of at most {} (max_orchestrators)", seats.iter().filter(|s| s.role == "orch" && s.state == "up").count(), c.s.cfgi("max_orchestrators"));
+    println!("agents running: {} of {}{}", running.len() - waiting, c.s.cfgi("max_agents"), if waiting > 0 { format!(" (and {waiting} check(s) that wait for something outside: no agent, no place)") } else { String::new() });
     for r in &running {
         let title: String = c.s.task(r.task).map(|t| t.title).unwrap_or_default().chars().take(60).collect();
         println!("  {} run {} | {}/{} slot {} | {} | {title}", label(r.task), r.id, r.model, r.effort, slot_name(Some(r.slot)), ago(Some(r.started), now()));
@@ -48,15 +63,12 @@ pub fn status(c: &Ctx, json: bool) -> Result<i32> {
         println!("needs you: {} ({}): {}", t.label, own(t), t.result);
     }
     if !rest.is_empty() {
-        let mut by: Vec<(String, usize)> = vec![];
-        for t in &rest {
-            match by.iter_mut().find(|x| x.0 == own(t)) {
-                Some(x) => x.1 += 1,
-                None => by.push((own(t), 1)),
-            }
-        }
-        by.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
-        println!("blocked otherwise: {} ({}): theirs to mend or to ask about (kfk task ls --status blocked)", rest.len(), by.iter().map(|(who, n)| format!("{who} {n}")).collect::<Vec<_>>().join(", "));
+        println!("blocked otherwise: {} ({}): theirs to mend or to ask about (kfk task ls --status blocked)", rest.len(), by_owner(rest.iter()));
+    }
+    // where the open milestones stand, and why what is to do beneath them has not begun (kfk report says which)
+    let st = kfk_engine::standing(&c.s, &kfk_util::alive_as)?;
+    if !st.miles.is_empty() {
+        println!("{}\n{}", st.line(), st.todo_line());
     }
     let day = c.s.runs_since(now() - 86400.0)?;
     let nodes: i64 = c.s.spend_since(now() - 86400.0)?.iter().map(|x| x.weighted()).sum();

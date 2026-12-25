@@ -702,6 +702,16 @@ ok "with the setting tidy on, a round of diwan starts the tidy of the day, once,
 $K config tidy --unset > /dev/null; $K config tidy_after_days --unset > /dev/null
 TE=$($K task add "clean too" --parent $MS --class mech --spec "write good" --dod d --check "grep -q good out.txt" | cut -d' ' -f1); $K run $TE > /dev/null 2>&1; WE=$KFK_HOME/wt/$(echo $TE | tr -d -)
 ok "kfk tidy --yes removes the worktree of a closed task and leaves its branch, and what was committed on it" '[ -f "$WE/out.txt" ] && $K tidy --yes --days 0 > "$T/tidied.out" && grep -qx "$(basename "$WE") removed" "$T/tidied.out" && grep -qE "^removed 1 worktree\(s\) of closed tasks; [0-9]+ stay, [0-9]+ of them due and not removed" "$T/tidied.out" && [ ! -e "$WE" ] && [ -f "$WD/notes.txt" ] && [ "$(git -C "$REPO" show "kfk/$(basename "$WE"):out.txt")" = good ] && $K diwan status | grep -q "tidy  *removed 1 worktree"'
+# Where the open work stands: kfk status says how many orchestrators are up, where each open milestone stands, and
+# why what is to do beneath them has not begun; kfk report says which milestones, and how many agents worked at once.
+ok "kfk status says how many orchestrators are up, and that the milestone whose tasks are all done is not closed" '$K status > "$T/stand.out" && grep -qE "^orchestrators up: [0-9]+ of at most [0-9]+ \(max_orchestrators\)$" "$T/stand.out" && grep -qE "^open milestones: [0-9]+ \|.* [0-9]+ finished beneath and not closed" "$T/stand.out" && grep -qE "^tasks to do beneath them: [0-9]+" "$T/stand.out"'
+$K task add "stands" --kind milestone --owner o1 --spec s --dod d --check true >/dev/null
+MT=$(sqlite3 "$KFK_HOME/kfk.db" "select label from tasks order by id desc limit 1")
+$K task add "can start" --parent $MT --class mech --spec "write good" --dod d --check "grep -q good out.txt" >/dev/null
+ok "a task that can start under a milestone that no loop runs is counted so, and kfk report names the milestone" '$K status | grep -qE "^tasks to do beneath them: .*[0-9]+ can start, and no loop runs them" && $K report > "$T/stand-report.out" && grep -qx "where the open work stands now:" "$T/stand-report.out" && grep -qE "^open milestones +how many +still the longest +by owner" "$T/stand-report.out" && grep -qE "^with a task that can start +[0-9]+ +" "$T/stand-report.out" && grep -qE "^what can start and has no loop is under: (.*, )?$MT( |,)" "$T/stand-report.out" && grep -qE "^agents at work at once: [0-9.]+ on average and [0-9]+ at the most, of [0-9]+ allowed" "$T/stand-report.out"'
+$K task pause $MT > /dev/null
+ok "paused, the milestone stands so and its task is counted as paused" '$K status > "$T/stand-paused.out" && grep -qE "^open milestones: .* [0-9]+ paused( \||$)" "$T/stand-paused.out" && grep -qE "^tasks to do beneath them: .* [0-9]+ paused( \||$)" "$T/stand-paused.out" && ! $K report | grep -qE "^what can start and has no loop is under: (.*, )?$MT( |,)"'
+$K task cancel $MT > /dev/null
 $K task done $MS > /dev/null
 ($K up > "$T/up-noticed.out" 2>&1 < /dev/null) & drawn $!
 # Nothing is at work now: `kfk down` needs no word about agents. With --all the web view and the PostgreSQL of the

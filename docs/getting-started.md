@@ -201,9 +201,12 @@ seat  node  slot   usage  model        ctx  running  todo  blocked
 cos   up    login  12%    fable/high   51k  0        0     0
 o1    up    login  12%    sonnet/high  38k  2        1     0
 
+orchestrators up: 1 of at most 7 (max_orchestrators)
 agents running: 2 of 8
   T-4 run 3 | haiku/low slot login | 9s | stats.mean + tests
   T-5 run 4 | sonnet/medium slot login | 9s | stats.median + tests
+open milestones: 1 | 1 at work
+tasks to do beneath them: 1 | 1 wait for a ticket that is at work
 ```
 
 ```sh
