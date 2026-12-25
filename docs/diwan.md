@@ -184,8 +184,10 @@ The rules, which call no model:
   `T12-2`). What is under `wt` by another name is nobody's to remove here, and stays.
 - Git removes it: `git worktree remove`, never forced, and never `git worktree prune`. Git refuses a worktree with
   changes to what it tracks, with files that it neither knows nor ignores, with submodules, or that is locked.
-  kfk also keeps a worktree whose HEAD is on no branch (what was committed there would be on none) and one that
-  is not whole. Each of these stays, and the tidy says why, by name.
+  kfk also keeps a worktree whose HEAD is on no branch at a commit that is on none either (git would remove it,
+  and what was committed there would be lost), and one that is not whole. Each of these stays, and the tidy says
+  why, by name. (A HEAD on no branch at a commit that some branch or tag holds, as a task leaves it that looked at
+  another one's work, keeps nothing.)
 - **What goes with a worktree** is what git ignores in it: what was installed and built there. Nothing that was
   committed goes: the task's branch (`kfk/T12`) stays, and a task that is opened again gets its worktree back from
   its branch at its next attempt.

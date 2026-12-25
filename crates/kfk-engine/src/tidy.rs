@@ -63,8 +63,10 @@ pub fn trees(s: &Store, t: f64, after_days: f64) -> Result<Vec<Tree>> {
 ///
 /// Git removes it (`git worktree remove`, never forced), and refuses one with changes to what it tracks, with
 /// files that it neither knows nor ignores, with submodules, or that is locked. What git ignores there goes with
-/// the worktree: what was installed and built. Git would also remove a worktree whose HEAD is on no branch, and
-/// what was committed there would then be on none: that one stays, and so does one that is not whole.
+/// the worktree: what was installed and built. Git would also remove a worktree whose HEAD is on no branch. That
+/// loses nothing where the commit it is at is on a branch or under a tag all the same (a task that looked at
+/// another one's work). Where it is on none, what was committed there would be lost: that one stays, and so does
+/// one that is not whole.
 pub fn remove(s: &Store, name: &str) -> Option<String> {
     let wt = format!("{}/wt/{name}", s.kh);
     if let Some(NotWhole(why)) = not_whole(&wt) {
@@ -73,8 +75,9 @@ pub fn remove(s: &Store, name: &str) -> Option<String> {
     let Some(repo) = git_says(&wt, &["rev-parse", "--path-format=absolute", "--git-common-dir"]) else {
         return Some("git could not say which repository it is of".to_string());
     };
-    if git_says(&wt, &["symbolic-ref", "-q", "HEAD"]).is_none() {
-        return Some("its HEAD is on no branch: what was committed there would be on none".to_string());
+    let held = ["for-each-ref", "--contains", "HEAD", "--count=1", "--format=%(refname)", "refs/heads", "refs/remotes", "refs/tags"];
+    if git_says(&wt, &["symbolic-ref", "-q", "HEAD"]).is_none() && git_says(&wt, &held).is_none() {
+        return Some("its HEAD is on no branch, and neither is the commit it is at: what was committed there would be lost".to_string());
     }
     let (ok, said) = git(&repo, &["worktree", "remove", &wt]);
     if ok && !Path::new(&wt).exists() {

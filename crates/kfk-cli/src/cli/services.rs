@@ -77,7 +77,8 @@ Examples:
 /// after the other and at low priority (git worktree remove, never forced).
 ///
 /// Git refuses a worktree with changes or files that were not committed,
-/// and kfk keeps one whose HEAD is on no branch: those stay, and are named.
+/// and kfk keeps one at a commit that is on no branch: those stay, and are
+/// named.
 /// What git ignores in a worktree (what was installed and built there) goes
 /// with it. The task's branch stays, so nothing that was committed goes,
 /// and a task that is opened again gets its worktree back from its branch.

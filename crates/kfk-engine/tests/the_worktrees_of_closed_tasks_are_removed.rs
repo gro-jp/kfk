@@ -90,6 +90,7 @@ fn git_removes_it_and_keeps_what_holds_work_that_was_not_committed() {
     let (untracked, untracked_at) = made("untracked");
     let (changed, changed_at) = made("changed");
     let (detached, detached_at) = made("detached");
+    let (looking, looking_at) = made("looking at a commit that is on a branch");
     let (locked, locked_at) = made("locked");
     let (half, half_at) = made("half");
     let (lost, lost_at) = made("lost");
@@ -98,10 +99,12 @@ fn git_removes_it_and_keeps_what_holds_work_that_was_not_committed() {
     fs::write(format!("{built_at}/build/out.bin"), "x").unwrap();
     fs::write(format!("{untracked_at}/notes.txt"), "not committed").unwrap();
     fs::write(format!("{changed_at}/work.txt"), "changed since").unwrap();
-    // a commit on no branch: git would remove the worktree, and the commit would be on none
+    // a commit on no branch: git would remove the worktree, and the commit would be lost
     assert!(git(&detached_at, &["checkout", "-q", "--detach"]).0);
     fs::write(format!("{detached_at}/more.txt"), "x").unwrap();
     commit(&detached_at);
+    // a HEAD on no branch at a commit that is on one (the task looked at another one's work): nothing to lose
+    assert!(git(&looking_at, &["checkout", "-q", "--detach", "kfk/T1"]).0);
     assert!(git(&r, &["worktree", "lock", &locked_at]).0);
     unfinish(&half_at);
     // (its HEAD names nothing git knows: git does not take the directory for a worktree of any repository)
@@ -111,7 +114,8 @@ fn git_removes_it_and_keeps_what_holds_work_that_was_not_committed() {
     assert!(!Path::new(&clean_at).exists() && !Path::new(&built_at).exists());
     assert_eq!(remove(&s, &untracked.slug()).as_deref(), Some("it holds changes or files that were not committed"));
     assert_eq!(remove(&s, &changed.slug()).as_deref(), Some("it holds changes or files that were not committed"));
-    assert_eq!(remove(&s, &detached.slug()).as_deref(), Some("its HEAD is on no branch: what was committed there would be on none"));
+    assert_eq!(remove(&s, &detached.slug()).as_deref(), Some("its HEAD is on no branch, and neither is the commit it is at: what was committed there would be lost"));
+    assert_eq!((remove(&s, &looking.slug()), Path::new(&looking_at).exists()), (None, false));
     assert_eq!(remove(&s, &locked.slug()).as_deref(), Some("git did not remove it: fatal: cannot remove a locked working tree;"));
     assert!(remove(&s, &half.slug()).unwrap().starts_with(&format!("{half_at} is not a whole worktree: of its administrative files")));
     assert_eq!(remove(&s, &lost.slug()).as_deref(), Some("git could not say which repository it is of"));
