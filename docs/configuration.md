@@ -347,9 +347,13 @@ word, and 33,000 without MCP servers, the long list of skills and the work in th
 agents had called no MCP tool, and a skill five times. Each built-in tool is described to the model at every step
 too: over 200 runs there, 95 of 100 tool calls were Bash, and ten of the twenty-one built-in tools were not called
 once (those that message other sessions, schedule a wake-up, move to another worktree, edit notebooks). In an empty
-directory a step started at 17,500 tokens with every built-in tool and at 12,200 with the seven above. To see what
-your agents start with, look at the first line of a run's `stream.jsonl` (`"subtype":"init"`: its tools, MCP
-servers and skills) and at the `usage` of its first answer.
+directory a step started at 17,500 tokens with every built-in tool and at 12,200 with the seven above. On the
+fleet, in the first 21 hours with all of the above (to 12:20 UTC on 2026-12-26, 434 runs), the first answer of a
+run counted 15,900 tokens at the median, its task's own prompt included, and three runs of four counted less than
+18,300; in the 24 hours before (498 runs), while these settings came one after the other, the median was 31,600.
+Of the runs that ended, 86% passed, where 83% had in the hours before. To see what your agents start with, look
+at the first line of a run's `stream.jsonl` (`"subtype":"init"`: its tools, MCP servers and skills) and at the
+`usage` of its first answer.
 
 To take the skills away altogether, leave `Skill` out of `agent_tools` (3,600 tokens less a step there; a task
 whose spec asks for a skill can then not call it). WebFetch and WebSearch together are 1,000.
@@ -365,10 +369,13 @@ from it only what the orchestrators of the fleet above did not use:
 | No workflows | `orch_workflows` `off` | `kfk config orch_workflows on` |
 
 In an empty directory there, a step of a node started at 29,000 tokens, and at 21,500 so (the list of skills is
-5,400 of the difference, workflows 2,100). In a month, in 61,000 tool calls, the orchestrators had called a skill
-nine times and no workflow. Its MCP servers, its work in the background and its scheduled tasks are left to an
-orchestrator: it uses them. An orchestrator reads these settings as it starts: after a change, `kfk fresh <seat>`
-gives it a session that has them.
+5,400 of the difference, workflows 2,100). On the fleet itself the difference was smaller: the 34 sessions of
+orchestrators that began in the first 21 hours with these settings started at 46,600 tokens at the median, where
+the 24 of the 24 hours before had started at 50,400. Its list of skills came to 8,700 characters where it had
+16,700, not to 1,000: the skills of its user and of its project kept their descriptions. In a month, in 61,000
+tool calls, the orchestrators had called a skill nine times and no workflow. Its MCP servers, its work in the
+background and its scheduled tasks are left to an orchestrator: it uses them. An orchestrator reads these settings
+as it starts: after a change, `kfk fresh <seat>` gives it a session that has them.
 
 cos is started with all that your Claude Code is set up with: you talk to it, and what you ask of it is not
 kfk's to foresee.
