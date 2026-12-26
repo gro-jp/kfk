@@ -276,10 +276,11 @@ fn a_call_that_does_not_answer_in_time_is_stopped_with_all_it_started() {
     let got = probe_many(&[q(0, "slow", "fable"), q(1, "deaf", "fable"), q(2, "room", "fable")], 3, Duration::from_secs(8), LONG);
     assert_eq!(got.iter().map(|a| (a.state, a.why.as_str())).collect::<Vec<_>>(), [(Said::Failed, "no answer in 8s"), (Said::Failed, "no answer in 8s"), (Said::Ok, "")]);
     assert!(got[0].wins.is_empty() && got[1].wins.is_empty());
-    // nothing of either is left: each led a process group, and no process is in it any more
+    // Nothing of either is left: each led a process group, and no process is in it any more. (What was killed is
+    // gone a moment after the signal, not with it; it is waited for, as below.)
     for name in ["slow", "deaf"] {
         let pid: i64 = read(&s, name).trim().parse().unwrap();
-        assert!(!kfk_util::alive(pid) && kfk_util::grouped(pid).is_empty(), "{name} {pid}: {:?}", kfk_util::grouped(pid));
+        until(&format!("nothing of {name} ({pid}) is left"), || !kfk_util::alive(pid) && kfk_util::grouped(pid).is_empty());
     }
 }
 
@@ -320,7 +321,13 @@ fn the_questions_being_asked_are_stopped_with_kfk() {
     stop_questions();
     let a = asking.join().unwrap();
     assert!(a.state == Said::Failed && a.asked && began.elapsed() < LONG, "{a:?} {:?}", began.elapsed());
-    assert!(!kfk_util::alive(pid) && kfk_util::grouped(pid).is_empty(), "{pid}: {:?}", kfk_util::grouped(pid));
+    // (What was killed is gone a moment after the signal, not with it: on a busy machine the group was still seen
+    // here now and then. It is looked at until it is empty, for no longer than the test may take.)
+    let gone = || !kfk_util::alive(pid) && kfk_util::grouped(pid).is_empty();
+    while !gone() && began.elapsed() < LONG {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(gone(), "{pid}: {:?}", kfk_util::grouped(pid));
     // a question that has ended is not on the list any more: what is asked after it is not stopped by this
     stop_questions();
     assert_eq!(probe(Some("room"), "fable", LONG).state, Said::Ok);
