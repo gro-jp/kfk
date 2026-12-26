@@ -266,8 +266,12 @@ start once there is one, and stays on the saved login only while no account in t
 
 - **An agent hits a limit or an auth error.** The attempt is recorded as `limit` and does not count. The account is
   kept out of the choice (until the window the server named resets; 15 minutes when it named none; an hour after an
-  auth rejection), and the attempt is repeated on another account. The task's own runner leaves the account alone
-  as long: also where the account says meanwhile that it has room, for 15 minutes from the attempt then.
+  auth rejection, for requests of that model family), and the attempt is repeated on another account that is on
+  and has room. The task's own runner leaves the account alone as long: also where the account says meanwhile
+  that it has room, for 15 minutes from the attempt then. An auth error is the account's token refused by the
+  server, and on the saved login also a Claude Code that is not signed in. A token that the agent's session did
+  not read, or a key of the session's own that was refused in its place, is neither, and is not held against
+  the account ([Troubleshooting](troubleshooting.md#accounts)).
 - **Every account is full.** By default the task becomes `blocked` with the earliest reset time. Set
   `kfk config capacity_wait_s 14400` and the runner instead waits up to that many seconds for a window to reset,
   which is what you want for runs that last days. The time is for the whole wait: an attempt that is refused

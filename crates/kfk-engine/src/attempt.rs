@@ -122,13 +122,20 @@ pub fn attempt(s: &Store, vault: &dyn Vault, rid: i64) -> Result<()> {
     if over(s, rid) {
         return Ok(());
     }
-    if o.auth || (o.limited && (o.error || !o.result)) {
+    let refused = o.refused(tok.is_some());
+    if refused || (o.limited && (o.error || !o.result)) {
         if !o.wins.values().any(|w| w.status.as_deref() == Some("rejected")) {
             // nothing said which window is full: keep this account out of the choice for a while
-            let w: Wins = [("blocked".to_string(), Win { util: Some(100.0), status: Some("rejected".into()), reset: Some(now() + if o.auth { 3600.0 } else { KEPT_OUT_S }) })].into_iter().collect();
+            let w: Wins = [("blocked".to_string(), Win { util: Some(100.0), status: Some("rejected".into()), reset: Some(now() + if refused { 3600.0 } else { KEPT_OUT_S }) })].into_iter().collect();
             s.record_windows(slot, &w, &run.model)?;
         }
-        return s.run_end(rid, "limit", None, &format!("{} on this account; moved to another", if o.auth { "auth rejected" } else { "usage limit" }));
+        return s.run_end(rid, "limit", None, &format!("{} on this account; moved to another", if refused { "auth rejected" } else { "usage limit" }));
+    }
+    if o.auth {
+        // A refusal that is not the token's (`Parsed::refused`): the session did not read the token, or had a key
+        // of its own. That says nothing of the account, which is not marked: the attempt is judged as any other,
+        // and its note says what happened.
+        note.push_str(&format!("{}; ", o.not_the_token()));
     }
     let (log, runner) = (format!("{rdir}/check.log"), run.runner.unwrap_or_default());
     let mut rc = check_with(s, &t, &wd, &log, Some((rid, &mark)))?;

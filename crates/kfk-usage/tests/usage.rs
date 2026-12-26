@@ -135,8 +135,11 @@ fn the_windows_that_bind_a_model_are_the_general_ones_and_those_of_its_family() 
 /// login it has: `kfk auth` has no slot for that one.
 #[test]
 fn what_puts_a_refused_credential_right_goes_by_whose_it_is() {
-    assert_eq!(refused(2), "REJECTED (mint again: kfk auth 2)");
-    assert_eq!(refused(LOGIN), "REJECTED (sign in: run claude, then /login)");
+    assert_eq!(refused(2, "Failed to authenticate. API Error: 401"), "REJECTED (mint again: kfk auth 2)");
+    // the login Claude Code has is not kfk's to mend: what Claude Code said of it names what to do
+    assert_eq!(refused(LOGIN, "Not logged in · Please run /login"), "REJECTED (Not logged in · Please run /login)");
+    assert_eq!(refused(LOGIN, "Invalid API key · Fix external API key"), "REJECTED (Invalid API key · Fix external API key)");
+    assert_eq!(refused(LOGIN, ""), "REJECTED (sign in: run claude, then /login)");
 }
 
 #[test]

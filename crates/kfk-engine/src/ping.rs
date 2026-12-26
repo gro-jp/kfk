@@ -20,7 +20,7 @@ pub fn ping(tok: Option<&str>) -> (i32, Parsed) {
     match out {
         Ok(o) => {
             let p = stream::parse(&format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr)));
-            let rc = if o.status.success() && p.result && !p.error { 0 } else if p.auth { 1 } else { 2 };
+            let rc = if o.status.success() && p.result && !p.error { 0 } else if p.refused(tok.is_some()) { 1 } else { 2 };
             (rc, p)
         }
         Err(_) => (2, Parsed::default()),
@@ -54,11 +54,15 @@ pub struct Answer {
 /// hit ("usage limit", "limit reached", "You've hit your ... limit"). An error of the API that says only "rate
 /// limit" or 429 (too many requests at once, for one) names no usage window and says nothing of how full the
 /// account is: that is `failed`, and the account is not marked full for it.
-pub fn answer(rc: i32, text: &str, now: f64) -> Answer {
+///
+/// It is `auth` when the account's credential was refused. `given`: the call was handed a token. A refusal that
+/// is not the token's (`Parsed::refused`: it was never sent, or the session had a key of its own) is `failed`, and
+/// says so.
+pub fn answer(rc: i32, text: &str, now: f64, given: bool) -> Answer {
     let p = stream::parse(text);
     let refused = p.wins.values().any(|w| w.status.as_deref() == Some("rejected"));
     let full = refused || ((p.error || !p.result) && says_a_usage_limit(&p.text));
-    let state = if rc == 0 && p.result && !p.error { Said::Ok } else if p.auth { Said::Auth } else if full { Said::Full } else { Said::Failed };
+    let state = if rc == 0 && p.result && !p.error { Said::Ok } else if p.refused(given) { Said::Auth } else if full { Said::Full } else { Said::Failed };
     let mut wins = p.wins;
     if state == Said::Full && !wins.values().any(|w| w.status.as_deref() == Some("rejected")) {
         wins.insert("blocked".to_string(), Win { util: Some(100.0), status: Some("rejected".into()), reset: Some(now + KEPT_OUT_S) });
@@ -70,6 +74,7 @@ pub fn answer(rc: i32, text: &str, now: f64) -> Answer {
     let why = match state {
         Said::Ok => String::new(),
         _ if p.result && !p.error => format!("it answered, and ended with status {rc}"),
+        Said::Failed if p.auth => format!("{} ({})", p.not_the_token(), line.unwrap_or_default()),
         _ => line.unwrap_or_else(|| format!("it ended with status {rc} and gave no answer")),
     };
     Answer { state, why, wins, asked: true, window: p.window }
@@ -151,7 +156,7 @@ fn ask(tok: Option<&str>, model: &str, end: Instant, late: &str) -> Answer {
             // (off the list again; one that was not on it, as the list was full, has nothing to take off)
             if let Some(i) = listed { ASKING[i].store(0, Ordering::SeqCst) }
             let text = String::from_utf8_lossy(&fs::read(&said).unwrap_or_default()).into_owned();
-            rc.map_or_else(|| Answer { state: Said::Failed, why: late.to_string(), wins: Wins::new(), asked: true, window: 0 }, |rc| answer(rc, &text, now()))
+            rc.map_or_else(|| Answer { state: Said::Failed, why: late.to_string(), wins: Wins::new(), asked: true, window: 0 }, |rc| answer(rc, &text, now(), tok.is_some()))
         }
         Err(e) => Answer { state: Said::Failed, why: format!("cannot start {}: {e}", claude_bin()), wins: Wins::new(), asked: true, window: 0 },
     };

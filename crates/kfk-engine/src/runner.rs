@@ -235,7 +235,8 @@ pub fn kept_from(s: &Store, tid: i64, began: f64, model: &str) -> Result<Vec<Kep
 /// Why a task was given no account, as the task says it. Every account that is on is at its limit for the model,
 /// by what is on record. Or one would take the task, and its runner leaves it alone because it refused the task's
 /// last attempt there (`kept_from`): then that account is named, and when it is tried again; the first to be
-/// tried, of several. The saved login is such an account whenever no account is on.
+/// tried, of several. The saved login is such an account whenever no account is on. For a credential that was
+/// refused it also names what mends it.
 fn no_account(s: &Store, model: &str, kept: &[Kept]) -> Result<String> {
     let on: Vec<_> = s.pool()?.into_iter().filter(|a| !a.off).collect();
     let limit = s.cfgi("agent_max_util") as f64;
@@ -245,8 +246,10 @@ fn no_account(s: &Store, model: &str, kept: &[Kept]) -> Result<String> {
     };
     Ok(match kept.iter().filter(|k| has_room(k.slot)).min_by(|a, b| a.until.total_cmp(&b.until)) {
         Some(k) => {
-            let who = if k.slot == LOGIN { "the saved login".to_string() } else { format!("slot {}", k.slot) };
-            format!("{who} refused its last attempt ({}); earliest retry {}", k.said, until(Some(k.until)))
+            let (who, mend) = if k.slot == LOGIN { ("the saved login".to_string(), "run claude, then /login".to_string()) } else { (format!("slot {}", k.slot), format!("kfk auth {}", k.slot)) };
+            // (a credential that was refused is not mended by waiting: what mends it is named)
+            let said = if k.said == "auth rejected" { format!("{}: {mend}", k.said) } else { k.said.clone() };
+            format!("{who} refused its last attempt ({said}); earliest retry {}", until(Some(k.until)))
         }
         None => {
             let reset = on.iter().filter_map(|a| kfk_usage::util(&a.wins, model, now()).1).fold(None, |m: Option<f64>, r| Some(m.map_or(r, |m| m.min(r))));

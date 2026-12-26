@@ -929,6 +929,10 @@ $K config probe_fresh_s --unset >/dev/null
 answers "tok-a fable room 30 40" "tok-b fable full" "tok-c * refused"
 $K check -m fable 0,1,2 > "$T/check-m.out"; CHECKED=$?
 ok "kfk check -m asks every slot on the model, says how each stands, and exits 1 when one is not ok" '[ $CHECKED = 1 ] && [ "$(sed -n 1p "$T/check-m.out")" = "slot 0: ok | wk 30%, wk fable 40%" ] && sed -n 2p "$T/check-m.out" | grep -qE "^slot 1: full for fable $RESET\$" && [ "$(sed -n 3p "$T/check-m.out")" = "slot 2: REJECTED (mint again: kfk auth 2)" ] && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select json_extract(probed, \"\$.fable.state\") from accounts where slot=1")" = full ] && $K check --model fable 0 | grep -qxF "slot 0: ok | wk 30%, wk fable 40%" && $K check 0,2 | grep -qxF "slot 2: ok"'
+# (a data home with no pool: the one account is the login Claude Code has, which is handed no token)
+answers "- * signed-out" "* * signed-out"
+ok "a login that is not signed in is REJECTED, in the words of Claude Code, which name what to do" '! ah check -m fable > "$T/check-login.out" 2>&1 && grep -qx "slot login: REJECTED (Not logged in · Please run /login)" "$T/check-login.out"'
+ok "the same words from a session that was handed a token say nothing of the account: the token was not read" '! $K check -m fable 0 > "$T/check-unread.out" 2>&1 && grep -qx "slot 0: call failed (Claude Code sent no request: it did not read the token it was given (Not logged in · Please run /login))" "$T/check-unread.out"'
 # A kfk that is stopped while it asks (Ctrl-C at the terminal, kfk diwan stop) stops the questions it is asking:
 # each leads a process group of its own, which the signal to kfk does not reach. (TERM here: a job in the
 # background of a script is not given INT.)

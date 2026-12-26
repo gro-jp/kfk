@@ -676,10 +676,10 @@ fn a_node_is_moved_on_its_screen_alone_only_when_no_account_has_answered() {
 fn kfk_check_asks_on_a_model_and_says_each_answer() {
     let a = asking();
     let (_, later, _) = resets();
-    for (slot, tok) in [(0, Some("room")), (1, Some("fable-full")), (2, Some("bad")), (3, Some("old")), (4, None)] {
+    for (slot, tok) in [(0, Some("room")), (1, Some("fable-full")), (2, Some("bad")), (3, Some("old")), (4, None), (5, Some("unread"))] {
         a.account(slot, tok);
     }
-    let said = check_model(&a.s, &a.v, &[0, 1, 2, 3, 4, LOGIN], "fable").unwrap();
+    let said = check_model(&a.s, &a.v, &[0, 1, 2, 3, 4, 5, LOGIN], "fable").unwrap();
     assert_eq!(
         said,
         [
@@ -688,11 +688,18 @@ fn kfk_check_asks_on_a_model_and_says_each_answer() {
             ("slot 2: REJECTED (mint again: kfk auth 2)".to_string(), false),
             ("slot 3: call failed (error: unknown option '--tools')".to_string(), false),
             ("slot 4: not asked: it holds no token (kfk auth 4)".to_string(), false),
+            // (a token that was handed over and not read was refused by nobody: that says nothing of the account)
+            ("slot 5: call failed (Claude Code sent no request: it did not read the token it was given (Not logged in · Please run /login))".to_string(), false),
             ("slot login: ok | wk 29%, wk fable 32%".to_string(), true),
         ]
     );
     // the answers are on record, under the model's family
-    assert_eq!([0, 1, 2, 3].map(|n| a.said(n, "fable").map(|x| x.0)), [Some(Said::Ok), Some(Said::Full), Some(Said::Auth), Some(Said::Failed)]);
+    assert_eq!([0, 1, 2, 3, 5].map(|n| a.said(n, "fable").map(|x| x.0)), [Some(Said::Ok), Some(Said::Full), Some(Said::Auth), Some(Said::Failed), Some(Said::Failed)]);
+    // The login Claude Code has is handed no token: the same words from it say that it is not signed in, and the
+    // line gives them, which name what to do (kfk has no slot to sign that login in).
+    std::fs::write(format!("{}/signed-out", a.s.kh), include_str!("../../kfk-stream/tests/recorded/not-signed-in.jsonl")).unwrap();
+    assert_eq!(check_model(&a.s, &a.v, &[LOGIN], "fable").unwrap(), [("slot login: REJECTED (Not logged in · Please run /login)".to_string(), false)]);
+    std::fs::remove_file(format!("{}/signed-out", a.s.kh)).unwrap();
     assert_eq!(check_model(&a.s, &a.v, &[1], "opus").unwrap(), [("slot 1: ok | wk 62%".to_string(), true)]);
     // a full answer that names no window says no time
     std::fs::write(&a.v.0, "not json").unwrap();

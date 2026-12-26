@@ -22,12 +22,49 @@ pub struct Parsed {
     pub compactions: i64,
     /// what the model that did the work takes at most, in tokens, where a result said it; 0: none did
     pub window: i64,
-    /// What kind of error of the API the run ended on, in Claude Code's own word for it on the message that carries
-    /// the error (`authentication_failed`, `invalid_request`, ...). Empty: the run did not end on one, or a Claude
-    /// Code that does not say.
+    /// What kind of error of the API the run ended on, in Claude Code's own word for it (`authentication_failed`,
+    /// `invalid_request`, ...): on the message that carries the error, or on the last try of a request that it was
+    /// still trying again when the run was cut off. Empty: the run did not end on one, or a Claude Code that does
+    /// not say.
     pub api_error: String,
     /// the HTTP status of that error, where one was given (a request that was never sent has none); 0: none
     pub api_status: i64,
+    /// The run ended on `authentication_failed`, and no request was sent: Claude Code found nothing that it could
+    /// sign in with. It says so (`no_credential`), and it names no status, which a request that was answered has.
+    pub unsent: bool,
+    /// Where the session's API key came from, as Claude Code says on its first line (`apiKeySource`): `none` when it
+    /// has no key, and signs in with a token or with its login; else what gave it one (`apiKeyHelper`,
+    /// `ANTHROPIC_API_KEY`, ...). Empty: a Claude Code that does not say.
+    pub key_source: String,
+}
+
+impl Parsed {
+    /// Whether the run says that the credential of its account was refused. `given`: kfk handed the session the
+    /// account's token. The refusal is the token's only if the token is what was refused:
+    /// - not one that was never sent (`unsent`): the session did not read it (Claude Code in a mode that takes no
+    ///   token from its environment);
+    /// - not where the session had a key of its own (`key_source`): a helper or a key that the owner's settings or
+    ///   the repository's give Claude Code goes before the token, so it was that key the server refused.
+    ///
+    /// Neither says anything of the account. With no token given, the session ran on what Claude Code itself is
+    /// set up with, the login it has or a key of its owner's, and any refusal is that one's.
+    pub fn refused(&self, given: bool) -> bool {
+        self.auth && !(given && (self.unsent || self.own_key()))
+    }
+
+    /// the session had a key of its own, which goes before a token
+    fn own_key(&self) -> bool {
+        !matches!(self.key_source.as_str(), "" | "none")
+    }
+
+    /// What happened where a session that was handed a token ended on a refusal that is not the token's
+    /// (`auth`, and not `refused(true)`), in words.
+    pub fn not_the_token(&self) -> String {
+        match self.unsent {
+            true => "Claude Code sent no request: it did not read the token it was given".to_string(),
+            false => format!("Claude Code used a key of its own in place of the token it was given ({}), and that key was refused", self.key_source),
+        }
+    }
 }
 
 fn n(v: &Value, k: &str) -> i64 {
@@ -61,6 +98,8 @@ pub fn parse(text: &str) -> Parsed {
     let mut o = Parsed::default();
     let mut seen: BTreeMap<String, Tok> = BTreeMap::new();
     let (mut upto, mut so_far, mut each): (BTreeSet<String>, Option<Tok>, Tok) = (BTreeSet::new(), None, [0; 4]);
+    let none = |d: &Value| d.get("api_error").and_then(Value::as_str) == Some("no_credential");
+    let mut no_credential = false;
     for line in text.lines() {
         let Ok(d) = serde_json::from_str::<Value>(line) else { continue };
         match d.get("type").and_then(Value::as_str) {
@@ -69,6 +108,7 @@ pub fn parse(text: &str) -> Parsed {
                 // said something else since, did not end on it)
                 o.api_error = d.get("error").and_then(Value::as_str).unwrap_or("").to_string();
                 o.api_status = n(&d, "api_error_status");
+                no_credential = none(&d);
                 if let Some(u) = d.pointer("/message/usage") {
                     let id = d.pointer("/message/id").and_then(Value::as_str).map(String::from).unwrap_or_else(|| format!("#{}", seen.len()));
                     let now = [n(u, "input_tokens"), n(u, "cache_creation_input_tokens"), n(u, "cache_read_input_tokens"), n(u, "output_tokens")];
@@ -77,6 +117,14 @@ pub fn parse(text: &str) -> Parsed {
                 }
             }
             Some("system") if d.get("subtype").and_then(Value::as_str) == Some("compact_boundary") => o.compactions += 1,
+            Some("system") if d.get("subtype").and_then(Value::as_str) == Some("init") => o.key_source = d.get("apiKeySource").and_then(Value::as_str).unwrap_or("").to_string(),
+            // (A request that is tried again says why. A run that was cut off while it waited for the next try
+            // ended on that: no message will say it.)
+            Some("system") if d.get("subtype").and_then(Value::as_str) == Some("api_retry") => {
+                o.api_error = d.get("error").and_then(Value::as_str).unwrap_or("").to_string();
+                o.api_status = n(&d, "error_status");
+                no_credential = false;
+            }
             Some("rate_limit_event") => {
                 let info = d.get("rate_limit_info").cloned().unwrap_or(Value::Null);
                 o.wins.extend(wins_from_event(&info));
@@ -93,8 +141,8 @@ pub fn parse(text: &str) -> Parsed {
                 o.error = d.get("is_error").and_then(Value::as_bool).unwrap_or(false);
                 // (the result names the status too; a result that is no error ended on none)
                 match (o.error, n(&d, "api_error_status")) {
-                    (false, _) => (o.api_error, o.api_status) = (String::new(), 0),
-                    (true, 0) => {}
+                    (false, _) => (o.api_error, o.api_status, no_credential) = (String::new(), 0, false),
+                    (true, 0) => no_credential = no_credential || none(&d),
                     (true, status) => o.api_status = status,
                 }
                 each = plus(each, [n(&u, "input_tokens"), n(&u, "cache_creation_input_tokens"), n(&u, "cache_read_input_tokens"), n(&u, "output_tokens")]);
@@ -126,6 +174,7 @@ pub fn parse(text: &str) -> Parsed {
         // API key", "Not logged in", "OAuth access token is invalid"); the words are still read, for a Claude Code
         // that reports no such field and for a run that was cut off before it said anything.
         o.auth = o.api_error == "authentication_failed" || auth.is_match(&o.text);
+        o.unsent = o.api_error == "authentication_failed" && (no_credential || o.api_status == 0);
         o.limited = o.limited || lim.is_match(&o.text);
     }
     o

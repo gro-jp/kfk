@@ -66,8 +66,10 @@ pub struct Asking {
 /// - `fable-full` is full for fable (the general window at 62%), and has room on another model;
 /// - `week-full` is full for every model: its general window refused the request;
 /// - `bad` has a token that is refused; `old` is a Claude Code that does not know the options of the call;
+/// - `unread` is a token that Claude Code does not read: it says that it has nothing to sign in with;
 /// - `slow` does not answer for ten minutes;
-/// - any other token, and the saved login, has room as `room` has.
+/// - any other token, and the saved login, has room as `room` has; the saved login says that it is not signed in
+///   once the file `signed-out` is in the store's directory.
 pub fn asking() -> Asking {
     let held = ENV.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let s = Store::temp();
@@ -87,6 +89,7 @@ pub fn asking() -> Asking {
     put("beside-fable-full", OTHER_ROOM, "0.62", "");
     put("week-full-fable", FABLE_WEEK_FULL, "", "");
     put("week-full-other", OTHER_WEEK_FULL, "", "");
+    put("unread", include_str!("../../../kfk-stream/tests/recorded/bare-token-not-read.jsonl"), "", "");
     let fake = format!("{kh}/fake-claude");
     std::fs::write(
         &fake,
@@ -94,7 +97,9 @@ pub fn asking() -> Asking {
             r#"#!/bin/bash
 p=$(cat)
 case "$4" in *fable*) m=fable ;; *) m=other ;; esac
+[ -z "$CLAUDE_CODE_OAUTH_TOKEN" ] && [ -e {kh}/signed-out ] && {{ cat {kh}/signed-out; exit 1; }}
 case "$CLAUDE_CODE_OAUTH_TOKEN:$m" in
+  unread:*) cat {kh}/unread; exit 1 ;;
   half:*|tight:*) cat {kh}/${{CLAUDE_CODE_OAUTH_TOKEN}}-$m ;;
   fable-full:fable) cat {kh}/fable-full; exit 1 ;;
   fable-full:other) cat {kh}/beside-fable-full ;;

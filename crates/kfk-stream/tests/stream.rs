@@ -161,26 +161,53 @@ fn a_refused_request_still_reports_every_window() {
 
 /// Recordings of Claude Code 2.1.358, each of one small request with a made-up credential, cut down to the lines and
 /// the fields that say something here; ids are replaced.
-const REFUSED: [(&str, &str, &str, i64); 6] = [
-    ("a key in the environment", include_str!("recorded/key-in-environment-refused.jsonl"), "Invalid API key · Fix external API key", 401),
-    ("a key by a helper, tried again first", include_str!("recorded/key-by-helper-refused.jsonl"), "Invalid API key · Fix external API key", 401),
-    ("a key, after the lines of a hook", include_str!("recorded/hooks-before-init.jsonl"), "Invalid API key · Fix external API key", 401),
-    ("a token", include_str!("recorded/token-refused.jsonl"), "Failed to authenticate. API Error: 401 OAuth access token is invalid.", 401),
-    ("a key under the token's name", include_str!("recorded/key-under-the-tokens-name.jsonl"), "Not logged in · Please run /login", 401),
-    ("a token in bare mode, which is not read", include_str!("recorded/bare-token-not-read.jsonl"), "Not logged in · Please run /login", 0),
+const REFUSED: [(&str, &str, &str, i64, &str); 7] = [
+    ("a key in the environment", include_str!("recorded/key-in-environment-refused.jsonl"), "Invalid API key · Fix external API key", 401, "ANTHROPIC_API_KEY"),
+    ("a key by a helper, tried again first", include_str!("recorded/key-by-helper-refused.jsonl"), "Invalid API key · Fix external API key", 401, "apiKeyHelper"),
+    ("a key, after the lines of a hook", include_str!("recorded/hooks-before-init.jsonl"), "Invalid API key · Fix external API key", 401, "ANTHROPIC_API_KEY"),
+    ("a token", include_str!("recorded/token-refused.jsonl"), "Failed to authenticate. API Error: 401 OAuth access token is invalid.", 401, "none"),
+    ("a key under the token's name", include_str!("recorded/key-under-the-tokens-name.jsonl"), "Not logged in · Please run /login", 401, "none"),
+    ("a token in bare mode, which is not read", include_str!("recorded/bare-token-not-read.jsonl"), "Not logged in · Please run /login", 0, "none"),
+    ("no login, no token and no key", include_str!("recorded/not-signed-in.jsonl"), "Not logged in · Please run /login", 0, "none"),
 ];
 
 /// A refused credential is known by what Claude Code reports of it, in whatever words: a key or a token that the API
-/// refuses, and a session that was given nothing it can sign in with (no request is sent then, so there is no
-/// status). Of these words only the token's were known before.
+/// refuses, and a session that has nothing it can sign in with. Of these words only the token's were known before.
+///
+/// A session with nothing to sign in with sends no request: there is no status, and Claude Code says
+/// `no_credential`. Where kfk gave it a token, that token was not read, and nobody refused it. Nor was the token
+/// refused where the session had a key of its own, which goes before a token: Claude Code says on its first line
+/// where a key came from.
 #[test]
 fn a_refused_credential_is_known_by_what_claude_code_reports() {
-    for (what, stream, words, status) in REFUSED {
+    for (what, stream, words, status, source) in REFUSED {
         let o = parse(stream);
         assert!(o.result && o.error && o.auth && !o.limited, "{what}");
         assert_eq!((o.text.as_str(), o.api_error.as_str(), o.api_status), (words, "authentication_failed", status), "{what}");
         assert_eq!((o.input, o.out, o.turns, o.cost), (0, 0, 1, 0.0), "{what}");
+        // The token that kfk handed over was refused only where a request was sent and the session had no key of
+        // its own. With none handed over, any of these is the refusal of what Claude Code itself is set up with.
+        assert_eq!((o.unsent, o.key_source.as_str()), (status == 0, source), "{what}");
+        assert_eq!((o.refused(true), o.refused(false)), (status != 0 && source == "none", true), "{what}");
     }
+    // what a refusal that is not the token's says of itself
+    assert_eq!(parse(REFUSED[5].1).not_the_token(), "Claude Code sent no request: it did not read the token it was given");
+    assert_eq!(parse(REFUSED[1].1).not_the_token(), "Claude Code used a key of its own in place of the token it was given (apiKeyHelper), and that key was refused");
+    // a Claude Code that does not say where a key came from: a refusal is taken for the token's, as it was
+    let unsaid = r#"{"type":"assistant","message":{"id":"m","usage":{}},"error":"authentication_failed","api_error_status":401}
+{"type":"result","is_error":true,"result":"no","api_error_status":401}"#;
+    assert!(parse(unsaid).key_source.is_empty() && parse(unsaid).refused(true));
+    // a Claude Code that names no status and does not say `no_credential` either: no request was answered
+    let older = include_str!("recorded/not-signed-in.jsonl").replace(r#","api_error":"no_credential""#, "");
+    assert!(!older.contains("no_credential") && parse(&older).unsent);
+    // one that says it on the result alone
+    let on_the_result = r#"{"type":"assistant","message":{"id":"m","usage":{}},"error":"authentication_failed","api_error_status":401}
+{"type":"result","is_error":true,"result":"Not logged in","api_error":"no_credential"}"#;
+    assert!(parse(on_the_result).unsent);
+    // nothing but a refused credential is "not sent": an error of another kind with no status is not
+    let other = r#"{"type":"assistant","message":{"id":"m","usage":{}},"error":"server_error"}
+{"type":"result","is_error":true,"result":"no"}"#;
+    assert!(!parse(other).unsent && !parse(other).auth);
     // a refusal for a usage limit is an error of the API of another kind
     let full = r#"{"type":"assistant","message":{"id":"m","usage":{}},"error":"rate_limit"}
 {"type":"result","is_error":true,"result":"You've hit your weekly limit"}"#;
@@ -220,11 +247,25 @@ fn only_the_end_of_a_run_says_what_it_ended_on() {
     assert_eq!(ended(&[r#"{"type":"assistant","message":{"id":"m1","usage":{}},"error":"server_error"}"#, r#"{"type":"result","is_error":true,"result":"no","api_error_status":529}"#]), ("server_error".to_string(), 529, false));
 }
 
-/// A run that was cut off while Claude Code tried a refused credential again and again has no message and no result:
-/// the status that its tries carry is all there is, and it says enough.
+/// A run that was cut off while Claude Code tried a refused credential again and again has no message and no result.
+/// Its tries name the kind and the status, and it ended on the last of them.
 #[test]
 fn a_run_cut_off_while_a_refused_credential_is_tried_again() {
     let o = parse(include_str!("recorded/cut-off-while-retrying.jsonl"));
-    assert!(!o.result && !o.error && o.auth && !o.limited);
-    assert_eq!((o.api_error.as_str(), o.api_status), ("", 0));
+    assert!(!o.result && !o.error && o.auth && !o.unsent && !o.limited);
+    assert_eq!((o.api_error.as_str(), o.api_status), ("authentication_failed", 401));
+    // a try that was then served: the run did not end on it
+    let served = format!("{}\n{}", include_str!("recorded/cut-off-while-retrying.jsonl").trim_end(), said("m1", [3, 0, 0, 2]));
+    let o = parse(&served);
+    assert_eq!((o.api_error.as_str(), o.api_status, o.unsent), ("", 0, false));
+}
+
+/// A run that was cut off after the message that names the kind, and before its result: the message has said it,
+/// also where no known word is in what was printed.
+#[test]
+fn a_run_cut_off_before_its_result_ended_on_what_its_last_message_says() {
+    let cut: Vec<&str> = include_str!("recorded/not-signed-in.jsonl").lines().take(2).collect();
+    let o = parse(&cut.join("\n"));
+    assert!(!o.result && !o.error && o.auth && o.unsent);
+    assert_eq!((o.api_error.as_str(), o.api_status), ("authentication_failed", 0));
 }
