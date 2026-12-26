@@ -73,7 +73,7 @@ costs one small request (about 400 input tokens) per account it asks.
 
 ## Starting a node
 
-Whoever starts a node (`kfk up`, `kfk orch start`, a restart, a rotation), the steps are the same:
+Whoever starts a node (`kfk up`, `kfk orch start`, a restart, a move to another account), the steps are the same:
 
 1. **Choose the account**: ask every account about the node's model whose answer is older than `probe_fresh_s`,
    then keep the account the node is on while that has room, or put it on the one that suits it best

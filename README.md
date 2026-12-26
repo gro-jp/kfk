@@ -153,9 +153,9 @@ kfk run 1
 ### More than one Claude account (optional)
 
 kfk needs one login: with no accounts added, everything runs on the login `claude` already has, and that is how to
-try it. You can add further accounts, if they are your own. Whether you may use several accounts in this way is
-decided by the terms that apply to them, not by kfk: read them before you add one. kfk is not offered as a way
-around a plan's usage limits.
+try it. You can add further accounts, if they are yours alone. What kfk does with them is said below. Whether you
+may use several accounts in that way is decided by the terms that apply to them, not by kfk: read them before you
+add one. A provider can suspend or close an account that is used against its terms, and may do so without notice.
 
 ```sh
 kfk auth          # a browser sign-in; the token goes into the Keychain, the account into the next free slot
@@ -330,7 +330,9 @@ kfk is written with [Claude Code](https://claude.com/claude-code): of the 127 co
 neither merges nor releases, 126 carry its `Co-Authored-By` line. What holds the code to account is the gate that
 every change passes in CI before it reaches `main`: no lint warning, 100% line coverage of the core logic, an
 end-to-end suite against a fake `claude`, and checks of the web view in a real browser
-([Development](docs/development.md#test)).
+([Development](docs/development.md#test)). The gate shows that the lines ran, not that kfk behaves well with a
+real Claude Code: that is shown by [checks that are run by hand](tests/manual/README.md) with real sessions, and
+by a fleet that has run on kfk since November 2026. What that fleet found is in the [changelog](CHANGELOG.md).
 
 ## Status
 

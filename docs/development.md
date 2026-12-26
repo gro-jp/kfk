@@ -47,9 +47,10 @@ real account.
 2. **The end-to-end test** (`tests/e2e.sh`, run by `crates/kfk-cli/tests/e2e.rs`). It drives the built binary the
    way a user would: a throwaway data home, a private tmux server, a file vault instead of the Keychain,
    [`tests/fake-claude`](../tests/fake-claude) instead of Claude, and a throwaway PostgreSQL. It covers `up`,
-   orchestrators on demand, `exec` with dependencies and escalation, rotation, restart of a dead node, idle stop,
-   the accounts asked before a node is placed (a full account left, a pin, no answer, a screen that shows a
-   limit, a move while a node runs, `kfk check -m`), the log archive, the web view, and `down`/`up`.
+   orchestrators on demand, `exec` with dependencies and escalation, a node's move to another account, restart
+   of a dead node, idle stop, the accounts asked before a node is placed (a full account left, a pin, no answer,
+   a screen that shows a limit, a move while a node runs, `kfk check -m`), the log archive, the web view, and
+   `down`/`up`.
 
    ```sh
    KFK_BIN=target/debug/kfk bash tests/e2e.sh       # run it alone
