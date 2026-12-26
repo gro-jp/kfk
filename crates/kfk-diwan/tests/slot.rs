@@ -61,7 +61,16 @@ fn moving_a_stopped_seat_only_records_the_new_account() {
     assert_eq!(move_seat(s, v, "o1", Some(1), true, "test").unwrap(), "o1: slot 2 -> 1, pinned (kfk seat auto o1 lets kfk choose again)");
     assert!(s.seat("o1").unwrap().unwrap().pinned);
     assert_eq!(move_seat(s, v, "o1", Some(LOGIN), false, "test").unwrap(), "o1: slot 1 -> login, pinned (kfk seat auto o1 lets kfk choose again)");
-    assert!(move_seat(s, v, "o1", Some(7), true, "test").unwrap_err().to_string().contains("slot 7 has no token"));
+    // A slot that is named has to hold an account, and the account its token. A number that holds none is refused
+    // before the token store is asked: also one under which something is kept (a token another data home put
+    // there, the address that notices go to), and a number below the pool. The seat stays as it was.
+    let refused = |slot: i64| move_seat(s, v, "o1", Some(slot), true, "test").unwrap_err().to_string();
+    v.put(9, "kept", "x@y").unwrap();
+    assert_eq!((refused(7), refused(9), refused(-5)), ("slot 7 holds no account (kfk accounts)".to_string(), "slot 9 holds no account (kfk accounts)".to_string(), "slot -5 holds no account (kfk accounts)".to_string()));
+    s.put_account(3, "c@d", "").unwrap();
+    assert_eq!(refused(3), "slot 3 has no token (kfk auth 3)");
+    s.del_account(3).unwrap();
+    assert_eq!((s.seat("o1").unwrap().unwrap().slot, s.seat("o1").unwrap().unwrap().pinned), (Some(LOGIN), true));
     assert!(move_seat(s, v, "o9", None, true, "test").unwrap_err().to_string().contains("no seat o9"));
     // the pin is taken off by a move to the best other account
     s.seat_slot("o1", 1).unwrap();

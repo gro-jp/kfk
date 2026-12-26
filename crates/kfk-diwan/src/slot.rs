@@ -37,17 +37,25 @@ pub fn ensure_slot(s: &Store, vault: &dyn Vault, seat: &Seat) -> Result<i64> {
 
 /// Put a seat on another account; a live node is restarted with its session kept (unless `restart` is false: then
 /// at its next start). A slot that is named pins the seat there: kfk leaves it on that account while the account
-/// has room for it; it has to hold a token and be on. None: kfk chooses an account other than the one it is on
-/// (`place`), and the pin is taken off as the seat moves; when no other account will do, nothing changes.
+/// has room for it; it has to hold an account that is on, and that account's token. None: kfk chooses an account
+/// other than the one it is on (`place`), and the pin is taken off as the seat moves; when no other account will
+/// do, nothing changes.
 pub fn move_seat(s: &Store, vault: &dyn Vault, name: &str, slot: Option<i64>, restart: bool, why: &str) -> Result<String> {
     let seat = s.seat(name)?.ok_or_else(|| anyhow!("no seat {name} (kfk seat ls)"))?;
     let show = |x: Option<i64>| match x { None | Some(LOGIN) => "login".to_string(), Some(n) => n.to_string() };
     let (slot, how) = match slot {
         Some(x) => {
+            // A number that is named has to hold an account, as for `kfk as`. That is looked at before the token:
+            // the token store is not asked about a number that holds no account, and what else is kept there
+            // under a number of its own (the address that notices go to) pins no seat.
+            let account = s.account(x)?;
+            if x != LOGIN && account.is_none() {
+                bail!("slot {x} holds no account (kfk accounts)");
+            }
             if x != LOGIN && vault.read(x).map_err(|e| anyhow!("the token store cannot be read ({e}); nothing was changed"))?.is_none() {
                 bail!("slot {x} has no token (kfk auth {x})");
             }
-            if s.account(x)?.is_some_and(|a| a.off) {
+            if account.is_some_and(|a| a.off) {
                 bail!("slot {x} is off (kfk on {x} puts it back)");
             }
             s.seat_slot(name, x)?;

@@ -734,6 +734,7 @@ ok "a seat on the saved login still runs its command, and is given no token" '[ 
 ok "a token kept under a number is handed to no command where that number holds no account" '! ah as 0 sh -c "env > $T/as-other.env" > "$T/as-other.out" 2>&1 && grep -qx "kfk: slot 0 holds no account (kfk accounts)" "$T/as-other.out" && [ ! -e "$T/as-other.env" ]'
 sqlite3 "$T/as/kfk.db" "update seats set slot=9000000 where seat='o1'"
 ok "and a seat that is on such a number is refused as the number is" '! ah as o1 sh -c "env > $T/as-seat.env" > "$T/as-seat.out" 2>&1 && grep -qx "kfk: slot 9000000 holds no account (kfk accounts)" "$T/as-seat.out" && [ ! -e "$T/as-seat.env" ]'
+ok "nor is a seat put on a number that holds no account, by kfk seat set or by kfk swap" '! ah seat set o1 0 > "$T/seat-other.out" 2>&1 && grep -qx "kfk: slot 0 holds no account (kfk accounts)" "$T/seat-other.out" && ! ah swap o1 9000000 -n > "$T/seat-hook.out" 2>&1 && grep -qx "kfk: slot 9000000 holds no account (kfk accounts)" "$T/seat-hook.out" && [ "$(sqlite3 "$T/as/kfk.db" "select slot, pinned from seats")" = "9000000|0" ]'
 # (diwan is stopped and the tmux session killed while cos is to run: the fleet is gone, and nobody took it down;
 # only then is a trouble due at once, so that no round of the diwan that is being stopped says it first)
 logged_out; rm -f "$T/curl.stdin"; $K config notice_after_s 0 > /dev/null
