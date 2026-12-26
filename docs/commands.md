@@ -155,7 +155,7 @@ The options of `kfk task ls`:
 | `kfk seat`, `kfk seat ls` | Each seat with the state of its node, its slot (`4 pinned` for a slot its owner named) and account, that account's usage, its model and effort, its context size, and how long ago it was last started or put on its slot. |
 | `kfk seat set <SEAT> <SLOT>` | Puts a seat on a slot at its next start, and pins it there (`kfk swap` moves a node that is running). The slot must hold a token and be on. A node that runs on another account goes there when diwan finds it at a usage limit where it runs, while the slot has room for it ([how](accounts.md#limits-in-mid-flight)). |
 | `kfk seat auto <SEAT>` | Takes the pin off a seat: kfk chooses its account again from the node's next start. A node that runs is not moved for it. |
-| `kfk as <SLOT\|SEAT> <COMMAND>...` | Runs a command with that account's token (`CLAUDE_CODE_OAUTH_TOKEN`) and its slot (`KFK_SLOT`) in its environment; the `CLAUDE_CODE_*` settings and `ANTHROPIC_API_KEY` of the caller are not passed on. A seat stands for the account it is on; on the saved login the command gets no token. kfk becomes the command, so its exit status is the command's. |
+| `kfk as <SLOT\|SEAT> <COMMAND>...` | Runs a command with that account's token (`CLAUDE_CODE_OAUTH_TOKEN`) and its slot (`KFK_SLOT`) in its environment; the `CLAUDE_CODE_*` settings and `ANTHROPIC_API_KEY` of the caller are not passed on. A seat stands for the account it is on; on the saved login the command gets no token. A number that is no account of the pool is refused. kfk becomes the command, so its exit status is the command's. |
 
 ## Services
 
