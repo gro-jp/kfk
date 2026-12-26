@@ -47,7 +47,7 @@ pub fn move_seat(s: &Store, vault: &dyn Vault, name: &str, slot: Option<i64>, re
         Some(x) => {
             // A number that is named has to hold an account, as for `kfk as`. That is looked at before the token:
             // the token store is not asked about a number that holds no account, and what else is kept there
-            // under a number of its own (the address that notices go to) pins no seat.
+            // under a number of its own (the webhook of the notices) pins no seat.
             let account = s.account(x)?;
             if x != LOGIN && account.is_none() {
                 bail!("slot {x} holds no account (kfk accounts)");
