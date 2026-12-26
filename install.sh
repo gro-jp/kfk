@@ -14,6 +14,7 @@ cd "$(dirname "$0")"
 export PATH="$HOME/.cargo/bin:$PATH"
 
 pointer="${XDG_CONFIG_HOME:-$HOME/.config}/kfk/home"
+settings="${XDG_CONFIG_HOME:-$HOME/.config}/kfk/settings.json"
 prefix="$HOME/.local"; home=""; pgbin="unset"; yes=""
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -49,16 +50,28 @@ cargo build --release --bin kfk
 mkdir -p "$prefix/bin" "$home" "$(dirname "$pointer")"
 [ -x "$prefix/bin/kfk" ] && upgrade=yes || upgrade=""
 cp target/release/kfk "$prefix/bin/kfk.new" && mv "$prefix/bin/kfk.new" "$prefix/bin/kfk"   # never write over a running binary
+was=""; [ ! -s "$pointer" ] || was=$(cat "$pointer")
 printf '%s\n' "$home" > "$pointer"
 # the settings file of the data home is made by the first kfk that opens it; what an earlier kfk kept in the
 # database is carried into it then
 KFK_HOME="$home" "$prefix/bin/kfk" config >/dev/null
+# The settings are kept in the config directory, beside the record of the data home, with a link to them in the
+# data home: every kfk finds them through it, one that is running too. kfk says where they are, also where it
+# leaves them (a link you made yourself; a file there that says something else). The file of another data home,
+# one that was installed here before and reads it still, is left to that one: two data homes do not go by one
+# file (the directory to start in, the tmux session and the web address are facts of one of them).
+if [ -n "$was" ] && [ ! "$was" -ef "$home" ] && [ -L "$was/settings.json" ] && [ "$was/settings.json" -ef "$settings" ]; then
+  kept="settings file: $home/settings.json (not moved: $settings holds the settings of the data home $was, which reads it still. kfk config --move-to <file> keeps the settings of this one where you say)"
+else
+  kept=$(KFK_HOME="$home" "$prefix/bin/kfk" config --move-to "$settings" 2>&1) || kept="settings file: $home/settings.json (not moved to $settings: ${kept#kfk: })"
+fi
 [ -z "$pgbin" ] || KFK_HOME="$home" "$prefix/bin/kfk" config pg_bin "$pgbin" >/dev/null
 
 echo
 echo "installed: $prefix/bin/kfk"
 echo "data home: $home   (recorded in $pointer; \$KFK_HOME overrides it)"
-echo "settings:  $home/settings.json   (what you set; kfk config lists every key)"
+echo "settings:  ${kept#settings file: }"
+echo "           (the file names what you set; kfk config lists every key, and sets one)"
 [ -n "$pgbin" ] && echo "PostgreSQL: $pgbin   (kfk logs init creates the archive)" || echo "PostgreSQL: not set; the log archive is optional (kfk config pg_bin <dir>, then kfk logs init)"
 case ":$PATH:" in *":$prefix/bin:"*) ;; *) echo "note: $prefix/bin is not on your PATH" ;; esac
 echo

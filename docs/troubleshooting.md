@@ -145,7 +145,7 @@ it. What is wrong with it stands between the path and "Put it right":
 | `it must be one JSON object: { "key": value, ... }` | The file holds something else than `{ ... }`: a list, a single value. |
 | `unknown setting "max_agent" (kfk config lists them)` | A key that kfk does not have: a slip of the hand, or a key of another version. |
 | `max_agents must be a number, and "four" is not` | The value is not of the setting's kind. The same with `must be "on" or "off"` and `must be text in quotes`. |
-| `it is a link to <path> that leads nowhere` | `settings.json` is a link, and the file it leads to was moved or deleted. Point the link at the file again, or move the link away to start from the defaults. |
+| `it is a link to <path> that leads nowhere` | `settings.json` is a link, and the file it leads to was moved or deleted (after an install that file is `~/.config/kfk/settings.json`). Put the file back, point the link at where it is now, or move the link away to start from the defaults. |
 | `it has nothing in it (a file that sets nothing is {})` | The file is empty, or holds only blank lines. An editor or a `>` in a shell was writing it in place just then (run the command again), or a write was cut short (a full disk). A file that sets nothing holds `{}`. |
 
 `cat -n ~/.kfk/settings.json` shows the file with its line numbers. Put it right in an editor: `kfk config` then
@@ -627,6 +627,9 @@ kfk down --stop --all     # nodes, agents, loops, diwan, the web view and the Po
 
 Your tasks, runs, history and settings are the directory printed by `kfk status` as `data:`. Moving that directory
 away gives you an empty kfk with every setting at its default, the directory `kfk up` starts in among them: it
-asks again. To keep your settings, copy `settings.json` from the old directory into the new one. Tokens stay in
+asks again. To keep your settings: where the installer keeps them in `~/.config/kfk/settings.json`, run
+`kfk config --move-to ~/.config/kfk/settings.json` in the new data home before anything else (a data home that has
+set nothing takes the file that is there); where the file was in the data home itself, copy `settings.json` from
+the old directory into the new one. Tokens stay in
 the Keychain (`kfk rm <slot>` removes them). Task branches (`kfk/T*`) and worktrees stay in your repositories
 until you delete them.

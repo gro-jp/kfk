@@ -166,6 +166,33 @@ ok "a settings file that names a setting as it was called before is read under t
 python3 -c 'import json, sys; m = json.load(open(sys.argv[1])); m["mizan_every"] = 5; json.dump(m, open(sys.argv[1], "w"))' "$KFK_HOME/settings.json"
 ok "named under both, the name of now stands, and a value under the old name must fit" '[ "$(named mizan_every)$(named diwan_every)" = 51 ] && [ "$($K config diwan_every)" = 1 ] && $K config max_agents --unset >/dev/null && cmp -s "$KFK_HOME/settings.json" "$T/settings.good" && bad "{\"mizan_every\": \"often\"}" "diwan_every must be a number, and \"often\" is not (mizan_every is called diwan_every now)"'
 cp "$T/settings.good" "$KFK_HOME/settings.json"
+# The settings file can be kept where its owner's other configuration is, as the installer keeps it in the config
+# directory: the data home then has a link to it, and every kfk reads and writes the file through that.
+mkdir -p "$T/config"; CONF="$T/config/kfk/settings.json"; REALCONF="$(cd "$T/config" && pwd -P)/kfk/settings.json"
+ok "kfk config --move-to keeps the settings file elsewhere, with a link to it in the data home" '$K config --move-to "$CONF" > "$T/move.out" && [ "$(cat "$T/move.out")" = "settings file: $CONF (moved there; $KFK_HOME/settings.json is a link to it)" ] && [ -L "$KFK_HOME/settings.json" ] && cmp -s "$CONF" "$T/settings.good" && [ "$($K config diwan_every)" = 1 ]'
+ok "what is set then is written there, the link stays, and kfk config says where the file is" '$K config timeout_s 77 > /dev/null && grep -q "\"timeout_s\": 77" "$CONF" && [ -L "$KFK_HOME/settings.json" ] && [ "$($K config | tail -1)" = "settings file: $REALCONF, through the link $KFK_HOME/settings.json (it names what was set; everything else is at its default)" ] && $K config timeout_s --unset > /dev/null && cmp -s "$CONF" "$T/settings.good"'
+ok "asked again there is nothing to do, a key with it is refused, and with the data home own file for it the file comes back" '$K config -m "$CONF" | grep -q "(it is kept there already)\$" && ! $K config -m "$CONF" max_agents 2> "$T/move.err" && grep -qxF "kfk: --move-to takes a file and no key: kfk config --move-to <file>" "$T/move.err" && $K config -m "$KFK_HOME/settings.json" > "$T/home.out" && grep -qF "$KFK_HOME/settings.json (in the data home again; $REALCONF is left as it is, and no longer read)" "$T/home.out" && [ ! -L "$KFK_HOME/settings.json" ] && cmp -s "$KFK_HOME/settings.json" "$T/settings.good" && [ "$($K config diwan_every)" = 1 ]'
+# The installer keeps the settings file of the data home it installs for in the config directory. It is run here
+# from a copy of its tree, with the binary of this test for the one it would build (a cargo that builds nothing),
+# under a home of its own, so that nothing of the machine's is read or written.
+I="$T/inst"; mkdir -p "$I/tree/target/release" "$I/bin" "$I/owner"; cp "$(dirname "$KFK_CLAUDE")/../install.sh" "$I/tree/"; cp "$K" "$I/tree/target/release/kfk"
+printf '#!/bin/sh\nexit 0\n' > "$I/bin/cargo"; chmod +x "$I/bin/cargo"
+inst() { (unset XDG_CONFIG_HOME; HOME="$I/owner" PATH="$I/bin:$PATH" bash "$I/tree/install.sh" --yes --prefix "$I/prefix" --pg-bin "" --home "$1" < /dev/null > "$I/out" 2>&1); }
+ik() { KFK_HOME="$1" "$I/prefix/bin/kfk" config "${@:2}"; }
+ICONF="$I/owner/.config/kfk/settings.json"; IREAL="$(cd "$I" && pwd -P)/owner/.config/kfk/settings.json"
+ok "the installer keeps the settings file in the config directory, with a link to it in the data home" 'inst "$I/home" && [ -x "$I/prefix/bin/kfk" ] && [ "$(cat "$I/owner/.config/kfk/home")" = "$I/home" ] && [ "$(readlink "$I/home/settings.json")" = "$ICONF" ] && [ "$(cat "$ICONF")" = "{}" ] && grep -qxF "settings:  $ICONF (moved there; $I/home/settings.json is a link to it)" "$I/out" && ik "$I/home" max_agents 3 > /dev/null && grep -q "\"max_agents\": 3" "$ICONF"'
+ok "installed again, the file is where it is kept, and says what was set" 'inst "$I/home" && grep -qxF "settings:  $IREAL (it is kept there already)" "$I/out" && [ -L "$I/home/settings.json" ] && [ "$(ik "$I/home" max_agents)" = 3 ]'
+# An install of before had its file in the data home: it is moved, with what it says. (The record names no other
+# data home that reads the file in the config directory: that one was taken away.)
+rm -rf "$I/home" "$ICONF"; KFK_HOME="$I/old" $K config max_agents 5 > /dev/null
+ok "the file of an install that was there is moved with what it says" '[ ! -L "$I/old/settings.json" ] && inst "$I/old" && grep -qxF "settings:  $ICONF (moved there; $I/old/settings.json is a link to it)" "$I/out" && [ "$(readlink "$I/old/settings.json")" = "$ICONF" ] && [ "$(ik "$I/old" max_agents)" = 5 ] && grep -q "\"max_agents\": 5" "$ICONF"'
+ok "the installer for another data home leaves the file to the one that reads it" 'inst "$I/second" && grep -qxF "settings:  $I/second/settings.json (not moved: $ICONF holds the settings of the data home $I/old, which reads it still. kfk config --move-to <file> keeps the settings of this one where you say)" "$I/out" && [ ! -L "$I/second/settings.json" ] && [ "$(ik "$I/second" max_agents)" != 5 ] && [ "$(ik "$I/old" max_agents)" = 5 ] && [ "$(cat "$I/owner/.config/kfk/home")" = "$I/second" ]'
+# A data home that has set nothing takes the file that is in the config directory, when no other reads it: that is
+# how a new data home comes by what its owner had set. One that has set something else keeps its own file.
+rm -rf "$I/old" "$I/second"
+ok "a new data home takes the file that is in the config directory" 'inst "$I/new" && grep -qxF "settings:  $ICONF (it was there already, and is what this data home goes by now; $I/new/settings.json is a link to it)" "$I/out" && [ "$(ik "$I/new" max_agents)" = 5 ]'
+rm -rf "$I/new"; KFK_HOME="$I/other" $K config max_agents 7 > /dev/null
+ok "and one that has set something else keeps its own file, which the installer says" 'inst "$I/other" && grep -qxF "settings:  $I/other/settings.json (not moved to $ICONF: $ICONF is there already, and does not say what $I/other/settings.json says: kfk does not choose between them. Move one of them away, or make them the same)" "$I/out" && [ ! -L "$I/other/settings.json" ] && [ "$(ik "$I/other" max_agents)" = 7 ] && grep -q "\"max_agents\": 5" "$ICONF"'
 # The data home of an earlier kfk kept its settings in the database. The first kfk that opens it carries what was
 # set there into the file, once: flags that were taken away stay away, what is no setting of this kfk is left
 # behind and said, and a setting that is taken out of the file afterwards does not come back from the database.

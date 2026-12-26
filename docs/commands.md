@@ -172,7 +172,7 @@ The options of `kfk task ls`:
 
 | Command | Does |
 | --- | --- |
-| `kfk config` | Every key, its value, and the default where it differs (`(default 8)`, or `(empty by default)`); then the path of the settings file, `<data home>/settings.json`. |
+| `kfk config` | Every key, its value, and the default where it differs (`(default 8)`, or `(empty by default)`); then where the settings file is, and through which link if it is kept outside the data home. `--move-to <file>` (`-m`): keep the file there, with a link to it in the data home ([Configuration](configuration.md#where-the-file-is)). |
 | `kfk config <KEY>` | One value. A key that is not a setting is refused, with exit status 1: `unknown setting "<key>" (kfk config lists them)`; for a name that a setting had before, kfk says the name it has now. |
 | `kfk config <KEY> <VALUE>` | Sets it: the settings file then names the key. Refused when the value is not of the setting's kind (a number, `on` or `off`, text) or the key is not a setting. A number is kept in one spelling (`1e3` is `1000`). `project_dir` is stored as a full path, with a note when it is not a directory at that moment. A value that begins with a dash goes after `--`. |
 | `kfk config <KEY> -u, --unset` | Takes the key out of the settings file: it is at its default again, and kfk says what that is (`max_agents = 8 (the default)`, `pg_bin is empty (the default)`). It takes no value. Refused for a key that is not a setting. |

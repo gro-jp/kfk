@@ -1,5 +1,6 @@
 mod common;
 use common::*;
+use kfk_store::kept::{file_of, kept_at, Moved};
 use kfk_store::settings::{parse, read, render, settings_path, stamp, value_of, write};
 use serde_json::json;
 use std::collections::BTreeMap;
@@ -648,6 +649,137 @@ fn a_link_whose_file_cannot_be_written_is_an_error_that_names_where_it_leads() {
     assert_eq!(got, ("--permission-mode acceptEdits".to_string(), Err(format!("{path} cannot be written: {denied}")), Ok("--permission-mode acceptEdits".to_string()), Some(format!("{} cannot be written: {denied}", settings_path(&old)))));
     // (and the link of the one that opened is still a link)
     assert!(std::fs::symlink_metadata(settings_path(&kh)).unwrap().file_type().is_symlink());
+}
+
+/// where a path leads, links followed
+fn real(path: &str) -> String {
+    std::fs::canonicalize(path).unwrap().to_string_lossy().into_owned()
+}
+/// the files in a directory whose names say they are settings
+fn settings_in(dir: &str) -> Vec<String> {
+    let mut there: Vec<String> = std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).filter(|n| n.contains("settings")).collect();
+    there.sort();
+    there
+}
+
+#[test]
+fn the_file_is_kept_elsewhere_and_found_through_a_link_in_the_data_home() {
+    let s = temp();
+    s.set_cfg("max_agents", "3").unwrap();
+    let running = Store::open(&s.kh).unwrap();
+    let path = settings_path(&s.kh);
+    // (in directories that are not there yet)
+    let conf = format!("{}/conf/kfk/settings.json", s.kh);
+    assert_eq!((kept_at(&s.kh), file_of(&s.kh)), (None, path.clone()));
+    // Moved: the file is there as it was, and the data home has a link to it.
+    assert_eq!(s.keep_settings_at(&conf).unwrap(), Moved::Moved);
+    assert_eq!(file_of(&s.kh), real(&conf));
+    assert_eq!((std::fs::read_link(&path).unwrap().to_str(), std::fs::read_to_string(&conf).unwrap().as_str(), kept_at(&s.kh)), (Some(conf.as_str()), "{\n  \"max_agents\": 3\n}\n", Some(real(&conf))));
+    // The kfk that moved it, one that was running and one that starts read what it says. What is set is written
+    // there, and the link stays.
+    s.set_cfg("web_shell", "off").unwrap();
+    assert_eq!(std::fs::read_to_string(&conf).unwrap(), "{\n  \"max_agents\": 3,\n  \"web_shell\": \"off\"\n}\n");
+    assert!(std::fs::symlink_metadata(&path).unwrap().file_type().is_symlink());
+    for kfk in [&s, &running, &Store::open(&s.kh).unwrap()] {
+        assert_eq!((kfk.cfgi("max_agents"), kfk.cfg("web_shell")), (3, "off".to_string()));
+    }
+    // A hand that writes the file there reaches the kfk that runs. A slip of that hand is said with both names:
+    // the file that was written, and the one kfk reads it by.
+    std::fs::write(&conf, "{\"max_agent\": 5}").unwrap();
+    let got = Store::open(&s.kh).err().unwrap().to_string();
+    assert_eq!(got, format!("{path} (a link to {}): unknown setting \"max_agent\" (kfk config lists them). Put it right, or move it away to start from the defaults", real(&conf)));
+    std::fs::write(&conf, "{\"max_agents\": 5}").unwrap();
+    assert_eq!((running.cfgi("max_agents"), running.cfg("web_shell")), (5, "on".to_string()));
+    // Asked again, also by another name of the place: there is nothing to do.
+    let again = format!("{}/conf/../conf/kfk/settings.json", s.kh);
+    assert_eq!((s.keep_settings_at(&conf).unwrap(), s.keep_settings_at(&again).unwrap()), (Moved::There, Moved::There));
+    // Asked for another place: the link is left as it is, and nothing is written there.
+    let other = format!("{}/other.json", s.kh);
+    assert_eq!(s.keep_settings_at(&other).unwrap(), Moved::Elsewhere(real(&conf)));
+    assert!(!std::path::Path::new(&other).exists() && kept_at(&s.kh) == Some(real(&conf)));
+    // Home again: the data home's own file says what the other said, which is left where it is.
+    assert_eq!(s.keep_settings_at(&path).unwrap(), Moved::Home(real(&conf)));
+    assert!(std::fs::symlink_metadata(&path).unwrap().file_type().is_file());
+    assert_eq!((file(&s), std::fs::read_to_string(&conf).unwrap().as_str(), kept_at(&s.kh)), ("{\n  \"max_agents\": 5\n}\n".to_string(), "{\"max_agents\": 5}", None));
+    assert_eq!((s.keep_settings_at(&path).unwrap(), running.cfgi("max_agents")), (Moved::There, 5));
+    // no file of another name is left beside either
+    assert_eq!((settings_in(&s.kh), settings_in(&format!("{}/conf/kfk", s.kh))), (vec!["settings.json".to_string()], vec!["settings.json".to_string()]));
+}
+
+#[test]
+fn a_file_that_is_there_already_is_taken_or_left_and_never_written_over() {
+    // A data home that has set nothing takes the file that is there, which is how a new data home gets what its
+    // owner had set before. The file is not written again.
+    let s = temp();
+    let conf = format!("{}/conf.json", s.kh);
+    std::fs::write(&conf, "{\"max_agents\": 9}").unwrap();
+    assert_eq!((s.keep_settings_at(&conf).unwrap(), s.cfgi("max_agents"), kept_at(&s.kh)), (Moved::Taken, 9, Some(real(&conf))));
+    assert_eq!(std::fs::read_to_string(&conf).unwrap(), "{\"max_agents\": 9}");
+    // one that names the same takes it too
+    let same = temp();
+    same.set_cfg("max_agents", "9").unwrap();
+    let copy = format!("{}/conf.json", same.kh);
+    std::fs::write(&copy, "{\"max_agents\": \"9\"}").unwrap();
+    assert_eq!((same.keep_settings_at(&copy).unwrap(), same.cfgi("max_agents")), (Moved::Taken, 9));
+    // One that names something else is told, and nothing is moved: kfk does not choose between two files.
+    let other = temp();
+    other.set_cfg("max_agents", "4").unwrap();
+    let theirs = format!("{}/conf.json", other.kh);
+    std::fs::write(&theirs, "{\"max_agents\": 9}").unwrap();
+    let path = settings_path(&other.kh);
+    let differs = format!("{theirs} is there already, and does not say what {path} says: kfk does not choose between them. Move one of them away, or make them the same");
+    assert_eq!(other.keep_settings_at(&theirs).unwrap_err().to_string(), differs);
+    // (a file there that sets nothing is not written over either)
+    std::fs::write(&theirs, "{}").unwrap();
+    assert_eq!(other.keep_settings_at(&theirs).unwrap_err().to_string(), differs);
+    // a file there that cannot be understood, and one that cannot be read (a directory)
+    std::fs::write(&theirs, "{").unwrap();
+    let got = other.keep_settings_at(&theirs).unwrap_err().to_string();
+    assert!(got.starts_with(&format!("{theirs}: it is not JSON (")) && got.ends_with(". Put it right, or move it away"), "{got}");
+    let dir = format!("{}/dir", other.kh);
+    std::fs::create_dir(&dir).unwrap();
+    let got = other.keep_settings_at(&dir).unwrap_err().to_string();
+    assert!(got.starts_with(&format!("{dir} cannot be read: ")), "{got}");
+    // after each of them the data home's file is its own, as it was
+    assert!(std::fs::symlink_metadata(&path).unwrap().file_type().is_file());
+    assert_eq!((file(&other), other.cfgi("max_agents"), std::fs::read_to_string(&theirs).unwrap().as_str()), ("{\n  \"max_agents\": 4\n}\n".to_string(), 4, "{"));
+}
+
+#[test]
+fn a_file_that_cannot_be_kept_elsewhere_stays_where_it_is_and_the_error_says_why() {
+    let s = temp();
+    s.set_cfg("max_agents", "3").unwrap();
+    let path = settings_path(&s.kh);
+    let whole = |s: &Store| (std::fs::symlink_metadata(settings_path(&s.kh)).unwrap().file_type().is_file(), file(s), s.cfgi("max_agents"));
+    let as_it_was = (true, "{\n  \"max_agents\": 3\n}\n".to_string(), 3);
+    // a path from here is not taken: the link would lead somewhere else from wherever it is read
+    assert_eq!(s.keep_settings_at("conf/settings.json").unwrap_err().to_string(), "conf/settings.json is no path from the root: the settings file is kept where a full path says");
+    // a place whose directory cannot be made (a file is in the way)
+    let under = format!("{}/kfk.db/kfk/settings.json", s.kh);
+    let got = s.keep_settings_at(&under).unwrap_err().to_string();
+    assert!(got.starts_with(&format!("{under} cannot be written: ")), "{got}");
+    assert_eq!(whole(&s), as_it_was);
+    // The link cannot be made (something is in the way of the name it is made under): the file is at the place
+    // by then, and the data home's is still its own. Asked again, the file there is taken: it says the same.
+    let conf = format!("{}/conf/settings.json", s.kh);
+    let in_the_way = format!("{path}.{}.link", std::process::id());
+    std::fs::create_dir(&in_the_way).unwrap();
+    let got = s.keep_settings_at(&conf).unwrap_err().to_string();
+    assert!(got.starts_with(&format!("{path} cannot be made a link to {conf}: ")), "{got}");
+    assert_eq!((whole(&s), std::fs::read_to_string(&conf).unwrap()), (as_it_was.clone(), as_it_was.1.clone()));
+    std::fs::remove_dir(&in_the_way).unwrap();
+    assert_eq!((s.keep_settings_at(&conf).unwrap(), s.cfgi("max_agents"), kept_at(&s.kh)), (Moved::Taken, 3, Some(real(&conf))));
+    // It cannot come home (the same, for the name a file is written under): the link stays, and is read.
+    let in_the_way = format!("{path}.{}.new", std::process::id());
+    std::fs::create_dir(&in_the_way).unwrap();
+    let got = s.keep_settings_at(&path).unwrap_err().to_string();
+    assert!(got.starts_with(&format!("{path} cannot be written: ")), "{got}");
+    assert_eq!((kept_at(&s.kh), s.cfgi("max_agents")), (Some(real(&conf)), 3));
+    std::fs::remove_dir(&in_the_way).unwrap();
+    // a link that leads nowhere is the error it always is, and is not moved
+    std::fs::remove_file(&conf).unwrap();
+    let got = s.keep_settings_at(&format!("{}/third.json", s.kh)).unwrap_err().to_string();
+    assert!(got.contains("that leads nowhere"), "{got}");
 }
 
 #[test]

@@ -183,8 +183,8 @@ See [Accounts](docs/accounts.md).
 
 ### Settings
 
-What you set is kept in one file, `settings.json` in the data home (`~/.kfk/settings.json`). It names only what
-you set; everything else is at kfk's default.
+What you set is kept in one file, `~/.config/kfk/settings.json`, which the data home has a link to. It names
+only what you set; everything else is at kfk's default.
 
 ```sh
 kfk config                        # every key with its value, and where the file is

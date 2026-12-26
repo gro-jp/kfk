@@ -1,17 +1,36 @@
 use crate::ctx::Ctx;
 use anyhow::{bail, Result};
-use kfk_store::{settings::settings_path, DEFAULTS};
+use kfk_store::{kept::{file_of, kept_at, Moved}, settings::settings_path, DEFAULTS};
 use kfk_util::{abs_dir, table, tidy_path};
 
-/// Settings are kept in the file `settings.json` of the data home, which names what was set; this command reads
-/// and writes it, and the file can be written by hand as well.
-pub fn config(c: &Ctx, key: Option<String>, value: Option<String>, unset: bool) -> Result<i32> {
+/// Settings are kept in one file, which names what was set: `settings.json` of the data home, or the file that a
+/// link of that name there leads to. This command reads and writes it, and says where it is; the file can be
+/// written by hand as well.
+pub fn config(c: &Ctx, key: Option<String>, value: Option<String>, unset: bool, move_to: Option<String>) -> Result<i32> {
+    let path = settings_path(&c.s.kh);
+    if let Some(to) = move_to {
+        if key.is_some() || unset {
+            bail!("--move-to takes a file and no key: kfk config --move-to <file>");
+        }
+        // (kept as a path from the root, as a directory that is named is: a path from here starts where kfk is called)
+        let here = std::env::current_dir().ok().map(|p| p.to_string_lossy().into_owned());
+        let to = tidy_path(&abs_dir(&to, here.as_deref(), &std::env::var("HOME").unwrap_or_default())?);
+        println!("settings file: {}", match c.s.keep_settings_at(&to)? {
+            Moved::Moved => format!("{to} (moved there; {path} is a link to it)"),
+            Moved::Taken => format!("{to} (it was there already, and is what this data home goes by now; {path} is a link to it)"),
+            Moved::There => format!("{} (it is kept there already)", file_of(&c.s.kh)),
+            Moved::Elsewhere(at) => format!("{at} (not moved: {path} is a link to it, which kfk leaves as it is. To move it all the same, bring it home first: kfk config --move-to {path})"),
+            Moved::Home(was) => format!("{path} (in the data home again; {was} is left as it is, and no longer read)"),
+        });
+        return Ok(0);
+    }
     match (key, value, unset) {
         (None, _, false) => {
             // (a default that is no text at all is said in words: `(default )` reads as if something were missing)
             let rows: Vec<Vec<String>> = DEFAULTS.iter().map(|(k, d)| { let v = c.s.cfg(k); let note = if v == *d { String::new() } else if d.is_empty() { "(empty by default)".to_string() } else { format!("(default {d})") }; vec![k.to_string(), v, note] }).collect();
             println!("{}", table(&["key", "value", ""], &rows));
-            println!("\nsettings file: {} (it names what was set; everything else is at its default)", settings_path(&c.s.kh));
+            let at = kept_at(&c.s.kh).map_or(path.clone(), |at| format!("{at}, through the link {path}"));
+            println!("\nsettings file: {at} (it names what was set; everything else is at its default)");
         }
         (Some(k), None, false) => {
             // a key that is no setting has no value to show: it is refused as it is when it is set or unset

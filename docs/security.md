@@ -15,8 +15,9 @@ This default exists because an unattended agent that stops to ask a question nob
 finish. It is a real trade. To reduce it:
 
 - **Narrow the flags.** `node_flags` and `agent_flags` are yours to set
-  ([Configuration](configuration.md#flags-passed-to-claude-code)). They are kept in the settings file,
-  `<data home>/settings.json`. kfk stops with an error on a settings file it cannot understand, an empty one
+  ([Configuration](configuration.md#flags-passed-to-claude-code)). They are kept in the settings file
+  (`<data home>/settings.json`, or the file that a link of that name leads to: `~/.config/kfk/settings.json`
+  after an install). kfk stops with an error on a settings file it cannot understand, an empty one
   included, and does not fall back to the defaults, so a slip in the file, or a write of it that was cut short,
   does not widen what sessions may do. A file that is moved away or deleted is not an error: that is the way to
   start over, and both flags are then at their default again, `--dangerously-skip-permissions`. So deleting the

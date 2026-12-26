@@ -112,14 +112,16 @@ Edit `roles/cos.md`, `roles/orch.md` or `roles/agent.md`, rebuild and reinstall.
 
 ### Where is everything stored? How do I back it up?
 
-In the data home (default `~/.kfk`): `kfk.db` (SQLite), `settings.json` (what you set), `runs/`, `wt/`, `log/` and
-`pg/`. `kfk status` prints the path. See [Architecture](architecture.md#the-data-home) and
-[Log archive](logs.md#notes).
+In the data home (default `~/.kfk`): `kfk.db` (SQLite), `runs/`, `wt/`, `log/` and `pg/`. `kfk status` prints the
+path. What you set is one file, which the installer keeps in `~/.config/kfk/settings.json`; `settings.json` in the
+data home is then a link to it, so a copy of the data home alone does not hold your settings. See
+[Architecture](architecture.md#the-data-home) and [Log archive](logs.md#notes).
 
 ### Where are my settings? Can I edit them?
 
-In `settings.json` in the data home, and yes. The file names only what you set; every other key is at kfk's
-default, which is why it is short. `kfk config` lists every key and writes the file for you; an editor does as
+In `~/.config/kfk/settings.json`, where the installer keeps them (`kfk config` says where the file is; without the
+installer it is `settings.json` in the data home), and yes. The file names only what you set; every other key is
+at kfk's default, which is why it is short. `kfk config` lists every key and writes the file for you; an editor does as
 well. A file kfk cannot understand is an error, never a silent return to the defaults. See
 [Configuration](configuration.md).
 

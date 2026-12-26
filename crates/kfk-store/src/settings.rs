@@ -13,16 +13,18 @@
 //! "nothing set" would start sessions on the defaults, and one that wrote then would leave a file that names only
 //! its own setting. `read` looks again for a moment before it believes either.
 //!
-//! The file may be a link (to a copy kept with its owner's other dotfiles): kfk reads and writes the file it leads
-//! to, and the link stays. A link that leads nowhere is an error, as a file that cannot be understood is: taken for
-//! no file, it would give the defaults without a word.
+//! The file may be a link: kfk reads and writes the file it leads to, and the link stays. That is how the file is
+//! kept where its owner's other configuration is (`kept::keep_at`: the installer keeps it in `~/.config/kfk`, and
+//! a file among one's dotfiles works the same way), while every kfk goes on finding it in the data home. A link
+//! that leads nowhere is an error, as a file that cannot be understood is: taken for no file, it would give the
+//! defaults without a word.
 use crate::{defaults::DEFAULTS, schema::RENAMES};
 use anyhow::{anyhow, bail, Result};
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::os::unix::fs::MetadataExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 /// How many more times a file that is not there, or cannot be understood, is looked at before that is believed, and
@@ -147,7 +149,17 @@ pub(crate) fn look(kh: &str) -> Result<Option<BTreeMap<String, String>>> {
         },
         Err(e) => bail!("{path} cannot be read: {e}"),
     };
-    parse(&text).map(Some).map_err(|e| anyhow!("{path}: {e}. Put it right, or move it away to start from the defaults"))
+    // (where the file is kept elsewhere, the error names that file too: it is the one its owner wrote)
+    let named = kept_at(kh).map_or(path.clone(), |at| format!("{path} (a link to {at})"));
+    parse(&text).map(Some).map_err(|e| anyhow!("{named}: {e}. Put it right, or move it away to start from the defaults"))
+}
+
+/// Where the settings file of a data home is kept when that is not the data home itself: the file that its link
+/// leads to (`kept::keep_at`). `None`: the file is in the data home, or there is none, or its link leads nowhere.
+pub fn kept_at(kh: &str) -> Option<String> {
+    let path = settings_path(kh);
+    std::fs::read_link(&path).ok()?;
+    Some(std::fs::canonicalize(&path).ok()?.to_string_lossy().into_owned())
 }
 
 /// Write the file whole, under another name first: a kfk that reads meanwhile sees the old file or the new one,
@@ -170,23 +182,31 @@ pub fn write(kh: &str, vals: &BTreeMap<String, String>) -> Result<()> {
         (Ok(first), Err(_)) => bail!("{path} cannot be written: it is a link to {} that leads nowhere", first.display()),
         (Err(_), _) => (path.clone().into(), false),
     };
-    // (beside the file it is to be, so that the renaming stays on one disk)
-    let mut new = to.clone().into_os_string();
-    new.push(format!(".{}.new", std::process::id()));
-    // (through to the disk before it takes the name: after a power cut the file is the old one or the new one)
-    let put = || -> std::io::Result<()> {
-        let mut f = std::fs::File::create(&new)?;
-        f.write_all(render(vals).as_bytes())?;
-        f.sync_all()?;
-        std::fs::rename(&new, &to)
-    };
-    put().map_err(|e| {
-        let _ = std::fs::remove_file(&new);
+    put(&to, vals).map_err(|e| {
         if link {
             return anyhow!("{path} cannot be written: it is a link to {}, which is written by making a new file in {}: {e}", to.display(), to.parent().unwrap_or(&to).display());
         }
         anyhow!("{path} cannot be written: {e}")
     })
+}
+
+/// The settings as the file `to`, written whole under another name first: beside the file it is to be, so that the
+/// renaming stays on one disk, and through to the disk before it takes the name, so that after a power cut the
+/// file is the old one or the new one. What was written under the other name is not left behind when that fails.
+pub(crate) fn put(to: &Path, vals: &BTreeMap<String, String>) -> std::io::Result<()> {
+    let mut new = to.to_path_buf().into_os_string();
+    new.push(format!(".{}.new", std::process::id()));
+    let put = || -> std::io::Result<()> {
+        let mut f = std::fs::File::create(&new)?;
+        f.write_all(render(vals).as_bytes())?;
+        f.sync_all()?;
+        std::fs::rename(&new, to)
+    };
+    let made = put();
+    if made.is_err() {
+        let _ = std::fs::remove_file(&new);
+    }
+    made
 }
 
 /// What tells one state of the file from another without reading it: which file it is, when it was written and
