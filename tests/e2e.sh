@@ -601,8 +601,11 @@ ok "web stops" '$K web stop | grep -q "web stopped" && sleep 1 && ! curl -sf -m 
 sid() { sqlite3 "$KFK_HOME/kfk.db" "select sid from seats where seat=\"$1\""; }
 hook() { KFK_SEAT=$1 $K _hook "$2"; }
 win() { tmux -L "$KFK_TMUX_SOCKET" capture-pane -p -J -S - -t "=kfk:=$1" | tr -d "\n"; }
-# waits until the seat is on another session than $2, which is then there to be asked about
-moved() { local n; for n in $(seq 60); do [ -n "$(sid "$1")" ] && [ "$(sid "$1")" != "$2" ] && return 0; sleep 0.25; done; return 1; }
+# waits until the seat is on another session than $2, which is then there to be asked about. That is the keeper's
+# doing, at the keeper's pace: a round takes longer on a slow machine and under coverage, and after a round that
+# failed the keeper waits a minute. So the wait is a minute and a half, and where that was not enough, the end of
+# the keeper's log says what it was doing, for whoever reads the check that fails next.
+moved() { local n; for n in $(seq 360); do [ -n "$(sid "$1")" ] && [ "$(sid "$1")" != "$2" ] && return 0; sleep 0.25; done; echo "moved: $1 is on no new session after a minute and a half. The keeper's log ends:"; tail -n 12 "$KFK_HOME/log/diwan.log"; return 1; }
 ok "a node is started with the hooks that tell kfk of its turns and its compactions" 'python3 -c "import json, sys; h = json.load(open(sys.argv[1]))[\"hooks\"]; sys.exit(sorted(h) != [\"PostToolUse\", \"PreCompact\", \"SessionStart\", \"Stop\", \"StopFailure\", \"UserPromptSubmit\"] or not h[\"Stop\"][0][\"hooks\"][0][\"command\"].endswith(\" _hook stop\") or h[\"SessionStart\"][0][\"matcher\"] != \"compact\")" "$KFK_HOME/nodes/cos.settings.json"'
 N=$($K orch start); IDLE=$($K orch start)
 MS=$($K task add "sessions" --kind milestone --owner "$N" --spec s --dod d --check true)
