@@ -336,10 +336,11 @@ its account while that account has room for it or has not answered, and moves it
 node's model or its token is refused; then the pin is off. `kfk seat ls` and `kfk status` show a pinned seat's slot
 as `4 pinned`. `kfk seat auto <seat>` takes the pin off, and so do `kfk swap <seat>` without a slot (when it moves
 the node; when no other account will do, nothing changes) and `kfk rm` of the account. A slot that you name must
-hold a token and be on. A seat whose slot is turned off later or loses its token is put on another account as its
-node starts, and is pinned no longer. A node that runs is not moved when its pin is taken off; kfk chooses again
-at its next start. A node that runs on another account than the slot you set for it (`kfk seat set`,
-`kfk swap -n`) goes there at its next start, and also when diwan finds it at a limit where it runs.
+hold an account that is on, with its token. A seat whose slot is turned off later or loses its token is put on
+another account as its node starts, and is pinned no longer. A node that runs is not moved when its pin is taken
+off; kfk chooses again at its next start. A node that runs on another account than the slot you set for it
+(`kfk seat set`, `kfk swap -n`) goes there at its next start, and also when diwan finds it at a limit where it
+runs.
 
 `kfk label` changes the label and nothing else. The token is not written again, the usage windows and the day of
 the sign-in stay, and nodes on the account go on working:

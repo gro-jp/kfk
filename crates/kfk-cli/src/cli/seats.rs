@@ -33,7 +33,8 @@ pub struct SwapArgs {
     /// no other node on it first, then one with fewer other nodes, then
     /// one with more room (docs/accounts.md). The pin is taken off as it
     /// moves; when no other account will do, nothing changes. A slot
-    /// that is named must hold a token and be on (kfk accounts).
+    /// that is named must hold an account that is on, with its token
+    /// (kfk accounts).
     #[arg(verbatim_doc_comment)]
     pub slot: Option<i64>,
     /// leave a running node as it is: it moves at its next start
@@ -65,7 +66,7 @@ pub enum SeatCmd {
     Set {
         /// the seat: cos, or an orchestrator (o1, o2, ...)
         seat: String,
-        /// the slot to put it on; it must hold a token and be on
+        /// the slot to put it on: an account that is on, with its token
         ///
         /// See kfk accounts. A slot that is turned off later, or loses its
         /// token, is not kept: the node is put on another account as it
