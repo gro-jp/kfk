@@ -124,6 +124,7 @@ fn a_short_form_means_what_its_long_form_means() {
     same("kfk run T-1 -d", "kfk run T-1 --detach");
     same("kfk exec M-1 -j 2 -d", "kfk exec M-1 --jobs 2 --detach");
     same("kfk config max_agents -u", "kfk config max_agents --unset");
+    same("kfk config -m f", "kfk config --move-to f");
     same("kfk orch start -m sonnet -e medium", "kfk orch start --model sonnet --effort medium");
     same(
         "kfk task add t -p M-1 -k task -o o1 -s x -d y -c 'make test' -t cases -E criteria -r . -b main -C hard -m opus -e high -T 600 -a 2 -D T-1 -D T-2",

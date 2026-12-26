@@ -64,6 +64,10 @@ pub struct ConfigArgs {
     /// set nothing takes it as its settings; one that has set something
     /// else is told, and nothing is moved. With settings.json of the
     /// data home itself as FILE the file comes back there. A link that
-    /// you made yourself, to another file, is left as it is.
+    /// is in the data home already, to another file, is left as it is,
+    /// the installer's too, and that is an error (exit status 1): bring
+    /// the file home first, then move it. FILE is a file: a directory
+    /// is refused, and so is a link that leads to the data home's own
+    /// file, which would become a link to itself.
     #[arg(short, long, value_name = "FILE", verbatim_doc_comment)] pub move_to: Option<String>,
 }

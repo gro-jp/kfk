@@ -18,13 +18,12 @@
 //! a file among one's dotfiles works the same way), while every kfk goes on finding it in the data home. A link
 //! that leads nowhere is an error, as a file that cannot be understood is: taken for no file, it would give the
 //! defaults without a word.
-use crate::{defaults::DEFAULTS, schema::RENAMES};
+use crate::{defaults::DEFAULTS, kept::put, schema::RENAMES};
 use anyhow::{anyhow, bail, Result};
 use serde_json::Value;
 use std::collections::BTreeMap;
-use std::io::Write;
 use std::os::unix::fs::MetadataExt;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::Duration;
 
 /// How many more times a file that is not there, or cannot be understood, is looked at before that is believed, and
@@ -188,25 +187,6 @@ pub fn write(kh: &str, vals: &BTreeMap<String, String>) -> Result<()> {
         }
         anyhow!("{path} cannot be written: {e}")
     })
-}
-
-/// The settings as the file `to`, written whole under another name first: beside the file it is to be, so that the
-/// renaming stays on one disk, and through to the disk before it takes the name, so that after a power cut the
-/// file is the old one or the new one. What was written under the other name is not left behind when that fails.
-pub(crate) fn put(to: &Path, vals: &BTreeMap<String, String>) -> std::io::Result<()> {
-    let mut new = to.to_path_buf().into_os_string();
-    new.push(format!(".{}.new", std::process::id()));
-    let put = || -> std::io::Result<()> {
-        let mut f = std::fs::File::create(&new)?;
-        f.write_all(render(vals).as_bytes())?;
-        f.sync_all()?;
-        std::fs::rename(&new, to)
-    };
-    let made = put();
-    if made.is_err() {
-        let _ = std::fs::remove_file(&new);
-    }
-    made
 }
 
 /// What tells one state of the file from another without reading it: which file it is, when it was written and

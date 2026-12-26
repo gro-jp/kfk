@@ -55,22 +55,44 @@ that data home is. `kfk config --move-to` does the same for any file you name:
 
 ```sh
 kfk config --move-to ~/.config/kfk/settings.json    # what the installer does
-kfk config --move-to ~/dotfiles/kfk/settings.json   # or where you keep such files
 kfk config --move-to ~/.kfk/settings.json           # back into the data home: the link goes
+kfk config --move-to ~/dotfiles/kfk/settings.json   # or where you keep such files, from the data home
 ```
 
 The file is written at the new place, and a link then takes its place in the data home in one step, so the kfk
 processes that are running go on reading it, and what is set from then on is written where the file now is. A
-file that is at the new place already is never written over. A data home that has set nothing takes it as its
-settings, which is how a new data home gets what you had set before; one whose settings are the same takes it
-too; one that has set something else is told, and nothing is moved. A link that you made yourself, to another
-file, is left as it is.
+file that is at the new place when kfk looks is not written over. A data home that has set nothing takes it as
+its settings, which is how a new data home gets what you had set before; one whose settings are the same takes
+it too; one that has set something else is told, and nothing is moved.
+
+A link that is in the data home already, to another file, is left as it is, the installer's too: kfk cannot tell
+who made it. `kfk config --move-to` then moves nothing, says where the file is, and exits with status 1. To move
+a file that is kept elsewhere, bring it home first (the second command above), then move it (the third). What
+you name is the file: a directory is refused, and so is a link that leads back to the data home's own file,
+because the file would become a link to itself.
 
 A data home that the installer did not make (one that `KFK_HOME` alone names, a throwaway one) has its file in
-itself until you move it. Do not lead two data homes to one file: both fleets would start in the same directory
-and tmux session, and nothing makes two that write the file at the same moment take turns. The installer keeps
-to that: run for a second data home, it leaves the file in the config directory to the data home that reads it,
-and says so.
+itself until you move it. A copy of a data home is another matter: it holds the link and not the file, so the
+copy reads and writes the settings of the data home it was copied from. Give a copy its own file before anything
+else: `KFK_HOME=<copy> kfk config --move-to <copy>/settings.json`.
+
+Do not lead two data homes to one file: both fleets would start in the same directory and tmux session, and
+nothing makes two that write the file at the same moment take turns. The installer keeps to that, at every run:
+
+- It moves the file of the data home it installs for into the config directory, when nothing is there.
+- It takes a file that is in the config directory already only on a machine where no data home was on record, or
+  the one on record is gone. That is how a new install comes by what you had set before.
+- Where a data home was there before the run and does not go by the file in the config directory, it leaves
+  both as they are and says so. That holds for a second data home, for a data home whose link you moved away to
+  start from the defaults, and for one whose file you brought back into the data home.
+  `kfk config --move-to ~/.config/kfk/settings.json` takes the file when that is what you want.
+- It leaves a link in the data home that leads to another file, and a link in the config directory that leads to
+  the data home's own file.
+
+So to keep the file in the data home across upgrades, bring it home and leave something in the config
+directory: the file that stays behind there (it is no longer read), or a link to the data home's file in its
+place (`ln -sf ~/.kfk/settings.json ~/.config/kfk/settings.json`), which also shows the settings where you would
+look for them. With nothing in the config directory, the next install moves the file there again.
 
 ## When a change applies
 
@@ -193,7 +215,8 @@ kfk: /Users/you/.kfk/settings.json (a link to /Users/you/.config/kfk/settings.js
 
 The last of these is what the error looks like after an install, where the file is kept in the config directory:
 it names the file you wrote, and the link by which kfk reads it. To start from the defaults there, move the link
-away; the file alone moved away leaves a link that leads nowhere, which is an error too.
+away; the file alone moved away leaves a link that leads nowhere, which is an error too. The file then stays in
+the config directory, unread, and a later install leaves it there ([Where the file is](#where-the-file-is)).
 
 A file that sets nothing is `{}`, and no file at all sets nothing either. A file that is empty, or holds only
 blank lines, is neither: it is what a write that was cut short leaves behind.
@@ -227,8 +250,9 @@ rights you had taken away.
   that start from then on run with `--dangerously-skip-permissions` again until you set them. The name of the tmux
   session is at its default as well: if you had set `tmux_session` and the fleet is up, set it again before
   anything else. Until then kfk looks for the fleet in a session named `kfk`, reports it as down, and a `kfk up`
-  would start a second cos ([When a change applies](#when-a-change-applies)). Deleting the file under a running
-  fleet does the same, and is no error.
+  would start a second cos ([When a change applies](#when-a-change-applies)). Deleting `settings.json` of the
+  data home under a running fleet does the same, and is no error; after an install that is the link, and deleting
+  the file it leads to is an error instead.
 
 ## Coming from an earlier version
 

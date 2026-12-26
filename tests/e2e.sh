@@ -177,7 +177,8 @@ ok "asked again there is nothing to do, a key with it is refused, and with the d
 # under a home of its own, so that nothing of the machine's is read or written.
 I="$T/inst"; mkdir -p "$I/tree/target/release" "$I/bin" "$I/owner"; cp "$(dirname "$KFK_CLAUDE")/../install.sh" "$I/tree/"; cp "$K" "$I/tree/target/release/kfk"
 printf '#!/bin/sh\nexit 0\n' > "$I/bin/cargo"; chmod +x "$I/bin/cargo"
-inst() { (unset XDG_CONFIG_HOME; HOME="$I/owner" PATH="$I/bin:$PATH" bash "$I/tree/install.sh" --yes --prefix "$I/prefix" --pg-bin "" --home "$1" < /dev/null > "$I/out" 2>&1); }
+# (XDG=<dir> before it names a config directory, PG=<dir> a directory of PostgreSQL's tools)
+inst() { (unset XDG_CONFIG_HOME; [ -z "${XDG:-}" ] || export XDG_CONFIG_HOME=$XDG; HOME="$I/owner" PATH="$I/bin:$PATH" bash "$I/tree/install.sh" --yes --prefix "$I/prefix" --pg-bin "${PG:-}" --home "$1" < /dev/null > "$I/out" 2>&1); }
 ik() { KFK_HOME="$1" "$I/prefix/bin/kfk" config "${@:2}"; }
 ICONF="$I/owner/.config/kfk/settings.json"; IREAL="$(cd "$I" && pwd -P)/owner/.config/kfk/settings.json"
 ok "the installer keeps the settings file in the config directory, with a link to it in the data home" 'inst "$I/home" && [ -x "$I/prefix/bin/kfk" ] && [ "$(cat "$I/owner/.config/kfk/home")" = "$I/home" ] && [ "$(readlink "$I/home/settings.json")" = "$ICONF" ] && [ "$(cat "$ICONF")" = "{}" ] && grep -qxF "settings:  $ICONF (moved there; $I/home/settings.json is a link to it)" "$I/out" && ik "$I/home" max_agents 3 > /dev/null && grep -q "\"max_agents\": 3" "$ICONF"'
@@ -187,12 +188,40 @@ ok "installed again, the file is where it is kept, and says what was set" 'inst 
 rm -rf "$I/home" "$ICONF"; KFK_HOME="$I/old" $K config max_agents 5 > /dev/null
 ok "the file of an install that was there is moved with what it says" '[ ! -L "$I/old/settings.json" ] && inst "$I/old" && grep -qxF "settings:  $ICONF (moved there; $I/old/settings.json is a link to it)" "$I/out" && [ "$(readlink "$I/old/settings.json")" = "$ICONF" ] && [ "$(ik "$I/old" max_agents)" = 5 ] && grep -q "\"max_agents\": 5" "$ICONF"'
 ok "the installer for another data home leaves the file to the one that reads it" 'inst "$I/second" && grep -qxF "settings:  $I/second/settings.json (not moved: $ICONF holds the settings of the data home $I/old, which reads it still. kfk config --move-to <file> keeps the settings of this one where you say)" "$I/out" && [ ! -L "$I/second/settings.json" ] && [ "$(ik "$I/second" max_agents)" != 5 ] && [ "$(ik "$I/old" max_agents)" = 5 ] && [ "$(cat "$I/owner/.config/kfk/home")" = "$I/second" ]'
-# A data home that has set nothing takes the file that is in the config directory, when no other reads it: that is
-# how a new data home comes by what its owner had set. One that has set something else keeps its own file.
+# It is left at every later run too, when the record names the second data home itself: a data home that was there
+# before the run does not take a file in the config directory that it does not go by.
+LEFT="(not moved: $ICONF is there already, and this data home does not go by it. If no other data home does, kfk config --move-to $ICONF takes it for this one)"
+ok "run again for the other data home, the installer still leaves the file to the first" 'inst "$I/second" && grep -qxF "settings:  $I/second/settings.json $LEFT" "$I/out" && [ ! -L "$I/second/settings.json" ] && [ "$(ik "$I/second" max_agents)" != 5 ] && [ "$(ik "$I/old" max_agents)" = 5 ]'
+# Starting over is not undone by the next install: with its link moved away a data home goes by the defaults, and
+# the file in the config directory stays where it is, unread.
+mv "$I/old/settings.json" "$I/old/link.away"
+ok "a data home whose link was moved away is left at its defaults by the next install" 'inst "$I/old" && grep -qxF "settings:  $I/old/settings.json $LEFT" "$I/out" && [ ! -L "$I/old/settings.json" ] && [ "$(ik "$I/old" max_agents)" != 5 ] && grep -q "\"max_agents\": 5" "$ICONF"'
+# A data home that has set nothing takes the file that is in the config directory where no data home was on record,
+# or the one on record is gone: that is how a new install comes by what its owner had set. One that has set
+# something else keeps its own file.
 rm -rf "$I/old" "$I/second"
 ok "a new data home takes the file that is in the config directory" 'inst "$I/new" && grep -qxF "settings:  $ICONF (it was there already, and is what this data home goes by now; $I/new/settings.json is a link to it)" "$I/out" && [ "$(ik "$I/new" max_agents)" = 5 ]'
 rm -rf "$I/new"; KFK_HOME="$I/other" $K config max_agents 7 > /dev/null
 ok "and one that has set something else keeps its own file, which the installer says" 'inst "$I/other" && grep -qxF "settings:  $I/other/settings.json (not moved to $ICONF: $ICONF is there already, and does not say what $I/other/settings.json says: kfk does not choose between them. Move one of them away, or make them the same)" "$I/out" && [ ! -L "$I/other/settings.json" ] && [ "$(ik "$I/other" max_agents)" = 7 ] && grep -q "\"max_agents\": 5" "$ICONF"'
+# A link in the config directory that leads to the data home's own file shows the file there: that is how its
+# owner keeps the file in the data home. The installer leaves both as they are. Asked to keep the file at that
+# link, kfk refuses: the file would become a link to itself, and the settings would be gone.
+rm -f "$ICONF"; ln -s "$I/other/settings.json" "$ICONF"
+ok "a link in the config directory to the data home's file is left, and the file is never made a link to itself" 'inst "$I/other" && grep -qxF "settings:  $I/other/settings.json (kept in the data home; $ICONF is a link to it, which is left as it is)" "$I/out" && ! ik "$I/other" --move-to "$ICONF" > /dev/null 2> "$I/back.err" && grep -qF "kfk: $ICONF leads to $I/other/settings.json, the data home" "$I/back.err" && [ ! -L "$I/other/settings.json" ] && [ -L "$ICONF" ] && [ "$(ik "$I/other" max_agents)" = 7 ]'
+# A link in the data home that leads to another file is its owner's: neither the installer nor kfk moves the file,
+# and both say so. kfk says it as an error, so that what follows it in a script does not take the file to be there.
+rm -f "$ICONF"; mkdir -p "$I/dot"; mv "$I/other/settings.json" "$I/dot/kfk.json"; ln -s "$I/dot/kfk.json" "$I/other/settings.json"
+ok "a link in the data home that leads to another file is left as it is, by the installer and by kfk" 'inst "$I/other" && grep -qxF "settings:  $I/dot/kfk.json (kept there by the link $I/other/settings.json, which is left as it is)" "$I/out" && [ ! -e "$ICONF" ] && ! ik "$I/other" -m "$I/third.json" > /dev/null 2> "$I/else.err" && grep -qF "kfk: the settings file is not moved: $I/other/settings.json is a link to " "$I/else.err" && grep -qF "bring it home first: kfk config --move-to $I/other/settings.json" "$I/else.err" && [ ! -e "$I/third.json" ] && [ "$(readlink "$I/other/settings.json")" = "$I/dot/kfk.json" ] && [ "$(ik "$I/other" max_agents)" = 7 ]'
+ok "a directory is not taken for the file, and no file of its name is made" '! ik "$I/other" -m "$I/dot/" > /dev/null 2> "$I/dir.err" && grep -qxF "kfk: $I/dot is a directory: name the file, as in $I/dot/settings.json" "$I/dir.err" && ! ik "$I/other" -m "$I/nodir/" > /dev/null 2> "$I/dir.err" && grep -qxF "kfk: $I/nodir is a directory: name the file, as in $I/nodir/settings.json" "$I/dir.err" && [ ! -e "$I/nodir" ] && ! ik "$I/other" -m "" > /dev/null 2> "$I/dir.err" && grep -qxF "kfk: no file was named: kfk config --move-to <file>" "$I/dir.err"'
+# A data home that is the config directory itself has its file where the installer would keep it: kfk is asked for
+# nothing, and a link that its owner made there stays.
+rm -rf "$I/owner/.config/kfk"; mkdir -p "$I/owner/.config/kfk"; echo "{\"max_agents\": 4}" > "$I/dot/own.json"; ln -s "$I/dot/own.json" "$ICONF"
+ok "a data home that is the config directory keeps the link its owner made there" 'inst "$I/owner/.config/kfk" && grep -qxF "settings:  $ICONF (the data home is the config directory itself: the file stays where it is)" "$I/out" && [ "$(readlink "$ICONF")" = "$I/dot/own.json" ] && [ "$(ik "$I/owner/.config/kfk" max_agents)" = 4 ]'
+# The config directory is $XDG_CONFIG_HOME where that is set, and what the installer sets afterwards is written
+# through the link. One that is no full path is refused before anything is made: it would be a directory under
+# the checkout, and the settings would go with the next clean-up of the tree.
+ok "with XDG_CONFIG_HOME set the file is kept there, and what the installer sets then is written through the link" 'XDG="$I/xdg" PG="$I/bin" inst "$I/x" && [ "$(cat "$I/xdg/kfk/home")" = "$I/x" ] && [ "$(readlink "$I/x/settings.json")" = "$I/xdg/kfk/settings.json" ] && grep -q "\"pg_bin\": \"$I/bin\"" "$I/xdg/kfk/settings.json" && grep -qxF "settings:  $I/xdg/kfk/settings.json (moved there; $I/x/settings.json is a link to it)" "$I/out"'
+ok "a config directory that is no full path is refused before anything is written" '! XDG=conf inst "$I/rel" && grep -qxF "install.sh: XDG_CONFIG_HOME must be an absolute path (got conf); unset it to use ~/.config" "$I/out" && [ ! -e "$I/rel" ] && [ ! -e "$I/tree/conf" ]'
 # The data home of an earlier kfk kept its settings in the database. The first kfk that opens it carries what was
 # set there into the file, once: flags that were taken away stay away, what is no setting of this kfk is left
 # behind and said, and a setting that is taken out of the file afterwards does not come back from the database.

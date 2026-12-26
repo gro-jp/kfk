@@ -133,8 +133,9 @@ Nothing in `runs/` is ever deleted by kfk. Worktrees stay until `kfk tidy` remov
 git -C <repo> worktree remove ~/.kfk/wt/T12 && git -C <repo> branch -D kfk/T12    # and T12-2, if there is one
 ```
 
-Outside the data home, kfk writes two things: the pointer `~/.config/kfk/home`, and Keychain entries (service
-`kfk`). Claude Code keeps its own transcripts in `~/.claude/projects/`.
+Outside the data home, kfk writes three things: the pointer `~/.config/kfk/home`; the settings file, where the
+installer or `kfk config --move-to` keeps it (`~/.config/kfk/settings.json` after an install; `kfk config` says
+where); and Keychain entries (service `kfk`). Claude Code keeps its own transcripts in `~/.claude/projects/`.
 
 ## The settings file
 

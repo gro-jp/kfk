@@ -114,8 +114,11 @@ Edit `roles/cos.md`, `roles/orch.md` or `roles/agent.md`, rebuild and reinstall.
 
 In the data home (default `~/.kfk`): `kfk.db` (SQLite), `runs/`, `wt/`, `log/` and `pg/`. `kfk status` prints the
 path. What you set is one file, which the installer keeps in `~/.config/kfk/settings.json`; `settings.json` in the
-data home is then a link to it, so a copy of the data home alone does not hold your settings. See
-[Architecture](architecture.md#the-data-home) and [Log archive](logs.md#notes).
+data home is then a link to it, so a copy of the data home alone does not hold your settings: back the file up
+with it. A copy that you mean to run beside the original goes by the original's file through that link until you
+give it its own (`KFK_HOME=<copy> kfk config --move-to <copy>/settings.json`). See
+[Architecture](architecture.md#the-data-home), [Configuration](configuration.md#where-the-file-is) and
+[Log archive](logs.md#notes).
 
 ### Where are my settings? Can I edit them?
 
@@ -136,9 +139,14 @@ not there. `kfk up --dir <path>` says it in advance. See [Getting started](getti
 ```sh
 kfk down --stop --all     # nodes, agents, loops, diwan, the web view and the PostgreSQL of the archive
 for s in $(seq 0 9); do kfk rm $s --yes 2>/dev/null; done     # Keychain entries of the slots you used
-rm ~/.local/bin/kfk ~/.config/kfk/home
+rm ~/.local/bin/kfk
+rm -r ~/.config/kfk       # the record of the data home, and the settings file the installer keeps there
 rm -rf ~/.kfk                                                  # your data home: this deletes all history
 ```
+
+A settings file that is left in `~/.config/kfk` is taken by the next install as the settings of its new data
+home. One that you kept elsewhere with `kfk config --move-to` stays where it is; `kfk config` says where, before
+you remove the data home.
 
 Task branches (`kfk/T*`) and worktrees remain in your repositories; remove them with git. (While you use kfk,
 `kfk tidy --yes` has git remove the worktrees of closed tasks, and `kfk config tidy on` makes that daily.)

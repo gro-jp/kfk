@@ -12,14 +12,24 @@ pub fn config(c: &Ctx, key: Option<String>, value: Option<String>, unset: bool, 
         if key.is_some() || unset {
             bail!("--move-to takes a file and no key: kfk config --move-to <file>");
         }
+        if to.trim().is_empty() {
+            bail!("no file was named: kfk config --move-to <file>");
+        }
         // (kept as a path from the root, as a directory that is named is: a path from here starts where kfk is called)
         let here = std::env::current_dir().ok().map(|p| p.to_string_lossy().into_owned());
+        let named_dir = to.ends_with('/');
         let to = tidy_path(&abs_dir(&to, here.as_deref(), &std::env::var("HOME").unwrap_or_default())?);
+        // (A directory is not the file. Asked before anything is written: the slash at the end of a name is gone
+        // once the path is tidied, and a file of the directory's name would be made where there is no such directory.)
+        if named_dir || std::path::Path::new(&to).is_dir() {
+            bail!("{to} is a directory: name the file, as in {}/settings.json", to.trim_end_matches('/'));
+        }
         println!("settings file: {}", match c.s.keep_settings_at(&to)? {
             Moved::Moved => format!("{to} (moved there; {path} is a link to it)"),
             Moved::Taken => format!("{to} (it was there already, and is what this data home goes by now; {path} is a link to it)"),
             Moved::There => format!("{} (it is kept there already)", file_of(&c.s.kh)),
-            Moved::Elsewhere(at) => format!("{at} (not moved: {path} is a link to it, which kfk leaves as it is. To move it all the same, bring it home first: kfk config --move-to {path})"),
+            // (nothing that was asked for was done: an error, so that what follows `&&` does not take the file to be there)
+            Moved::Elsewhere(at) => bail!("the settings file is not moved: {path} is a link to {at}, and kfk leaves a link that is there as it is (it cannot tell who made it). To move the file all the same, bring it home first: kfk config --move-to {path}"),
             Moved::Home(was) => format!("{path} (in the data home again; {was} is left as it is, and no longer read)"),
         });
         return Ok(0);

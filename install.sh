@@ -13,6 +13,9 @@ set -euo pipefail
 cd "$(dirname "$0")"
 export PATH="$HOME/.cargo/bin:$PATH"
 
+# The config directory: $XDG_CONFIG_HOME, else ~/.config. One that is no full path would name a directory under
+# this checkout, where the settings file would go with the next clean-up of the tree: it is refused.
+case "${XDG_CONFIG_HOME:-/}" in /*) ;; *) echo "install.sh: XDG_CONFIG_HOME must be an absolute path (got $XDG_CONFIG_HOME); unset it to use ~/.config" >&2; exit 2 ;; esac
 pointer="${XDG_CONFIG_HOME:-$HOME/.config}/kfk/home"
 settings="${XDG_CONFIG_HOME:-$HOME/.config}/kfk/settings.json"
 prefix="$HOME/.local"; home=""; pgbin="unset"; yes=""
@@ -47,23 +50,44 @@ case "$home" in /*) ;; *) echo "install.sh: the data home must be an absolute pa
 
 echo "building kfk (release)..."
 cargo build --release --bin kfk
+# The data home that was on record before this run, and whether it is there still (asked before this run makes
+# a directory). One whose place cannot be looked at, on a disk that is not attached, counts as there.
+was=""; [ ! -s "$pointer" ] || was=$(cat "$pointer")
+lived=""; if [ -n "$was" ] && { [ -d "$was" ] || [ ! -d "$(dirname "$was")" ]; }; then lived=1; fi
 mkdir -p "$prefix/bin" "$home" "$(dirname "$pointer")"
 [ -x "$prefix/bin/kfk" ] && upgrade=yes || upgrade=""
 cp target/release/kfk "$prefix/bin/kfk.new" && mv "$prefix/bin/kfk.new" "$prefix/bin/kfk"   # never write over a running binary
-was=""; [ ! -s "$pointer" ] || was=$(cat "$pointer")
 printf '%s\n' "$home" > "$pointer"
 # the settings file of the data home is made by the first kfk that opens it; what an earlier kfk kept in the
 # database is carried into it then
 KFK_HOME="$home" "$prefix/bin/kfk" config >/dev/null
 # The settings are kept in the config directory, beside the record of the data home, with a link to them in the
-# data home: every kfk finds them through it, one that is running too. kfk says where they are, also where it
-# leaves them (a link you made yourself; a file there that says something else). The file of another data home,
-# one that was installed here before and reads it still, is left to that one: two data homes do not go by one
-# file (the directory to start in, the tmux session and the web address are facts of one of them).
-if [ -n "$was" ] && [ ! "$was" -ef "$home" ] && [ -L "$was/settings.json" ] && [ "$was/settings.json" -ef "$settings" ]; then
-  kept="settings file: $home/settings.json (not moved: $settings holds the settings of the data home $was, which reads it still. kfk config --move-to <file> keeps the settings of this one where you say)"
+# data home: every kfk finds them through it, one that is running too. What is there already is left as it is,
+# and said:
+# - a data home that is the config directory itself has its file where it is kept;
+# - a link in the data home that leads to another file is its owner's;
+# - a link in the config directory that leads to the data home's own file shows the file there, and is how its
+#   owner keeps the file in the data home;
+# - a file in the config directory that this data home does not go by may be another data home's, and two data
+#   homes do not go by one file (the directory to start in, the tmux session and the web address are facts of one
+#   of them). It is taken only on a machine where no data home was on record, or the one on record is gone: that
+#   is how a new install comes by what its owner had set. Wherever a data home was there before this run, the
+#   file is left, at every run, and kfk config --move-to takes it if its owner says so.
+mine=$home/settings.json
+if [ "$home" -ef "$(dirname "$settings")" ]; then
+  kept="settings file: $mine (the data home is the config directory itself: the file stays where it is)"
+elif [ -L "$mine" ] && [ ! "$mine" -ef "$settings" ]; then
+  kept="settings file: $(readlink "$mine") (kept there by the link $mine, which is left as it is)"
+elif [ ! -L "$mine" ] && [ -L "$settings" ] && [ "$mine" -ef "$settings" ]; then
+  kept="settings file: $mine (kept in the data home; $settings is a link to it, which is left as it is)"
+elif [ -n "$lived" ] && [ ! "$mine" -ef "$settings" ] && { [ -e "$settings" ] || [ -L "$settings" ]; }; then
+  if [ ! "$was" -ef "$home" ] && [ "$was/settings.json" -ef "$settings" ]; then
+    kept="settings file: $mine (not moved: $settings holds the settings of the data home $was, which reads it still. kfk config --move-to <file> keeps the settings of this one where you say)"
+  else
+    kept="settings file: $mine (not moved: $settings is there already, and this data home does not go by it. If no other data home does, kfk config --move-to $settings takes it for this one)"
+  fi
 else
-  kept=$(KFK_HOME="$home" "$prefix/bin/kfk" config --move-to "$settings" 2>&1) || kept="settings file: $home/settings.json (not moved to $settings: ${kept#kfk: })"
+  kept=$(KFK_HOME="$home" "$prefix/bin/kfk" config --move-to "$settings" 2>&1) || kept="settings file: $mine (not moved to $settings: ${kept#kfk: })"
 fi
 [ -z "$pgbin" ] || KFK_HOME="$home" "$prefix/bin/kfk" config pg_bin "$pgbin" >/dev/null
 

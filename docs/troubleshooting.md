@@ -153,7 +153,8 @@ works again, and nothing needs a restart. What a value may be is in
 [Configuration](configuration.md#what-a-value-may-be).
 
 To start over instead, move the file away: `mv ~/.kfk/settings.json ~/.kfk/settings.json.broken`. kfk then runs on
-its defaults, and `kfk config <key> <value>` makes a new file. The defaults include the flags sessions are started
+its defaults, and `kfk config <key> <value>` makes a new file. (After an install that moves the link. The file it
+led to stays in `~/.config/kfk`, unread, and a later install leaves it there.) The defaults include the flags sessions are started
 with: if you had narrowed `node_flags` or `agent_flags`, set them again before anything starts, or sessions run
 with `--dangerously-skip-permissions`. They include the name of the tmux session too: if you had set
 `tmux_session` and the fleet is up, set it again first, or kfk does not find the fleet (see **`kfk status` says
@@ -630,6 +631,7 @@ away gives you an empty kfk with every setting at its default, the directory `kf
 asks again. To keep your settings: where the installer keeps them in `~/.config/kfk/settings.json`, run
 `kfk config --move-to ~/.config/kfk/settings.json` in the new data home before anything else (a data home that has
 set nothing takes the file that is there); where the file was in the data home itself, copy `settings.json` from
-the old directory into the new one. Tokens stay in
+the old directory into the new one. The installer takes that file by itself only when it finds no data home
+where the record says one is; once the new data home is there, it leaves the file where it is. Tokens stay in
 the Keychain (`kfk rm <slot>` removes them). Task branches (`kfk/T*`) and worktrees stay in your repositories
 until you delete them.

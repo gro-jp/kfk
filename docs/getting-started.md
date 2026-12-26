@@ -43,10 +43,11 @@ What it does:
    over what was set in the database ([Configuration](configuration.md#coming-from-an-earlier-version)).
 5. Keeps that file in your config directory, `~/.config/kfk/settings.json` (or `$XDG_CONFIG_HOME/kfk/`), with a
    link to it in the data home (`kfk config --move-to`; [Configuration](configuration.md#where-the-file-is)). An
-   install that is there has its file moved; one whose file is such a link already is left as it is. A file
-   that is in the config directory already is not written over: a new data home takes it as its settings, and
-   one that has other settings keeps its own file, which the installer then says. So does a second data home,
-   while the first still reads the file.
+   install that is there has its file moved; one whose file is a link already is left as it is. A file that is
+   in the config directory already is not written over. On a machine with no data home on record, the new data
+   home takes it as its settings. Where a data home was there before, the installer leaves a file that this data
+   home does not go by, at every run, and says so: a second data home does not take the first one's file, and
+   a file you brought back into the data home stays there.
 6. Stores the PostgreSQL directory with `kfk config pg_bin`, which writes it into that file.
 
 It ends by saying where everything is and what to do next:
