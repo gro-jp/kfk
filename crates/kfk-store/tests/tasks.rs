@@ -66,8 +66,33 @@ fn tasks_crud_and_filters() {
     s.set_field(b, "eval", "no new dependency").unwrap();
     assert!(s.set_field(b, "status", "done").is_err());
     assert!(s.set_field(99, "title", "x").is_err());
+    // what a ticket says of how it stands is set by hand, and taken off with no value; the fields are named to
+    // whoever names one that is none
+    let notes = |id: i64| s.events(Some(id), &["note"], 10).unwrap().into_iter().map(|e| e.3).collect::<Vec<_>>();
+    s.set_field(b, "result", "needs owner: which region?").unwrap();
+    assert_eq!(s.task(b).unwrap().result, "needs owner: which region?");
+    s.set_field(b, "result", "needs owner: which region?").unwrap();
+    s.set_field(b, "result", "").unwrap();
+    assert_eq!(s.task(b).unwrap().result, "");
+    // what it said before stays in its history: one note for the one time it was changed, none for what was
+    // said again or for a ticket that said nothing
+    assert_eq!(notes(b), ["its result was set by hand; it had said: needs owner: which region?"]);
+    assert!(s.set_field(b, "status", "done").unwrap_err().to_string().ends_with("owner deps parent reviews result)"));
     let tb = s.task(b).unwrap();
     assert_eq!((tb.chk.as_str(), tb.timeout_s, tb.title.as_str(), tb.tests.as_str(), tb.eval.as_str()), ("false", Some(9), "renamed", "it rejects an empty name", "no new dependency"));
+    // A timeout and a number of attempts are whole numbers. Anything else is refused and nothing is written: text
+    // in those columns is a ticket that no command can read again, nor a list that holds it. No value takes the
+    // ticket's own off, so that the setting holds for it again.
+    for (key, bad) in [("timeout", "20m"), ("timeout", "1800s"), ("timeout", "9.5"), ("max_attempts", "five"), ("max_attempts", "3 4")] {
+        assert_eq!(s.set_field(b, key, bad).unwrap_err().to_string(), format!("{key} is a whole number, or nothing ({key}=) to go by the setting again: not {bad:?}"));
+    }
+    assert_eq!((s.task(b).unwrap().timeout_s, s.task(b).unwrap().max_attempts, s.tasks(&TaskFilter::default()).unwrap().len()), (Some(9), None, 2));
+    s.set_field(b, "max_attempts", " 5 ").unwrap();
+    s.set_field(b, "timeout", "").unwrap();
+    assert_eq!((s.task(b).unwrap().timeout_s, s.task(b).unwrap().max_attempts), (None, Some(5)));
+    s.set_field(b, "max_attempts", "").unwrap();
+    s.set_field(b, "timeout", "9").unwrap();
+    assert_eq!((s.task(b).unwrap().timeout_s, s.task(b).unwrap().max_attempts), (Some(9), None));
     let f = |f: TaskFilter| s.tasks(&f).unwrap().iter().map(|x| x.id).collect::<Vec<_>>();
     assert_eq!(f(TaskFilter::default()), vec![a, b]);
     assert_eq!(f(TaskFilter { kind: Some("task".into()), ..Default::default() }), vec![a]);
@@ -78,6 +103,16 @@ fn tasks_crud_and_filters() {
     assert_eq!(s.all_tasks().unwrap().len(), 2);
     s.set_status(b, "failed", Some("why")).unwrap();
     assert_eq!(s.task(b).unwrap().result, "why");
+    // The result of a ticket that is closed is put right by hand without closing it anew: when it was closed is
+    // what "closed since" and the cleanup of its worktree go by. A ticket that is open says when it was last
+    // changed, as with every field.
+    s.c.execute("update tasks set updated=1000.0 where id in (?1, ?2)", [a, b]).unwrap();
+    s.set_field(b, "result", "why, and where").unwrap();
+    s.set_field(a, "result", "half done").unwrap();
+    assert_eq!((s.task(b).unwrap().result.as_str(), s.task(b).unwrap().updated), ("why, and where", 1000.0));
+    assert!(s.task(a).unwrap().updated > 1000.0 && s.task(a).unwrap().status == "todo");
+    s.set_field(a, "result", "").unwrap();
+    s.set_field(b, "result", "why").unwrap();
     s.set_status(b, "todo", None).unwrap();
     assert_eq!((s.task(b).unwrap().status, s.task(b).unwrap().result), ("todo".to_string(), "why".to_string()));
     s.set_status(a, "cancelled", None).unwrap();

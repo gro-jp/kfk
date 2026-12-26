@@ -80,10 +80,13 @@ pub enum TaskCmd {
         /// a field and its new value; one or more
         ///
         /// The fields: title spec dod tests eval check repo base class model
-        /// effort timeout max_attempts owner deps parent. A value is text,
-        /// or @file for what a file holds, or - for standard input. deps
-        /// takes labels (deps=T-3,T-4); parent moves a milestone under a
-        /// goal, or a task under a milestone.
+        /// effort timeout max_attempts owner deps parent reviews result. A
+        /// value is text, or @file for what a file holds, or - for standard
+        /// input. deps takes labels (deps=T-3,T-4); parent moves a milestone
+        /// under a goal, or a task under a milestone; reviews takes the
+        /// ticket a review reads; timeout and max_attempts take a whole
+        /// number. No value takes a result off (result=), and lets the
+        /// settings decide a timeout or max_attempts again (timeout=).
         #[arg(required = true, value_name = "KEY=VALUE", verbatim_doc_comment)]
         kv: Vec<String>,
     },
