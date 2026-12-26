@@ -66,6 +66,13 @@ fn tasks_crud_and_filters() {
     s.set_field(b, "eval", "no new dependency").unwrap();
     assert!(s.set_field(b, "status", "done").is_err());
     assert!(s.set_field(99, "title", "x").is_err());
+    // what a ticket says of how it stands is set by hand, and taken off with no value; the fields are named to
+    // whoever names one that is none
+    s.set_field(b, "result", "needs owner: which region?").unwrap();
+    assert_eq!(s.task(b).unwrap().result, "needs owner: which region?");
+    s.set_field(b, "result", "").unwrap();
+    assert_eq!(s.task(b).unwrap().result, "");
+    assert!(s.set_field(b, "status", "done").unwrap_err().to_string().ends_with("owner deps parent reviews result)"));
     let tb = s.task(b).unwrap();
     assert_eq!((tb.chk.as_str(), tb.timeout_s, tb.title.as_str(), tb.tests.as_str(), tb.eval.as_str()), ("false", Some(9), "renamed", "it rejects an empty name", "no new dependency"));
     let f = |f: TaskFilter| s.tasks(&f).unwrap().iter().map(|x| x.id).collect::<Vec<_>>();

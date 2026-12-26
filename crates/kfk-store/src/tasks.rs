@@ -96,7 +96,9 @@ impl Store {
         let (col, val) = match key {
             "check" => ("chk", val.to_string()),
             "timeout" => ("timeout_s", val.to_string()),
-            "title" | "spec" | "dod" | "tests" | "eval" | "repo" | "base" | "class" | "model" | "effort" | "max_attempts" | "owner" => (key, val.to_string()),
+            // (`result` is what the ticket says of how it stands: set by hand, or with no value taken off, where a
+            // status given by hand left one that no longer holds)
+            "title" | "spec" | "dod" | "tests" | "eval" | "repo" | "base" | "class" | "model" | "effort" | "max_attempts" | "owner" | "result" => (key, val.to_string()),
             "deps" => {
                 let ids = val.split([',', ' ']).filter(|d| !d.is_empty()).map(|d| self.find(d).map(|t| t.id)).collect::<Result<Vec<_>>>()?;
                 self.deps_ok(Some(id), t.parent, &ids)?;
@@ -127,7 +129,7 @@ impl Store {
                 }
                 ("reviews", piece.id.to_string())
             }
-            _ => bail!("cannot set {key:?} (one of: title spec dod tests eval check repo base class model effort timeout max_attempts owner deps parent reviews)"),
+            _ => bail!("cannot set {key:?} (one of: title spec dod tests eval check repo base class model effort timeout max_attempts owner deps parent reviews result)"),
         };
         self.c.execute(&format!("update tasks set {col}=?1, updated=?2 where id=?3"), params![val, now(), id])?;
         Ok(())
