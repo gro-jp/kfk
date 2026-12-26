@@ -46,6 +46,9 @@ pub fn swap(c: &Ctx, seat: &str, slot: Option<i64>, restart: bool) -> Result<i32
 /// run a command on a seat's or slot's account
 pub fn run_as(c: &Ctx, who: &str, argv: &[String]) -> Result<i32> {
     let slot = match who.parse::<i64>() {
+        // (A number that is typed names an account of the pool. The saved login has a number too, -1, and is not
+        // named by it here: a seat that is on it stands for it.)
+        Ok(n) if n < 0 => bail!("slot {n} holds no account (kfk accounts)"),
         Ok(n) => n,
         Err(_) => match c.s.seat(who)? {
             Some(s) => s.slot.unwrap_or(LOGIN),
