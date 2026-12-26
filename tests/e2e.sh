@@ -514,10 +514,10 @@ sleep 1; S1=$(sid "$N")
 ok "the end of a turn of a session that has not grown is let go, and what the node said is kept" '[ -n "$S1" ] && [ -z "$(echo "{\"last_assistant_message\":\"waiting for $MS\"}" | hook $N stop)" ] && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select said from seats where seat=\"$N\"")" = "waiting for $MS" ]'
 ok "a hand-off that a node writes in a small session is kept, and the session goes on" 'KFK_SEAT=$N $K handoff "nothing in flight" | grep -q "^$N: hand-off kept (17 characters). This session goes on" && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select renew from seats where seat=\"$N\"")" = 0 ]'
 # In the middle of a long turn no end of a turn comes: a session that has grown by then is told after a tool call.
-sqlite3 "$KFK_HOME/kfk.db" "update seats set ctx=340000 where seat=\"$IDLE\""
+sqlite3 "$KFK_HOME/kfk.db" "update seats set ctx=440000 where seat=\"$IDLE\""
 ok "a session that is still below what a new one is given for is told nothing" '[ -z "$(echo "{\"tool_name\":\"Bash\"}" | hook $IDLE tool)" ] && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select renew from seats where seat=\"$IDLE\"")" = 0 ]'
-sqlite3 "$KFK_HOME/kfk.db" "update seats set ctx=360000 where seat=\"$IDLE\""
-ok "a node whose session grows in the middle of a turn is told once, and not for a tool call of an agent it started" '[ -z "$(echo "{\"agent_id\":\"a1\"}" | hook $IDLE tool)" ] && echo "{\"tool_name\":\"Bash\"}" | hook $IDLE tool | grep -q "this session is replaced by a new one when this turn ends (its context had reached 360k)" && [ -z "$(echo "{}" | hook $IDLE tool)" ] && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select renew from seats where seat=\"$IDLE\"")" = 1 ]'
+sqlite3 "$KFK_HOME/kfk.db" "update seats set ctx=460000 where seat=\"$IDLE\""
+ok "a node whose session grows in the middle of a turn is told once, and not for a tool call of an agent it started" '[ -z "$(echo "{\"agent_id\":\"a1\"}" | hook $IDLE tool)" ] && echo "{\"tool_name\":\"Bash\"}" | hook $IDLE tool | grep -q "this session is replaced by a new one when this turn ends (its context had reached 460k)" && [ -z "$(echo "{}" | hook $IDLE tool)" ] && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select renew from seats where seat=\"$IDLE\"")" = 1 ]'
 # A model that takes less than kfk asks for compacts where it ends: its session is replaced with room to spare below
 # that, whatever the setting says. The status line of the node says what its model takes.
 # What a session has grown by is measured from its first step on the work: what it read to pick the work up (50k to
@@ -535,7 +535,7 @@ ok "a session on a model that takes 200k is replaced at 120k then, whatever node
 sqlite3 "$KFK_HOME/kfk.db" "update seats set ctx=null, ctx0=null, acted_ctx=null, window=null, renew=0, renew_why=null where seat=\"$IDLE\""
 said 1000000 50000 | KFK_SEAT=$IDLE CLAUDE_CODE_AUTO_COMPACT_WINDOW=200000 $K _statusline > /dev/null; KFK_SEAT=$IDLE $K task note "$MS" "still not mine" > /dev/null
 said 1000000 125000 | KFK_SEAT=$IDLE CLAUDE_CODE_AUTO_COMPACT_WINDOW=200000 $K _statusline > /dev/null
-ok "a node that was started to compact at 200k is replaced at 120k, whatever the setting is by now" '[ "$(sqlite3 "$KFK_HOME/kfk.db" "select cap || \" \" || window from seats where seat=\"$IDLE\"")" = "200000 1000000" ] && $K config orch_compact | grep -q 500000 && echo "{\"tool_name\":\"Bash\"}" | hook $IDLE tool | grep -q "(its context had reached 125k)"'
+ok "a node that was started to compact at 200k is replaced at 120k, whatever the setting is by now" '[ "$(sqlite3 "$KFK_HOME/kfk.db" "select cap || \" \" || window from seats where seat=\"$IDLE\"")" = "200000 1000000" ] && $K config orch_compact | grep -q 650000 && echo "{\"tool_name\":\"Bash\"}" | hook $IDLE tool | grep -q "(its context had reached 125k)"'
 sqlite3 "$KFK_HOME/kfk.db" "update seats set ctx=null, ctx0=null, acted_ctx=null, cap=null, window=null, renew=0, renew_why=null where seat=\"$IDLE\""
 # Claude Code compacts a long conversation that was left alone: between two turns the session goes on from the
 # summary, which is asked to be short, and nothing is counted against it.
@@ -567,9 +567,9 @@ ok "a second kfk exec on a ticket joins the loop that runs it" '[ "$(pgrep -f "$
 S4=$(sid "$N"); $K down --nodes > /dev/null
 ($K up > "$T/up-orch.out" 2>&1 < /dev/null) & drawn $!
 ok "kfk up starts the orchestrator that owned open work again, on the session it had, and no other" 'sleep 1; $K status | grep -qE "^$N +up" && $K status | grep -qE "^$IDLE +stopped" && [ "$(sid $N)" = "$S4" ] && win $N | grep -q -- "--resume $S4 kfk: this node was restarted (kfk up, after kfk down); your session is kept" && ! grep -q "new session" "$T/up-orch.out" && ! grep -q "the hold is lifted" "$T/up-orch.out"'
-$K down --nodes > /dev/null; sqlite3 "$KFK_HOME/kfk.db" "update seats set ctx=360000 where seat=\"$N\""
+$K down --nodes > /dev/null; sqlite3 "$KFK_HOME/kfk.db" "update seats set ctx=460000 where seat=\"$N\""
 ($K up > "$T/up-grown.out" 2>&1 < /dev/null) & drawn $!
-ok "a session that has grown is not taken up again: the node starts a new one and picks its work up" 'moved $N "$S4" && grep -qxF "kfk: $N starts with a new session (its context had reached 360k); it picks its work up from kfk brief" "$T/up-grown.out" && { for i in $(seq 40); do win $N | grep -q "The one before yours was replaced (its context had reached 360k)" && break; sleep 0.25; done; win $N | grep -q "The one before yours was replaced (its context had reached 360k)"; } && win cos | grep -q -- "--resume"'
+ok "a session that has grown is not taken up again: the node starts a new one and picks its work up" 'moved $N "$S4" && grep -qxF "kfk: $N starts with a new session (its context had reached 460k); it picks its work up from kfk brief" "$T/up-grown.out" && { for i in $(seq 40); do win $N | grep -q "The one before yours was replaced (its context had reached 460k)" && break; sleep 0.25; done; win $N | grep -q "The one before yours was replaced (its context had reached 460k)"; } && win cos | grep -q -- "--resume"'
 # A session is taken up only where it fits what the seat's model takes on the account the node starts on, which a
 # node that ran there has said with its status line. Where none has, the least a model takes is assumed: a session
 # of 300k, below what a new one is given for, is then not taken up.

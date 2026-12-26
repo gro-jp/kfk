@@ -97,7 +97,7 @@ fn times(n: i64) -> String {
 /// The size at which a session is replaced: `fresh`, the setting `node_fresh` (0: none is replaced for what it has
 /// grown to), and no more than leaves its node room (`ROOM`) below `cap`, the size at which the session compacts
 /// (`Seat::compacts_at`; 0: not known). A session whose model takes 200k is so replaced at 120k, whatever the
-/// setting says, and one that compacts at 500k at 350k.
+/// setting says, and one that compacts at 650k at 450k (455k is the most it could be there).
 pub fn fresh_at(fresh: i64, cap: i64) -> i64 {
     match (fresh > 0, cap > 0) {
         (false, _) => 0,

@@ -23,7 +23,7 @@ Examples:
 ///
 /// A session is a cache of the work, not its record. kfk replaces one by
 /// itself once it has grown: as a turn ends with its context at the setting
-/// node_fresh (350000), in tokens, after a compaction in the middle of a
+/// node_fresh (450000), in tokens, after a compaction in the middle of a
 /// turn, or after it has run for the setting node_age_h (24), in hours.
 /// This asks for it by hand. As the node's turn ends it is asked for its
 /// hand-off

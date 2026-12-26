@@ -267,7 +267,7 @@ A node's session is replaced by a new one before it grows old ([Sessions](sessio
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `node_fresh` | `350000` | The session of cos or an orchestrator is replaced once its context has reached this many tokens, or it was compacted in the middle of a turn: the node writes a hand-off (`kfk handoff`), and a new session picks the work up from `kfk brief`. kfk takes less where the session compacts sooner: at most the size at which it compacts less three tenths of that, and less 80000 at least, so that a node has room to hand over (120000 for a model that takes 200000). `0`: no session is replaced for what it has grown to. |
+| `node_fresh` | `450000` | The session of cos or an orchestrator is replaced once its context has reached this many tokens, or it was compacted in the middle of a turn: the node writes a hand-off (`kfk handoff`), and a new session picks the work up from `kfk brief`. kfk takes less where the session compacts sooner: at most the size at which it compacts less three tenths of that, and less 80000 at least, so that a node has room to hand over (120000 for a model that takes 200000). So the two are changed together: a later replacement needs `cos_compact` and `orch_compact` raised with it, and 450000 needs them at 643000 or more. `0`: no session is replaced for what it has grown to. |
 | `node_age_h` | `24` | The session of cos or an orchestrator is replaced once it has run for this many hours, as a turn ends, however small it is. `0`: a session is kept for any time. |
 | `node_compactions` | `3` | A session that was compacted this many times in one turn is replaced in the middle of that turn, without a hand-off. Compactions of earlier turns do not count. `0`: never for that; and with `node_fresh` at `0` no session is replaced for its compactions at all. |
 
@@ -280,12 +280,13 @@ the compactions of the nodes and of the agents ([Sessions](sessions.md#what-the-
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `cos_compact` | `500000` | cos. |
-| `orch_compact` | `500000` | Orchestrators. |
+| `cos_compact` | `650000` | cos. |
+| `orch_compact` | `650000` | Orchestrators. |
 | `agent_compact` | `500000` | Agents. |
 
-Up to v0.0.19 these were 200000, 200000 and 150000, and `node_fresh` 120000. A fleet that set none of them moves
-to the new numbers with the upgrade; a value in `settings.json` stays as it is.
+Up to v0.0.19 these were 200000, 200000 and 150000, and `node_fresh` 120000; up to v0.0.33 `cos_compact` and
+`orch_compact` were 500000 and `node_fresh` 350000. A fleet that set none of them moves to the new numbers with
+the upgrade; a value in `settings.json` stays as it is.
 
 ### Accounts and limits
 
