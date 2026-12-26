@@ -6,6 +6,8 @@ fn env_is_scrubbed() {
     let _g = env_lock();
     std::env::set_var("CLAUDE_CODE_OAUTH_TOKEN", "leak");
     std::env::set_var("KFK_SEAT", "cos");
+    // (a key or a gateway's token in the caller's shell would be used before the account kfk hands over)
+    let _w = with(&[("ANTHROPIC_API_KEY", "a key of the caller"), ("ANTHROPIC_AUTH_TOKEN", "a token of the caller"), ("CLAUDE_CODE_ENTRYPOINT", "cli")]);
     // (what a kfk in the background was told about its own binary is that kfk's, and no agent's)
     std::env::set_var(STARTED_AS, "1:2:3:4:5");
     let e = clean_env(Some("tok"), &[("X", "1".into())]);
@@ -13,6 +15,31 @@ fn env_is_scrubbed() {
     assert_eq!(e.iter().filter(|(k, _)| k == "CLAUDE_CODE_OAUTH_TOKEN").map(|(_, v)| v.as_str()).collect::<Vec<_>>(), ["tok"]);
     assert!(!e.iter().any(|(k, _)| k == "KFK_SEAT" || k == STARTED_AS) && e.iter().any(|(k, v)| k == "X" && v == "1"));
     assert!(!clean_env(None, &[]).iter().any(|(k, _)| k == "CLAUDE_CODE_OAUTH_TOKEN"));
+    assert!(!e.iter().any(|(k, _)| ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_ENTRYPOINT"].contains(&k.as_str())));
+    assert!(of_the_caller("CLAUDE_CODE_OAUTH_TOKEN") && !of_the_caller("CLAUDE_CONFIG_DIR") && !of_the_caller("ANTHROPIC_BASE_URL"));
+}
+
+/// What the shell that started the fleet holds for Claude (an API key, a gateway's token, the token and the settings
+/// of a session of its own) reaches neither the agent nor the task's check. The agent runs on the account kfk chose;
+/// the check, a command that an orchestrator wrote, gets no credential at all.
+#[test]
+fn what_the_caller_holds_for_claude_reaches_neither_the_agent_nor_the_check() {
+    let _g = env_lock();
+    let s = Store::temp();
+    let r = repo(&s);
+    let _w = with(&[("ANTHROPIC_API_KEY", "a-key-of-the-caller"), ("ANTHROPIC_AUTH_TOKEN", "a-token-of-the-caller"), ("CLAUDE_CODE_OAUTH_TOKEN", "the-token-of-the-caller"), ("CLAUDE_CODE_ENTRYPOINT", "of-the-caller"), ("KEPT_BY_BOTH", "1")]);
+    let seen = "env | grep -c 'of-the-caller$'";
+    std::env::set_var("KFK_CLAUDE", fake(&s.kh, &format!("{seen} > agent.txt; echo \"$KEPT_BY_BOTH\" >> agent.txt\n{DONE}")));
+    let t = task(&s, "started from a shell that holds a key", "x", &format!("{seen} > check.txt; echo \"$KEPT_BY_BOTH\" >> check.txt; true"), &r);
+    assert!(s.claim(t.id, me()).unwrap());
+    run_task(&s, t.id).unwrap();
+    for file in ["agent.txt", "check.txt"] {
+        assert_eq!(fs::read_to_string(format!("{}/{file}", wt(&s, &t))).unwrap(), "0\n1\n", "{file}");
+    }
+    // (and the check that `kfk task done` runs by hand, outside an attempt, is given the same)
+    let log = format!("{}/by-hand.log", s.kh);
+    assert_eq!(check(&s, &s.task(t.id).unwrap(), &wt(&s, &t), &log).unwrap(), 0);
+    assert_eq!(fs::read_to_string(format!("{}/check.txt", wt(&s, &t))).unwrap(), "0\n1\n");
 }
 
 /// A kfk that was started from inside a git hook has variables that point git at that repository, whatever directory

@@ -98,6 +98,9 @@ Rules of thumb:
 The check sees three extra environment variables: `KFK_TASK` (the task's number; `kfk/T$KFK_TASK` is its branch, unless
 it was given another worktree: the check runs in the worktree, so `HEAD` is always the right one), `KFK_DIR` (the directory it runs in) and, when it runs as part of an attempt, `KFK_ATTEMPT` (the
 attempt's mark, by which kfk finds what the attempt left running; the check that `kfk task done` runs has none).
+It sees no credential for Claude: the account's token is taken out of its environment, and so are an
+`ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN` of the shell that started the fleet and every `CLAUDE_CODE_*` variable.
+A check whose tests need a key of their own has to get it another way (a file it reads, a secrets tool it calls).
 
 Checks are not for "looks right". If you cannot write a command for a goal, the goal is not ready: narrow it.
 

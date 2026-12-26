@@ -9,10 +9,17 @@ pub fn claude_bin() -> String {
 /// these; neither its own git commands nor an agent's are to act on that repository.
 pub const GIT_ELSEWHERE: [&str; 5] = ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY"];
 
+/// What the caller's own environment holds for Claude: a credential (an API key, a token of a gateway, the token of
+/// the account the caller's session runs on) and what Claude Code told its own session. None of it is for what kfk
+/// starts: a session gets the account kfk chose and nothing else, and a task's check gets no credential at all.
+pub fn of_the_caller(name: &str) -> bool {
+    name == "ANTHROPIC_API_KEY" || name == "ANTHROPIC_AUTH_TOKEN" || name.starts_with("CLAUDE_CODE_")
+}
+
 /// the environment a claude child gets: nothing inherited from the calling session, the token if there is one
 pub fn clean_env(tok: Option<&str>, extra: &[(&str, String)]) -> Vec<(String, String)> {
-    let drop = ["CLAUDECODE", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "KFK_SEAT", "KFK_SLOT", "KFK_MODEL", "KFK_ROLE", "KFK_ACCOUNT", "KFK_TASK", "KFK_ATTEMPT", "KFK_ATTEMPT_HOME", "KFK_ATTEMPT_CMD", crate::STARTED_AS];
-    let mut e: Vec<(String, String)> = std::env::vars().filter(|(k, _)| !(k.starts_with("CLAUDE_CODE_") || drop.contains(&k.as_str()) || GIT_ELSEWHERE.contains(&k.as_str()))).collect();
+    let drop = ["CLAUDECODE", "KFK_SEAT", "KFK_SLOT", "KFK_MODEL", "KFK_ROLE", "KFK_ACCOUNT", "KFK_TASK", "KFK_ATTEMPT", "KFK_ATTEMPT_HOME", "KFK_ATTEMPT_CMD", crate::STARTED_AS];
+    let mut e: Vec<(String, String)> = std::env::vars().filter(|(k, _)| !(of_the_caller(k) || drop.contains(&k.as_str()) || GIT_ELSEWHERE.contains(&k.as_str()))).collect();
     if let Some(t) = tok {
         e.push(("CLAUDE_CODE_OAUTH_TOKEN".into(), t.into()));
     }
