@@ -71,8 +71,8 @@ real account.
    headless Chrome over its debugging protocol, with Python's standard library and nothing else, each against the
    built binary on a throwaway data home and a spare port:
 
-   - `a11y`: for each page the demo data shows (overview, goals, board, grid, agents, nodes, accounts, history, a
-     ticket's page, the not-found page; not the pages of one attempt, one node or one session): the accessibility
+   - `a11y`: for each page the demo data shows (overview, goals, board, grid, agents, nodes, accounts, history,
+     settings, a ticket's page, the not-found page; not the pages of one attempt, one node or one session): the accessibility
      tree (a name for everything that can be operated), headings, tables, duplicate ids, text contrast in the
      light and the dark scheme; the language menu; the keyboard through the page, the tree and the drawer, with
      nothing covering what has the focus; and that a part which refreshes itself leaves the keyboard where it was.

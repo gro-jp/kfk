@@ -177,6 +177,21 @@ thead th { font-size: var(--xs); letter-spacing: .015em; font-weight: 650; color
 tbody th { font-weight: 620; }
 tbody tr:last-child > * { border-bottom: 0; }
 tbody tr:hover { background: var(--subtle); }
+table.settings th, table.settings td { vertical-align: top; }
+table.settings tbody th { width: 11rem; }
+table.settings td.value { width: 15rem; }
+table.settings td p { margin: 0 0 .3rem; max-width: 76ch; }
+table.settings td > :last-child { margin-bottom: 0; }
+table.settings .comes { margin: 0 0 .3rem; color: var(--muted); }
+p.file code { overflow-wrap: anywhere; }
+/* In a window too narrow for three columns each setting is a block under its key. The roles in the markup keep it a table for a screen reader. */
+@media (max-width: 60rem) {
+  table.settings, table.settings tbody, table.settings tr, table.settings th, table.settings td { display: block; width: auto; }
+  table.settings thead { position: absolute; width: 1px; height: 1px; margin: -1px; clip-path: inset(50%); overflow: hidden; }
+  table.settings tbody th, table.settings td.value { width: auto; border-bottom: 0; padding-bottom: 0; }
+  table.settings td.value { padding-top: .25rem; }
+  table.settings td.what { padding-top: .35rem; }
+}
 .meter { display: inline-block; vertical-align: middle; width: 5rem; height: .52rem; overflow: hidden; border-radius: 100vmax; background: var(--off-bg); border: 1px solid var(--control); }
 .bar { display: block; width: 100%; height: 100%; transform-origin: left; }
 .m-ok { background: var(--ok); } .m-warn { background: var(--warn); } .m-bad { background: var(--bad); }

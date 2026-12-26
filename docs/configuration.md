@@ -29,8 +29,11 @@ $ kfk config max_agents --unset
 max_agents = 8 (the default)
 ```
 
+The web view has a page of the settings that are a number, with what each does, when a change of it applies and
+what it is at ([Settings](web.md#settings-settings)). It shows them; changing one is done here.
+
 The list of `kfk config` says the default beside each key you changed, in words where the default is no text at
-all, and ends with the path of the file:
+all, marks a key that the file names at its default, and ends with the path of the file:
 
 ```
 key                value
@@ -38,6 +41,8 @@ key                value
 project_dir        /Users/you/code/app                 (empty by default)
 ...
 max_agents         4                                   (default 8)
+...
+timeout_s          1200                                (set; the default too)
 ...
 
 settings file: /Users/you/.config/kfk/settings.json, through the link /Users/you/.kfk/settings.json (it names what was set; everything else is at its default)

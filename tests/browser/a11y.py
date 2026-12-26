@@ -590,7 +590,7 @@ try:
     assert any('meter fill against track: probe meter' in finding for finding in probes), probes
     js("document.getElementById('ui-probes').remove(); 1")
     paths = ["/", "/goals?open=G-1", "/board", "/board?levels=4", "/grid?n=40", "/grid?q=no-such-word-anywhere",
-             "/agents", "/nodes", "/node/cos", "/shell/cos", "/accounts", "/history", f"/task/{TICKET}",
+             "/agents", "/nodes", "/node/cos", "/shell/cos", "/accounts", "/history", "/settings", f"/task/{TICKET}",
              "/run/3", "/session/demo", "/no-such-page"]
     for language in ("en", "ja", "tr"):
         for scheme in ("light", "dark"):

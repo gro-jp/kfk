@@ -38,7 +38,7 @@ it too, before a restart of the machine.
 ## Pages
 
 The navigation sits on the left on wide screens and above the content on smaller ones. It links to Overview,
-Goals, Board, Grid, Agents, Nodes, Accounts and History. **Pause updates** holds automatic refreshes while you
+Goals, Board, Grid, Agents, Nodes, Accounts, History and Settings. **Pause updates** holds automatic refreshes while you
 read. While they are held, the button reads **Resume updates** in amber, and a notice above the page's title says
 so, with its own **Resume updates** button. The setting lasts for the tab, not for a new one. Ticket actions still
 work.
@@ -235,6 +235,27 @@ pass rates, the milestones touched, and the event log (starts, stops, rotations,
 
 The event log covers everything ever recorded, newest first, 50 events to a page (`/history?days=7&page=2`). The
 period applies to the numbers above it, not to the event log.
+
+### Settings `/settings`
+
+The settings that are a number: the sizes, limits, waits and intervals kfk goes by, 26 of them, under the
+headings and in the order of the [configuration guide](configuration.md#keys) (fleet shape; attempts and time;
+context size; accounts and limits; worktrees; diwan; and the two that are passed to Claude Code). Each row gives
+the key, the value with what it counts, whether the settings file names it or it is at its default, what the
+setting does, and when a change of it applies: some at once, some only when a node next starts, and those that
+reach a task that is waiting or a node that is up say so. A key that the file names is marked as set also where
+its value is the default: a later kfk with another default does not move it. The defaults are those of the kfk
+that serves the page, so start the web view again after an upgrade (`kfk web stop`, `kfk web start`).
+
+Under `node_fresh` the page works out where a session is in fact replaced, which can be sooner than the setting
+says ([Configuration](configuration.md#context-size)): for cos and for an orchestrator that start from now on, and for
+each node that is up and goes by other numbers, since a node keeps the size it was started with and no model
+compacts later than where it ends.
+
+The page shows, and changes nothing. A setting is changed with `kfk config <key> <value>` or in the file, whose
+path the page gives ([Configuration](configuration.md)). Flags, tools, models, paths, addresses and the settings
+that are on or off are not on the page; `kfk config` lists every setting. The page does not refresh by itself:
+load it again after a change.
 
 ## Transcripts
 

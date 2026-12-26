@@ -38,6 +38,12 @@ impl Store {
     pub fn cfgi(&self, k: &str) -> i64 {
         self.cfg(k).parse::<f64>().unwrap_or(0.0) as i64
     }
+    /// Does the file name the setting? What `cfg` gives is then what the file says, also where that is the
+    /// default of this kfk: a later kfk with another default does not move it.
+    pub fn is_set(&self, k: &str) -> bool {
+        let _ = self.cfg(k);
+        self.set.borrow().vals.contains_key(k)
+    }
     /// Set a value: the file then names the setting. The value must fit the setting (`settings::value_of`), so
     /// that kfk never writes a file it would refuse to read.
     pub fn set_cfg(&self, k: &str, v: &str) -> Result<()> {

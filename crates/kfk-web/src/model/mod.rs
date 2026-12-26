@@ -6,6 +6,7 @@ mod node;
 mod open;
 mod overview;
 mod run;
+mod settings;
 mod task;
 mod tree;
 
@@ -16,5 +17,6 @@ pub use node::*;
 pub use open::*;
 pub use overview::*;
 pub use run::*;
+pub use settings::*;
 pub use task::*;
 pub use tree::*;

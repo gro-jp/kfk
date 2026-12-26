@@ -99,6 +99,8 @@ Using several accounts is your responsibility: make sure it is allowed by the te
   `kfk config web_shell off` and `kfk config web_actions off`.
 - It shows prompts, transcripts and check output, which can contain whatever your code and tools print, including
   secrets an agent happened to display.
+- Of the settings it shows the ones that are a number (sizes, limits, waits, intervals) and where the settings file
+  is. It shows no flags, tools, models or addresses, and it changes no setting.
 
 ## The log archive
 

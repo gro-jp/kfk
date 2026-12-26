@@ -36,8 +36,15 @@ pub fn config(c: &Ctx, key: Option<String>, value: Option<String>, unset: bool, 
     }
     match (key, value, unset) {
         (None, _, false) => {
-            // (a default that is no text at all is said in words: `(default )` reads as if something were missing)
-            let rows: Vec<Vec<String>> = DEFAULTS.iter().map(|(k, d)| { let v = c.s.cfg(k); let note = if v == *d { String::new() } else if d.is_empty() { "(empty by default)".to_string() } else { format!("(default {d})") }; vec![k.to_string(), v, note] }).collect();
+            // (A default that is no text at all is said in words: `(default )` reads as if something were missing.
+            // A key that the file names at its default is said too: a later kfk with another default does not move it.)
+            let note = |k: &str, v: &str, d: &str| match (v == d, d.is_empty()) {
+                (true, _) if c.s.is_set(k) => "(set; the default too)".to_string(),
+                (true, _) => String::new(),
+                (false, true) => "(empty by default)".to_string(),
+                (false, false) => format!("(default {d})"),
+            };
+            let rows: Vec<Vec<String>> = DEFAULTS.iter().map(|(k, d)| { let v = c.s.cfg(k); let note = note(k, &v, d); vec![k.to_string(), v, note] }).collect();
             println!("{}", table(&["key", "value", ""], &rows));
             let at = kept_at(&c.s.kh).map_or(path.clone(), |at| format!("{at}, through the link {path}"));
             println!("\nsettings file: {at} (it names what was set; everything else is at its default)");
