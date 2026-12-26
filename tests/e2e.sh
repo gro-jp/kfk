@@ -293,6 +293,8 @@ started() { local c; for c in $(pgrep -P $1); do started $c; echo $c; done; }   
 WAITING=$(started $SESSION | tr "\n" " ")
 ok "the exec loop is nobody's child, and is not found from the session that started it" '[ "$(ps -o ppid= -p $LOOP | tr -d " ")" = 1 ] && ours $LOOP && [ -n "$WAITING" ] && ! echo " $WAITING" | grep -q " $LOOP " && ! echo " $WAITING" | grep -q " $RUNNER "'
 kill $WAITING $SESSION 2>/dev/null; wait $SESSION 2>/dev/null
+# (what was killed is gone a moment after the signal, and only the session itself is this shell's to wait for)
+for i in $(seq 100); do { for p in $WAITING; do kill -0 $p 2>/dev/null && echo there; done; } | grep -q there || break; sleep 0.1; done
 ok "the session and the command that waited are gone; the loop, its runner and the agent are not" '! { for p in $WAITING $SESSION; do kill -0 $p 2>/dev/null && echo there; done; } | grep -q there && kill -0 $LOOP && kill -0 $RUNNER && kill -0 $AGENT && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select status from tasks where label=\"T-7\"")" = running ]'
 # a second `kfk exec` on the ticket joins the work that is going on: it does not end, and does not say how
 # things stand, while an agent is at it
