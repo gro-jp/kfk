@@ -1,5 +1,5 @@
 //! settings (the file `settings.json` of the data home) and the event log
-use crate::{defaults::DEFAULTS, settings, Store};
+use crate::{defaults::DEFAULTS, kept, settings, Store};
 use anyhow::Result;
 use kfk_util::now;
 use rusqlite::params;
@@ -60,6 +60,16 @@ impl Store {
             settings::write(&self.kh, &vals)?;
             self.set.replace(Read { stamp: settings::stamp(&self.kh), vals });
             Ok(())
+        })
+    }
+    /// Keep the settings file in the file `to`, with a link to it in the data home (`kept::keep_at`). One write
+    /// transaction of the store around it, as around every change of the file, so that no other kfk of this data
+    /// home writes the file meanwhile.
+    pub fn keep_settings_at(&self, to: &str) -> Result<kept::Moved> {
+        self.tx(|| {
+            let did = kept::keep_at(&self.kh, to)?;
+            self.set.replace(Read { stamp: settings::stamp(&self.kh), vals: settings::read(&self.kh)? });
+            Ok(did)
         })
     }
     /// Settings were rows of the `config` table before they were a file. What was set there is carried into

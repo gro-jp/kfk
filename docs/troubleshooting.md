@@ -145,7 +145,7 @@ it. What is wrong with it stands between the path and "Put it right":
 | `it must be one JSON object: { "key": value, ... }` | The file holds something else than `{ ... }`: a list, a single value. |
 | `unknown setting "max_agent" (kfk config lists them)` | A key that kfk does not have: a slip of the hand, or a key of another version. |
 | `max_agents must be a number, and "four" is not` | The value is not of the setting's kind. The same with `must be "on" or "off"` and `must be text in quotes`. |
-| `it is a link to <path> that leads nowhere` | `settings.json` is a link, and the file it leads to was moved or deleted. Point the link at the file again, or move the link away to start from the defaults. |
+| `it is a link to <path> that leads nowhere` | `settings.json` is a link, and the file it leads to was moved or deleted (after an install that file is `~/.config/kfk/settings.json`). Put the file back, point the link at where it is now, or move the link away to start from the defaults. |
 | `it has nothing in it (a file that sets nothing is {})` | The file is empty, or holds only blank lines. An editor or a `>` in a shell was writing it in place just then (run the command again), or a write was cut short (a full disk). A file that sets nothing holds `{}`. |
 
 `cat -n ~/.kfk/settings.json` shows the file with its line numbers. Put it right in an editor: `kfk config` then
@@ -153,14 +153,17 @@ works again, and nothing needs a restart. What a value may be is in
 [Configuration](configuration.md#what-a-value-may-be).
 
 To start over instead, move the file away: `mv ~/.kfk/settings.json ~/.kfk/settings.json.broken`. kfk then runs on
-its defaults, and `kfk config <key> <value>` makes a new file. The defaults include the flags sessions are started
+its defaults, and `kfk config <key> <value>` makes a new file. (After an install that moves the link. The file it
+led to stays in `~/.config/kfk`, unread, and a later install leaves it there.) The defaults include the flags sessions are started
 with: if you had narrowed `node_flags` or `agent_flags`, set them again before anything starts, or sessions run
 with `--dangerously-skip-permissions`. They include the name of the tmux session too: if you had set
 `tmux_session` and the fleet is up, set it again first, or kfk does not find the fleet (see **`kfk status` says
 `fleet: down` ...** below).
 
 **`<data home>/settings.json cannot be read: Permission denied`**
-The file is there and kfk may not read it. Give it back to your user (`chmod u+rw ~/.kfk/settings.json`).
+The file is there and kfk may not read it. Give it back to your user (`chmod u+rw ~/.kfk/settings.json`). Where
+the file is kept elsewhere the message names that file too, `<data home>/settings.json (a link to <file>) cannot
+be read`, and that is the one to give back.
 
 **`kfk status` says `fleet: down` and shows every node as `down`, and the nodes are running**
 `tmux_session` has another value than the fleet was started with: it was changed under the running fleet, or the
@@ -625,8 +628,19 @@ about 90 characters), or a server from a previous run is still shutting down.
 kfk down --stop --all     # nodes, agents, loops, diwan, the web view and the PostgreSQL of the archive
 ```
 
-Your tasks, runs, history and settings are the directory printed by `kfk status` as `data:`. Moving that directory
-away gives you an empty kfk with every setting at its default, the directory `kfk up` starts in among them: it
-asks again. To keep your settings, copy `settings.json` from the old directory into the new one. Tokens stay in
-the Keychain (`kfk rm <slot>` removes them). Task branches (`kfk/T*`) and worktrees stay in your repositories
-until you delete them.
+Your tasks, runs and history are the directory printed by `kfk status` as `data:`. Your settings are the file
+that the last line of `kfk config` names: `settings.json` in that directory, or the file its link leads to
+(`~/.config/kfk/settings.json` after an install). Moving the directory away gives you an empty kfk with every
+setting at its default, the directory `kfk up` starts in among them: it asks again.
+
+To keep your settings where the installer keeps them, run `kfk config --move-to ~/.config/kfk/settings.json` in
+the new data home before anything else (a data home that has set nothing takes the file that is there). Where
+an install came first and set the PostgreSQL directory there, which it says, `kfk config pg_bin --unset` takes
+that out before the command. The installer does not take the file by itself: a data home is on record, and the
+directory you moved away still goes by the file through its link. Give that directory a file of its own before
+you run it again (`KFK_HOME=<old> kfk config --move-to <old>/settings.json`), since two data homes do not go by
+one file. Where the file was in the data home itself, copy `settings.json` from the old directory into the new
+one.
+
+Tokens stay in the Keychain (`kfk rm <slot>` removes them). Task branches (`kfk/T*`) and worktrees stay in your
+repositories until you delete them.

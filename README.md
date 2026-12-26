@@ -67,7 +67,8 @@ git clone https://github.com/gro-jp/kfk.git kfk && cd kfk
 
 The installer builds a release binary, puts it in `~/.local/bin/kfk`, and asks two questions:
 
-- **Data home**: where tasks, runs, logs, the settings file and the databases go. Default `~/.kfk`.
+- **Data home**: where tasks, runs, logs and the databases go. Default `~/.kfk`. The settings file is kept in
+  `~/.config/kfk`, with a link to it in the data home.
 - **PostgreSQL bin directory**: for the log archive. Leave it empty to skip the archive for now.
 
 Both can be given as flags (`./install.sh --home /data/kfk --pg-bin /opt/pg/bin --prefix ~/.local --yes`) and
@@ -183,8 +184,8 @@ See [Accounts](docs/accounts.md).
 
 ### Settings
 
-What you set is kept in one file, `settings.json` in the data home (`~/.kfk/settings.json`). It names only what
-you set; everything else is at kfk's default.
+What you set is kept in one file, `~/.config/kfk/settings.json`, which the data home has a link to. It names
+only what you set; everything else is at kfk's default.
 
 ```sh
 kfk config                        # every key with its value, and where the file is
@@ -301,6 +302,7 @@ too).
 | `kfk config <KEY>` | One value |
 | `kfk config <KEY> <VALUE>` | Set it |
 | `kfk config <KEY> -u\|--unset` | Put it back at its default |
+| `kfk config -m\|--move-to <FILE>` | Keep the settings file there, with a link to it in the data home |
 
 ## Documentation
 

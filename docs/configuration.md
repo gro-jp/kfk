@@ -1,7 +1,9 @@
 # Configuration
 
-Settings live in one file, `settings.json` in the data home: `~/.kfk/settings.json`, unless the installer was given
-another `--home` or `KFK_HOME` names another. `kfk config` reads and writes it, and it can be edited by hand.
+Settings live in one file. The installer keeps it in your config directory, `~/.config/kfk/settings.json`
+(`$XDG_CONFIG_HOME/kfk/settings.json` where that is set), and leaves a link to it in the data home: `settings.json`
+there, which is where every kfk looks ([Where the file is](#where-the-file-is)). `kfk config` reads and writes the
+file, and it can be edited by hand.
 
 The file names only what you set. Every key it does not name is at the default that is built into kfk, so a default
 that a later release improves reaches an install that never set that key. With nothing set the file is `{}`.
@@ -38,12 +40,68 @@ project_dir        /Users/you/code/app                 (empty by default)
 max_agents         4                                   (default 8)
 ...
 
-settings file: /Users/you/.kfk/settings.json (it names what was set; everything else is at its default)
+settings file: /Users/you/.config/kfk/settings.json, through the link /Users/you/.kfk/settings.json (it names what was set; everything else is at its default)
 ```
 
-There is one settings file per data home and none anywhere else. Several settings are facts of one data home (the
-default directory, the tmux session, the web address), and a file under `~/.config` would be read and written by
-every data home on the machine, the throwaway ones included.
+### Where the file is
+
+Each data home has one settings file, and a kfk reads no other: `settings.json` in its data home, which is the file
+itself or a link to it. Several settings are facts of one data home (the default directory, the tmux session, the
+web address), so a file that every data home on the machine read, the throwaway ones included, would be wrong for
+all but one of them.
+
+The installer keeps the file of the data home it installs for in the config directory, beside the record of where
+that data home is. `kfk config --move-to` does the same for any file you name:
+
+```sh
+kfk config --move-to ~/.config/kfk/settings.json    # what the installer does
+kfk config --move-to ~/.kfk/settings.json           # back into the data home: the link goes
+kfk config --move-to ~/dotfiles/kfk/settings.json   # or where you keep such files, from the data home
+```
+
+The file is written at the new place, and a link then takes its place in the data home in one step, so the kfk
+processes that are running go on reading it, and what is set from then on is written where the file now is. A
+file that is at the new place when kfk looks is not written over. A data home that has set nothing takes it as
+its settings, which is how a new data home gets what you had set before; one whose settings are the same takes
+it too; one that has set something else is told, and nothing is moved.
+
+A link that is in the data home already, to another file, is left as it is, the installer's too: kfk cannot tell
+who made it. `kfk config --move-to` then moves nothing, says where the file is, and exits with status 1. To move
+a file that is kept elsewhere, bring it home first (the second command above), then move it (the third). What
+you name is the file: a directory is refused, and so is a link that leads back to the data home's own file,
+because the file would become a link to itself. A link that leads nowhere is refused as well, and so is a second
+name of the data home's own file beside it (a hard link), which kfk cannot tell from the file itself.
+
+A data home that the installer did not make (one that `KFK_HOME` alone names, a throwaway one) has its file in
+itself until you move it. A copy of a data home is another matter: it holds the link and not the file, so the
+copy reads and writes the settings of the data home it was copied from. Give a copy its own file before anything
+else: `KFK_HOME=<copy> kfk config --move-to <copy>/settings.json`.
+
+Do not lead two data homes to one file: both fleets would start in the same directory and tmux session, and
+nothing makes two that write the file at the same moment take turns. The installer keeps to that, at every run:
+
+- It moves the file of the data home it installs for into the config directory, when nothing is there.
+- It takes a file that is in the config directory already only at a first install: no data home is on record,
+  and no kfk has used the data home it installs for. That is how a new machine comes by what you had set before.
+- Everywhere else it leaves a file there that this data home does not go by, and says so: the record does not
+  say which data home goes by the file. That holds for a second data home, for one that is installed for again
+  after it was removed, for a data home whose link you moved away to start from the defaults, and for one whose
+  file you brought back into the data home. `kfk config --move-to ~/.config/kfk/settings.json` takes the file
+  when that is what you want, for a data home that has set nothing or the same. Where the installer names that
+  command and has set the PostgreSQL directory (`pg_bin`) in the data home, it says so, and that
+  `kfk config pg_bin --unset` comes first where nothing else is set there.
+- It leaves a link in the data home that leads to another file, and a link in the config directory that leads to
+  the data home's own file.
+
+So to keep the file in the data home across upgrades, bring it home (the second command above) and leave the
+file that stays behind in the config directory where it is. It is no longer read, and while something is there
+the installer moves nothing. With nothing there, the next install moves the file into the config directory
+again.
+
+A link there to the data home's own file serves as well, and shows the settings where you would look for them.
+Put one in the place of the file only when no data home goes by that file any more: the last line of
+`kfk config`, asked in each data home, names the file it goes by. A link that is written over a file which a
+data home still goes by takes away the only copy of its settings.
 
 ## When a change applies
 
@@ -161,7 +219,13 @@ kfk: /Users/you/.kfk/settings.json: it is not JSON (trailing comma at line 3 col
 kfk: /Users/you/.kfk/settings.json: unknown setting "max_agent" (kfk config lists them). Put it right, or move it away to start from the defaults
 kfk: /Users/you/.kfk/settings.json: max_agents must be a number, and "four" is not. Put it right, or move it away to start from the defaults
 kfk: /Users/you/.kfk/settings.json: it has nothing in it (a file that sets nothing is {}). Put it right, or move it away to start from the defaults
+kfk: /Users/you/.kfk/settings.json (a link to /Users/you/.config/kfk/settings.json): unknown setting "max_agent" (kfk config lists them). Put it right, or move it away to start from the defaults
 ```
+
+The last of these is what the error looks like after an install, where the file is kept in the config directory:
+it names the file you wrote, and the link by which kfk reads it. To start from the defaults there, move the link
+away; the file alone moved away leaves a link that leads nowhere, which is an error too. The file then stays in
+the config directory, unread, and a later install leaves it there ([Where the file is](#where-the-file-is)).
 
 A file that sets nothing is `{}`, and no file at all sets nothing either. A file that is empty, or holds only
 blank lines, is neither: it is what a write that was cut short leaves behind.
@@ -195,8 +259,9 @@ rights you had taken away.
   that start from then on run with `--dangerously-skip-permissions` again until you set them. The name of the tmux
   session is at its default as well: if you had set `tmux_session` and the fleet is up, set it again before
   anything else. Until then kfk looks for the fleet in a session named `kfk`, reports it as down, and a `kfk up`
-  would start a second cos ([When a change applies](#when-a-change-applies)). Deleting the file under a running
-  fleet does the same, and is no error.
+  would start a second cos ([When a change applies](#when-a-change-applies)). Deleting `settings.json` of the
+  data home under a running fleet does the same, and is no error; after an install that is the link, and deleting
+  the file it leads to is an error instead.
 
 ## Coming from an earlier version
 
@@ -412,7 +477,7 @@ if you had narrowed them.
 | --- | --- |
 | `KFK_HOME` | The data home, for this command or shell. Overrides what the installer recorded. |
 | `KFK_CLAUDE` | The Claude Code binary to run. Default `claude` on `PATH`. |
-| `XDG_CONFIG_HOME` | Where the data-home pointer lives: `$XDG_CONFIG_HOME/kfk/home`. Default `~/.config`. |
+| `XDG_CONFIG_HOME` | Where the installer records the data home (`$XDG_CONFIG_HOME/kfk/home`) and keeps the settings file (`$XDG_CONFIG_HOME/kfk/settings.json`). Default `~/.config`. kfk itself reads only the first of the two there: it finds the settings through the link in the data home. |
 | `KFK_TOKEN_FILE` | **Tests only.** Keeps tokens in this JSON file, in clear text, instead of the Keychain. |
 | `KFK_TMUX_SOCKET` | **Tests only.** Uses a separate tmux server with this socket name. |
 
@@ -448,7 +513,8 @@ kfk up --dir ~/code/work-repo
 ```
 
 Each data home has its own `settings.json`: the session name, the address and the directory above land in
-`~/kfk-work/settings.json`, and the other fleet does not see them. The session is named before the first `kfk up`
+`~/kfk-work/settings.json`, and the other fleet does not see them (the file in the config directory is that of
+the data home the installer was run for, and of no other). The session is named before the first `kfk up`
 of that data home, as here: under a fleet that is running the name is not changed
 ([When a change applies](#when-a-change-applies)). Tokens in the Keychain are shared between the fleets (service
 `kfk`, account `slot<N>`); the account pools and usage figures are per data home. Running two fleets at once is

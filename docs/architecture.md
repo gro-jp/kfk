@@ -64,8 +64,8 @@ after an upgrade ([Development](development.md)).
 
 All of them share state through one SQLite file in WAL mode. There is no server between them. The concurrency gate
 and the account choice run inside a single `begin immediate` transaction, which is what makes parallel runners
-safe. Settings are not in that file: each process reads them from `settings.json` in the data home
-([the settings file](#the-settings-file)).
+safe. Settings are not in that file: each process reads them from `settings.json` in the data home, which is the
+file or a link to where it is kept ([the settings file](#the-settings-file)).
 
 A node is placed on an account by what the accounts answer when they are asked: one small `claude -p` per account
 and model family, 8 at a time, each for at most 30 seconds and all of them for at most 60 (`kfk_engine::probe_many`).
@@ -107,7 +107,8 @@ in a test without any of them.
 ```
 <data home>/                    default ~/.kfk
 ├── kfk.db  kfk.db-wal  kfk.db-shm    the store
-├── settings.json               kfk's settings: what was set; every other key is at its default
+├── settings.json               kfk's settings: what was set; every other key is at its default. After an
+│                               install a link to the file, which is kept in ~/.config/kfk/settings.json
 ├── runs/<run id>/              one directory per agent attempt
 │   ├── prompt.md                 exactly what the agent was given
 │   ├── stream.jsonl              everything it printed (stream-json)
@@ -132,8 +133,9 @@ Nothing in `runs/` is ever deleted by kfk. Worktrees stay until `kfk tidy` remov
 git -C <repo> worktree remove ~/.kfk/wt/T12 && git -C <repo> branch -D kfk/T12    # and T12-2, if there is one
 ```
 
-Outside the data home, kfk writes two things: the pointer `~/.config/kfk/home`, and Keychain entries (service
-`kfk`). Claude Code keeps its own transcripts in `~/.claude/projects/`.
+Outside the data home, kfk writes three things: the pointer `~/.config/kfk/home`; the settings file, where the
+installer or `kfk config --move-to` keeps it (`~/.config/kfk/settings.json` after an install; `kfk config` says
+where); and Keychain entries (service `kfk`). Claude Code keeps its own transcripts in `~/.claude/projects/`.
 
 ## The settings file
 
@@ -141,6 +143,14 @@ Outside the data home, kfk writes two things: the pointer `~/.config/kfk/home`, 
 binary (`crates/kfk-store/src/defaults.rs`), and a key the file does not name is at its default: so a default that
 a later version changes reaches a data home that never set it. What a user sees of the file is in
 [Configuration](configuration.md).
+
+The file may be kept somewhere else, and `settings.json` in the data home is then a link to it
+(`kept::keep_at`, behind `kfk config --move-to`): the installer keeps it in the config directory. No process
+looks for settings anywhere but in its data home, so a data home without such a link reads no other's file, and
+a kfk of an earlier version that is still running finds the file as before. Moving it is two steps, in the order
+that leaves the settings whole when it is cut short: the file is written at the new place, and then the link
+takes the place of the data home's file by one rename. It is done inside a write transaction of the store, as
+every change of the file is.
 
 The store reads it. Opening the store reads the file, and fails when the file cannot be understood, one with
 nothing in it included: that is what stops a command. A file that is not there, or cannot be understood, is looked

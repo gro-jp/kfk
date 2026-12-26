@@ -21,7 +21,7 @@ const AGREED: &[(&str, &str)] = &[
     ("kfk run", "d:detach"),
     ("kfk exec", "j:jobs d:detach"),
     ("kfk tidy", "y:yes d:days"),
-    ("kfk config", "u:unset"),
+    ("kfk config", "u:unset m:move-to"),
     ("kfk orch start", "m:model e:effort"),
     ("kfk task add", "p:parent k:kind o:owner s:spec d:dod c:check t:tests E:eval r:repo b:base C:class m:model e:effort T:timeout a:max-attempts D:dep R:reviews"),
     ("kfk task ls", "o:owner p:parent s:status k:kind O:open j:json n:limit"),
@@ -124,6 +124,7 @@ fn a_short_form_means_what_its_long_form_means() {
     same("kfk run T-1 -d", "kfk run T-1 --detach");
     same("kfk exec M-1 -j 2 -d", "kfk exec M-1 --jobs 2 --detach");
     same("kfk config max_agents -u", "kfk config max_agents --unset");
+    same("kfk config -m f", "kfk config --move-to f");
     same("kfk orch start -m sonnet -e medium", "kfk orch start --model sonnet --effort medium");
     same(
         "kfk task add t -p M-1 -k task -o o1 -s x -d y -c 'make test' -t cases -E criteria -r . -b main -C hard -m opus -e high -T 600 -a 2 -D T-1 -D T-2",
@@ -182,9 +183,9 @@ fn as_hands_on_the_command_line_after_the_command_as_it_is() {
 
 #[test]
 fn a_value_that_begins_with_a_dash_is_given_after_two_dashes() {
-    let Cmd::Config(ConfigArgs { key, value, unset }) = parse("kfk config agent_flags -- \"--permission-mode acceptEdits\"").unwrap().cmd else { panic!("not a config") };
+    let Cmd::Config(ConfigArgs { key, value, unset, .. }) = parse("kfk config agent_flags -- \"--permission-mode acceptEdits\"").unwrap().cmd else { panic!("not a config") };
     assert_eq!((key.as_deref(), value.as_deref(), unset), (Some("agent_flags"), Some("--permission-mode acceptEdits"), false));
-    assert_eq!(parse("kfk config agent_flags -u").unwrap(), Cli { cmd: Cmd::Config(ConfigArgs { key: Some("agent_flags".into()), value: None, unset: true }) });
+    assert_eq!(parse("kfk config agent_flags -u").unwrap(), Cli { cmd: Cmd::Config(ConfigArgs { key: Some("agent_flags".into()), value: None, unset: true, move_to: None }) });
     // (without the two dashes it is taken for an option, and there is none of that name)
     assert_eq!(parse("kfk config agent_flags --flag").unwrap_err().kind(), ErrorKind::UnknownArgument);
     assert_eq!(parse("kfk config agent_flags -x").unwrap_err().kind(), ErrorKind::UnknownArgument);

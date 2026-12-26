@@ -4,6 +4,7 @@ mod claim;
 mod config;
 mod fleet;
 mod hold;
+pub mod kept;
 mod loops;
 pub mod defaults;
 pub mod model;
