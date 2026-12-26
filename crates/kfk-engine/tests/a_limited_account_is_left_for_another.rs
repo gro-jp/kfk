@@ -30,3 +30,232 @@ fn a_limited_account_is_left_for_another() {
     assert_eq!(b.status, "blocked");
     assert!(b.result.starts_with("no account has headroom for sonnet; earliest reset "), "{}", b.result);
 }
+
+/// what an agent prints whose account is at a usage limit, with no window named
+const LIMIT: &str = "echo '{\"type\":\"result\",\"is_error\":true,\"result\":\"Claude usage limit reached\"}'; exit 1";
+
+/// An agent that is refused so at its first `times` starts, and does its work from then on. (So a kfk that starts it
+/// again and again comes to an end, and is seen by how often it did.)
+fn limited(s: &Store, times: usize) -> String {
+    fake(&s.kh, &format!("n=$(cat {0}/starts.txt 2>/dev/null | wc -l); echo started >> {0}/starts.txt\nif [ \"$n\" -lt {times} ]; then {LIMIT}; fi\n{DONE}", s.kh))
+}
+
+fn starts(s: &Store) -> usize {
+    fs::read_to_string(format!("{}/starts.txt", s.kh)).unwrap_or_default().lines().count()
+}
+
+fn runs(s: &Store, id: i64) -> Vec<(i64, String)> {
+    s.runs_of(id).unwrap().iter().map(|r| (r.slot, r.status.clone())).collect()
+}
+
+/// The time that would pass until a refusal is over, at once: its mark is gone from every account, and the attempts
+/// of the task that were refused are more than a quarter of an hour ago.
+fn pass_time(s: &Store, id: i64) {
+    s.c.execute("update accounts set windows='{}'", []).unwrap();
+    s.c.execute(&format!("update runs set ended=ended-{KEPT_OUT_S}-1 where task=?1 and status='limit'"), [id]).unwrap();
+}
+
+/// With no pool, the login that Claude Code has saved is the one account. An attempt that is refused there for a
+/// limit is not repeated at once, over and over, until the limit is gone: its runner leaves the login alone for a
+/// while, and the task is set aside and says so. No other task is kept from the login by that, and a runner that is
+/// started by hand tries at once.
+#[test]
+fn with_no_pool_a_limit_on_the_saved_login_is_not_tried_again_at_once() {
+    let _g = env_lock();
+    let s = Store::temp();
+    std::env::set_var("KFK_CLAUDE", limited(&s, 3));
+    let t = task(&s, "x", "x", "grep -q good out.txt", "");
+    s.claim(t.id, me()).unwrap();
+    run_task(&s, t.id).unwrap();
+    assert_eq!((runs(&s, t.id), starts(&s)), (vec![(LOGIN, "limit".to_string())], 1));
+    let b = s.task(t.id).unwrap();
+    assert_eq!((b.status.as_str(), b.attempts), ("blocked", 0)); // the refused try did not count
+    assert!(b.result.starts_with("the saved login refused its last attempt (usage limit); earliest retry ") && !b.result.ends_with(" -"), "{}", b.result);
+    // Another task is given the login all the same. What is on record for it, the mark of that refusal, keeps no
+    // work from it: the task finds out by an agent of its own.
+    assert_eq!(s.account(LOGIN).unwrap().unwrap().wins["blocked@sonnet"].status.as_deref(), Some("rejected"));
+    let n = task(&s, "y", "x", "true", "");
+    s.claim(n.id, me()).unwrap();
+    run_task(&s, n.id).unwrap();
+    assert_eq!((runs(&s, n.id), starts(&s), s.task(n.id).unwrap().status.as_str()), (vec![(LOGIN, "limit".to_string())], 2, "blocked"));
+    // Run again by hand, the first task is tried at once, and once: the login refuses its third start too, and
+    // serves from the fourth.
+    for (status, started) in [("blocked", 3), ("done", 4)] {
+        s.claim(t.id, me()).unwrap();
+        run_task(&s, t.id).unwrap();
+        assert_eq!((s.task(t.id).unwrap().status.as_str(), starts(&s)), (status, started));
+    }
+    assert_eq!(s.task(t.id).unwrap().attempts, 1);
+}
+
+/// A runner that waits for an account (`capacity_wait_s`) goes back to the one that refused its attempt, once that
+/// is a while ago and no window stands refused there: it is not kept from it for as long as it lives.
+#[test]
+fn a_runner_that_waits_goes_back_to_the_account_that_refused_it() {
+    let _g = env_lock();
+    let s = Store::temp();
+    std::env::set_var("KFK_CLAUDE", limited(&s, 1));
+    s.set_cfg("capacity_wait_s", "60").unwrap();
+    let t = task(&s, "waits for the login", "x", "grep -q good out.txt", "");
+    s.claim(t.id, me()).unwrap();
+    let (kh, id) = (s.kh.clone(), t.id);
+    let later = std::thread::spawn(move || {
+        let s = Store::open(&kh).unwrap();
+        until("the task waits for the login", || s.task(id).unwrap().result.starts_with("waiting: the saved login refused its last attempt (usage limit); earliest retry "));
+        let waiting = runs(&s, id);
+        pass_time(&s, id);
+        waiting
+    });
+    run_task(&s, t.id).unwrap();
+    assert_eq!(later.join().unwrap(), [(LOGIN, "limit".to_string())]);
+    assert_eq!(runs(&s, t.id), [(LOGIN, "limit".to_string()), (LOGIN, "pass".to_string())]);
+    let done = s.task(t.id).unwrap();
+    assert_eq!((done.status.as_str(), done.attempts), ("done", 1));
+}
+
+/// What a task that waits says. While the one account stands at its limit by what is on record: that no account has
+/// headroom. Once the account has room again (it answered a question, say) and only the refusal of the task's own
+/// attempt keeps its runner away: which account that is, and when it is tried again.
+#[test]
+fn a_task_that_waits_says_which_account_its_runner_leaves_alone() {
+    let _g = env_lock();
+    let s = Store::temp();
+    std::env::set_var("KFK_CLAUDE", limited(&s, 1));
+    vault(&s).put(0, "tok0", "a@b").unwrap();
+    s.put_account(0, "a@b", "").unwrap();
+    s.set_cfg("capacity_wait_s", "60").unwrap();
+    let t = task(&s, "waits for slot 0", "x", "grep -q good out.txt", "");
+    s.claim(t.id, me()).unwrap();
+    let (kh, id) = (s.kh.clone(), t.id);
+    let later = std::thread::spawn(move || {
+        let s = Store::open(&kh).unwrap();
+        let says = |words: &str| until(words, || s.task(id).unwrap().result.starts_with(words));
+        // the mark of the refusal stands on the account: it is full, as far as anyone can tell
+        says("waiting: no account has headroom for sonnet; earliest reset ");
+        // the account has room again; the runner still leaves it alone, and the task says so
+        s.c.execute("update accounts set windows='{}' where slot=0", []).unwrap();
+        says("waiting: slot 0 refused its last attempt (usage limit); earliest retry ");
+        let waiting = runs(&s, id);
+        pass_time(&s, id);
+        waiting
+    });
+    run_task(&s, t.id).unwrap();
+    assert_eq!(later.join().unwrap(), [(0, "limit".to_string())]);
+    assert_eq!(runs(&s, t.id), [(0, "limit".to_string()), (0, "pass".to_string())]);
+}
+
+/// `capacity_wait_s` is how long a task waits for an account in all. An attempt that is refused for a limit does not
+/// end the wait: a task whose one account goes on refusing it is set aside when that time is over, and is not tried
+/// again every quarter of an hour for as long as the refusals last.
+#[test]
+fn the_wait_for_an_account_goes_on_over_an_attempt_that_is_refused() {
+    let _g = env_lock();
+    let s = Store::temp();
+    // (refused eight times over: more often than this test lets it be started, and not for ever, so that a kfk
+    // which started it again without a pause would come to an end here as well, with a task that is done)
+    std::env::set_var("KFK_CLAUDE", limited(&s, 8));
+    s.set_cfg("capacity_wait_s", "3").unwrap();
+    let t = task(&s, "refused every time", "x", "true", "");
+    s.claim(t.id, me()).unwrap();
+    let (kh, id) = (s.kh.clone(), t.id);
+    // (Time passes as fast as the runner looks: whenever the task says that it waits, every refusal is over. Six
+    // attempts long, so that a runner which began the wait anew with each of them comes to an end too.)
+    let time = std::thread::spawn(move || {
+        let s = Store::open(&kh).unwrap();
+        while s.task(id).unwrap().status == "running" && s.runs_of(id).unwrap().len() < 6 {
+            if s.task(id).unwrap().result.starts_with("waiting: ") {
+                pass_time(&s, id);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+    });
+    run_task(&s, t.id).unwrap();
+    time.join().unwrap();
+    let b = s.task(t.id).unwrap();
+    assert_eq!((b.status.as_str(), b.attempts), ("blocked", 0));
+    assert!(b.result.starts_with("the saved login refused its last attempt (usage limit); earliest retry "), "{}", b.result);
+    // The wait began when the task first had no account. Its runner looks every two seconds, so the three seconds
+    // are over at its third look at the latest: after three attempts at most, and not after all six.
+    assert!(s.runs_of(t.id).unwrap().len() <= 3, "{:?}", runs(&s, t.id));
+}
+
+/// An attempt that worked for a while and then met a limit has ended the task's wait for an account: the next wait
+/// has the whole of `capacity_wait_s` again. A run of days is what that setting is for, and hours of work between
+/// two limits are no time spent waiting.
+#[test]
+fn an_attempt_that_worked_before_its_limit_ends_the_wait() {
+    let _g = env_lock();
+    let s = Store::temp();
+    // refused at its first start; at its second it works for four seconds, spends tokens and meets a limit; then
+    // it is served
+    let worked = "sleep 4; echo '{\"type\":\"result\",\"is_error\":true,\"result\":\"Claude usage limit reached\",\"usage\":{\"input_tokens\":10,\"output_tokens\":5}}'; exit 1";
+    let body = format!("n=$(cat {0}/starts.txt 2>/dev/null | wc -l); echo started >> {0}/starts.txt\nif [ \"$n\" -eq 0 ]; then {LIMIT}; fi\nif [ \"$n\" -eq 1 ]; then {worked}; fi\n{DONE}", s.kh);
+    std::env::set_var("KFK_CLAUDE", fake(&s.kh, &body));
+    s.set_cfg("capacity_wait_s", "5").unwrap();
+    let t = task(&s, "limited twice", "x", "grep -q good out.txt", "");
+    s.claim(t.id, me()).unwrap();
+    let (kh, id) = (s.kh.clone(), t.id);
+    let time = std::thread::spawn(move || {
+        let s = Store::open(&kh).unwrap();
+        while s.task(id).unwrap().status == "running" {
+            if s.task(id).unwrap().result.starts_with("waiting: ") {
+                pass_time(&s, id);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+    });
+    run_task(&s, t.id).unwrap();
+    time.join().unwrap();
+    // (Had the first wait gone on over the attempt that worked, its five seconds would have been over when that
+    // attempt ended, and the task set aside after two attempts.)
+    assert_eq!(runs(&s, t.id), [(LOGIN, "limit".to_string()), (LOGIN, "limit".to_string()), (LOGIN, "pass".to_string())]);
+    assert!(s.runs_of(t.id).unwrap()[1].weighted() > 0 && s.task(t.id).unwrap().status == "done");
+}
+
+/// What a runner leaves alone: an account that refused an attempt of its task for a limit, until that refusal is
+/// over as the server said it, and for a quarter of an hour where nothing says when. Not what the task met before
+/// the runner had it; and how full an account is by its numbers is not this rule's business.
+#[test]
+fn an_account_that_refused_an_attempt_is_left_alone_for_a_while() {
+    let s = Store::temp();
+    s.put_account(0, "a@b", "").unwrap();
+    let (t, at) = (task(&s, "x", "x", "true", ""), now());
+    let refused = |slot: i64, ago: f64, what: &str| {
+        let row = format!("insert into runs(task,attempt,slot,model,effort,status,started,ended,note) values({},1,{slot},'sonnet','e','limit',0,{},'{what} on this account; moved to another')", t.id, at - ago);
+        s.c.execute(&row, []).unwrap();
+    };
+    // (the slot, in how many seconds it is tried again, what the refusal was) for a runner that began so long ago
+    let kept = |began_ago: f64| kept_from(&s, t.id, at - began_ago, "sonnet").unwrap().into_iter().map(|k| (k.slot, (k.until - at).round(), k.said)).collect::<Vec<_>>();
+    let (limit, auth) = ((0, 800.0, "usage limit".to_string()), (LOGIN, 890.0, "auth rejected".to_string()));
+    refused(0, 100.0, "usage limit");
+    refused(LOGIN, 10.0, "auth rejected");
+    assert_eq!((kept(200.0), kept(50.0)), (vec![limit.clone(), auth.clone()], vec![auth.clone()]));
+    // A window that the server refused there, and that binds the model, keeps the runner away until it ends: the
+    // later one of two, be that sooner or later than the quarter of an hour.
+    let win = |name: &str, util: f64, ends_in: f64, status: Option<&str>| -> Wins { [(name.to_string(), Win { util: Some(util), reset: Some(at + ends_in), status: status.map(str::to_string) })].into_iter().collect() };
+    let clear = || s.c.execute("update accounts set windows='{}' where slot=0", []).unwrap();
+    s.record_windows(0, &win("five_hour", 100.0, 5000.0, Some("rejected")), "sonnet").unwrap();
+    s.record_windows(0, &win("seven_day", 100.0, 300.0, Some("rejected")), "sonnet").unwrap();
+    assert_eq!(kept(200.0), [(0, 5000.0, "usage limit".to_string()), auth.clone()]);
+    clear();
+    s.record_windows(0, &win("five_hour", 100.0, 300.0, Some("rejected")), "sonnet").unwrap();
+    assert_eq!(kept(200.0), [(0, 300.0, "usage limit".to_string()), auth.clone()]);
+    // one that has ended since the attempt: the server said until then, and the account is tried again
+    clear();
+    s.record_windows(0, &win("five_hour", 100.0, -5.0, Some("rejected")), "sonnet").unwrap();
+    assert_eq!(kept(200.0), vec![auth.clone()]);
+    // Not a window of another family, nor one that is full by its number only, nor one that was over before the
+    // attempt ended, nor one whose end is not known: then it is the quarter of an hour.
+    clear();
+    s.record_windows(0, &win("blocked", 100.0, 5000.0, Some("rejected")), "opus").unwrap();
+    s.record_windows(0, &win("seven_day", 99.0, 5000.0, None), "sonnet").unwrap();
+    s.record_windows(0, &win("five_hour", 100.0, -150.0, Some("rejected")), "sonnet").unwrap();
+    s.record_windows(0, &[("weekly".to_string(), Win { util: None, reset: None, status: Some("rejected".into()) })].into_iter().collect(), "sonnet").unwrap();
+    assert_eq!(kept(200.0), [limit, auth]);
+    // an account that is gone from the pool since is left alone as long, by the attempt alone
+    refused(7, 30.0, "usage limit");
+    assert_eq!(kept(40.0), [(7, 870.0, "usage limit".to_string()), (LOGIN, 890.0, "auth rejected".to_string())]);
+    // and after the quarter of an hour, none of them is
+    s.c.execute(&format!("update runs set ended=ended-{KEPT_OUT_S} where task={}", t.id), []).unwrap();
+    assert!(kept(2000.0).is_empty());
+}

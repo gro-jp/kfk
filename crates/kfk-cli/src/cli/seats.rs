@@ -132,10 +132,11 @@ pub enum OrchCmd {
 #[derive(Args)]
 #[command(after_help = EX_AS, verbatim_doc_comment)]
 pub struct AsArgs {
-    /// a slot number, or a seat (cos, o1, ...) for the account it is on
+    /// an account's number in the pool (kfk accounts), or a seat
     ///
-    /// A seat on the saved login gives the command no token: it runs on
-    /// that login.
+    /// A seat (cos, o1, ...) stands for the account it is on. One on
+    /// the saved login gives the command no token: it runs on that
+    /// login.
     #[arg(value_name = "SLOT|SEAT", verbatim_doc_comment)]
     pub who: String,
     /// the command and its arguments, passed on as they are

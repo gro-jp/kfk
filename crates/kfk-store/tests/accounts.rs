@@ -114,6 +114,43 @@ fn of_two_accounts_that_are_added_at_once_the_second_waits_and_takes_another_slo
     assert_eq!((first.join().unwrap().unwrap(), second.join().unwrap().unwrap()), (0, 1));
 }
 
+/// With no account in the pool that is on, an agent goes to the login that Claude Code has saved, whatever is on
+/// record for it; unless whoever asks leaves it out, as a task does whose attempt was just refused there.
+#[test]
+fn with_no_account_on_the_saved_login_is_the_choice_unless_it_is_left_out() {
+    let s = temp();
+    let none = HashMap::new();
+    assert_eq!((s.pick_slot("opus", &[], 97.0, &none).unwrap(), s.pick_slot("opus", &[LOGIN], 97.0, &none).unwrap()), (Some(LOGIN), None));
+    // what is on record for it keeps no agent from it
+    let full: Wins = [("five_hour".to_string(), Win { util: Some(100.0), reset: Some(kfk_util::now() + 600.0), status: Some("rejected".into()) })].into_iter().collect();
+    s.record_windows(LOGIN, &full, "opus").unwrap();
+    assert_eq!(s.pick_slot("opus", &[], 97.0, &none).unwrap(), Some(LOGIN));
+    // with an account in the pool it is no choice; with that account turned off, it is again
+    s.put_account(0, "a@b", "").unwrap();
+    assert_eq!((s.pick_slot("opus", &[], 97.0, &none).unwrap(), s.pick_slot("opus", &[0], 97.0, &none).unwrap()), (Some(0), None));
+    s.set_off(0, true).unwrap();
+    assert_eq!((s.pick_slot("opus", &[0], 97.0, &none).unwrap(), s.pick_slot("opus", &[LOGIN], 97.0, &none).unwrap()), (Some(LOGIN), None));
+}
+
+/// Where the attempts of a task were refused for a limit since a moment: for each slot the last of them.
+#[test]
+fn where_a_task_was_refused_for_a_limit_since_a_moment() {
+    let s = temp();
+    let id = s.add_task(&t("x", None)).unwrap();
+    let other = s.add_task(&t("y", None)).unwrap();
+    s.c.execute_batch(&format!(
+        "insert into runs(task,attempt,slot,model,effort,status,started,ended,note) values
+           ({id},1,3,'m','e','limit',0,100,'first'), ({id},1,3,'m','e','limit',0,200,'second'), ({id},1,4,'m','e','limit',0,50,'old'),
+           ({id},1,5,'m','e','fail',0,200,'failed'), ({id},1,6,'m','e','running',0,null,null), ({id},1,8,'m','e','limit',0,300,null),
+           ({other},1,7,'m','e','limit',0,200,'another')"
+    ))
+    .unwrap();
+    let of = |tid: i64, since: f64| s.limited_since(tid, since).unwrap();
+    assert_eq!(of(id, 0.0), [(4, 50.0, "old".to_string()), (3, 200.0, "second".to_string()), (8, 300.0, String::new())]);
+    assert_eq!(of(id, 150.0), [(3, 200.0, "second".to_string()), (8, 300.0, String::new())]);
+    assert_eq!((of(id, 301.0), of(other, 0.0)), (vec![], vec![(7, 200.0, "another".to_string())]));
+}
+
 #[test]
 fn pick_counts_live_load() {
     let s = temp();
