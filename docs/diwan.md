@@ -115,8 +115,9 @@ kfk orch start --model sonnet --effort high    # or: kfk orch start -m sonnet -e
 
 kfk takes the lowest name from `o1` on that no orchestrator has had and, once every name up to the limit has been
 used, the lowest that is stopped. It gives it a fresh session and the account that suits it best, after asking the
-accounts about its model, starts it, and prints the name. The limit is `max_orchestrators` (7): no more are up at once, and the names are `o1` to `o7`. An
-orchestrator that finishes its work is stopped by diwan after the idle time, or by hand:
+accounts about its model, starts it, and prints the name. The limit is `max_orchestrators` (7): the names are `o1` to
+`o7`, and none is started while each of them is up. An orchestrator that finishes its work is stopped by diwan after
+the idle time, or by hand:
 
 ```sh
 kfk orch ls           # every seat and its account, cos included, as kfk seat ls

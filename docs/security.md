@@ -99,6 +99,10 @@ Using several accounts is your responsibility: make sure it is allowed by the te
   `kfk config web_shell off` and `kfk config web_actions off`.
 - It shows prompts, transcripts and check output, which can contain whatever your code and tools print, including
   secrets an agent happened to display.
+- Of the settings it shows the default directory (on the overview), the sizes, limits, waits and intervals (on
+  the Settings page) and where the settings file is; the pages of the nodes show the model and effort each node
+  was started with. It shows neither `node_flags` nor `agent_flags`, no tools and no addresses, and it changes no
+  setting.
 
 ## The log archive
 

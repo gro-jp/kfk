@@ -98,8 +98,9 @@ renew o3: new session (its context of 300k leaves no room in the 200k that opus 
 renew o4: new session (its context had reached 300k, and what opus takes on its account is not known yet)
 ```
 
-A node that moves to another account at a usage limit keeps its session. If that session has grown, it is replaced
-at the end of the node's next turn, with a hand-off, like any other.
+A node that moves to another account at a usage limit keeps its session where that leaves it room in what its
+model takes there; where it does not, the node starts there with a new one, as above. A session that is kept and
+has grown is replaced at the end of the node's next turn, with a hand-off, like any other.
 
 ## How it goes
 

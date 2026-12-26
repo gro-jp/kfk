@@ -96,8 +96,9 @@ pub enum OrchCmd {
     /// The lowest name from o1 on that no orchestrator has had; once all have
     /// been used, the lowest that is stopped. With a new conversation, on the
     /// account that suits it best, by what every account says when it is asked
-    /// about its model. No more orchestrators are up at once than the setting
-    /// max_orchestrators (7). The fleet has to be up. Normally cos does this.
+    /// about its model. None is started while every name from o1 to the setting
+    /// max_orchestrators (7) is up. The fleet has to be up. Normally cos does
+    /// this.
     #[command(verbatim_doc_comment)]
     Start {
         /// its model; default: the setting orch_model (opus)

@@ -31,7 +31,7 @@ pub fn check_with(s: &Store, t: &Task, wd: &str, log: &str, attempt: Option<(i64
         kill_group(&mut p, 5);
         return Ok(-1);
     }
-    Ok(match wait_heeding(&mut p, s.cfgi("check_timeout_s").max(1) as u64) {
+    Ok(match wait_heeding(&mut p, s.goes_by("check_timeout_s") as u64) {
         Waited::Ended(rc) => rc as i64,
         Waited::Asked => {
             hold(&mut p);

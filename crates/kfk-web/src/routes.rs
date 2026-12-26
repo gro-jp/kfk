@@ -219,6 +219,10 @@ async fn accounts(State(a): State<App>) -> Response {
 async fn history(State(a): State<App>, Query(q): Q) -> Response {
     render(a, move |s, _| Ok(p::layout(tr("History"), "/history", p::history_page(&m::history(s, q.get("days").and_then(|d| d.parse().ok()).unwrap_or(1.0), q.get("page").and_then(|n| n.parse().ok()))?)))).await
 }
+/// the number settings: what each is at, what it does, and when a change of it applies
+async fn settings(State(a): State<App>) -> Response {
+    render(a, |s, pr| Ok(p::layout(tr("Settings"), "/settings", p::settings_page(&m::settings(s, pr)?)))).await
+}
 async fn css() -> Response {
     ([(header::CONTENT_TYPE, "text/css; charset=utf-8"), (header::CACHE_CONTROL, "no-cache")], include_str!("assets/app.css")).into_response()
 }
@@ -303,6 +307,7 @@ pub fn router(app: App) -> Router {
         .route("/session/{sid}", get(session))
         .route("/accounts", get(accounts))
         .route("/history", get(history))
+        .route("/settings", get(settings))
         .route("/assets/app.css", get(css))
         .route("/assets/htmx.min.js", get(htmx))
         .route("/assets/xterm.js", get(xterm))

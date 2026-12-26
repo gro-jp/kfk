@@ -38,7 +38,7 @@ it too, before a restart of the machine.
 ## Pages
 
 The navigation sits on the left on wide screens and above the content on smaller ones. It links to Overview,
-Goals, Board, Grid, Agents, Nodes, Accounts and History. **Pause updates** holds automatic refreshes while you
+Goals, Board, Grid, Agents, Nodes, Accounts, History and Settings. **Pause updates** holds automatic refreshes while you
 read. While they are held, the button reads **Resume updates** in amber, and a notice above the page's title says
 so, with its own **Resume updates** button. The setting lasts for the tab, not for a new one. Ticket actions still
 work.
@@ -235,6 +235,37 @@ pass rates, the milestones touched, and the event log (starts, stops, rotations,
 
 The event log covers everything ever recorded, newest first, 50 events to a page (`/history?days=7&page=2`). The
 period applies to the numbers above it, not to the event log.
+
+### Settings `/settings`
+
+The sizes, limits, waits and intervals kfk goes by, 26 of them: every setting that is a number but `pg_port`, which
+names a socket. They stand under the headings and in the order of the [configuration guide](configuration.md#keys)
+(fleet shape; attempts and time; context size; accounts and limits; worktrees; diwan; and, under the guide's heading
+for the flags passed to Claude Code, the room for the two lists of skills). Each row gives the key, the value with
+what it counts, whether the settings file names it or it is at its default, what the setting does, and when a change
+of it applies: some at once, some only when a node next starts, and those that reach a task that is waiting or a node
+that is up say so. A key that the file names is marked as set also where its value is the default: a later kfk with
+another default does not move it. The defaults are those of the kfk that serves the page, so start the web view again
+after an upgrade (`kfk web stop`, `kfk web start`).
+
+A value is shown as it is written. Where kfk goes by another number, the row says which: the whole part of a
+number that is not whole; 1 where less is written for an agent's time limit, for a check's time limit, for the
+pause between two runs of a check or for diwan's wait between two rounds; and 0 where less is written for the
+time a check may go on saying "not yet". The code that reads such a setting and the page ask the same function
+for it. Where a size at which a session compacts, or the room for a list of skills, is not whole, the row says
+instead that Claude Code is given the number as it is written; a room below 1 is not handed over, and its row
+says the whole part that kfk goes by: 0 for a room of 0.5.
+
+Under `node_fresh` the page works out what the numbers come to, which can be sooner than the setting says
+([Configuration](configuration.md#context-size)): by the settings alone for cos and for an orchestrator that start
+from now on, and, for each node that is up and goes by other numbers, where its session is in fact replaced,
+since a node keeps the size it was started with and no model compacts later than where it ends. A node that is
+not up has no line: where its model takes fewer tokens than the size set, the page says so once the node is up.
+
+The page shows, and changes nothing. A setting is changed with `kfk config <key> <value>` or in the file, whose
+path the page gives ([Configuration](configuration.md)). The extra flags that nodes and agents are started with
+(`node_flags`, `agent_flags`), tools, models, paths, addresses, ports and the settings that are on or off are not
+on the page; `kfk config` lists every setting. The page does not refresh by itself: load it again after a change.
 
 ## Transcripts
 

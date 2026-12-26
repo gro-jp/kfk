@@ -102,7 +102,7 @@ pub fn switch_url(code: &str) -> String {
     url
 }
 
-const CATALOGS: [&str; 4] = [include_str!("routes.tsv"), include_str!("layout.tsv"), include_str!("tickets.tsv"), include_str!("fleet.tsv")];
+pub const CATALOGS: [&str; 5] = [include_str!("routes.tsv"), include_str!("layout.tsv"), include_str!("tickets.tsv"), include_str!("fleet.tsv"), include_str!("settings.tsv")];
 
 fn catalog() -> &'static HashMap<&'static str, [&'static str; 2]> {
     static CATALOG: OnceLock<HashMap<&str, [&str; 2]>> = OnceLock::new();

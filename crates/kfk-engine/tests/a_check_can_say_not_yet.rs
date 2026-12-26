@@ -23,8 +23,9 @@ fn agents(s: &Store) -> usize {
     fs::read_to_string(format!("{}/agents", s.kh)).map(|t| t.lines().count()).unwrap_or(0)
 }
 
+/// (a pause of no time is one of a second: the least kfk goes by, which is the pause the task then names)
 fn quick(s: &Store, wait: &str) {
-    s.set_cfg("check_retry_s", "1").unwrap();
+    s.set_cfg("check_retry_s", "0").unwrap();
     s.set_cfg("check_wait_s", wait).unwrap();
 }
 
@@ -94,6 +95,8 @@ fn a_check_that_never_settles_sets_its_task_aside() {
     let x = done(&s, &t, runner(&s, &t));
     let runs = s.runs_of(t.id).unwrap();
     assert_eq!((x.status.as_str(), x.attempts, runs.len(), runs[0].status.as_str(), runs[0].check_rc, agents(&s)), ("blocked", 0, 1, "fail", Some(75), 1));
+    // (in two seconds the check ran once, and again after each pause: a pause is no less than a second)
+    assert!(checks(&s) <= 3, "{} runs of the check in two seconds", checks(&s));
     assert!(x.result.starts_with(&format!("kfk could not finish it: its check still said not yet (exit 75) after 2s. The agent's work is done: see what the check waits for (kfk task show {0}); once it has settled, kfk run {0} goes on, on the same rung", t.label)), "{}", x.result);
     s.set_status(t.id, "todo", None).unwrap();
     fs::write(format!("{}/checks", s.kh), "1000").unwrap();
@@ -118,6 +121,19 @@ fn a_check_that_never_settles_sets_its_task_aside() {
     assert!(x.result.starts_with("changes asked (exit 69): CHANGES: 2 blocking"), "{}", x.result);
     assert!(x.asked_changes() && !x.asks_owner());
     assert_eq!(s.reviews_of(t.id).unwrap().iter().map(|r| (r.id, r.verdicts, r.asked)).collect::<Vec<_>>(), [(review.id, 1, 1)]);
+}
+
+/// Less than no time to wait is no time: the check is not run again, and the task names the wait that was kept.
+#[test]
+fn a_wait_of_less_than_nothing_is_none() {
+    let _g = env_lock();
+    let s = Store::temp();
+    std::env::set_var("KFK_CLAUDE", agent(&s));
+    quick(&s, "-5");
+    let t = task(&s, "CI is given no time", "x", &check(&s, 1000, 0), "");
+    let x = done(&s, &t, runner(&s, &t));
+    assert_eq!((x.status.as_str(), x.attempts, checks(&s)), ("blocked", 0, 1));
+    assert!(x.result.starts_with("kfk could not finish it: its check still said not yet (exit 75) after 0s. "), "{}", x.result);
 }
 
 /// While a check only waits, its attempt holds no place among the agents: another task runs meanwhile.

@@ -13,6 +13,7 @@ mod node;
 mod overview;
 pub mod parts;
 mod run;
+mod settings;
 mod task;
 mod term;
 
@@ -29,5 +30,6 @@ pub use log::*;
 pub use node::*;
 pub use overview::*;
 pub use run::*;
+pub use settings::*;
 pub use task::*;
 pub use term::*;

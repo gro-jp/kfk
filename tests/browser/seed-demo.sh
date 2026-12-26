@@ -10,6 +10,9 @@ rm -rf "$H"; mkdir -p "$H/repo"
 echo '{}' > "$KFK_TOKEN_FILE"
 (cd "$H/repo" && git init -q && git -c user.email=t@t -c user.name=t commit -q --allow-empty -m init)
 "$K" config project_dir "$H/repo" >/dev/null; "$K" config web_addr "$ADDR" >/dev/null
+# (a number that the file names, here at its default, so that nothing else changes: the Settings page marks such a
+# setting as set, and the checks then see that mark as well)
+"$K" config timeout_s 1200 >/dev/null
 q() { sqlite3 "$H/kfk.db" "$1"; }
 add() { "$K" task add "$@" --repo "$H/repo" >/dev/null; }
 add "Create the website" --kind goal --spec "A public site for the product, with sign-up."
