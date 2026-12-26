@@ -75,8 +75,9 @@ KFK_HOME="$home" "$prefix/bin/kfk" config >/dev/null
 #   record, there still or gone, or this one has been used, the file is left, at every run: the record does not
 #   say which data home goes by the file. kfk config --move-to takes it if its owner says so.
 # What the installer sets after this (the PostgreSQL directory) is set where the data home's settings then are: in
-# the file that a first install took, through the link; in the data home's own file where a file was left, which
-# the sentence then says, since a data home that has set something no longer takes a file that says something else.
+# the file that a first install took, through the link; in the data home's own file where a file was left. Where
+# the sentence names the command that takes the file, it then says so: a data home that has set something no
+# longer takes a file that says something else. (One that says what the file says takes it as it stands.)
 mine=$home/settings.json; own_link=""
 if [ "$home" -ef "$(dirname "$settings")" ]; then
   kept="settings file: $mine (the data home is the config directory itself: the file stays where it is)"
@@ -99,7 +100,7 @@ elif { [ -n "$was" ] || [ -n "$had" ]; } && [ ! "$mine" -ef "$settings" ] && { [
   elif [ -n "$was" ] && [ ! "$was" -ef "$home" ] && [ "$was/settings.json" -ef "$settings" ]; then
     kept="settings file: $mine (not moved: $settings holds the settings of the data home $was, which reads it still. kfk config --move-to <file> keeps the settings of this one where you say)"
   else
-    kept="settings file: $mine (not moved: $settings is there already, and this data home does not go by it. If no other data home does, kfk config --move-to $settings takes it for this one, where this one has set nothing or the same${pgbin:+. This run has set pg_bin in this one: kfk config pg_bin --unset takes that out first})"
+    kept="settings file: $mine (not moved: $settings is there already, and this data home does not go by it. If no other data home does, kfk config --move-to $settings takes it for this one, where this one has set nothing or the same${pgbin:+. This run has set pg_bin in this one: where nothing else is set in it, kfk config pg_bin --unset takes that out first})"
   fi
 else
   kept=$(KFK_HOME="$home" "$prefix/bin/kfk" config --move-to "$settings" 2>&1) || kept="settings file: $mine (not moved to $settings: ${kept#kfk: })"

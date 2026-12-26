@@ -194,7 +194,7 @@ ok "the installer for another data home leaves the file to the one that reads it
 # It is left at every later run too, when the record names the second data home itself: a data home that was there
 # before the run does not take a file in the config directory that it does not go by.
 LEFT="(not moved: $ICONF is there already, and this data home does not go by it. If no other data home does, kfk config --move-to $ICONF takes it for this one, where this one has set nothing or the same"
-LEFTPG="$LEFT. This run has set pg_bin in this one: kfk config pg_bin --unset takes that out first)"; LEFT="$LEFT)"
+LEFTPG="$LEFT. This run has set pg_bin in this one: where nothing else is set in it, kfk config pg_bin --unset takes that out first)"; LEFT="$LEFT)"
 ok "run again for the other data home, the installer still leaves the file to the first" 'inst "$I/second" && grep -qxF "settings:  $I/second/settings.json $LEFT" "$I/out" && [ ! -L "$I/second/settings.json" ] && [ "$(ik "$I/second" max_agents)" != 5 ] && [ "$(ik "$I/old" max_agents)" = 5 ]'
 # Starting over is not undone by the next install: with its link moved away a data home goes by the defaults, and
 # the file in the config directory stays where it is, unread.
@@ -221,6 +221,9 @@ ok "a data home that started over and was moved stays at its defaults, whatever 
 # config directory was left, and the installer says so: with that setting the data home does not take the file,
 # and without it the command that the installer names does. (The file names the directory since the first install.)
 ok "where the installer set the PostgreSQL directory it says what comes first, and the command then takes the file" 'PG="$I/bin" inst "$I/moved" && grep -qxF "settings:  $I/moved/settings.json $LEFTPG" "$I/out" && [ "$(ik "$I/moved" pg_bin)" = "$I/bin" ] && ! ik "$I/moved" -m "$ICONF" > /dev/null 2> "$I/pg.err" && grep -qF "does not say what $I/moved/settings.json says" "$I/pg.err" && [ ! -L "$I/moved/settings.json" ] && ik "$I/moved" pg_bin --unset > /dev/null && ik "$I/moved" -m "$ICONF" | grep -qxF "settings file: $ICONF (it was there already, and is what this data home goes by now; $I/moved/settings.json is a link to it)" && [ "$(ik "$I/moved" max_agents)" = 5 ] && [ "$(ik "$I/moved" pg_bin)" = "$I/bin" ]'
+# Where something else is set too, that step is not the way. A data home that brought its file home says what the
+# file left behind says, the PostgreSQL directory included, and takes that file as it stands.
+ok "a data home that brought its file home takes the file left behind as it stands" 'ik "$I/moved" -m "$I/moved/settings.json" > /dev/null && [ ! -L "$I/moved/settings.json" ] && PG="$I/bin" inst "$I/moved" && grep -qxF "settings:  $I/moved/settings.json $LEFTPG" "$I/out" && ik "$I/moved" -m "$ICONF" | grep -qxF "settings file: $ICONF (it was there already, and is what this data home goes by now; $I/moved/settings.json is a link to it)" && [ "$(ik "$I/moved" max_agents)" = 5 ] && [ "$(ik "$I/moved" pg_bin)" = "$I/bin" ]'
 # A first install whose data home was given a settings file by hand that says something else keeps that file.
 rm -rf "$I/moved" "$I/owner/.config/kfk/home"; mkdir -p "$I/other"; echo "{\"max_agents\": 7}" > "$I/other/settings.json"
 ok "and one that has set something else keeps its own file, which the installer says" 'inst "$I/other" && grep -qxF "settings:  $I/other/settings.json (not moved to $ICONF: $ICONF is there already, and does not say what $I/other/settings.json says: kfk does not choose between them. Move one of them away, or make them the same)" "$I/out" && [ ! -L "$I/other/settings.json" ] && [ "$(ik "$I/other" max_agents)" = 7 ] && grep -q "\"max_agents\": 5" "$ICONF"'

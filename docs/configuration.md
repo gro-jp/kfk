@@ -87,9 +87,9 @@ nothing makes two that write the file at the same moment take turns. The install
   say which data home goes by the file. That holds for a second data home, for one that is installed for again
   after it was removed, for a data home whose link you moved away to start from the defaults, and for one whose
   file you brought back into the data home. `kfk config --move-to ~/.config/kfk/settings.json` takes the file
-  when that is what you want, for a data home that has set nothing or the same. The installer sets the
-  PostgreSQL directory it found (`pg_bin`) in the data home it installs for, and then says that
-  `kfk config pg_bin --unset` comes first.
+  when that is what you want, for a data home that has set nothing or the same. Where the installer names that
+  command and has set the PostgreSQL directory (`pg_bin`) in the data home, it says so, and that
+  `kfk config pg_bin --unset` comes first where nothing else is set there.
 - It leaves a link in the data home that leads to another file, and a link in the config directory that leads to
   the data home's own file.
 
