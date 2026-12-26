@@ -45,6 +45,7 @@ exec-not-renewed	exec は元の kfk のまま	exec eski kfk ile kaldı
 resumed	再開	devam ettirildi
 swap	スロット変更	yuva değişikliği
 settings	設定	ayarlar
+config	設定変更	ayar değişikliği
 rotate	アカウント移行	hesap geçişi
 rm	削除	silindi
 node-stop	ノード停止	düğüm durduruldu

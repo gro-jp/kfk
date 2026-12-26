@@ -120,9 +120,14 @@ impl Store {
         })
     }
     pub fn event(&self, task: Option<i64>, kind: &str, data: &str) {
+        let _ = self.record(task, kind, data);
+    }
+    /// `event`, for what must not happen unrecorded: the error of an event that could not be written
+    pub(crate) fn record(&self, task: Option<i64>, kind: &str, data: &str) -> Result<()> {
         let actor = std::env::var("KFK_SEAT").unwrap_or_else(|_| "owner".into());
         let data: String = data.chars().take(2000).collect();
-        let _ = self.c.execute("insert into events(ts,task,actor,kind,data) values(?1,?2,?3,?4,?5)", params![now(), task, actor, kind, data]);
+        self.c.execute("insert into events(ts,task,actor,kind,data) values(?1,?2,?3,?4,?5)", params![now(), task, actor, kind, data])?;
+        Ok(())
     }
     pub fn events(&self, task: Option<i64>, kinds: &[&str], limit: i64) -> Result<Vec<(f64, String, String, String)>> {
         let kinds = kinds.iter().map(|k| format!("'{}'", k.replace('\'', ""))).collect::<Vec<_>>().join(",");

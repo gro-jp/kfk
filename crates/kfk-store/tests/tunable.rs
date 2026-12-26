@@ -18,6 +18,17 @@ fn every_number_setting_but_the_port_is_listed_once_under_a_heading() {
         assert_eq!(Some(d), DEFAULTS.iter().find(|x| x.0 == t.key).map(|x| x.1), "{}", t.key);
         assert!(d.parse::<u64>().is_ok(), "{}: {d}", t.key);
     }
+    // What a page may set: the default lies within it, and 0 is named beside it only where it is below the lower
+    // end. No page can set a number that kfk does not go by as it is written (`LEAST`).
+    for t in TUNABLES {
+        let d = default_of(t).parse::<u64>().unwrap();
+        assert!(t.from <= d && d <= t.to && (!t.zero || t.from > 0), "{}: {} to {}, default {d}", t.key, t.from, t.to);
+        for n in [t.from as i64, t.to as i64].into_iter().chain(t.zero.then_some(0)) {
+            assert_eq!(goes_by(t.key, n), n, "{} at {n}", t.key);
+        }
+    }
+    // the switch that lets a page change them is no number: no page can turn itself on
+    assert_eq!(DEFAULTS.iter().find(|d| d.0 == "web_settings").map(|d| d.1), Some("off"));
     // the headings: each once, each with settings under it, and the settings of one heading stand together
     assert_eq!(GROUPS.iter().map(|g| format!("{g:?}")).collect::<BTreeSet<_>>().len(), GROUPS.len());
     let order: Vec<Group> = TUNABLES.iter().map(|t| t.group).fold(Vec::new(), |mut seen, g| {
