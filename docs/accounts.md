@@ -1,12 +1,12 @@
 # Accounts
 
-kfk can run on a single Claude login or on a pool of accounts. With a pool, every agent is put on the account with
-the most headroom, and every node (cos, an orchestrator) on the account that suits it best by what each account
-says when kfk asks it. A node keeps its account while that has room, and is moved to another before it hits a
-limit.
+kfk runs on the one login Claude Code has, and needs no more. A pool of accounts is an option on top of that, for
+accounts that are your own. With a pool, every agent is put on the account with the most headroom, and every node
+(cos, an orchestrator) on the account that suits it best by what each account says when kfk asks it. A node keeps
+its account while that has room, and is moved to another before it hits a limit.
 
-Make sure the way you use several accounts is allowed by the terms that apply to them. kfk does not decide that
-for you.
+Whether you may use several accounts in this way is decided by the terms that apply to them, not by kfk: read
+them before you add an account. kfk is not offered as a way around a plan's usage limits.
 
 ## No pool
 

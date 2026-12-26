@@ -8,8 +8,10 @@ You talk to one session, the chief of staff (**cos**). It records what you want 
 milestone into **tasks**, and kfk runs one short-lived **agent** per task in its own git worktree. Every task carries
 a check command. A task is done when its check exits 0, and not before.
 
-Underneath sits **diwan**, a layer with no LLM in it. It chooses which Claude account every session runs on, moves a
-session to another account before a usage limit, restarts what died and stops what is idle.
+Underneath sits **diwan**, a layer with no LLM in it. It starts the sessions, restarts what died, stops what is
+idle and counts what the work cost. kfk runs on the one login Claude Code already has.
+[Further accounts of your own](#more-than-one-claude-account-optional) are an option; with them, diwan also chooses
+which account a session runs on.
 
 ```
   you ── kfk attach ──▶ cos                 always up; plans, never implements
@@ -23,7 +25,7 @@ session to another account before a usage limit, restarts what died and stops wh
           ▼       ▼       ▼       ▼
         check   check   check   check       exit 0 = done; a failure retries one model rung up
 
-  diwan (no LLM): account choice · rotation at limits · restarts · idle stop · token accounting
+  diwan (no LLM): restarts · idle stop · token accounting · the choice of account, where you added some
   state: SQLite (tasks, runs, accounts, events)   logs: PostgreSQL (every transcript, kept for ever)
 ```
 
@@ -39,8 +41,8 @@ re-reading long contexts, status messages and hand-off notes. kfk is built on fo
    between sessions is one line: `M-7`. So no session has to last: kfk replaces the session of cos or an
    orchestrator with a new one before it grows old, and the new one picks the work up from the store
    ([Sessions](docs/sessions.md)).
-4. **Everything that can be done without an LLM is.** Account choice, rotation, restarts, concurrency, retries and
-   accounting are plain code.
+4. **Everything that can be done without an LLM is.** Restarts, concurrency, retries, accounting and the choice of
+   account are plain code.
 
 `kfk report` shows what that costs: tokens per passed task, and the share of all tokens spent on coordination
 (cos and orchestrators) rather than on the work.
@@ -148,9 +150,12 @@ kfk task add "fizzbuzz script" --class mech --repo . \
 kfk run 1
 ```
 
-### More than one Claude account
+### More than one Claude account (optional)
 
-With no accounts added, everything runs on the login `claude` already has. To spread load over several accounts:
+kfk needs one login: with no accounts added, everything runs on the login `claude` already has, and that is how to
+try it. You can add further accounts, if they are your own. Whether you may use several accounts in this way is
+decided by the terms that apply to them, not by kfk: read them before you add one. kfk is not offered as a way
+around a plan's usage limits.
 
 ```sh
 kfk auth          # a browser sign-in; the token goes into the Keychain, the account into the next free slot
@@ -304,7 +309,7 @@ too).
 | [Getting started](docs/getting-started.md) | Install, first run, first goal, first task by hand |
 | [Concepts](docs/concepts.md) | cos, orchestrators, agents, streams, tasks, checks, classes, diwan |
 | [Tasks and checks](docs/tasks-and-checks.md) | Writing tasks that pass first time; dependencies; escalation |
-| [Accounts](docs/accounts.md) | The pool, sign-in, usage windows, rotation |
+| [Accounts](docs/accounts.md) | The single login, the optional pool, sign-in, usage windows |
 | [diwan](docs/diwan.md) | What the zero-LLM layer does each round |
 | [Sessions](docs/sessions.md) | How a node's session is replaced before it grows old, hand-offs, the pick-up page |
 | [Taking the fleet down](docs/shutdown.md) | `kfk down` before a restart of the machine, and how `kfk up` goes on with the work |
@@ -318,6 +323,14 @@ too).
 | [FAQ](docs/faq.md) | Short answers |
 | [Development](docs/development.md) | Building, testing, the coverage gate |
 | [Contributing](CONTRIBUTING.md) | How to send a change |
+
+## How kfk is written
+
+kfk is written with [Claude Code](https://claude.com/claude-code): of the 127 commits up to v0.0.27 that are
+neither merges nor releases, 126 carry its `Co-Authored-By` line. What holds the code to account is the gate that
+every change passes in CI before it reaches `main`: no lint warning, 100% line coverage of the core logic, an
+end-to-end suite against a fake `claude`, and checks of the web view in a real browser
+([Development](docs/development.md#test)).
 
 ## Status
 

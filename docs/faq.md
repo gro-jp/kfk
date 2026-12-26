@@ -8,8 +8,10 @@ on.
 
 ### Do I need several Claude accounts?
 
-No. With none added, kfk runs everything on the login Claude Code already has. A pool only matters when one
-account's usage limits are too small for the work.
+No. With none added, kfk runs everything on the login Claude Code already has, and that is how to try it. Further
+accounts are an option, for accounts that are your own. Whether you may use several in this way is decided by the
+terms that apply to them, not by kfk ([Accounts](accounts.md)). kfk is not offered as a way around a plan's usage
+limits.
 
 ### Why does `kfk auth` ask for the account's email?
 
@@ -45,8 +47,7 @@ session's account and is judged by that session.
 ### How is this different from just asking Claude Code to do the whole thing?
 
 For a small change, it is not, and you should just ask. kfk is for work that is wider than one context: many
-independent changes, in parallel, over hours or days, across usage limits, where you want each piece verified and
-the cost visible.
+independent changes, in parallel, over hours or days, where you want each piece verified and the cost visible.
 
 ### How long can it run?
 
