@@ -327,7 +327,13 @@ fn the_questions_being_asked_are_stopped_with_kfk() {
     stop_questions();
     let a = asking.join().unwrap();
     assert!(a.state == Said::Failed && a.asked && began.elapsed() < LONG, "{a:?} {:?}", began.elapsed());
-    assert!(!kfk_util::alive(pid) && kfk_util::grouped(pid).is_empty(), "{pid}: {:?}", kfk_util::grouped(pid));
+    // (What was killed is gone a moment after the signal, not with it: on a busy machine the group was still seen
+    // here now and then. It is looked at until it is empty, for no longer than the test may take.)
+    let gone = || !kfk_util::alive(pid) && kfk_util::grouped(pid).is_empty();
+    while !gone() && began.elapsed() < LONG {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(gone(), "{pid}: {:?}", kfk_util::grouped(pid));
     // a question that has ended is not on the list any more: what is asked after it is not stopped by this
     stop_questions();
     assert_eq!(probe(Some("room"), "fable", LONG).state, Said::Ok);
