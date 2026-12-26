@@ -79,6 +79,38 @@ fn a_file_that_could_not_be_gone_on_as_is_not_told_again_and_another_after_it_is
 }
 
 #[test]
+fn a_file_is_asked_in_a_quiet_round_only_and_the_time_it_stood_counts_through_the_rounds_that_are_not() {
+    let s = Store::temp();
+    let bin = PathBuf::from(format!("{}/kfk", s.kh));
+    fs::write(&bin, "the kfk of before").unwrap();
+    let (was, rest, t0) = (seen(&bin), Duration::from_secs(2), Instant::now());
+    let later = |ms: u64| t0 + Duration::from_millis(ms);
+    let new = install(&bin, "the kfk that is installed now");
+    // a runner of the loop is at work: the file is not asked, however long it has stood there
+    let mut watch = Watch::of(was);
+    assert!(!watch.due(new, t0, rest, false) && !watch.due(new, later(2_000), rest, false) && !watch.due(new, later(3_600_000), rest, false));
+    // the first quiet round asks it: it has stood there for long enough, through the rounds that were not quiet
+    assert!(watch.due(new, later(3_600_050), rest, true));
+    // a quiet round asks no file that has not stood there for the time yet, and never the file of the start
+    let mut watch = Watch::of(was);
+    assert!(!watch.due(new, t0, rest, true) && !watch.due(new, later(1_900), rest, true) && watch.due(new, later(2_000), rest, true));
+    assert!(!Watch::of(was).due(was, later(9_000), rest, true));
+}
+
+#[test]
+fn a_file_takes_a_loop_over_only_by_saying_so_in_one_line_and_nothing_else() {
+    // what a kfk says (`kfk _exec <ticket> <jobs> --fits`), with the end of line it prints
+    assert!(takes_over(Some("kfk 0.0.28 takes the loop over\n")) && takes_over(Some(&format!("kfk 12.0.1 {TAKES}"))));
+    // a file that did not end well in time has said nothing that counts: a kfk of before v0.0.28, which does not
+    // know the question, and one that stops on the settings file
+    assert!(!takes_over(None));
+    // one that ends well and says nothing (an empty file, run as a script), or something else, or more than that
+    for said in ["", "\n", "takes the loop over", "kfk 0.0.28", "kfk 0.0.28 takes the loop over, perhaps", "usage: kfk <command>\nkfk 0.0.28 takes the loop over", "kfk 0.0.28 takes the loop over\nand goes on", "kfk says\nthat it takes the loop over"] {
+        assert!(!takes_over(Some(said)), "{said:?}");
+    }
+}
+
+#[test]
 fn a_process_is_told_what_file_it_was_started_from_and_looks_for_itself_where_it_was_not() {
     let s = Store::temp();
     let bin = PathBuf::from(format!("{}/kfk", s.kh));

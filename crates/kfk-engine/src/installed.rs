@@ -51,6 +51,16 @@ pub fn started_as(told: Option<&str>, path: &Path) -> Option<Seen> {
     told.and_then(Seen::heard).or_else(|| seen(path))
 }
 
+/// What a kfk says, after its name and its version, when it is asked whether it takes a loop over
+/// (`kfk _exec <ticket> <jobs> --fits`) and does: `kfk 0.0.28 takes the loop over`.
+pub const TAKES: &str = "takes the loop over";
+
+/// Whether what a file said, asked that way, is that answer: the one line, and nothing beside it. `None` is a file
+/// that did not end well in time. A file that says nothing, something else, or more than that has not said it.
+pub fn takes_over(said: Option<&str>) -> bool {
+    said.map(str::trim_end).is_some_and(|said| said.starts_with("kfk ") && said.ends_with(TAKES) && !said.contains('\n'))
+}
+
 /// One that looks at a file from time to time, to tell when another has been put in its place and has stood there
 /// unchanged for a while. A file that is still being written (copied over the old one, and not moved there whole)
 /// changes from one look to the next, and is not one to run yet.
@@ -79,6 +89,13 @@ impl Watch {
                 false
             }
         }
+    }
+
+    /// Whether the file is to be asked now whether it takes the process over: it has been `replaced`, and the round
+    /// is a `quiet` one, in which nobody depends on the process. A round that is not quiet is looked in all the
+    /// same: the time the file has stood there counts through it.
+    pub fn due(&mut self, now: Option<Seen>, at: Instant, rest: Duration, quiet: bool) -> bool {
+        self.replaced(now, at, rest) && quiet
     }
 
     /// The file that was told could not be gone on as (it does not run, or does not take the process over): from

@@ -139,9 +139,17 @@ fn exec_starts_no_runner_while_the_settings_file_cannot_be_read() {
     let (store, kh, root) = (Store::open(&s.kh).unwrap(), s.kh.clone(), m.id);
     let starts = Arc::new(AtomicUsize::new(0));
     let counted = starts.clone();
+    // (the quiet rounds the loop is told of: in those it looks whether another kfk is installed, and goes on as it)
+    let quiet = Arc::new(AtomicUsize::new(0));
+    let told = quiet.clone();
     fs::write(settings(&s), "{\"nope\": 1}\n").unwrap();
     let it = std::thread::spawn(move || {
-        exec_stream(&store, root, 0, &mut |_| {}, &mut |id| {
+        let mut round = |is_quiet: bool| {
+            if is_quiet {
+                told.fetch_add(1, SeqCst);
+            }
+        };
+        exec_stream(&store, root, 0, &mut round, &mut |id| {
             counted.fetch_add(1, SeqCst);
             stand_in(&kh, id, "done")
         })
@@ -154,6 +162,11 @@ fn exec_starts_no_runner_while_the_settings_file_cannot_be_read() {
     std::thread::sleep(Duration::from_millis(500));
     let x = s.task(kid).unwrap();
     assert_eq!((starts.load(SeqCst), x.status.as_str(), x.deaths, x.runner, it.is_finished()), (0, "todo", 0, None, false));
+    // It is told of its rounds while it waits, and they are quiet ones, since nothing of its own is at work: so a
+    // loop that cannot read a file which names a key of a later kfk goes on as that kfk once it is installed. One
+    // that waited for the file before it was told of a round would stand still for good.
+    until("the loop is told of quiet rounds while it cannot read the file", || quiet.load(SeqCst) >= 2);
+    assert_eq!((starts.load(SeqCst), it.is_finished()), (0, false));
     fs::write(settings(&s), "{}\n").unwrap();
     until("the loop is done", || it.is_finished());
     it.join().unwrap();

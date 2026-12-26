@@ -68,7 +68,11 @@ echo "       kfk attach            # talk to cos"
 if [ -n "$upgrade" ]; then
   echo
   echo "upgraded: a fleet that is up goes on as the kfk it was started as, except the loops of kfk exec that"
-  echo "v0.0.28 or later started, which go on as this one by themselves. For the rest:"
+  echo "v0.0.28 or later started, which go on as this one by themselves. For the rest, all at once:"
+  echo "       kfk down --finish; kfk up          # attempts in flight finish; then the nodes, the keeper and every"
+  echo "                                          # loop start again as this kfk, each loop with the --jobs it had"
+  echo "       kfk web stop; kfk web start        # the web view, which kfk down leaves running"
+  echo "or part by part, while the work goes on:"
   echo "       kfk diwan stop; kfk diwan start    # the keeper"
   echo "       kfk web stop; kfk web start        # the web view"
   echo "       kfk down --nodes; kfk up           # the nodes, when it suits: they stop at once; a small session is"
