@@ -1,8 +1,16 @@
 //! Original single-stroke icons. A page carries each drawing once, even in a tree with thousands of rows.
 use maud::{html, Markup};
 
+/// kfk's mark, and the only drawing of it: the icon of the browser's tab and the logo beside the name are both this
+/// file, and so is the logo wherever else one is shown. A page carries its text as it is, so the file holds a
+/// drawing and nothing more: no style, no script, no id, no title.
+pub const MARK: &str = include_str!("../../../../docs/images/kfk.svg");
+/// The address at which a page names the mark as its icon. It carries the release: a browser keeps what it fetched
+/// from an address for a day and a tab's icon for longer, so a drawing that changed with a release would not be
+/// seen under the address of before.
+pub const MARK_AT: &str = concat!("/assets/kfk.svg?v=", env!("CARGO_PKG_VERSION"));
+
 const PATHS: &[(&str, &str)] = &[
-    ("brand", "M4 4v16m0-8h5l8-8M9 12l8 8m0-16h4m-4 16h4"),
     ("overview", "M3 4h8v9H3zM15 4h6v5h-6zM3 17h8v3H3zM15 13h6v7h-6z"),
     ("goals", "M3 3h6v6H3zM15 9h6v5h-6zM15 17h6v5h-6zM6 9v10h9M6 11.5h9"),
     ("board", "M3 4h4v16H3zM10 4h4v11h-4zM17 4h4v6h-4z"),

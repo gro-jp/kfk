@@ -43,6 +43,11 @@ read. While they are held, the button reads **Resume updates** in amber, and a n
 so, with its own **Resume updates** button. The setting lasts for the tab, not for a new one. Ticket actions still
 work.
 
+The icon of the tab is kfk's mark, the drawing that stands beside the name in the navigation. Both are one file,
+[`docs/images/kfk.svg`](images/kfk.svg). A page names it at an address that carries the release
+(`/assets/kfk.svg?v=0.1.4`), so a browser that kept the icon asks for it again after an upgrade. A browser that
+draws no SVG icon (Safari before version 26) shows none.
+
 When a refresh changes something, the change is tinted for about two seconds and a changed count ticks to its new
 value. Only what you need to hear is announced to a screen reader: a question that now waits for you (or no longer
 does), and a ticket that is now stuck or done. At most one announcement comes every ten seconds; what happens in

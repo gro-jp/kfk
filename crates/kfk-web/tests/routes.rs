@@ -144,6 +144,15 @@ async fn every_page_can_be_read_without_seeing_it() {
     let w = world();
     let app = App { kh: w.s.kh.clone(), probe: Arc::new(Fake::default()), local: true };
     let run = w.run;
+    // one drawing of kfk's mark: a page names it as the icon of its tab, and carries the same file beside the name
+    let r = router(app.clone()).oneshot(Request::builder().uri("/assets/kfk.svg").body(Body::empty()).unwrap()).await.unwrap();
+    assert_eq!((r.status(), r.headers()["content-type"].to_str().unwrap(), r.headers()["cache-control"].to_str().unwrap()), (StatusCode::OK, "image/svg+xml", "max-age=86400"));
+    let mark = String::from_utf8(r.into_body().collect().await.unwrap().to_bytes().to_vec()).unwrap();
+    assert!(mark.starts_with("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"") && mark.trim_end().ends_with("</svg>") && mark.len() < 1024, "{mark}");
+    // a page carries the file's text as it is: it is a drawing and nothing that would reach into the page
+    for part in ["<?xml", "<style", "<script", "<title", " id=", "href", " on"] {
+        assert!(!mark.contains(part), "the mark holds {part:?}");
+    }
     for path in ["/".to_string(), "/goals?open=*".into(), "/board?levels=4".into(), "/grid".into(), "/grid?q=nothing-has-this".into(), "/agents".into(), "/nodes".into(), "/node/cos".into(), "/accounts".into(), "/history".into(), "/task/M-1".into(), "/task/T-2".into(), format!("/run/{run}"), "/session/sid-cos".into(), "/no-such-page".into()] {
         let page = get(&app, &path).await.1;
         assert!(page.contains("<html lang=\"en\">") && page.contains("<a class=\"skip\" href=\"#main\">Skip to content</a>") && page.contains("<main id=\"main\" tabindex=\"-1\">") && page.contains("<nav aria-label=\"Main\">"), "{path}: the frame");
@@ -166,6 +175,11 @@ async fn every_page_can_be_read_without_seeing_it() {
             assert!(tag.starts_with("<thead") || tag.contains(" scope=\""), "{path}: a header cell with no scope: {tag}");
         }
         assert!(!page.contains("<img") && !page.contains("<button>"), "{path}");
+        assert!(page.contains(&format!("<link rel=\"icon\" type=\"image/svg+xml\" sizes=\"any\" href=\"/assets/kfk.svg?v={}\">", env!("CARGO_PKG_VERSION"))), "{path}: the icon of the tab, at an address that carries the release");
+        assert_eq!(page.matches("rel=\"icon\"").count(), 1, "{path}: one icon");
+        assert_eq!(page.matches(&format!("<span class=\"brand-mark\" aria-hidden=\"true\">{}</span>", mark.trim_end())).count(), 1, "{path}: the mark beside the name");
+        assert_eq!(page.matches(mark.trim_end()).count(), 1, "{path}: the drawing stands once on a page, and that is beside the name");
+        assert!(!page.contains("icon-brand"), "{path}: a second drawing of the mark");
     }
     // in the drawer a ticket's title is the heading, and its blocks stand under it
     let item = get(&app, "/part/item/T-2").await.1;

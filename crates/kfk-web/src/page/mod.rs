@@ -22,7 +22,7 @@ pub use board::*;
 pub use goals::*;
 pub use grid::*;
 pub use history::*;
-pub use icons::icon;
+pub use icons::{icon, MARK, MARK_AT};
 pub use item::*;
 pub use layout::*;
 pub use log::*;

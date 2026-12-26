@@ -1,7 +1,7 @@
 //! The frame, navigation and shared controls around every page.
-use super::{icon, icons::symbols};
+use super::{icon, icons::symbols, MARK, MARK_AT};
 use crate::i18n::{lang, msg, switch_url, tr};
-use maud::{html, Markup, DOCTYPE};
+use maud::{html, Markup, PreEscaped, DOCTYPE};
 
 pub const NAV: [(&str, &str); 8] = [("/", "Overview"), ("/goals", "Goals"), ("/board", "Board"), ("/grid", "Grid"), ("/agents", "Agents"), ("/nodes", "Nodes"), ("/accounts", "Accounts"), ("/history", "History")];
 
@@ -33,6 +33,7 @@ pub fn layout(title: &str, here: &str, body: Markup) -> Markup {
                 meta name="viewport" content="width=device-width, initial-scale=1";
                 meta name="color-scheme" content="light dark";
                 title { (msg("kfk: {page}", &[("page", title)])) }
+                link rel="icon" type="image/svg+xml" sizes="any" href=(MARK_AT);
                 link rel="stylesheet" href="/assets/app.css";
                 script src="/assets/htmx.min.js" defer {}
                 script src="/assets/app.js" defer {}
@@ -41,7 +42,7 @@ pub fn layout(title: &str, here: &str, body: Markup) -> Markup {
                 a.skip href="#main" { (tr("Skip to content")) }
                 (symbols())
                 header.top {
-                    a.brand href="/" { span.brand-mark { (icon("brand")) } span { "kfk" } span.brand-sub { "kun fayakoon" } }
+                    a.brand href="/" { span.brand-mark aria-hidden="true" { (PreEscaped(MARK.trim_end())) } span { "kfk" } span.brand-sub { "kun fayakoon" } }
                     nav aria-label=(tr("Main")) {
                         ul { @for (href, name) in NAV { li { a href=(href) aria-current=[(href == here).then_some("page")] {
                             (icon(&name.to_ascii_lowercase())) (tr(name))
