@@ -39,9 +39,10 @@ What kfk does on its side:
   of the calling shell are dropped, and so are the variables that point git at a repository (`GIT_DIR`,
   `GIT_WORK_TREE`, `GIT_INDEX_FILE`, `GIT_COMMON_DIR`, `GIT_OBJECT_DIRECTORY`), from nodes, agents, checks and `kfk
   as`. Other variables in your shell are inherited.
-- Checks run without the account token in their environment, and without a key or token for Claude that the
-  shell which started the work holds ([Tasks and checks](tasks-and-checks.md#writing-the-check)). That keeps a
-  tool in a check from using your key unasked; it is no wall, since a check runs as you.
+- Checks run without the account token in their environment, and without the `ANTHROPIC_API_KEY`,
+  `ANTHROPIC_AUTH_TOKEN` and `CLAUDE_CODE_*` variables of whoever started the work
+  ([Tasks and checks](tasks-and-checks.md#writing-the-check)). That keeps a tool in a check from using such a key
+  unasked; it is no wall: other variables are inherited, and a check runs as you.
 
 ## The folder trust dialog
 

@@ -426,7 +426,7 @@ Where the data home comes from, in order: `$KFK_HOME`; the path in `~/.config/kf
 
 Sessions do not inherit `CLAUDE_CODE_*`, `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN` from the shell that started
 kfk, nor what points git at a repository (`GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`, `GIT_COMMON_DIR`,
-`GIT_OBJECT_DIRECTORY`).
+`GIT_OBJECT_DIRECTORY`). Neither does a task's check.
 
 ## Several fleets on one machine
 
