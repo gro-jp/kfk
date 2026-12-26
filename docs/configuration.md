@@ -93,6 +93,12 @@ way is read, and the next write of the file names it the new way. kfk never writ
 read. A value that begins with a dash goes after `--`, as in the `agent_flags` example
 [below](#flags-passed-to-claude-code).
 
+A setting that came with a later kfk is a key that an earlier one does not have. After an upgrade that matters for
+what is still running as the earlier kfk: restart the keeper and the web view, as the upgrade asks anyway. A loop
+of `kfk exec` goes on as the installed kfk by itself (from v0.0.28); one that an earlier kfk started cannot read a
+file with such a key, and starts nothing until it is ended and started again
+([Troubleshooting](troubleshooting.md#tasks)).
+
 A number has one spelling, however it is given: `kfk config timeout_s 1e3` answers `timeout_s = 1000`, `92.50` is
 kept as `92.5` and `-0` as `0`, never with an exponent, and every later read gives that same text. Whole numbers
 are exact up to 2^53 (9007199254740992); a larger one is kept as the nearest number kfk can hold and written as

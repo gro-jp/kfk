@@ -57,7 +57,14 @@ pub const RUNNER_DEATHS: usize = 3;
 /// the node that started it; a `kfk run`) is waited for like a runner of this loop's own: the loop does not end,
 /// and does not say how things stand, while an agent is still at it. A second `kfk exec` on a ticket so joins the
 /// first. If that runner is dead, its task is recovered and this loop runs it.
-pub fn exec_stream(s: &Store, root: i64, jobs: usize, start: &mut dyn FnMut(i64) -> Result<Child>) -> Result<()> {
+///
+/// `round` is told of every round in which the loop goes on and recovers nothing, and whether it is a quiet one: no
+/// runner of this loop's own is at work in it, and the fleet is not held. In a quiet round no process is this one's
+/// child, and whoever runs the loop can put another program in the place of its process (the kfk that was installed
+/// since it started: `Watch`, which is shown the binary in every round, so that it knows for how long another file
+/// has stood there). Not while the fleet is held: nothing is to be started then, and `kfk down` may be about to end
+/// the loop.
+pub fn exec_stream(s: &Store, root: i64, jobs: usize, round: &mut dyn FnMut(bool), start: &mut dyn FnMut(i64) -> Result<Child>) -> Result<()> {
     let mut procs: Vec<(i64, Child)> = vec![];
     loop {
         let mut gone = vec![];
@@ -110,6 +117,7 @@ pub fn exec_stream(s: &Store, root: i64, jobs: usize, start: &mut dyn FnMut(i64)
             // only held work is left, or work at someone else's runner: wait for the resume, or for that runner
             std::thread::sleep(Duration::from_millis(800));
         }
+        round(procs.is_empty() && !fleet_held);
         // Without a limit of its own (`jobs` 0) the loop follows max_agents, and a runner whose attempt only waits for
         // its check to say yes or no holds no place. A limit given for this ticket (`--jobs`) counts every runner: one
         // whose check turns red goes on to its next attempt without asking.

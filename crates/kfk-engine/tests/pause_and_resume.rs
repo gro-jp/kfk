@@ -41,7 +41,7 @@ fn exec_waits_for_a_paused_task_and_goes_on_when_it_is_resumed() {
     let (kh, seen, root) = (s.kh.clone(), started.clone(), m.id);
     let exec = std::thread::spawn(move || {
         let s = Store::open(&kh).unwrap();
-        exec_stream(&s, root, 4, &mut |id| {
+        exec_stream(&s, root, 4, &mut |_| {}, &mut |id| {
             seen.lock().unwrap().push(id);
             stand_in(&kh, id, "done")
         })
@@ -59,7 +59,7 @@ fn exec_waits_for_a_paused_task_and_goes_on_when_it_is_resumed() {
     let e = add(&s, "e, paused, after d", "", Some(m.id), "s", "true");
     s.set_field(e.id, "deps", &d.label).unwrap();
     s.pause(e.id, How::Finish).unwrap();
-    exec_stream(&s, m.id, 4, &mut |id| stand_in(&s.kh, id, "failed"))
+    exec_stream(&s, m.id, 4, &mut |_| {}, &mut |id| stand_in(&s.kh, id, "failed"))
     .unwrap();
     assert_eq!([s.task(d.id).unwrap().status, s.task(e.id).unwrap().status], ["failed", "todo"]);
     // what a pause of a ticket above holds is told on resume

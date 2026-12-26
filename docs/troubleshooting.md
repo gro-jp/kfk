@@ -366,6 +366,48 @@ or `kfk task reopen <id>` and `kfk exec` again.
 A runner gave its verdict on a task that was no longer its own (the task had been requeued, paused and stopped,
 dropped or given to another runner meanwhile). The verdict was not applied. Nothing to do.
 
+**A ticket's page in the web view lists `exec-renewed`**
+The loop that runs the work under the ticket went on as the kfk that is installed now: after an upgrade, when
+none of its runners was at work. It is the same process as before, and the line says which version it is now.
+Nothing to do.
+
+**A ticket's page lists `exec-not-renewed`: "its loop stays kfk ...: the kfk that is installed now ..."**
+Another file stands where the binary of the loop is, and the loop did not go on as it. The line says why. That
+file "did not say that it takes the loop over": asked with `kfk _exec <ticket> <jobs> --fits`, a kfk of v0.0.28 or
+later answers `kfk <version> takes the loop over` within a minute; a kfk of before does not know the question,
+one that stops on the settings file does not get to the answer, and a file that is no kfk says something else. Or
+it "could not be started". What that file did say is in the loop's log, `<data home>/log/exec-M12.log` for the
+loop of `M-12`. The loop works on as the kfk it was, and asks again when yet another file is there: install a kfk
+that runs (`kfk status` with it says what stops it), and the loop takes it up by itself.
+
+**After an upgrade, the work under a ticket stands still: tasks are `todo`, none is blocked, and nothing starts**
+A loop of `kfk exec` that a kfk of before v0.0.28 started is that earlier kfk for as long as it runs. If the
+settings file now names a key that came with a later kfk (you set one with `kfk config`), that loop cannot read the
+file, and it starts no runner while it cannot; it says so once, as a `settings` event that `kfk diwan` lists
+(`unknown setting "..."; until then the settings are as they were last read`). End the loop when no agent of it
+is at work, and start it again as the kfk that is installed:
+
+```sh
+ps ax | grep "kfk _exec"            # the loops: kfk _exec <ticket's number> <jobs>
+kill <pid>                          # the loop of that ticket
+kfk exec <ticket> --detach          # the installed kfk takes the work up where it was
+```
+
+A loop of v0.0.28 or later does not need this: it goes on as the installed kfk by itself, once its runners have
+ended. One thing keeps it from that. A runner is the kfk it was started as until its task has its verdict, and one
+that has an attempt still to begin when the file names a key it does not know waits for the file: its task says
+`waiting: ... unknown setting ...` and stays `running`, and its loop, which has a runner at work, does not go on
+as the installed kfk. End that runner: no attempt of it is running. Its loop finds it gone, puts the task back in
+the queue, goes on as the installed kfk, and starts the task again.
+
+```sh
+ps ax | grep "kfk _runner"          # the runners: kfk _runner <task's number>
+kill <pid>                          # the runner of the task that waits
+```
+
+(Pausing the task does not do it: a runner that has no attempt running keeps its task and waits.) `kfk down`
+and `kfk up` do the same for the whole fleet.
+
 **"kfk could not start its own `kfk _exec ...` in the background"**
 The short step that starts an exec loop or a runner ended before it had said what it started (it was killed, or
 could not write its log under `<data home>/log/`). Look whether one did start (`ps ax | grep "kfk _"`) before

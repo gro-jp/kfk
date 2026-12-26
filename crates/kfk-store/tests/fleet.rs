@@ -192,6 +192,19 @@ fn the_loop_of_a_ticket_is_on_record_with_how_many_runners_it_was_asked_for() {
     assert!(!s.exec_loops().unwrap()[0].down);
     s.exec_loop_down(7, 300).unwrap();
     assert_eq!(s.exec_loops().unwrap().iter().map(|l| l.down).collect::<Vec<_>>(), [true, false]);
+    // The same process that takes its loop again (it goes on as the kfk that was installed since) leaves its record
+    // as it is, with the mark: kfk down ends it next, and kfk up is to start it again.
+    assert_eq!(s.exec_loop_take(7, 300, Some(1), 4, &alive).unwrap(), None);
+    assert_eq!(s.exec_loops().unwrap()[0], Loop { task: 7, pid: 300, born: Some(1), jobs: 0, down: true });
+    // Not a process that only has the id of the one on record, which is gone: it started at another time, and where
+    // the system does not say when a process started nothing tells the two apart. It takes the record.
+    let gone = |_: i64, _: Option<i64>| false;
+    assert_eq!(s.exec_loop_take(7, 300, Some(5), 0, &gone).unwrap(), None);
+    assert_eq!(s.exec_loops().unwrap()[0], Loop { task: 7, pid: 300, born: Some(5), jobs: 0, down: false });
+    s.exec_loop_down(9, 400).unwrap();
+    assert_eq!(s.exec_loop_take(9, 400, None, 3, &gone).unwrap(), None);
+    assert_eq!(s.exec_loops().unwrap()[1], Loop { task: 9, pid: 400, born: None, jobs: 3, down: false });
+    s.exec_loop_down(7, 300).unwrap();
     s.exec_loop_put(7, 500, Some(2), 0).unwrap();
     assert_eq!(s.exec_loops().unwrap()[0], Loop { task: 7, pid: 500, born: Some(2), jobs: 0, down: false });
     // a record from before the number was kept reads as "as many as max_agents allows"

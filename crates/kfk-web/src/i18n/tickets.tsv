@@ -40,6 +40,8 @@ new-worktree	新しい作業ツリー	yeni çalışma ağacı
 requeued	待機に戻した	yeniden sıraya alındı
 late-verdict	遅れて届いた判定	geç gelen sonuç
 exec-settled	exec 完了	exec tamamlandı
+exec-renewed	exec を新しい kfk で続行	exec yeni kfk ile sürüyor
+exec-not-renewed	exec は元の kfk のまま	exec eski kfk ile kaldı
 resumed	再開	devam ettirildi
 swap	スロット変更	yuva değişikliği
 settings	設定	ayarlar

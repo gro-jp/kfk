@@ -233,7 +233,13 @@ pub fn carrying(_: &str) -> Option<Vec<Carrier>> {
 /// it said is used. Nor is it waited for longer than a second after the program has ended: something it started
 /// may still hold its output open.
 pub fn listed(program: &str, args: &[&str], secs: u64) -> Option<String> {
-    let mut it = std::process::Command::new(program).args(args).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null()).spawn().ok()?;
+    said(std::process::Command::new(program).args(args).stderr(std::process::Stdio::null()), secs)
+}
+
+/// The same of a command that is made already, with its arguments, its environment and the place its errors go
+/// to: it is given no input, and what it prints is read.
+pub fn said(command: &mut std::process::Command, secs: u64) -> Option<String> {
+    let mut it = command.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).spawn().ok()?;
     let mut out = it.stdout.take()?;
     let (said, hear) = std::sync::mpsc::channel();
     std::thread::spawn(move || {

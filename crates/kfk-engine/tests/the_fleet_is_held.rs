@@ -55,7 +55,7 @@ fn exec_starts_nothing_while_the_fleet_is_held_and_goes_on_when_the_hold_is_lift
     let (kh, seen, root) = (s.kh.clone(), started.clone(), m.id);
     let exec = std::thread::spawn(move || {
         let s = Store::open(&kh).unwrap();
-        exec_stream(&s, root, 4, &mut |id| {
+        exec_stream(&s, root, 4, &mut |_| {}, &mut |id| {
             seen.lock().unwrap().push(id);
             stand_in(&kh, id, "done")
         })
@@ -70,7 +70,7 @@ fn exec_starts_nothing_while_the_fleet_is_held_and_goes_on_when_the_hold_is_lift
     assert_eq!([s.task(a.id).unwrap().status, s.task(b.id).unwrap().status], ["done", "done"]);
     // a loop with nothing left that could run is not kept waiting by a hold
     s.hold_fleet(How::IfIdle).unwrap();
-    exec_stream(&s, m.id, 4, &mut |id| stand_in(&s.kh, id, "done")).unwrap();
+    exec_stream(&s, m.id, 4, &mut |_| {}, &mut |id| stand_in(&s.kh, id, "done")).unwrap();
 }
 
 #[test]

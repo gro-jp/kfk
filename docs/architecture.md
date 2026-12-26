@@ -36,6 +36,29 @@ then watches the process instead of waiting for a child. An orchestrator that is
 `kfk exec` on its ticket again. One loop runs the work under a ticket: the loop that is running is on record
 (the table `loops`), and the second command waits for it and prints the same summary.
 
+A loop runs for as long as its ticket has work, which can be weeks, and an upgrade puts another file where the
+binary is. So **a loop goes on as the kfk that is installed.** It knows which file it was started from (whoever
+started it says so, in `KFK_STARTED_AS`), and looks at that path in every round. Another file that has stood there
+for two seconds is asked, in the next round in which none of the loop's runners is at work and the fleet is not
+held, whether it takes the loop over: `kfk _exec <ticket> <jobs> --fits`, which a kfk answers with
+`kfk <version> takes the loop over` once it has opened the store and read the settings. That file is then put in
+the place of the loop's process, with what the loop was started with and on the data home the loop has open. The
+process stays the same one, by its id and by when it started: its record in `loops` holds, a `kfk exec` that waits
+for the loop waits on, and `kfk down` and `kfk up` find it as before. The kfk that took the loop over says so on
+the ticket (an `exec-renewed` event, with its version). A file that does not give that answer is not gone on as: a
+kfk of before v0.0.28, which does not know the question; one that cannot read the settings file; a file that is no
+kfk, also one that ends well. The loop then stays the kfk it was, says why on the ticket (`exec-not-renewed`) and
+in its log, and asks again only when yet another file is there. Between a loop and the kfk it goes on as there is
+only that command line, the data home in `KFK_HOME`, the file in `KFK_STARTED_AS` and the record in `loops`; so
+none of them is changed in a way that an earlier loop would not fit.
+
+What does not go on as the installed kfk: a loop for as long as one of its runners is at work, so one that is
+never without a runner stays the kfk it was; a runner, which is the kfk it was started as until its task has its
+verdict (one that waits for a settings file it cannot read keeps its loop from going on:
+[Troubleshooting](troubleshooting.md#tasks)); a loop that a kfk of before v0.0.28 started, which does none of
+this and stays that kfk until it ends; and the keeper, the web view and the nodes, which are started again by hand
+after an upgrade ([Development](development.md)).
+
 All of them share state through one SQLite file in WAL mode. There is no server between them. The concurrency gate
 and the account choice run inside a single `begin immediate` transaction, which is what makes parallel runners
 safe. Settings are not in that file: each process reads them from `settings.json` in the data home
@@ -125,7 +148,12 @@ defaults, or write a file that names only its own change. A link is followed; on
 that runs for days sees a change without a restart. If the file has changed into something that cannot be
 understood, such a process goes on with the settings as it last read them and writes one `settings` event; one
 that would start another kfk does not start it meanwhile, since it would stop on the file at once: a runner begins
-no attempt and the exec loop starts no runner until the file can be read (step 3 of an attempt, below). diwan
+no attempt and the exec loop starts no runner until the file can be read (step 3 of an attempt, below). A file
+that names a setting of a later kfk is such a file to an earlier one that is still at work after an upgrade. A
+loop of v0.0.28 or later gets over it by itself: once its runners have ended it goes on as the kfk that is
+installed ([Processes](#processes)), which reads the file. A loop of an earlier kfk waits until it is ended and
+started again, and so does a runner of an earlier kfk that has an attempt still to begin
+([Troubleshooting](troubleshooting.md#tasks)). diwan
 and the web view open the store anew for each round and each request, so they stop on such a file like a command
 does, and take it up again when it is right. So does the process in a node's window when its session has ended:
 it tries every five seconds until it can put the exit on record, and keeps the window meanwhile.
@@ -170,7 +198,7 @@ rows (`schema::RENAMED`); see [Development](development.md#conventions).
 | `hold` | `one`, `since`, `how`, `pid`, `born`, `marks` | At most one row: the fleet is held, since when, and what `kfk down` was told of the agents (`stop`, `finish`, or `idle` when none was at work). While it is there no task is taken and no attempt begins; `kfk up` takes it off ([Taking the fleet down](shutdown.md)). `pid` and `born` name the `kfk down` that last held it (its process, and when that started), for which a `kfk up` that lifts the hold waits; `marks` is 1 where the `kfk down` that set the hold marks the loops it ends, and empty in a hold that a kfk before v0.0.22 set, after which every loop that is gone is started again. |
 | `model_windows` | `model`, `slot`, `window` | How many tokens a model takes on an account, under the name the model was started or asked with: as the account answered when it was asked about the model, and as the status line of a node that ran so said. A session is taken up only where it fits that ([Sessions](sessions.md#where-a-session-fits)). |
 | `notices` | `what`, `since`, `seen`, `sent`, `tried` | What diwan found wrong with the fleet as a whole (`fleet`, `limit`, `node:<seat>`): since when it lasts (empty once a round no longer saw it), when a round last saw it, and when it was said to the owner and last tried. By it a trouble is said once ([Notices](diwan.md#notices)). The webhook is not here: it is in the Keychain. |
-| `events` | `id`, `ts`, `task`, `actor`, `kind`, `data` | The append-only log: adds, notes, results, starts, stops, swaps, rotations, sessions that were replaced (`renew`) and what they left (`handoff`), and a settings file that could not be read (`settings`). |
+| `events` | `id`, `ts`, `task`, `actor`, `kind`, `data` | The append-only log: adds, notes, results, starts, stops, swaps, rotations, sessions that were replaced (`renew`) and what they left (`handoff`), a settings file that could not be read (`settings`), and a loop that went on as the kfk that is installed, or did not (`exec-renewed`, `exec-not-renewed`). |
 
 Times are Unix seconds. Rows in `tasks`, `runs` and `events` are never deleted.
 
@@ -315,7 +343,9 @@ attempt's process looks again right after each start, and stops it.
 Between a runner and its attempts there is only that command line, the data home in `KFK_ATTEMPT_HOME` (so that
 the attempt opens the store its runner has open; the agent and the check are not given it), and the attempt's row
 in the store, which has to say where the attempt works (`runs.wd`) before the attempt is started. A runner starts the kfk that is installed when an attempt begins, which after an upgrade is newer
-than the runner itself; so none of the three is changed in a way that an older runner would not fit. The other
+than the runner itself; so none of the three is changed in a way that an older runner would not fit. (A loop
+starts its runners the same way, and goes on as the installed kfk itself when it has none at work:
+[Processes](#processes).) The other
 way round does not work: a runner of this version that finds an older kfk installed (one from before v0.0.9, put
 back while it was at work) cannot start its next attempt, and sets its task `blocked`.
 

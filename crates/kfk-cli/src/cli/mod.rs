@@ -150,8 +150,9 @@ pub enum Cmd {
     /// one attempt of a task: the number is the attempt's, as the store knows it (`runs.id`)
     #[command(name = "_attempt", hide = true)]
     Attempt { run: i64 },
+    /// the loop of a ticket; with `--fits` only the answer to a loop that asks whether this kfk takes it over
     #[command(name = "_exec", hide = true)]
-    ExecLoop { #[arg(value_parser = tid)] id: i64, jobs: usize },
+    ExecLoop { #[arg(value_parser = tid)] id: i64, jobs: usize, #[arg(long)] fits: bool },
     /// start `kfk <argv>` with its output in `<log>`, say its process id, and leave it to itself
     #[command(name = "_launch", hide = true)]
     Launch { log: String, #[arg(trailing_var_arg = true, allow_hyphen_values = true, required = true)] argv: Vec<String> },

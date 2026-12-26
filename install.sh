@@ -47,6 +47,7 @@ case "$home" in /*) ;; *) echo "install.sh: the data home must be an absolute pa
 echo "building kfk (release)..."
 cargo build --release --bin kfk
 mkdir -p "$prefix/bin" "$home" "$(dirname "$pointer")"
+[ -x "$prefix/bin/kfk" ] && upgrade=yes || upgrade=""
 cp target/release/kfk "$prefix/bin/kfk.new" && mv "$prefix/bin/kfk.new" "$prefix/bin/kfk"   # never write over a running binary
 printf '%s\n' "$home" > "$pointer"
 # the settings file of the data home is made by the first kfk that opens it; what an earlier kfk kept in the
@@ -64,3 +65,11 @@ echo
 echo "next:  kfk auth              # optional: add an account to the pool (again for each further one)"
 echo "       kfk up                # start cos, diwan and the web view; asks where the first time (or: --dir <repo>)"
 echo "       kfk attach            # talk to cos"
+if [ -n "$upgrade" ]; then
+  echo
+  echo "upgraded: a fleet that is up goes on as the kfk it was started as, except the loops of kfk exec,"
+  echo "which go on as this one by themselves. For the rest:"
+  echo "       kfk diwan stop; kfk diwan start    # the keeper"
+  echo "       kfk web stop; kfk web start        # the web view"
+  echo "       kfk down --nodes; kfk up           # the nodes, when it suits: they stop at once, and take their sessions up again"
+fi

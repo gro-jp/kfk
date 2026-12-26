@@ -213,6 +213,10 @@ fn a_program_that_is_asked_has_to_answer_well_and_in_time() {
     let began = std::time::Instant::now();
     assert_eq!(listed("/bin/sh", &["-c", "sleep 6 & echo said"], 5), None);
     assert!(began.elapsed() < std::time::Duration::from_secs(5), "{:?}", began.elapsed());
+    // a command that is made already is asked the same way, with what it was given: here a variable of its own
+    let mut made = std::process::Command::new("/bin/sh");
+    made.args(["-c", "echo $KFK_ASKED; echo aside >&2"]).env("KFK_ASKED", "heard").stderr(std::process::Stdio::null());
+    assert_eq!(said(&mut made, 5).as_deref(), Some("heard\n"));
 }
 
 #[test]
