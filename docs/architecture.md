@@ -220,8 +220,9 @@ sqlite3 -readonly ~/.kfk/kfk.db \
    and a runner that finds the task is not its own (someone else was quicker) leaves. From then on every write the
    runner makes (beginning an attempt, its waiting note, its verdict) is accepted only while the task is still
    running under its name; a verdict that comes late is dropped and put on record as a `late-verdict` event.
-2. It asks the store for a slot: if fewer than `max_agents` runs are live and an account has headroom, a `runs`
-   row is inserted and the slot returned, in one transaction. The row says which account, model and effort.
+2. It asks the store for a slot: if fewer than `max_agents` runs are live and an account has headroom (the saved
+   login, where it is the only account, is given as it is), a `runs` row is inserted and the slot returned, in one
+   transaction. The row says which account, model and effort.
 3. The runner decides where the attempt works, from the task as it is now, and puts that on record with the
    attempt: the task's worktree, which it creates if it is not there, or a plain directory. This comes before the
    attempt has a process, and the attempt's process makes no worktree itself: a stop reaches that process and all
@@ -315,9 +316,11 @@ sqlite3 -readonly ~/.kfk/kfk.db \
    `modelUsage` and cost cover the whole session, per model, and the turns add up; what followed the last result
    (a session that was cut short) is counted from its messages, once each, its output as a lower bound.
 8. On a limit or auth error: the run is marked `limit`; the runner does not count the attempt, and step 2
-   repeats with that account left out until the refusal is over (15 minutes where the server named no window).
-   The saved login is left out so too, where it is the only account: then the task has none, and is set aside or
-   waits.
+   repeats with that account left out. A runner tries each account once; when none is left and it waits
+   (`capacity_wait_s`), it goes back to an account once the refusal there is over (15 minutes where the server
+   named no window, an hour after an auth error), but not to one where the attempt had worked before it was
+   refused with no window named. The saved login is left out so too, where it is the only account: then the task
+   has none, and is set aside or waits.
 9. Otherwise the check runs in the worktree, output to `check.log`. It can use what the agent left running.
 10. Exit 0: the run is `pass` and the task `done`, in one write, so that a process that dies at this point leaves
     either both or neither. Exit 75, "not yet": the run is marked as waiting (`runs.pending_since`), which frees its

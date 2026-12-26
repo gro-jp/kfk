@@ -12,8 +12,9 @@ pub fn run_task(s: &Store, tid: i64) -> Result<()> {
         return Ok(());
     }
     let last = |status: &str, result: &str| s.finish(tid, me, status, result).map(|_| ());
-    let began = now(); // (of the task's attempts, this runner goes by those that end while it has the task)
+    let seen = s.last_run()?; // (of the task's attempts, this runner goes by its own: those that begin after this)
     let mut dry: Option<f64> = None; // since when the task has had no account
+    let mut spent: Vec<i64> = vec![]; // the accounts that this runner does not go back to (the `limit` arm below)
     let mut unmade: Option<Instant> = None; // since when the task's worktree has been there and not finished
     let mut unread = false; // the task says that it waits for the settings file to be put right
     loop {
@@ -76,10 +77,10 @@ pub fn run_task(s: &Store, tid: i64) -> Result<()> {
         }
         // (asked again after every wait below, with the task and its worktree looked at anew: a wait can be long)
         let (model, effort) = route::route(&s.cfg(&format!("ladder_{}", t.class)), attempt_no, &t.model, &t.effort);
-        // An account that refused an attempt of this runner for a limit is left alone for a while, and then tried
-        // again: a runner that waits is not kept from it for good. What the task met before this runner had it does
-        // not count: a runner that is started by hand tries at once, as its owner means it to.
-        let kept = kept_from(s, tid, began, &model)?;
+        // An account that refused an attempt of this runner for a limit is left alone, and tried again when the
+        // refusal is over (`kept_from` says which runner goes back, and when). What the task met before this
+        // runner had it does not count: a runner that is started by hand tries at once, as its owner means it to.
+        let kept = kept_from(s, tid, seen, &model, dry.is_some(), &spent)?;
         let rid = match s.begin_run(tid, me, attempt_no, &model, &effort, &kept.iter().map(|k| k.slot).collect::<Vec<_>>())? {
             Gate::Started { run, .. } => run,
             Gate::Full => {
@@ -104,11 +105,14 @@ pub fn run_task(s: &Store, tid: i64) -> Result<()> {
             }
             Gate::Lost => return Ok(()), // taken away, before the first attempt or while this runner waited
             Gate::NoAccount => {
-                let why = no_account(s, &model, &kept)?;
-                if now() - *dry.get_or_insert_with(now) >= s.cfgi("capacity_wait_s") as f64 {
-                    return last("blocked", &why);
+                // (the moment the wait began is fixed before it is measured: at `capacity_wait_s` 0 the task is
+                // set aside at this look, and not at the next one, by which time it would count as waiting)
+                let since = *dry.get_or_insert_with(now);
+                // (nor is there a wait where this runner goes back to none of the accounts there are)
+                if now() - since >= s.cfgi("capacity_wait_s") as f64 || in_vain(s, &spent)? {
+                    return last("blocked", &no_account(s, &model, &kept, false)?);
                 }
-                s.waiting(tid, me, &format!("waiting: {why}"))?;
+                s.waiting(tid, me, &format!("waiting: {}", no_account(s, &model, &kept, true)?))?;
                 std::thread::sleep(Duration::from_millis(2000));
                 continue;
             }
@@ -130,10 +134,17 @@ pub fn run_task(s: &Store, tid: i64) -> Result<()> {
             // attempt that was refused before it did anything has not ended the task's wait for an account: the
             // time waited goes on, so that `capacity_wait_s` bounds the whole of it. One that worked first has
             // ended it: hours of work between two limits are no time spent waiting.
+            //
+            // But where it worked and the server named no window, kfk cannot tell a refusal from an agent whose
+            // output only reads like one (it was cut off at its time limit, or wrote such words itself). This
+            // runner does not go back to that account: attempts of that kind, which are not counted, stay at one
+            // for each account, as they always were.
             (Ok(_), "limit") => {
                 s.unattempt(tid, me)?;
                 if run.weighted() == 0 {
                     dry = waited;
+                } else if !named(s, &run)? {
+                    spent.push(run.slot);
                 }
             }
             // It never had a process: there was no place for it to work, or kfk could not be started. It is not
@@ -200,53 +211,97 @@ fn said_before_it_began(s: &Store, rid: i64) -> String {
 /// `answer`); and by the runner of the task whose attempt was refused, whatever is on record.
 pub const KEPT_OUT_S: f64 = 900.0;
 
+/// How long an account is left alone after the server would not sign an attempt in there, in seconds. A credential
+/// does not mend itself as a limit does: this is how often one that stays refused is tried.
+pub const SIGN_IN_OUT_S: f64 = 3600.0;
+
 /// An account that a runner leaves alone, because it refused an attempt of the runner's task for a limit.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Kept {
     pub slot: i64,
-    /// until when
+    /// When the refusal is over. (Past, where the runner leaves the account alone all the same.)
     pub until: f64,
-    /// what the refusal was, as the attempt's note has it: `usage limit`, `auth rejected`
-    pub said: String,
+    /// what the refusal was, as the task says it: `for a limit`, `at sign-in`
+    pub said: &'static str,
 }
 
-/// The accounts that refused an attempt of the task for a limit since `began`, and that its runner still leaves
-/// alone. Each until the refusal is over, as it is on record with its end: a window that binds `model` and stands
-/// refused on the account (the one the server named; or the `blocked` mark, which stands for a refusal that named
-/// none). Where nothing of the refusal is on record any more, or no end of it is known: for `KEPT_OUT_S` after the
-/// attempt ended.
+/// The windows that stand refused on an account's record, bind `model` and do not end before `ended` (when the
+/// attempt ended that met the refusal: a window that was over by then is not the one it met). Of each: whether it
+/// is kfk's own mark for a refusal that named no window (`blocked`), and when it ends.
+fn refused<'a>(wins: &'a Wins, model: &'a str, ended: f64) -> impl Iterator<Item = (bool, f64)> + 'a {
+    let stands = wins.iter().filter(move |(k, w)| kfk_usage::binds(k, model) && w.status.as_deref() == Some("rejected"));
+    stands.filter_map(|(k, w)| Some((k.starts_with("blocked"), w.reset?))).filter(move |(_, end)| *end >= ended)
+}
+
+/// whether the server named a window when it refused the attempt, as the account's record has it just after
+fn named(s: &Store, run: &kfk_store::Run) -> Result<bool> {
+    let wins = s.account(run.slot)?.map(|a| a.wins).unwrap_or_default();
+    let named = refused(&wins, &run.model, run.ended.unwrap_or_default()).any(|(mark, _)| !mark);
+    Ok(named)
+}
+
+/// The accounts that refused an attempt of the task for a limit since its runner took it (the attempts that began
+/// after run `after`), and that the runner leaves alone.
+///
+/// Each until the refusal is over, as it is on record with its end: a window that binds `model` and stands refused
+/// on the account (the one the server named; or the `blocked` mark, which stands for a refusal that named none).
+/// Where nothing of the refusal is on record any more, or no end of it is known: for `KEPT_OUT_S` after the attempt
+/// ended. Then the account is tried again, by a runner that waits for an account (`waits`: the task has been
+/// without one since its last attempt). A runner that does not wait leaves it alone whatever the time: it goes
+/// round the accounts once and then waits or gives up, as it always did, and does not go round them a second time
+/// on the heels of the first. (Where each attempt is refused only after a long time, the refusal of the account
+/// before is over by then: attempt would follow attempt, none of them counted, with no end.) And no runner goes
+/// back to an account in `never` (the `limit` arm of `run_task`).
 ///
 /// That is all the record says to a runner about the login Claude Code has saved, which no reading of kfk's keeps
 /// work from (`kfk_usage::pick`): the server refused this task there, and said until when.
-pub fn kept_from(s: &Store, tid: i64, began: f64, model: &str) -> Result<Vec<Kept>> {
+pub fn kept_from(s: &Store, tid: i64, after: i64, model: &str, waits: bool, never: &[i64]) -> Result<Vec<Kept>> {
     let mut kept = vec![];
-    for (slot, ended, note) in s.limited_since(tid, began)? {
+    for (slot, ended, note) in s.limited_after(tid, after)? {
         let wins = s.account(slot)?.map(|a| a.wins).unwrap_or_default();
-        // (a refusal that was over before the attempt ended is not the one the attempt met)
-        let refused = wins.iter().filter(|(k, w)| kfk_usage::binds(k, model) && w.status.as_deref() == Some("rejected")).filter_map(|(_, w)| w.reset).filter(|end| *end >= ended);
-        let end = refused.reduce(f64::max).unwrap_or(ended + KEPT_OUT_S);
-        if end > now() {
-            kept.push(Kept { slot, until: end, said: note.split(" on this account").next().unwrap_or_default().to_string() });
+        let end = refused(&wins, model, ended).map(|(_, end)| end).reduce(f64::max).unwrap_or(ended + KEPT_OUT_S);
+        if !waits || end > now() || never.contains(&slot) {
+            // (the attempt's note says `usage limit` of every refusal that is no refused sign-in: of too many
+            // requests at once as well, so the task's words claim no more than "a limit")
+            let said = if note.starts_with("auth rejected") { "at sign-in" } else { "for a limit" };
+            kept.push(Kept { slot, until: end, said });
         }
     }
     Ok(kept)
 }
 
+/// Whether a wait for an account would be for nothing: this runner goes back to none of the accounts that are on,
+/// or not to the saved login where none is.
+fn in_vain(s: &Store, spent: &[i64]) -> Result<bool> {
+    let on: Vec<i64> = s.pool()?.into_iter().filter(|a| !a.off).map(|a| a.slot).collect();
+    Ok(match on.is_empty() {
+        true => spent.contains(&LOGIN),
+        false => on.iter().all(|slot| spent.contains(slot)),
+    })
+}
+
 /// Why a task was given no account, as the task says it. Every account that is on is at its limit for the model,
 /// by what is on record. Or one would take the task, and its runner leaves it alone because it refused the task's
-/// last attempt there (`kept_from`): then that account is named, and when it is tried again; the first to be
-/// tried, of several. The saved login is such an account whenever no account is on.
-fn no_account(s: &Store, model: &str, kept: &[Kept]) -> Result<String> {
+/// last attempt there (`kept_from`): then that account is named, and when its refusal is over; the first of
+/// several. (Not an account that is left alone past that time: the task then says what it always said where its
+/// runner had tried every account, that none has headroom.) The saved login is such an account whenever no
+/// account is on.
+///
+/// `waits`: for a task that waits, whose runner tries again at that time. One that is set aside is tried again by
+/// nobody, and says so: the time is from when it is worth running again. (It names no command: an orchestrator
+/// runs a command that a blocked task names, at once, and that is before the time.)
+fn no_account(s: &Store, model: &str, kept: &[Kept], waits: bool) -> Result<String> {
     let on: Vec<_> = s.pool()?.into_iter().filter(|a| !a.off).collect();
     let limit = s.cfgi("agent_max_util") as f64;
     let has_room = |slot: i64| match on.is_empty() {
         true => slot == LOGIN,
         false => on.iter().any(|a| a.slot == slot && kfk_usage::util(&a.wins, model, now()).0.is_none_or(|u| u < limit)),
     };
-    Ok(match kept.iter().filter(|k| has_room(k.slot)).min_by(|a, b| a.until.total_cmp(&b.until)) {
+    Ok(match kept.iter().filter(|k| k.until > now() && has_room(k.slot)).min_by(|a, b| a.until.total_cmp(&b.until)) {
         Some(k) => {
             let who = if k.slot == LOGIN { "the saved login".to_string() } else { format!("slot {}", k.slot) };
-            format!("{who} refused its last attempt ({}); earliest retry {}", k.said, until(Some(k.until)))
+            let then = if waits { "earliest retry" } else { "run it again from" };
+            format!("{who} refused its last attempt {}; {then} {}", k.said, until(Some(k.until)))
         }
         None => {
             let reset = on.iter().filter_map(|a| kfk_usage::util(&a.wins, model, now()).1).fold(None, |m: Option<f64>, r| Some(m.map_or(r, |m| m.min(r))));
