@@ -96,6 +96,13 @@ fn an_answer_that_says_nothing_of_the_account_says_why() {
 {"type":"result","subtype":"success","is_error":true,"num_turns":1,"result":"Failed to authenticate. API Error: 401 {\"type\":\"error\",\"error\":{\"type\":\"authentication_error\",\"message\":\"Invalid bearer token\"}}","usage":{}}"#;
     let a = failed(1, refused);
     assert!(a.0 == Said::Auth && a.1.starts_with("Failed to authenticate. API Error: 401"), "{a:?}");
+    // or in words that name no status at all (Claude Code 2.1.358: a key that is refused; a session that was given
+    // nothing it can sign in with): what the lines report of the request says it
+    assert_eq!(failed(1, include_str!("../../kfk-stream/tests/recorded/key-by-helper-refused.jsonl")), (Said::Auth, "Invalid API key · Fix external API key".to_string()));
+    assert_eq!(failed(1, include_str!("../../kfk-stream/tests/recorded/bare-token-not-read.jsonl")), (Said::Auth, "Not logged in · Please run /login".to_string()));
+    // a helper that gives no key says nothing of the account
+    let a = failed(1, include_str!("../../kfk-stream/tests/recorded/helper-fails.jsonl"));
+    assert!(a.0 == Said::Failed && a.1.starts_with("Your apiKeyHelper script is failing"), "{a:?}");
     // a Claude Code that does not know an option of the call
     assert_eq!(failed(2, "error: unknown option '--tools'\n(Did you mean --tools?)\n"), (Said::Failed, "error: unknown option '--tools'".to_string()));
     // an error that is neither a limit nor the token

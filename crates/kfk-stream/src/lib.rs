@@ -22,6 +22,12 @@ pub struct Parsed {
     pub compactions: i64,
     /// what the model that did the work takes at most, in tokens, where a result said it; 0: none did
     pub window: i64,
+    /// What kind of error of the API the run ended on, in Claude Code's own word for it on the message that carries
+    /// the error (`authentication_failed`, `invalid_request`, ...). Empty: the run did not end on one, or a Claude
+    /// Code that does not say.
+    pub api_error: String,
+    /// the HTTP status of that error, where one was given (a request that was never sent has none); 0: none
+    pub api_status: i64,
 }
 
 fn n(v: &Value, k: &str) -> i64 {
@@ -59,6 +65,10 @@ pub fn parse(text: &str) -> Parsed {
         let Ok(d) = serde_json::from_str::<Value>(line) else { continue };
         match d.get("type").and_then(Value::as_str) {
             Some("assistant") => {
+                // (the last message decides what the run ended on: one that went on after an error of the API, and
+                // said something else since, did not end on it)
+                o.api_error = d.get("error").and_then(Value::as_str).unwrap_or("").to_string();
+                o.api_status = n(&d, "api_error_status");
                 if let Some(u) = d.pointer("/message/usage") {
                     let id = d.pointer("/message/id").and_then(Value::as_str).map(String::from).unwrap_or_else(|| format!("#{}", seen.len()));
                     let now = [n(u, "input_tokens"), n(u, "cache_creation_input_tokens"), n(u, "cache_read_input_tokens"), n(u, "output_tokens")];
@@ -81,6 +91,12 @@ pub fn parse(text: &str) -> Parsed {
                 o.cost = d.get("total_cost_usd").and_then(Value::as_f64).unwrap_or(0.0);
                 o.text = d.get("result").and_then(Value::as_str).unwrap_or("").to_string();
                 o.error = d.get("is_error").and_then(Value::as_bool).unwrap_or(false);
+                // (the result names the status too; a result that is no error ended on none)
+                match (o.error, n(&d, "api_error_status")) {
+                    (false, _) => (o.api_error, o.api_status) = (String::new(), 0),
+                    (true, 0) => {}
+                    (true, status) => o.api_status = status,
+                }
                 each = plus(each, [n(&u, "input_tokens"), n(&u, "cache_creation_input_tokens"), n(&u, "cache_read_input_tokens"), n(&u, "output_tokens")]);
                 // (a stream of a Claude Code that gives no `modelUsage` has each turn's `usage` to add up)
                 let models = d.get("modelUsage").and_then(Value::as_object).filter(|m| !m.is_empty());
@@ -106,7 +122,10 @@ pub fn parse(text: &str) -> Parsed {
     if o.error || !o.result {
         let auth = Regex::new(r"\b401\b|access token is invalid|authentication_error|Invalid bearer token").unwrap();
         let lim = Regex::new(r"(?i)usage limit|rate limit|limit reached|\b429\b").unwrap();
-        o.auth = auth.is_match(&o.text);
+        // A refused credential is known by what Claude Code reports of it, whatever words it puts on it ("Invalid
+        // API key", "Not logged in", "OAuth access token is invalid"); the words are still read, for a Claude Code
+        // that reports no such field and for a run that was cut off before it said anything.
+        o.auth = o.api_error == "authentication_failed" || auth.is_match(&o.text);
         o.limited = o.limited || lim.is_match(&o.text);
     }
     o
