@@ -705,9 +705,9 @@ ok "it goes on as the kfk that is put there next: the same process on the same r
 # (the kfk that it is now was told which file it is: it looks, and does not go on as itself again and again)
 sleep 4
 $K task resume "$RT" > /dev/null
-for i in $(seq 160); do [ "$(db "select status from tasks where label=\"$RT\"")" = done ] && [ -z "$(on_record)" ] && break; sleep 0.25; done
+for i in $(seq 160); do [ "$(db "select status from tasks where label=\"$RT\"")" = done ] && [ -z "$(on_record)" ] && ! own_loop && break; sleep 0.25; done
 ok "and runs what waited under the ticket, and ends when nothing is left, as any loop does" '[ "$(said exec-renewed)" = 1 ] && [ "$(db "select status from tasks where label=\"$RT\"")" = done ] && [ -z "$(on_record)" ] && ! own_loop && [ "$(said exec-settled)" = 1 ]'
-ok "asked whether it takes a loop over, a kfk says in one line that it does, and starts no loop" '$K _exec "$RMID" 0 --fits > "$T/fits.out" 2>&1 && grep -qxE "kfk [0-9]+\.[0-9]+\.[0-9]+ takes the loop over" "$T/fits.out" && [ "$(wc -l < "$T/fits.out" | tr -d " ")" = 1 ] && [ -z "$(on_record)" ]'
+ok "asked whether it takes a loop over, a kfk says in one line that it does, and starts no loop" '$K _exec "$RMID" 0 --fits > "$T/fits.out" 2>&1 && grep -qxE "kfk [0-9]+\.[0-9]+\.[0-9]+ takes the loop over" "$T/fits.out" && [ "$(wc -l < "$T/fits.out" | tr -d " ")" = 1 ] && [ -z "$(on_record)" ] && [ "$(said exec-settled)" = 1 ]'
 own_loop && kill "$RLOOP" 2>/dev/null; $K task done "$RM" > /dev/null
 # Notices: a line to a Slack webhook when the fleet as a whole is in trouble. They are off until their owner turns
 # them on. The webhook is read from standard input, kept with the tokens and in no file of the data home, and given

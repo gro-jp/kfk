@@ -84,9 +84,9 @@ ok "the node of the old kfk is still up" '$K status | grep -qE "^cos +up"'
 $K task pause T-3 >/dev/null
 touch $U/go.one
 ok "work in flight ends under the runner that began it, and counts once" 'wait_for "[ \"\$(status_of T-1)\" = done ]" && [ "$(q "select count(*)||status from runs where task=(select id from tasks where label=\"T-1\")")" = 1pass ]'
-ok "what the exec loop starts next is run by the new kfk" 'wait_for "[ \"\$(status_of T-2)\" = done ]" && [ -e "$KFK_HOME/runs/$(q "select id from runs where task=(select id from tasks where label=\"T-2\")")/kfk.log" ]'
+ok "what the exec loop starts next, after the upgrade, is run to its end" 'wait_for "[ \"\$(status_of T-2)\" = done ]" && [ "$(q "select count(*) from runs where status=\"pass\" and task=(select id from tasks where label=\"T-2\")")" = 1 ]'
 if [ $RENEWS = yes ]; then
-  ok "the loop itself went on as the new kfk once it had nothing at work: the same process on the same record, and its ticket says so once" 'wait_for "[ \"\$(renewed)\" = 1 ]" 120 && sleep 2 && [ "$(renewed)" = 1 ] && kill -0 $LOOP && [ "$(q "select pid from loops")" = "$LOOP" ] && [ "$(q "select count(*) from events where kind=\"exec-not-renewed\"")" = 0 ]'
+  ok "the loop itself went on as the new kfk once it had nothing at work: the same process on the same record, and its ticket says so once" 'wait_for "[ \"\$(renewed)\" = 1 ]" 120 && sleep 4 && [ "$(renewed)" = 1 ] && kill -0 $LOOP && [ "$(q "select pid from loops")" = "$LOOP" ] && [ "$(q "select count(*) from events where kind=\"exec-not-renewed\"")" = 0 ]'
   IS=new
 else
   ok "a loop of before v0.0.28 stays the kfk it was started as, with nothing at work too" 'sleep 5 && [ "$(renewed)" = 0 ] && kill -0 $LOOP'

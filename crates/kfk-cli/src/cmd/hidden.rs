@@ -11,8 +11,6 @@ use std::time::{Duration, Instant};
 const SETTLED: Duration = Duration::from_secs(2);
 /// how long the kfk that is installed is given to say whether it takes a loop over
 const ANSWER_S: u64 = 60;
-/// what a kfk that is asked whether it takes a loop over says when it does, after its name and its version
-pub const TAKES: &str = "takes the loop over";
 
 pub fn node(seat: String, resume: Option<String>) -> Result<i32> {
     let c = Ctx::open()?;
@@ -79,13 +77,13 @@ pub fn attempt(c: &Ctx, run: i64) -> Result<i32> {
 /// has opened the store and read the settings, as it would have to as the loop. A kfk of before v0.0.28 does not
 /// know the question; one that cannot read the settings file does not get to the answer; and a file that is no kfk
 /// says something else or nothing, also where it ends well (an empty file does, run as a script). A loop goes on
-/// as none of them: it would end there, and nothing starts a loop again that ended by itself. What that file said,
-/// and what it says beside its answer, goes where the loop's own words go: into its log.
+/// as none of them. As the second or the third it would end there, and nothing starts a loop again that ended by
+/// itself. As the first it would run on, as a kfk that never goes on as a later one. What that file said, and what
+/// it says beside its answer, goes where the loop's own words go: into its log.
 fn fits(exe: &Path, again: &[String], kh: &str) -> Result<(), String> {
     let asked = format!("kfk {} --fits", again.join(" "));
     let said = kfk_util::said(Command::new(exe).args(again).arg("--fits").env("KFK_HOME", kh), ANSWER_S);
-    let it_does = |said: &str| said.starts_with("kfk ") && said.ends_with(TAKES) && !said.contains('\n');
-    if said.as_deref().is_some_and(|said| it_does(said.trim_end())) {
+    if kfk_engine::takes_over(said.as_deref()) {
         return Ok(());
     }
     eprintln!("kfk: asked whether it takes this loop over ({asked}), the kfk at {} {}", exe.display(), said.map(|said| format!("said {said:?}")).unwrap_or_else(|| format!("did not end well within {ANSWER_S} seconds")));
@@ -123,7 +121,7 @@ pub fn exec_loop(c: &Ctx, id: i64, jobs: usize) -> Result<i32> {
     let mut round = |quiet: bool| {
         let Some(exe) = exe.as_deref() else { return };
         let now = kfk_engine::seen(exe);
-        if !(watch.replaced(now, Instant::now(), SETTLED) && quiet) {
+        if !watch.due(now, Instant::now(), SETTLED, quiet) {
             return;
         }
         let why = match fits(exe, &again, &kh) {
@@ -132,7 +130,11 @@ pub fn exec_loop(c: &Ctx, id: i64, jobs: usize) -> Result<i32> {
             Ok(()) => {
                 eprintln!("kfk: this loop goes on as the kfk that is installed now ({}); it was kfk {version}", exe.display());
                 let told = now.map(|file| file.told()).unwrap_or_default();
-                format!("could not be started ({})", Command::new(exe).args(&again).env("KFK_HOME", &kh).env(kfk_engine::STARTED_AS, told).exec())
+                let why = format!("could not be started ({})", Command::new(exe).args(&again).env("KFK_HOME", &kh).env(kfk_engine::STARTED_AS, told).exec());
+                // (only a start that failed comes back here: the log has just said that the loop goes on, so it says
+                // that it does not)
+                eprintln!("kfk: the kfk that is installed now {why}; this loop stays kfk {version}");
+                why
             }
             Err(why) => why,
         };

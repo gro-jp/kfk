@@ -79,7 +79,7 @@ pub fn dispatch(c: &Ctx, cmd: Cmd) -> Result<i32> {
         Cmd::Attempt { run } => hidden::attempt(c, run),
         // (asked whether it takes a loop over, it does by having got here: the store is open, the settings are read)
         Cmd::ExecLoop { fits: true, .. } => {
-            println!("kfk {} {}", env!("CARGO_PKG_VERSION"), hidden::TAKES);
+            println!("kfk {} {}", env!("CARGO_PKG_VERSION"), kfk_engine::TAKES);
             Ok(0)
         }
         Cmd::ExecLoop { id, jobs, .. } => hidden::exec_loop(c, id, jobs),
