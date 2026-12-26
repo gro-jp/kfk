@@ -3,6 +3,58 @@
 Versions are `v<0-99>.<0-99>.<0-99>`, counting up by one with every release. Newest first. The release job writes
 this file, from what the pull requests say under [`changes/`](changes/README.md).
 
+## v0.0.29 (2026-12-26)
+
+- **The web view's tab has an icon.** It is kfk's mark, the K on a mint tile that stands beside the name in the
+  navigation, and the two are now one file, `docs/images/kfk.svg`: the page carries it beside the name and names
+  it as its icon. A browser that draws no SVG icon (Safari before version 26) shows none, as before. A web view that
+  was running before the upgrade is the earlier kfk: start it again to get the icon (`kfk web stop && kfk web
+  start`).
+- **A loop that could not be put on the installed kfk says so in its log too.** In v0.0.28, where the kfk that is
+  installed answered that it takes a loop over and then could not be started, the loop's log ended with "this loop
+  goes on as the kfk that is installed now", and the reason was on the ticket only (`exec-not-renewed`). The log
+  now says that the loop stays the kfk it was, and why.
+- **After an upgrade, `kfk down --finish` and then `kfk up` puts the whole fleet on the installed kfk.** The
+  installer's hint and Troubleshooting now name that way first: it needs no key, no process id and no `--jobs`,
+  because `kfk up` starts every loop again with the limit on its record. The loop-by-loop way stays, for a fleet
+  whose nodes are to stay up. Troubleshooting also says that a runner ended by hand counts as a runner that died,
+  and what to do where a loop is gone.
+- **`kfk task set <id> result=...` sets what a ticket says of how it stands, and `result=` takes it off.** The
+  notes of v0.0.26 said so, and the command refused the field. What the ticket said before is kept as a note in
+  its history, and a closed ticket keeps the time it was closed at. (The help now also names `reviews`, which the
+  command took already.)
+- **`kfk task set <id> timeout=20m` no longer leaves a ticket that nothing can read.** `timeout` and
+  `max_attempts` took any text and wrote it where a number belongs. From then on `kfk task show`, `kfk task ls`
+  and `kfk task set` itself failed on that ticket ("Invalid column type Text ... timeout_s"), and only sqlite3 by
+  hand mended it. Both take a whole number now and refuse anything else, and with no value (`timeout=`) the ticket
+  goes by the setting again. If a store has such a ticket: `sqlite3 <data home>/kfk.db "update tasks set
+  timeout_s=null where typeof(timeout_s) not in ('integer','null')"`, and the same for `max_attempts` (a number
+  with a fraction, as in `timeout=9.5`, was kept as one and is as unreadable).
+- **An orchestrator is told to settle the reviews it has spent, and is reminded of old ones.** A review that asked
+  for changes stays `blocked` after the work was mended and reviewed again, and nothing told its orchestrator what
+  to do with it: its role page had no word of `kfk task cancel`. On one fleet about 150 tickets that their own
+  check had set aside with 69 lay blocked under one orchestrator, 120 of them under a single milestone, and some
+  hundred of them reviews that had asked for changes; they counted as blocked work, kept their worktrees from
+  `kfk tidy`, and kept `kfk task done` from closing their milestones. The role page now says when such a review is
+  spent (the work was mended and a review after the mend has approved, or what was decided above the orchestrator
+  settled the work) and how to drop it (`kfk task cancel`, its verdict stays on record): three lines. And
+  `kfk brief` reminds an orchestrator at the start of a session of the tickets that their own check set aside with
+  69 and that were neither changed nor noted for two days: how many, which lies longest, and the first twenty by
+  name. A note on a ticket keeps it out of the reminder for two days, for one that waits for an answer from above.
+  kfk cancels none by itself. An orchestrator has both from its next session on (`kfk fresh <seat>` gives it one
+  as its next turn ends, `kfk fresh <seat> --now` at once).
+- **The README, the FAQ and Accounts say plainly what kfk needs, what a pool of accounts does, and how kfk is
+  written.** Nothing about how accounts work has changed; the words have. Until now the README opened with the
+  pool: diwan "chooses which Claude account every session runs on, moves a session to another account before a
+  usage limit". kfk needs one login, the one Claude Code already has, and the texts now say that first. A pool is
+  described as what it is: an option, for accounts that are yours alone. What kfk does with one is said in one
+  place (the README's section on accounts, and [Accounts](docs/accounts.md)), with what to know before you add an
+  account: whether you may use several accounts in that way is decided by the terms that apply to them, not by
+  kfk, and a provider can suspend or close an account that is used against its terms. Why now: that question is
+  not settled, and a description that leads with the pool reads as an offer kfk does not make. And the README has
+  a short section on how kfk is written: with Claude Code, as its commits say; held to account by the gate that
+  every change passes in CI; and what that gate does not show.
+
 ## v0.0.28 (2026-12-26)
 
 - **A loop of `kfk exec` goes on as the kfk that is installed.** A loop runs for as long as its ticket has work,
