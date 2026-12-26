@@ -95,10 +95,32 @@ impl Store {
         let t = self.task(id)?;
         let (col, val) = match key {
             "check" => ("chk", val.to_string()),
-            "timeout" => ("timeout_s", val.to_string()),
-            // (`result` is what the ticket says of how it stands: set by hand, or with no value taken off, where a
-            // status given by hand left one that no longer holds)
-            "title" | "spec" | "dod" | "tests" | "eval" | "repo" | "base" | "class" | "model" | "effort" | "max_attempts" | "owner" | "result" => (key, val.to_string()),
+            // A whole number, or no value, which takes the ticket's own off so that the setting holds again. These
+            // columns hold numbers: with anything else written there the ticket can no longer be read, by any
+            // command, and neither can a list that holds it.
+            "timeout" | "max_attempts" => {
+                let n = match val.trim() {
+                    "" => None,
+                    n => match n.parse::<i64>() {
+                        Ok(n) => Some(n),
+                        Err(_) => bail!("{key} is a whole number, or nothing ({key}=) to go by the setting again: not {val:?}"),
+                    },
+                };
+                self.c.execute(&format!("update tasks set {}=?1, updated=?2 where id=?3", if key == "timeout" { "timeout_s" } else { key }), params![n, now(), id])?;
+                return Ok(());
+            }
+            // What the ticket says of how it stands: set by hand, or with no value taken off, where a status given
+            // by hand left one that no longer holds. What it said before stays in its history, as a note. A ticket
+            // that is closed keeps the time it was closed at: its result is put right, it is not closed anew.
+            "result" => {
+                let closed = matches!(t.status.as_str(), "done" | "failed" | "cancelled");
+                self.c.execute("update tasks set result=?1, updated=?2 where id=?3", params![val, if closed { t.updated } else { now() }, id])?;
+                if !t.result.is_empty() && t.result != val {
+                    self.event(Some(id), "note", &format!("its result was set by hand; it had said: {}", t.result));
+                }
+                return Ok(());
+            }
+            "title" | "spec" | "dod" | "tests" | "eval" | "repo" | "base" | "class" | "model" | "effort" | "owner" => (key, val.to_string()),
             "deps" => {
                 let ids = val.split([',', ' ']).filter(|d| !d.is_empty()).map(|d| self.find(d).map(|t| t.id)).collect::<Result<Vec<_>>>()?;
                 self.deps_ok(Some(id), t.parent, &ids)?;

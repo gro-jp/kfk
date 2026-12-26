@@ -125,6 +125,10 @@ pub fn task(c: &Ctx, cmd: Option<TaskCmd>) -> Result<i32> {
             let now = c.s.task(t.id)?;
             let said = if kv.iter().any(|x| x.starts_with("reviews=")) { kfk_engine::review_notes(&c.s, &now)? } else { vec![] };
             kfk_engine::doubts(&now.spec, &now.chk).iter().filter(|_| matches!(now.kind.as_str(), "task" | "sub")).chain(&said).for_each(|d| eprintln!("kfk: note: {}: {d}", t.label));
+            // (a question that is taken off a ticket by hand leaves the owner's lists, and the ticket waits on)
+            if t.asks_owner() && !now.asks_owner() {
+                eprintln!("kfk: note: {}: it no longer asks its owner, and it is still blocked: kfk task reopen {} lets it run; kfk task block {} -r \"needs owner: ...\" asks again", t.label, t.label, t.label);
+            }
             println!("{} updated", t.label);
             Ok(0)
         }

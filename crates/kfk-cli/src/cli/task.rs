@@ -84,7 +84,9 @@ pub enum TaskCmd {
         /// value is text, or @file for what a file holds, or - for standard
         /// input. deps takes labels (deps=T-3,T-4); parent moves a milestone
         /// under a goal, or a task under a milestone; reviews takes the
-        /// ticket a review reads; no value takes a result off (result=).
+        /// ticket a review reads; timeout and max_attempts take a whole
+        /// number. No value takes a result off (result=), and puts a
+        /// timeout or max_attempts back to the setting (timeout=).
         #[arg(required = true, value_name = "KEY=VALUE", verbatim_doc_comment)]
         kv: Vec<String>,
     },
