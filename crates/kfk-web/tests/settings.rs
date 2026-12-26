@@ -5,15 +5,20 @@ use axum::http::{Request, StatusCode};
 use common::*;
 use http_body_util::BodyExt;
 use kfk_diwan::fresh_at;
-use kfk_store::tunable::{default_of, TUNABLES};
+use kfk_store::tunable::{default_of, AT_LEAST_ONE, TUNABLES};
 use kfk_web::i18n::number;
 use kfk_web::{router, App};
 use std::sync::Arc;
 use tower::ServiceExt;
 
-async fn get(app: &App, path: &str) -> (StatusCode, String) {
-    let r = router(app.clone()).oneshot(Request::builder().uri(path).body(Body::empty()).unwrap()).await.unwrap();
+/// a page in a language: by the cookie that the language menu sets
+async fn get_in(app: &App, path: &str, language: &str) -> (StatusCode, String) {
+    let r = router(app.clone()).oneshot(Request::builder().uri(path).header("cookie", format!("kfk_lang={language}")).body(Body::empty()).unwrap()).await.unwrap();
     (r.status(), String::from_utf8(r.into_body().collect().await.unwrap().to_bytes().to_vec()).unwrap())
+}
+
+async fn get(app: &App, path: &str) -> (StatusCode, String) {
+    get_in(app, path, "en").await
 }
 
 /// the row of a setting: from where it begins to where it ends
@@ -42,9 +47,10 @@ async fn the_page_lists_every_number_setting_once_with_what_it_is_at_and_what_it
     assert_eq!(page.matches("<tr id=\"s-").count(), TUNABLES.len());
     assert_eq!((page.matches("<h2 ").count(), page.matches("<table ").count(), page.matches("<caption ").count()), (7, 7, 7));
     let headings: Vec<&str> = page.split("<h2 id=\"").skip(1).map(|h| h.split("</h2>").next().unwrap()).collect();
-    assert_eq!(headings, ["h-fleet\">Fleet shape", "h-attempts\">Attempts and time", "h-context\">Context size", "h-accounts\">Accounts and limits", "h-worktrees\">Worktrees", "h-diwan\">diwan", "h-flags\">Passed to Claude Code"]);
+    assert_eq!(headings, ["h-fleet\">Fleet shape", "h-attempts\">Attempts and time", "h-context\">Context size", "h-accounts\">Accounts and limits", "h-worktrees\">Worktrees", "h-diwan\">diwan", "h-flags\">Flags passed to Claude Code"]);
     let guide = include_str!("../../../docs/configuration.md");
-    for name in ["Fleet shape", "Attempts and time", "Context size", "Accounts and limits", "Worktrees", "diwan"] {
+    for heading in &headings {
+        let name = heading.split_once('>').unwrap().1;
         assert!(guide.contains(&format!("\n### {name}\n")), "the guide has no heading {name}");
     }
     let keys: Vec<&str> = TUNABLES.iter().map(|t| t.key).collect();
@@ -71,18 +77,32 @@ async fn the_page_lists_every_number_setting_once_with_what_it_is_at_and_what_it
         ("diwan_every", "<p><span class=\"num\">30 seconds</span></p>"), ("agent_compact", "<span class=\"num\">500000 tokens</span>")] {
         assert!(row(&page, key).contains(shown), "{key}: {}", row(&page, key));
     }
+    // the time in words stands in the brackets of the language, which in Japanese take no space before them
+    for (language, shown) in [("ja", "<span class=\"num\">1200秒</span><span class=\"muted\">（20分00秒）</span>"), ("tr", "<span class=\"num\">1200 saniye</span> <span class=\"muted\">(20 dk 00 sn)</span>")] {
+        let page = get_in(&app, "/settings", language).await.1;
+        assert!(row(&page, "timeout_s").contains(shown), "{language}: {}", row(&page, "timeout_s"));
+    }
     // A setting that reaches what waits or is up now says so; none says that it stops an agent or a check.
-    for (key, said) in [("max_agents", "also to tasks that are waiting for a place"), ("max_attempts", "one that has used up the new number is failed"), ("node_fresh", "A node that starts again does not take up a session that has reached it."),
+    for (key, said) in [("max_agents", "also to tasks that are waiting for a place"), ("max_attempts", "one that has used up the new number is failed"), ("node_fresh", "A node that was already told to hand over still does."),
+        ("node_fresh", "kfk up, and diwan after a node's Claude Code has exited, start a new session in place of one that is due; a node that is moved to another account keeps such a session until its next turn ends."),
+        ("node_fresh", "a node that starts still gives up a session that leaves no room in what its model takes."), ("max_orchestrators", "kfk starts them under the names o1 up to this number."),
+        ("max_orchestrators", "one that is up under a higher name is not counted."), ("orch_skills_list", "every skill is still named, and skills of the user and of the project may keep theirs, so the list can be longer."),
         ("node_compactions", "also to a node that is in the middle of a turn"), ("orch_idle_s", "also to an orchestrator that is idle now"), ("node_max_util", "also to nodes that are up, and wherever a node is placed: kfk up, kfk orch start, kfk swap."),
         ("agent_max_util", "also to tasks that are waiting for an account"), ("capacity_wait_s", "the time a task has waited counts"), ("worktree_wait_s", "the time a task has waited counts"), ("notice_after_s", "also to a trouble that is being counted now"),
         ("check_wait_s", "A wait that is under way keeps its length."), ("down_wait_s", "kfk down --nodes stops every node at once, whatever the number."), ("tidy_after_days", "also the one that diwan starts once a day"),
         ("max_orchestrators", "kfk status shows it at once."), ("probe_fresh_s", "at the next command that places a node"), ("diwan_every", "the wait it is in keeps its length")] {
         assert!(row(&page, key).contains(said), "{key}: {}", row(&page, key));
     }
+    // a session that has reached the number is left until it has done some work: by the keeper's own two numbers
+    let grown = format!("once it has grown by {} tokens since its first step on the work, or by {} since kfk first saw it where it has taken none", number(kfk_diwan::GROWN), number(kfk_diwan::PICKUP));
+    assert!(row(&page, "node_fresh").contains(&grown) && !page.contains("{grown}") && !page.contains("{pickup}"), "{}", row(&page, "node_fresh"));
+    // the days of a closed task are those since it was closed, and the page says nothing of what starts them again
+    assert!(!row(&page, "tidy_after_days").contains("starts the days again"));
     // where the file is, and how a setting is changed: this page only shows
     assert!(page.contains(&format!("Settings file: <code>{}/settings.json</code>", w.s.kh)) && !page.contains("through the link"));
     assert!(page.contains("kfk config &lt;key&gt; &lt;value&gt;") && page.contains("kfk config &lt;key&gt; --unset") && !page.contains("hx-post") && !page.contains("<input"));
-    // what is no number is not on the page: flags, tools, paths, models, switches
+    // what is no size, limit, wait or interval is not on the page: flags, tools, paths, models, switches, a port
+    assert!(page.contains("Flags, tools, models, paths, addresses, ports and switches are not shown here"));
     for key in ["node_flags", "agent_tools", "project_dir", "cos_model", "web_shell", "pg_port", "ladder_impl"] {
         assert!(!page.contains(key), "{key} is on the page");
     }
@@ -101,19 +121,32 @@ async fn a_value_that_the_file_names_is_marked_as_set_also_at_its_default_and_on
     // named at its default: set all the same, since a later default would not move it
     let r = row(&page, "max_agents");
     assert!(r.contains("<span class=\"num\">8</span>") && r.contains("Set in the file; the default is 8.") && !r.contains("The default."), "{r}");
-    // a number that is not whole is shown as it is written, with what kfk goes by
+    // a number that is not whole is shown as it is written, with what kfk goes by: its whole part
     let r = row(&page, "timeout_s");
     assert!(r.contains("<span class=\"num\">90.5 seconds</span> <span class=\"muted\">(1m 30s)</span>") && r.contains("<p class=\"hint\">kfk goes by 90.</p>") && r.contains("Set in the file; the default is 1200."), "{r}");
     assert!(!row(&page, "max_agents").contains("kfk goes by"));
     // Claude Code is given a size to compact at, and the room for a list of skills, as they are written; kfk goes
-    // by the whole part where it reckons itself, and hands no room over where that is 0
+    // by the whole part where it reckons itself, and hands no room over where that is 0. Of a time limit, of the
+    // pause between two runs of a check and of the wait between two rounds kfk takes no less than 1.
     for (key, value, said) in [("cos_compact", "500000.5", "Claude Code is given the number as it is written."), ("agent_skills_list", "900.5", "Claude Code is given the number as it is written."),
-        ("node_fresh", "400000.9", "kfk goes by 400000."), ("check_retry_s", "0.5", "kfk goes by 0.")] {
+        ("node_fresh", "400000.9", "kfk goes by 400000."), ("check_retry_s", "0.5", "kfk goes by 1."), ("check_wait_s", "0.5", "kfk goes by 0."), ("timeout_s", "-5", "kfk goes by 1.")] {
         w.s.set_cfg(key, value).unwrap();
         let page = get(&app, "/settings").await.1;
         assert!(row(&page, key).contains(&format!("<p class=\"hint\">{said}</p>")) && row(&page, key).contains(&format!("<span class=\"num\">{value} ")), "{key}: {}", row(&page, key));
         w.s.unset_cfg(key).unwrap();
     }
+    // also where a whole 0 is written for one of those four; a whole number that kfk goes by as it is has no such line
+    for key in AT_LEAST_ONE {
+        w.s.set_cfg(key, "0").unwrap();
+        let page = get(&app, "/settings").await.1;
+        assert!(row(&page, key).contains("<span class=\"num\">0 seconds</span></p><p class=\"hint\">kfk goes by 1.</p>"), "{key}: {}", row(&page, key));
+        w.s.set_cfg(key, "1").unwrap();
+        assert!(!row(&get(&app, "/settings").await.1, key).contains("kfk goes by"), "{key}");
+        w.s.unset_cfg(key).unwrap();
+    }
+    w.s.set_cfg("timeout_s", "90.5").unwrap();
+    w.s.set_cfg("diwan_every", "1").unwrap();
+    assert!(!row(&page, "capacity_wait_s").contains("kfk goes by") && row(&page, "capacity_wait_s").contains("<span class=\"num\">0 seconds</span>"));
     w.s.set_cfg("orch_skills_list", "0.5").unwrap();
     assert!(row(&get(&app, "/settings").await.1, "orch_skills_list").contains("<p class=\"hint\">kfk goes by 0.</p>"));
     w.s.set_cfg("orch_skills_list", "1").unwrap();
@@ -137,12 +170,15 @@ async fn the_page_says_what_the_replacement_size_comes_to_for_new_nodes_and_for_
     assert!(r.contains(&format!("it keeps {} tokens free below that size for the hand-off", number(kfk_diwan::ROOM))) && !r.contains(" is up and compacts at "), "{r}");
     assert!(r.contains("A model that takes fewer tokens than the size set for it compacts where it ends."), "{r}");
     assert_eq!((r.matches("<li>").count(), page.matches("that starts from now on").count()), (2, 2));
-    // Where no size to compact at is set for a role there is nothing to reckon with, and no line for the role; a
-    // node whose model says where it ends has its line all the same.
-    w.s.set_cfg("cos_compact", "0").unwrap();
-    let page = get(&app, "/settings").await.1;
-    let r = row(&page, "node_fresh");
-    assert!(!r.contains("a session of cos") && !r.contains("cos is up") && r.contains(&line("an orchestrator", orch, fresh_at(fresh, orch))) && r.matches("<li>").count() == 1, "{r}");
+    // Where no size to compact at is set for a role (0, and less than 0 is none too) there is nothing to reckon
+    // with, and no line for the role, nor for its node that is up and goes by nothing else; a node whose model says
+    // where it ends has its line all the same.
+    for none in ["-5", "0"] {
+        w.s.set_cfg("cos_compact", none).unwrap();
+        let page = get(&app, "/settings").await.1;
+        let r = row(&page, "node_fresh");
+        assert!(!r.contains("a session of cos") && !r.contains("cos is up") && r.contains(&line("an orchestrator", orch, fresh_at(fresh, orch))) && r.matches("<li>").count() == 1, "{none}: {r}");
+    }
     w.s.seat_ctx("cos", 50_000, 200_000, 0).unwrap();
     let page = get(&app, "/settings").await.1;
     let r = row(&page, "node_fresh");

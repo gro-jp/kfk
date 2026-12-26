@@ -616,7 +616,8 @@ const COMMANDS: [&str; 20] = ["kfk config web_actions on", "kfk config web_shell
 
 /// Every page, part, answer and error in Japanese and in Turkish holds no English word of kfk's own: only the data
 /// of the store (ticket titles, briefs, notes, names, models, paths), and the words that stay as they are in every
-/// language on purpose (kfk, cos, diwan, token, the commands to type, the keys to press).
+/// language on purpose (kfk, cos, diwan, token, the commands to type, the keys to press, the keys of the number
+/// settings).
 #[tokio::test]
 async fn japanese_and_turkish_pages_have_no_english_left_in_them() {
     // The data of the store as whole phrases, read again at each page (an action writes events and notes): free
@@ -641,8 +642,10 @@ async fn japanese_and_turkish_pages_have_no_english_left_in_them() {
         // kept as they are in every language: each language named in itself, kfk's name, and the commands to type
         data.extend(["English", "Türkçe", "kun fayakoon"].map(String::from));
         data.extend(COMMANDS.map(String::from));
-        // the settings by their keys, as they are typed, and where their file is
-        data.extend(kfk_store::DEFAULTS.iter().map(|d| d.0.to_string()));
+        // The number settings by their keys, as the Settings page shows them, and where their file is. Each of
+        // those keys holds an underscore, so no word of a sentence is taken for one; notify and tidy are settings
+        // too, and are words.
+        data.extend(kfk_store::tunable::TUNABLES.iter().map(|t| t.key.to_string()));
         data.extend([kfk_store::kept::file_of(store), kfk_store::settings::settings_path(store)]);
         let mut data: Vec<String> = data.iter().flat_map(|v| v.lines()).filter(|l| !l.trim().is_empty()).map(str::to_string).collect();
         data.sort_by_key(|p| std::cmp::Reverse(p.len()));
@@ -725,10 +728,12 @@ async fn japanese_and_turkish_pages_have_no_english_left_in_them() {
             look(&format!("empty {path}"), &get_with(&bare, path, &with).await.1.replace(&kfk_store::kept::file_of(&empty.kh), ""));
         }
         look("broken home", &get_with(&App { kh: "/dev/null/nope".into(), ..app.clone() }, "/", &with).await.1);
-        // the settings with everything the page can say: a value that is set, one of one, one that is not whole,
-        // a node that goes by what it was started with, and a file that is kept elsewhere
+        // the settings with everything the page can say: a value that is set, one of one, one that is not whole
+        // and that kfk reckons with, one that is not whole and that Claude Code is given as it is written, a node
+        // that goes by what it was started with, and a file that is kept elsewhere
         w.s.set_cfg("max_agents", "8").unwrap();
         w.s.set_cfg("timeout_s", "90.5").unwrap();
+        w.s.set_cfg("agent_skills_list", "900.5").unwrap();
         for key in ["node_age_h", "tidy_after_days", "diwan_every", "orch_skills_list", "agent_compact"] {
             w.s.set_cfg(key, "1").unwrap();
         }
@@ -738,6 +743,8 @@ async fn japanese_and_turkish_pages_have_no_english_left_in_them() {
         let fresh = page.split("<tr id=\"s-node_fresh\" ").nth(1).and_then(|r| r.split("</tr>").next()).unwrap_or_default();
         let link = format!("<code>{}</code>", kfk_store::settings::settings_path(&w.s.kh));
         assert!(fresh.matches("<li>").count() == 3 && page.contains(&link), "{language}: cos, an orchestrator and the node that is up; the file and its link: {fresh}");
+        // (both sentences of a number that is not whole are on the page that is looked at)
+        assert_eq!(page.matches("<span class=\"num\">90.5").count() + page.matches("<span class=\"num\">900.5").count(), 2, "{language}");
         look("/settings, set", &page);
     }
     let left: Vec<String> = found.iter().map(|(word, places)| format!("{word}: {}", places.iter().cloned().collect::<Vec<_>>().join(" | "))).collect();

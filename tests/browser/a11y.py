@@ -16,8 +16,18 @@ def flag(page, what):
 
 OPERABLE = {"button", "link", "textbox", "searchbox", "combobox", "checkbox", "radio", "menuitem", "tab", "switch", "slider", "spinbutton", "listbox", "meter", "progressbar"}
 
-def ax(page):
+def ax_roles():
+    """the accessibility tree as it is now: its nodes, and how many of each role it holds"""
     nodes = call("Accessibility.getFullAXTree")["nodes"]
+    val = lambda n, k: (n.get(k) or {}).get("value", "")
+    roles = {}
+    for n in nodes:
+        if not n.get("ignored"):
+            roles[val(n, "role")] = roles.get(val(n, "role"), 0) + 1
+    return nodes, roles
+
+def ax(page):
+    nodes, roles = ax_roles()
     val = lambda n, k: (n.get(k) or {}).get("value", "")
     bad = [(val(n, "role"), n.get("backendDOMNodeId")) for n in nodes if not n.get("ignored") and val(n, "role") in OPERABLE and not str(val(n, "name")).strip()]
     for role, node in bad[:8]:
@@ -29,10 +39,6 @@ def ax(page):
         flag(page, f"a {role} with no name: {html}")
     if len(bad) > 8:
         flag(page, f"... and {len(bad) - 8} more without a name")
-    roles = {}
-    for n in nodes:
-        if not n.get("ignored"):
-            roles[val(n, "role")] = roles.get(val(n, "role"), 0) + 1
     return roles
 
 STRUCTURE = r"""(() => {
@@ -311,7 +317,21 @@ def terminal_keys(language):
         flag(name, "the terminal did not receive exactly Escape and Shift+Tab")
 
 
-def reflow(name):
+# The tables of the Settings page, which a narrow window lays out as blocks: each is blocks, and fits its frame.
+BLOCKS = r"""(() => {
+  const out = [];
+  for (const t of document.querySelectorAll('table.settings')) {
+    const name = (t.caption ? t.caption.textContent.trim() : '').slice(0, 30);
+    if (getComputedStyle(t).display !== 'block') out.push('the table "' + name + '" is not laid out as blocks');
+    if ([...t.querySelectorAll('tbody, tbody tr, tbody th, tbody td')].some(e => getComputedStyle(e).display !== 'block')) out.push('a row or a cell of the table "' + name + '" is not laid out as a block');
+    if (t.parentElement.scrollWidth > t.parentElement.clientWidth + 1) out.push('the frame of the table "' + name + '" scrolls sideways');
+  }
+  return out;
+})()"""
+TABLE_ROLES = ("table", "row", "columnheader", "rowheader", "cell")
+
+def reflow(name, wide):
+    """the page in a narrow window; `wide` is how many of each role its accessibility tree held in the wide one"""
     # A 640-device-pixel window at 200% page zoom has a 320-CSS-pixel layout viewport.
     call("Emulation.setDeviceMetricsOverride", width=320, height=650, deviceScaleFactor=2, mobile=False)
     try:
@@ -320,6 +340,18 @@ def reflow(name):
         # Individual tables and terminals can scroll in two dimensions. Navigation must fit.
         for finding in js(STRUCTURE):
             flag(name, "narrow: " + finding)
+        # A table that a narrow window lays out as blocks is blocks, fits its frame, and is still a table to a screen
+        # reader, with as many rows, headers and cells as in the wide window. (The tree is only counted here: what
+        # has no name in it was flagged in the wide window.)
+        if js("!!document.querySelector('table.settings')"):
+            for finding in js(BLOCKS):
+                flag(name, "narrow: " + finding)
+            narrow = ax_roles()[1]
+            for role in TABLE_ROLES:
+                if not wide.get(role):
+                    flag(name, f"the accessibility tree of the wide window holds no {role}")
+                elif narrow.get(role, 0) != wide[role]:
+                    flag(name, f"narrow: the accessibility tree holds {narrow.get(role, 0)} of the role {role}, and {wide[role]} in the wide window")
     finally:
         call("Emulation.clearDeviceMetricsOverride")
 
@@ -557,7 +589,7 @@ def check_page(path, name, language, scheme):
         flag(name, "an animation is running with reduced motion requested")
     if js("!!document.querySelector('[data-term]')"):
         scrollbar_motion(name, scheme)
-    ax(name)
+    wide = ax(name)
     # the language menu: what it says of itself, and its words measured while it is open
     for finding in js(LANGUAGES):
         flag(name, finding)
@@ -574,7 +606,7 @@ def check_page(path, name, language, scheme):
     key("Enter", "Enter", 13)
     if js("document.activeElement.id") != "main":
         flag(name, "activating the skip link did not focus main")
-    reflow(name)
+    reflow(name, wide)
 
 
 try:

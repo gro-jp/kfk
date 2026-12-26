@@ -13,17 +13,18 @@ Examples:
 /// show or set configuration
 ///
 /// Without a key: every key with its value, the default where the value is
-/// another, and last the path of the settings file. Settings are kept in one
-/// file, which names what was set; everything else is at its default. The
-/// installer keeps it in your config directory, ~/.config/kfk/settings.json
-/// ($XDG_CONFIG_HOME/kfk where that is set), with a link to it in the data
-/// home (settings.json there), through which every kfk finds it; without the
-/// installer the file is in the data home itself (--move-to). The file may
-/// be written by hand as well: a change made either way reaches the kfk
-/// processes that are running (web_addr after kfk web stop and kfk web
-/// start; tmux_session is changed while the fleet is down). A file that kfk
-/// cannot read stops every kfk that starts, with the reason; one that is
-/// running goes on with the settings it read last.
+/// another, a mark where the file names a key at its default, and last the
+/// path of the settings file. Settings are kept in one file, which names
+/// what was set; everything else is at its default. The installer keeps it
+/// in your config directory, ~/.config/kfk/settings.json ($XDG_CONFIG_HOME/kfk
+/// where that is set), with a link to it in the data home (settings.json
+/// there), through which every kfk finds it; without the installer the file
+/// is in the data home itself (--move-to). The file may be written by hand
+/// as well: a change made either way reaches the kfk processes that are
+/// running (web_addr after kfk web stop and kfk web start; tmux_session is
+/// changed while the fleet is down). A file that kfk cannot read stops every
+/// kfk that starts, with the reason; one that is running goes on with the
+/// settings it read last.
 ///
 /// The data home is $KFK_HOME; without it the directory named in the file
 /// $XDG_CONFIG_HOME/kfk/home (~/.config/kfk/home where that is not set);

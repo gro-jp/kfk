@@ -1,15 +1,15 @@
 //! the number settings: what each is at, what it does, and when a change of it applies
 use super::parts::*;
-use crate::i18n::{msg, number, tr};
+use crate::i18n::{lang, msg, number, tr, Lang};
 use crate::model::{Fresh, SettingRow, SettingsView};
 use kfk_store::tunable::{Group, Unit};
 use maud::{html, Markup};
 
 /// What each setting does, and when a change of it applies, as the code that reads it has it; a sentence or two
 /// each, and docs/configuration.md says the rest. No setting stops an agent or a check that runs; those that
-/// reach a task that waits or a node that is up say so.
+/// reach a task that waits or a node that is up say so. (`{grown}` and `{pickup}` are the keeper's own numbers.)
 const WORDS: [(&str, &str, &str); 26] = [
-    ("max_orchestrators", "How many orchestrators may be up at once. Lowering it stops none.",
+    ("max_orchestrators", "How many orchestrators may be up at once: kfk starts them under the names o1 up to this number. Lowering it stops none, and one that is up under a higher name is not counted.",
         "A change applies at the next kfk orch start. cos is told the number when its own node next starts; kfk status shows it at once."),
     ("max_agents", "How many agents may run at once, across all streams. An attempt whose check is waiting is not counted. Lowering it stops none.",
         "A change applies at once, also to tasks that are waiting for a place: they ask again every second."),
@@ -23,8 +23,8 @@ const WORDS: [(&str, &str, &str); 26] = [
         "A change applies from the next pause between two runs of a check. A pause that is under way keeps its length."),
     ("check_wait_s", "How many seconds a check may go on saying \"not yet\" before its task is set aside as blocked. 0: it is not run again.",
         "A change applies the next time a check first says \"not yet\". A wait that is under way keeps its length."),
-    ("node_fresh", "The session of cos or an orchestrator is replaced by a new one once its context has reached this many tokens: the node writes a hand-off, and a new session picks the work up. 0: no session is replaced for its size, or for being compacted.",
-        "A change applies at once: at each node's next tool call or end of turn, a node whose session has reached the new number hands over. A node that starts again does not take up a session that has reached it."),
+    ("node_fresh", "The session of cos or an orchestrator is replaced by a new one once its context has reached this many tokens: the node writes a hand-off, and a new session picks the work up. 0: no session is replaced for the size it has grown to, or for being compacted; a node that starts still gives up a session that leaves no room in what its model takes.",
+        "A change applies at once: from a node's next tool call or end of turn on, a session that has reached the new number is due for a new one, once it has grown by {grown} tokens since its first step on the work, or by {pickup} since kfk first saw it where it has taken none; the node hands over as its turn ends. A node that was already told to hand over still does. kfk up, and diwan after a node's Claude Code has exited, start a new session in place of one that is due; a node that is moved to another account keeps such a session until its next turn ends."),
     ("node_age_h", "The session of cos or an orchestrator is replaced once it is this many hours old, as a turn ends. 0: a session is kept for any time.",
         "A change applies as each node's next turn ends: a session that is as old as the new number is replaced then."),
     ("node_compactions", "A session that was compacted this many times in one turn is replaced in the middle of that turn, without a hand-off. 0: never for that.",
@@ -53,13 +53,13 @@ const WORDS: [(&str, &str, &str); 26] = [
         "A change applies in diwan's next round, also to an orchestrator that is idle now: the time it has had no open task counts."),
     ("notice_after_s", "How many seconds a trouble of the fleet has to last before diwan sends a notice of it. Notices are sent only once kfk notify slack has turned them on.",
         "A change applies in diwan's next round, also to a trouble that is being counted now."),
-    ("tidy_after_days", "How many days a task has to be closed before kfk tidy removes its worktrees. A change to the closed ticket starts the days again.",
+    ("tidy_after_days", "How many days a task has to be closed before kfk tidy removes its worktrees.",
         "A change applies at the next kfk tidy, also the one that diwan starts once a day where that is turned on."),
     ("down_wait_s", "How many seconds kfk down waits for a node that is in the middle of a turn to end it, before it stops the node as it is. 0: every node is stopped at once.",
         "A change applies at the next kfk down. kfk down --nodes stops every node at once, whatever the number."),
-    ("orch_skills_list", "How many characters the list of skills that an orchestrator is shown may take; a short list still names every skill. 0: the list as Claude Code makes it. cos is not affected.",
+    ("orch_skills_list", "The room, in characters, that Claude Code is given for the list of skills an orchestrator is shown: descriptions are cut to fit, every skill is still named, and skills of the user and of the project may keep theirs, so the list can be longer. 0: the list as Claude Code makes it. cos is not affected.",
         "A change applies when an orchestrator's node next starts."),
-    ("agent_skills_list", "How many characters the list of skills that an agent is shown may take; a short list still names every skill. 0: the list as Claude Code makes it.",
+    ("agent_skills_list", "The room, in characters, that Claude Code is given for the list of skills an agent is shown: descriptions are cut to fit, every skill is still named, and skills of the user and of the project may keep theirs, so the list can be longer. 0: the list as Claude Code makes it.",
         "A change applies from the next attempt. An agent that is running keeps what it began with."),
 ];
 
@@ -68,7 +68,7 @@ fn words(key: &str) -> (&'static str, &'static str) {
     WORDS.iter().find(|w| w.0 == key).map_or(("", ""), |w| (w.1, w.2))
 }
 
-/// a heading's id in the page, and its words: those of docs/configuration.md, where the rest is said
+/// a heading's id in the page, and its words: those of docs/configuration.md, word for word, where the rest is said
 fn heading(g: Group) -> (&'static str, &'static str) {
     match g {
         Group::Fleet => ("h-fleet", "Fleet shape"),
@@ -77,7 +77,7 @@ fn heading(g: Group) -> (&'static str, &'static str) {
         Group::Accounts => ("h-accounts", "Accounts and limits"),
         Group::Worktrees => ("h-worktrees", "Worktrees"),
         Group::Diwan => ("h-diwan", "diwan"),
-        Group::Flags => ("h-flags", "Passed to Claude Code"),
+        Group::Flags => ("h-flags", "Flags passed to Claude Code"),
     }
 }
 
@@ -96,9 +96,10 @@ fn counted(r: &SettingRow) -> String {
     msg(key, &[("count", &r.value)])
 }
 
-/// What becomes of a number that is not whole. kfk goes by its whole part. Claude Code is given the size at which a
-/// session compacts as it is written, and the room for a list of skills too, where kfk hands one over at all
-/// (above 0).
+/// What becomes of a number that kfk does not go by as it is written: one that is not whole, of which kfk takes
+/// the whole part, and one below the least that the setting's reader takes (`SettingRow::n`). Claude Code is given
+/// the size at which a session compacts as it is written, and the room for a list of skills too, where kfk hands
+/// one over at all (above 0).
 fn not_whole(r: &SettingRow) -> String {
     let handed = match r.t.unit {
         Unit::Tokens => r.t.key != "node_fresh",
@@ -139,13 +140,13 @@ fn row(r: &SettingRow, fresh: &[Fresh]) -> Markup {
         tr id=(format!("s-{}", r.t.key)) role="row" {
             th scope="row" role="rowheader" { span.id { (r.t.key) } }
             td.value role="cell" {
-                p { span.num { (counted(r)) } @if r.t.unit == Unit::Seconds && r.n >= 60 { " " span.muted { "(" (dur(r.n as f64)) ")" } } }
+                p { span.num { (counted(r)) } @if r.t.unit == Unit::Seconds && r.n >= 60 { @if lang() != Lang::Ja { " " } span.muted { (msg("({time})", &[("time", &dur(r.n as f64))])) } } }
                 @if r.value != r.n.to_string() { p.hint { (not_whole(r)) } }
                 p.hint { @if r.set { (msg("Set in the file; the default is {default}.", &[("default", r.default)])) } @else { (tr("The default.")) } }
             }
             td.what role="cell" {
                 p { (tr(what)) }
-                p.hint { (tr(when)) }
+                p.hint { (msg(when, &[("grown", &number(kfk_diwan::GROWN)), ("pickup", &number(kfk_diwan::PICKUP))])) }
                 @if r.t.key == "node_fresh" { (comes_to(fresh)) }
             }
         }
@@ -158,7 +159,7 @@ pub fn settings_page(v: &SettingsView) -> Markup {
         div #settings {
             p.hint { (tr("The numbers kfk goes by: sizes, limits, waits and intervals. A setting is at its default unless the settings file names it.")) }
             p.file { (with_markup("Settings file: {file}", "{file}", html! { code { (v.file) } })) @if let Some(link) = &v.link { " " (with_markup("kfk reads it through the link {link}.", "{link}", html! { code { (link) } })) } }
-            p.hint { (tr("To change a setting, type kfk config <key> <value> in a terminal; kfk config <key> --unset gives it its default again. Flags, tools, models, paths and switches are not shown here: kfk config lists every setting.")) }
+            p.hint { (tr("To change a setting, type kfk config <key> <value> in a terminal; kfk config <key> --unset gives it its default again. Flags, tools, models, paths, addresses, ports and switches are not shown here: kfk config lists every setting.")) }
             @for (g, rows) in &v.groups {
                 @let (id, name) = heading(*g);
                 section aria-labelledby=(id) { h2 id=(id) { (tr(name)) }

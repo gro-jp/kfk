@@ -1,7 +1,7 @@
 //! the number settings, as the Settings page shows them
 use crate::probe::Probe;
 use anyhow::Result;
-use kfk_store::tunable::{default_of, Group, Tunable, GROUPS, TUNABLES};
+use kfk_store::tunable::{default_of, goes_by, Group, Tunable, GROUPS, TUNABLES};
 use kfk_store::{kept, settings::settings_path, Store};
 
 /// one setting of the page
@@ -12,7 +12,8 @@ pub struct SettingRow {
     pub default: &'static str,
     /// the file names it, so a later kfk with another default does not move it
     pub set: bool,
-    /// its whole part, which is what kfk goes by where what is written is not a whole number
+    /// what kfk goes by: the whole part of what is written, and no less than the reader of the setting takes
+    /// (`tunable::goes_by`)
     pub n: i64,
 }
 
@@ -39,7 +40,7 @@ pub struct SettingsView {
 }
 
 fn row(s: &Store, t: &'static Tunable) -> SettingRow {
-    SettingRow { t, value: s.cfg(t.key), n: s.cfgi(t.key), default: default_of(t), set: s.is_set(t.key) }
+    SettingRow { t, value: s.cfg(t.key), n: goes_by(t, s.cfgi(t.key)), default: default_of(t), set: s.is_set(t.key) }
 }
 
 /// What `node_fresh` comes to: for cos and for an orchestrator that start now, by the settings; and for each node
@@ -50,7 +51,8 @@ fn fresh(s: &Store, p: &dyn Probe) -> Result<Vec<Fresh>> {
     if set <= 0 {
         return Ok(vec![]);
     }
-    let of = |role: &str| s.cfgi(if role == "cos" { "cos_compact" } else { "orch_compact" });
+    // (a size below 0 is none, as 0 is: `fresh_at` and `Seat::compacts_at` answer the same for both)
+    let of = |role: &str| s.cfgi(if role == "cos" { "cos_compact" } else { "orch_compact" }).max(0);
     let new = |role: &str| (of(role), kfk_diwan::fresh_at(set, of(role)));
     let mut out: Vec<Fresh> = ["cos", "orch"].iter().filter(|role| of(role) > 0).map(|role| Fresh { who: role.to_string(), up: false, compacts: new(role).0, at: new(role).1 }).collect();
     for seat in s.seats()?.into_iter().filter(|seat| p.node_state(s, seat) == "up") {

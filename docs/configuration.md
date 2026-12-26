@@ -29,8 +29,9 @@ $ kfk config max_agents --unset
 max_agents = 8 (the default)
 ```
 
-The web view has a page of the settings that are a number, with what each does, when a change of it applies and
-what it is at ([Settings](web.md#settings-settings)). It shows them; changing one is done here.
+The web view has a page of the sizes, limits, waits and intervals (every setting that is a number but `pg_port`),
+with what each does, when a change of it applies and what it is at ([Settings](web.md#settings-settings)). It
+shows them; changing one is done here.
 
 The list of `kfk config` says the default beside each key you changed, in words where the default is no text at
 all, marks a key that the file names at its default, and ends with the path of the file:
@@ -299,7 +300,7 @@ to restart a diwan or a web view that was running, as the last point says.
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `project_dir` | *(empty: `kfk up` asks)* | The default directory: where `kfk up` starts the fleet when it is given no `--dir` (`-d`), where nodes are started, and the default `repo` of new tasks. `kfk up` saves the directory it starts in here ([Getting started](getting-started.md#3-start-the-fleet)). `kfk config project_dir <path>` stores the path made absolute (`.` and `./app` count from where you are; `..` and a `/` at the end are taken out) and does not follow links: a link stays a link, and `kfk up` leaves it as written while it leads to the directory the fleet starts in. One written into the file by hand as `~/...` or as a path from here is written out in full by the next `kfk up`. A path that is not a directory is stored as well, with a note: `kfk: note - <path> is not a directory now; kfk up will ask where to start until it is`. A node that is up stays in the directory it was started in until it is next started, by you or by diwan; the next `kfk up` says so ([Troubleshooting](troubleshooting.md#starting)). `kfk status` shows it as `project:`. |
-| `max_orchestrators` | `7` | How many orchestrators may be up at once. |
+| `max_orchestrators` | `7` | How many orchestrators may be up at once: kfk starts them under the names `o1` up to this number. Lowering it stops none, and one that is up under a higher name is not counted. |
 | `max_agents` | `8` | How many agents may run at once, across all streams. |
 | `tmux_session` | `kfk` | The name of the tmux session that holds the nodes. Change it only while the fleet is down ([When a change applies](#when-a-change-applies)). |
 
@@ -326,9 +327,9 @@ kfk config ladder_impl "sonnet:medium sonnet:high opus:high"
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `max_attempts` | `3` | Attempts before a task is `failed`. A task can override it. |
-| `timeout_s` | `1200` | Seconds an agent may run per attempt. It is then stopped, and the check still runs on what it left. |
-| `check_timeout_s` | `900` | Seconds a check may run. Past that it counts as exit 124. |
-| `check_retry_s` | `120` | A check that says "not yet" (exit 75) is run again after this many seconds, without an agent. |
+| `timeout_s` | `1200` | Seconds an agent may run per attempt. It is then stopped, and the check still runs on what it left. Less than 1 counts as 1. |
+| `check_timeout_s` | `900` | Seconds a check may run. Past that it counts as exit 124. Less than 1 counts as 1. |
+| `check_retry_s` | `120` | A check that says "not yet" (exit 75) is run again after this many seconds, without an agent. Less than 1 counts as 1. |
 | `check_wait_s` | `3600` | How long a check may keep saying "not yet" after it first did; then the task is set `blocked`, uncounted. |
 
 ### Context size
@@ -362,7 +363,7 @@ the upgrade; a value in `settings.json` stays as it is.
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `agent_max_util` | `97` | An account at or above this percentage of any usage window gets no new agent. |
+| `agent_max_util` | `97` | An account at or above this percentage of a usage window that counts for the agent's model gets no new agent. |
 | `node_max_util` | `95` | A node whose account reaches this, for the node's model, is moved to another account. An account within 15 points of it is chosen for a node only when none has more room. |
 | `probe_fresh_s` | `600` | An account's answer younger than this is used as it is, and the account is not asked again; the account a running node runs on is asked again once its answer is older. For a node at its limit: its account is asked at once when a limit first shows on its screen, whatever it answered before; after that, an answer that was served while the limit was on the screen, or served at `node_max_util` or above, counts until it is this old, and any other (a refusal, no answer) for a minute. ([How kfk asks](accounts.md#how-usage-is-learned).) |
 | `probe_every_s` | `1800` | While a node is up, diwan asks every other account again after this many seconds; and for a node at its limit that found no place to go when every account had said how it stands, it asks every account again, and places the node again, after this many seconds (an account that was not asked in time, or gave no answer, is asked again sooner, as any is). `0`: never by itself (a question to an idle account starts its new window when the old one has reset); a node that starts or moves still has every account asked whose answer is older than `probe_fresh_s`, and so does a node at its limit, once, when a limit first shows on its screen, and every `probe_fresh_s` while an account has not said how it stands for it (it was not asked in time, or gave no answer). |
@@ -378,7 +379,7 @@ the upgrade; a value in `settings.json` stays as it is.
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `diwan_every` | `30` | Seconds between rounds. After a round that failed, diwan waits a minute whatever this says. |
+| `diwan_every` | `30` | Seconds between rounds; less than 1 counts as 1. After a round that failed, diwan waits a minute whatever this says. |
 | `orch_idle_s` | `1800` | An orchestrator with no open task for this long is stopped. |
 | `notify` | `off` | `on`: diwan says to your Slack webhook when the fleet as a whole is in trouble ([Notices](diwan.md#notices)). Set it with `kfk notify slack`, which also keeps the webhook, and `kfk notify off`, which forgets it: `on` without a webhook says nothing. |
 | `notice_after_s` | `180` | How long a trouble of the fleet has to last, in seconds, before diwan says it. |
