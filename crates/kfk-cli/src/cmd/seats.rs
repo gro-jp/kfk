@@ -52,6 +52,11 @@ pub fn run_as(c: &Ctx, who: &str, argv: &[String]) -> Result<i32> {
             None => bail!("{who:?} is neither a slot number nor a seat (kfk seat ls)"),
         },
     };
+    // (Only an account of the pool: what else is kept beside the tokens, under a number of its own, is no account's
+    // token and is handed to no command.)
+    if slot != LOGIN && c.s.account(slot)?.is_none() {
+        bail!("slot {slot} holds no account (kfk accounts)");
+    }
     let tok = c.v.get(slot);
     if slot != LOGIN && tok.is_none() {
         bail!("slot {slot} has no token (kfk auth {slot})");

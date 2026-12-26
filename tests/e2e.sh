@@ -723,6 +723,10 @@ export KFK_CURL="$T/curl"; printf '#!/bin/bash\necho "$*" > %s/curl.args\ncat > 
 HOOK=https://hooks.slack.com/services/T0/B0/secret123
 ok "notices are off until they are turned on, and only a webhook of Slack is taken" '$K notify | grep -qx "notices: off (kfk notify slack turns them on)" && ! echo https://example.com/x | $K notify slack 2> "$T/notify-bad.err" && grep -q "^kfk: that is not a Slack webhook" "$T/notify-bad.err" && [ "$($K config notify)" = off ] && ! $K notify test 2> /dev/null'
 ok "kfk notify slack reads the webhook from standard input, keeps it with the tokens and sends a line to try it" 'echo $HOOK | $K notify slack > "$T/notify.out" && grep -qx "a test line was sent" "$T/notify.out" && [ "$($K config notify)" = on ] && grep -q "$HOOK" "$KFK_TOKEN_FILE" && [ "$(cat "$T/curl.args")" = "--config -" ] && grep -qxF "url = \"$HOOK\"" "$T/curl.stdin" && grep -q "kfk: notices are on" "$T/curl.stdin" && ! grep -rq secret123 "$KFK_HOME"'
+# kfk as runs a command on an account of the pool, and on nothing else that is kept beside the tokens: the webhook
+# has a number of its own there, and no command is handed it as if it were an account's token.
+ok "kfk as hands a command the token of an account of the pool, and its slot" '[ "$($K as 0 sh -c "echo \$KFK_SLOT \$CLAUDE_CODE_OAUTH_TOKEN")" = "0 $(python3 -c "import json, sys; print(json.load(open(sys.argv[1]))[\"0\"])" "$KFK_TOKEN_FILE")" ]'
+ok "kfk as refuses a number that is no account of the pool, and runs nothing" '! $K as 9000000 sh -c "env > $T/as-hook.env" > "$T/as-hook.out" 2>&1 && grep -qx "kfk: slot 9000000 holds no account (kfk accounts)" "$T/as-hook.out" && [ ! -e "$T/as-hook.env" ] && ! grep -q "hooks.slack.com" "$T/as-hook.out"'
 # (diwan is stopped and the tmux session killed while cos is to run: the fleet is gone, and nobody took it down;
 # only then is a trouble due at once, so that no round of the diwan that is being stopped says it first)
 logged_out; rm -f "$T/curl.stdin"; $K config notice_after_s 0 > /dev/null

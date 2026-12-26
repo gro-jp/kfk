@@ -364,7 +364,8 @@ kfk as cos claude -p "hello"    # on whatever account cos is on
 kfk as 0 claude --version
 ```
 
-The first argument is a slot number or a seat name. The command gets the account's token (`CLAUDE_CODE_OAUTH_TOKEN`)
+The first argument is the slot number of an account in the pool (`kfk accounts`) or a seat name; any other number
+is refused. The command gets the account's token (`CLAUDE_CODE_OAUTH_TOKEN`)
 and its slot (`KFK_SLOT`) in its environment and nothing else from kfk, so treat anything you run this way as
 holding that account. The Claude Code settings and keys of the shell you call it from (`CLAUDE_CODE_*`,
 `ANTHROPIC_API_KEY`) are not passed on. A seat on the saved login gives the command no token: it runs on that login.
