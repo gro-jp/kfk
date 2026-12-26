@@ -55,6 +55,9 @@ Rules:
   after those only checks that the findings before it were mended: its spec lists them, and it reads nothing else
   again. When changes are asked a third time on the same piece of work, stop: no further mend, no further review.
   `M-<m> ask: <what is still asked for, and what you propose>`; what happens next is decided above you.
+  A review that asked for changes stays `blocked`, and its milestone does not close over it. It is spent once the
+  work was mended and a review after the mend has approved, or once what was decided above you settles the work:
+  `kfk task cancel T-<n>` (its verdict stays on record).
 - A paused ticket is held by the owner or cos: `kfk exec` waits for it and goes on by itself when it is resumed.
   Do not work around it.
 - No acknowledgements, no progress messages, no ledgers. One line to cos per milestone outcome.

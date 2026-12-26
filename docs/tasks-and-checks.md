@@ -260,6 +260,24 @@ by which tasks it is reviewed, and of both how many rounds there were and in how
 `kfk report` says what the reviews of the period took, the piece of work with the most rounds, and the pieces that
 were sent back three times or more. A review that does not say what it reads is not counted.
 
+A review that asked for changes stays `blocked` when the work is mended and reviewed again: the new review is a new
+ticket, and nothing closes the old one. It is its orchestrator's to settle, and its role page says how: once the
+work was mended and a review after the mend has approved, or once what was decided above the orchestrator settles
+the work (it was accepted as it is, or cut), the old one is spent, and `kfk task cancel` drops it with its verdict
+kept on record. Left alone such tickets pile up: they count as blocked work, their worktrees are kept from
+`kfk tidy` ([Tidying](diwan.md#tidying)), and `kfk task done` on their milestone is refused while they are there.
+On one fleet about 150 tickets that their own check had set aside with 69 lay blocked under one orchestrator, 120
+of them under a single milestone; some hundred were reviews that had asked for changes.
+
+So `kfk brief` reminds an orchestrator at the start of a session of the tickets that their own check set aside
+with 69 (a review that asked for changes, a check that said that what it needs is not there) and that were neither
+changed nor noted for two days: how many, which lies longest, and the first twenty by name. A ticket that waits
+for an answer from above the orchestrator is not settled by it: a note on the ticket says so, and keeps it out of
+the reminder for two days. A review that an earlier kfk set aside (before v0.0.24) names no work, and its result
+reads as that of a check that said 69: it is settled as a review all the same, and
+`kfk task set T-<n> reviews=<the work>` links it, so that `kfk task show` gives the rounds of the work. kfk
+cancels none of them by itself: whether a review is spent is a judgement about the work.
+
 ## Finishing a stream
 
 ```sh

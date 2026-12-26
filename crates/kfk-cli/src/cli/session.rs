@@ -74,8 +74,10 @@ pub struct HandoffArgs {
 /// seat as the store has them. For cos: the open goals with their open
 /// milestones, the milestones that closed since, what waits for the owner,
 /// and the orchestrators. For an orchestrator: its open milestones, with
-/// what is running, blocked and failed beneath each. A node is told to read
-/// it in the first prompt of a new session; anyone may read it at any time.
+/// what is running, blocked and failed beneath each, and its tickets that
+/// a check set aside with exit 69 and that nobody has changed or noted for
+/// two days. A node is told to read it in the first prompt of a new
+/// session; anyone may read it at any time.
 #[cfg_attr(test, derive(Debug, PartialEq))]
 #[derive(Args)]
 #[command(after_help = EX_BRIEF, verbatim_doc_comment)]

@@ -2,13 +2,33 @@
 //! open tickets as the store has them. A page of plain text with a bound: a model reads it at the start of every
 //! new session, and what it leaves out is one `kfk task show` away.
 use anyhow::Result;
-use kfk_store::{Seat, Store, Task, TaskFilter};
+use kfk_store::{Seat, Store, Task, TaskFilter, CHECK_UNUSABLE};
 use kfk_util::{ago, stamp};
 
 /// how many characters the page may have; what is beyond is left out, and said to be
 pub const PAGE_MAX: usize = 24000;
 /// how far back the page looks for what was closed, where the session before left no mark of when it ended
 const BACK_S: f64 = 12.0 * 3600.0;
+/// how many days a ticket that its own check set aside with 69 lies untouched before its orchestrator is reminded
+/// of it
+pub const ASIDE_DAYS: i64 = 2;
+/// how many of them the page names; the rest is a number
+pub const ASIDE_NAMED: usize = 20;
+
+/// The tickets among `open` that their own check set aside with 69 (a review that asked for changes, a check that
+/// said that what it needs is not there) and that nobody has touched for `ASIDE_DAYS`, each with when it was last
+/// touched, the one longest untouched first. A touch is a change of the ticket's state or a note on it (`noted`:
+/// when its last note was written, 0 for none). So an orchestrator that has asked above it about a ticket, and
+/// said so in a note, is not told of that ticket again at the start of every session. Such a ticket is nobody's to
+/// hear of but the orchestrator that owns it: it counts as blocked work and keeps its milestone from closing until
+/// that orchestrator settles it.
+pub fn left_aside<'a>(open: &'a [Task], noted: &dyn Fn(&Task) -> f64, t: f64) -> Vec<(&'a Task, f64)> {
+    let old = |at: f64| t - at >= ASIDE_DAYS as f64 * 86400.0;
+    let set_aside = |k: &&Task| k.status == "blocked" && (k.asked_changes() || k.result.contains(CHECK_UNUSABLE)) && old(k.updated);
+    let mut aside: Vec<(&Task, f64)> = open.iter().filter(set_aside).map(|k| (k, k.updated.max(noted(k)))).filter(|(_, touched)| old(*touched)).collect();
+    aside.sort_by(|a, b| a.1.total_cmp(&b.1));
+    aside
+}
 
 /// one line: `text` with its line ends as spaces, and no more than its first `n` characters
 fn cut(text: &str, n: usize) -> String {
@@ -101,7 +121,8 @@ fn cos_page(s: &Store, seat: &Seat, t: f64, out: &mut Vec<String>) -> Result<()>
     Ok(())
 }
 
-/// the page of an orchestrator: its open milestones, and what else it owns that is open
+/// the page of an orchestrator: its open milestones, its tickets that a check set aside with 69 and that nobody has
+/// changed or noted for `ASIDE_DAYS` days, and what else it owns that is open
 fn orch_page(s: &Store, seat: &Seat, t: f64, out: &mut Vec<String>) -> Result<()> {
     let own = |kind: Option<&str>| s.tasks(&TaskFilter { owner: Some(seat.seat.clone()), kind: kind.map(String::from), open: true, limit: 500, ..Default::default() });
     let (miles, mut under) = (own(Some("milestone"))?, vec![]);
@@ -111,7 +132,20 @@ fn orch_page(s: &Store, seat: &Seat, t: f64, out: &mut Vec<String>) -> Result<()
         out.extend(milestone(s, m, &below, "", t)?);
         under.extend(below.iter().map(|k| k.id));
     }
-    let others: Vec<String> = own(None)?.into_iter().filter(|k| k.kind != "milestone" && !under.contains(&k.id)).map(|k| k.label).collect();
+    let all = own(None)?;
+    // Every blocked ticket of the seat is asked for, however many tickets it has open: the ones this is about
+    // are its oldest, and the list above holds its newest. When each ticket was last noted is asked once, for
+    // all of them, however many lie blocked.
+    let blocked = s.tasks(&TaskFilter { owner: Some(seat.seat.clone()), status: Some("blocked".into()), limit: i64::MAX, ..Default::default() })?;
+    let notes = s.noted()?;
+    let noted = |k: &Task| notes.get(&k.id).copied().unwrap_or(0.0);
+    let aside = left_aside(&blocked, &noted, t);
+    if let Some((_, longest)) = aside.first() {
+        let named: Vec<&str> = aside.iter().take(ASIDE_NAMED).map(|(k, _)| k.label.as_str()).collect();
+        let more = if aside.len() > ASIDE_NAMED { format!(" and {} more (kfk task ls --owner {} --status blocked -n 500 lists them, among your other blocked tickets)", aside.len() - ASIDE_NAMED, seat.seat) } else { String::new() };
+        out.push(format!("set aside by their own check with 69, and neither changed nor noted for {ASIDE_DAYS} days or more: {} of your tickets, the one that lies longest ({} ago) first: {}{more}. They are yours to settle, as your role page says of reviews and of checks that say 69. A review among them is settled as a review, also one that an earlier kfk set aside in the words of a check that says 69. One that waits for an answer from above you: say so in a note on it, and it is left out here for {ASIDE_DAYS} days.", aside.len(), ago(Some(*longest), t), named.join(", ")));
+    }
+    let others: Vec<String> = all.into_iter().filter(|k| k.kind != "milestone" && !under.contains(&k.id)).map(|k| k.label).collect();
     if !others.is_empty() {
         out.push(format!("open tickets of yours under none of them: {}{}", others.iter().take(30).cloned().collect::<Vec<_>>().join(", "), if others.len() > 30 { format!(" and {} more (kfk task ls --owner {} --open)", others.len() - 30, seat.seat) } else { String::new() }));
     }
