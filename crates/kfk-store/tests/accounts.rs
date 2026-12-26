@@ -134,7 +134,7 @@ fn with_no_account_on_the_saved_login_is_the_choice_unless_it_is_left_out() {
 
 /// Where the attempts of a task were refused for a limit since a moment: for each slot the last of them.
 #[test]
-fn where_a_task_was_refused_for_a_limit_since_a_moment() {
+fn where_a_task_was_refused_for_a_limit_after_a_run() {
     let s = temp();
     let id = s.add_task(&t("x", None)).unwrap();
     let other = s.add_task(&t("y", None)).unwrap();
@@ -145,10 +145,18 @@ fn where_a_task_was_refused_for_a_limit_since_a_moment() {
            ({other},1,7,'m','e','limit',0,200,'another')"
     ))
     .unwrap();
-    let of = |tid: i64, since: f64| s.limited_since(tid, since).unwrap();
-    assert_eq!(of(id, 0.0), [(4, 50.0, "old".to_string()), (3, 200.0, "second".to_string()), (8, 300.0, String::new())]);
-    assert_eq!(of(id, 150.0), [(3, 200.0, "second".to_string()), (8, 300.0, String::new())]);
-    assert_eq!((of(id, 301.0), of(other, 0.0)), (vec![], vec![(7, 200.0, "another".to_string())]));
+    // (the runs have the ids 1 to 7, in the order they are written above)
+    let of = |tid: i64, after: i64| s.limited_after(tid, after).unwrap();
+    assert_eq!(of(id, 0), [(4, 50.0, "old".to_string()), (3, 200.0, "second".to_string()), (8, 300.0, String::new())]);
+    // After a run, whenever the others ended: the attempt on slot 4 ended before every other and began after the
+    // first, and counts; the first on slot 3 does not, so the second is that slot's, as it was.
+    assert_eq!(of(id, 1), [(4, 50.0, "old".to_string()), (3, 200.0, "second".to_string()), (8, 300.0, String::new())]);
+    assert_eq!(of(id, 2), [(4, 50.0, "old".to_string()), (8, 300.0, String::new())]);
+    assert_eq!(of(id, 3), [(8, 300.0, String::new())]);
+    assert_eq!((of(id, 6), of(other, 0), of(other, 7)), (vec![], vec![(7, 200.0, "another".to_string())], vec![]));
+    // the run that was begun last, of any task
+    assert_eq!(s.last_run().unwrap(), 7);
+    assert_eq!(temp().last_run().unwrap(), 0);
 }
 
 #[test]

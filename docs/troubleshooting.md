@@ -286,18 +286,21 @@ last attempt says so (`kfk task show 7`), and the time in the message is then th
 see [Accounts](#accounts) below.
 
 **A task is `blocked`: "the saved login refused its last attempt"** (or `slot 3 refused ...`)
-The account refused the task's agent for a limit (`usage limit`) or would not sign it in (`auth rejected`), and
-there was no other account to give the task. With no pool that is every limit you meet: the login Claude Code has
-is the only account. The message carries when kfk would try that account again: the reset of the window the
-server named, 15 minutes on where it named none, an hour on after a refused sign-in. `kfk run 7` tries at once,
-whatever that time. Other tasks are not held back: each is given the login and finds out by an agent of its own.
-To make runners wait and try again by themselves: `kfk config capacity_wait_s 14400`.
+The account refused the task's agent for a limit, or would not sign it in (`... at sign-in`), and there was no
+other account to give the task. With no pool that is every limit you meet: the login Claude Code has is the only
+account. The message carries from when the task is worth running again: the reset of the window the server named
+(while that window stands refused on record), 15 minutes on where it named none. Nothing starts a blocked task
+again by itself: `kfk run 7` does, at once and whatever that time, or `kfk task reopen 7` and `kfk exec <stream>`.
+Other tasks are not held back: each is given the login and finds out by an agent of its own, so every task that
+is started while the login refuses ends up here. To make runners wait for that time and try again by themselves:
+`kfk config capacity_wait_s 14400`.
 
-For `auth rejected` the message names what mends it, which waiting does not: `run claude, then /login` for the
-saved login, `kfk auth 3` for an account of the pool. With no pool, a Claude Code that is not signed in gives
-every task this message at its first attempt. kfk starts its agents without `ANTHROPIC_API_KEY`
-([Security](security.md)), so a Claude Code that is signed in by that variable alone is not signed in for them:
-sign in with `/login`, or add an account with `kfk auth`.
+After a refused sign-in the message names what mends it, which waiting does not, and whose act it is:
+`its owner signs in (claude, then /login)` for the saved login, `its owner signs it in again (kfk auth 3)` for an
+account of the pool; then `kfk run 7`. With no pool, a Claude Code that is not signed in gives every task this
+message at its first attempt. kfk starts its agents without `ANTHROPIC_API_KEY` ([Security](security.md)), so a
+Claude Code that is signed in by that variable alone is not signed in for them: sign in with `/login`, or add an
+account with `kfk auth`.
 
 **A task is `blocked`: "kfk could not run it"**
 The message says why: most often the `claude` binary was not found, or `git worktree add` failed (the branch
