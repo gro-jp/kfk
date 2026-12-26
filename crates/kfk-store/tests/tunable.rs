@@ -19,7 +19,7 @@ fn every_number_setting_but_the_port_is_listed_once_under_a_heading() {
         assert!(d.parse::<u64>().is_ok(), "{}: {d}", t.key);
     }
     // What a page may set: the default lies within it, and 0 is named beside it only where it is below the lower
-    // end. No page can set a number that kfk does not go by as it is written (`LEAST`).
+    // end. No page can set a number below the least that kfk goes by for the setting (`LEAST`).
     for t in TUNABLES {
         let d = default_of(t).parse::<u64>().unwrap();
         assert!(t.from <= d && d <= t.to && (!t.zero || t.from > 0), "{}: {} to {}, default {d}", t.key, t.from, t.to);

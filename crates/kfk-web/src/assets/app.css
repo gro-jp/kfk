@@ -186,6 +186,8 @@ table.settings .comes { margin: 0 0 .3rem; color: var(--muted); }
 table.settings .tune { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; margin: .5rem 0 .3rem; }
 table.settings .tune input { width: 8.5rem; max-width: 100%; min-width: 0; min-height: 2rem; padding: .3rem .55rem; border: 1px solid var(--control); border-radius: var(--radius-sm); background: var(--panel); color: var(--ink); font-size: var(--sm); }
 table.settings td .notice { margin-top: .35rem; }
+/* a press whose answer is on its way: until it is there, another press on the page is not sent */
+table.settings .tune .btn.htmx-request { opacity: .55; cursor: progress; }
 p.file code { overflow-wrap: anywhere; }
 /* In a window too narrow for three columns each setting is a block under its key. The roles in the markup keep it a table for a screen reader. */
 @media (max-width: 60rem) {

@@ -756,7 +756,7 @@ async fn japanese_and_turkish_pages_have_no_english_left_in_them() {
         w.s.set_cfg("web_settings", "on").unwrap();
         look("/settings, fields", &get_with(&app, "/settings", &with).await.1);
         for (path, typed, what) in [("/setting/max_attempts/set", "value=4", "set"), ("/setting/max_attempts/set", "value=4", "set again"), ("/setting/max_attempts/unset", "", "default"), ("/setting/max_attempts/set", "value=many", "no number"),
-            ("/setting/max_attempts/set", "value=99", "outside"), ("/setting/probe_every_s/set", "value=5", "outside, or 0"), ("/setting/zzz/set", "value=1", "no such setting"), ("/setting/max_attempts/nine", "", "no such action"), ("/setting/%FF/set", "", "an address that is none")] {
+            ("/setting/max_attempts/set", "value=99", "outside"), ("/setting/orch_skills_list/set", "value=5", "outside, or 0"), ("/setting/zzz/set", "value=1", "no such setting"), ("/setting/max_attempts/nine", "", "no such action"), ("/setting/%FF/set", "", "an address that is none")] {
             let (st, _, html) = press(&app, path, &ours, typed).await;
             assert!(st != StatusCode::FORBIDDEN && html.contains(if st.is_success() { "class=\"notice\"" } else { "class=\"notice bad\"" }), "{language} {what}: {st}");
             look(&format!("setting: {what}"), &html);

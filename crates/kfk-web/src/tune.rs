@@ -51,12 +51,13 @@ fn done(key: &str, did: &Tuned) -> String {
 
 /// Why a value is not taken, said in the row of its setting. The numbers are written as they are typed, with no
 /// separators: the field takes digits and nothing else. What was typed is said again only where it is a number
-/// (the part that comes back holds the value in force in its field); anything else is not read as text at all.
+/// (the part that comes back holds the value in force in its field, where a page may set it, and nothing where
+/// not); anything else is not read as text at all, so the sentence says what a number is made of.
 fn not_taken(t: &Tunable, typed: &str, r: Refused) -> String {
     let outside = if t.zero { "{typed} is not taken: this page sets {key} from {from} to {to}, or to 0." } else { "{typed} is not taken: this page sets {key} from {from} to {to}." };
     match r {
         Refused::Outside => msg(outside, &[("typed", typed), ("key", t.key), ("from", &t.from.to_string()), ("to", &t.to.to_string())]),
-        _ => msg("Not taken: type a whole number in digits, for example {example}.", &[("example", default_of(t))]),
+        _ => msg("Not taken: type a whole number in the digits 0 to 9 and nothing else, for example {example}.", &[("example", default_of(t))]),
     }
 }
 

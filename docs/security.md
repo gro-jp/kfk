@@ -96,16 +96,22 @@ Using several accounts is your responsibility: make sure it is allowed by the te
 - A number setting is changed from the Settings page only when all of this holds: `web_settings` is `on`, which it
   is not unless you turned it on, and the rule for a ticket: a loopback listener, a `Host` that names this machine,
   an `Origin` that is exactly that address, and the page's own script. Where the request comes from is judged on
-  its headers, before its body is read, and of the body at most 64 bytes are read. A request from elsewhere is
-  refused without a word on how the switch stands. A press changes one of the 26 numbers of that page and nothing
-  else, to a whole number within [limits](web.md#changing-a-number-from-the-page) that kfk keeps, not the page;
-  the switch itself is none of the 26, so no page turns it on.
-- Within those limits a press can still slow the fleet down or set work aside: one agent at a time, tasks failed
-  after two attempts, tasks that wait for an account blocked, nodes made to hand over or moved to another account,
-  idle orchestrators stopped, more worktrees of closed tasks due for tidying. It cannot change what a session may
-  do: no flags, no tools, no models, no paths, no addresses. Each change is an event of the kind `config` in the
-  store, which [History](web.md#history-history) and `kfk diwan status` list. The event says that the change came
-  from the web view, not who made it.
+  its headers, before its body is read; a body of more than 64 bytes is not taken at all (its value counts as
+  none). A press from elsewhere is refused without a word on how the switch stands. A press changes one of the
+  numbers of that page and nothing else, to a whole number within
+  [limits](web.md#changing-a-number-from-the-page) that kfk keeps, not the page; the switch itself is not among
+  them, so no page turns it on.
+- Within those limits a press can still slow the fleet down, set work aside, or make it do more at once. It can
+  slow it down or set work aside: one agent at a time, tasks failed after two attempts, tasks that wait for an
+  account blocked, nodes made to hand over or moved to another account, idle orchestrators stopped, a node at its
+  limit placed again only a day later, more worktrees of closed tasks due for tidying, the keeper's notices an hour
+  late. It can make the fleet spend more and sooner: up to 64 agents at once and 32 orchestrators allowed, ten
+  attempts for a task, two hours for an agent, accounts used up to their limit. A number that is set back stops
+  nothing that has started. A press cannot change what a session may do: no flags, no tools, no models, no paths,
+  no addresses.
+- Each change is an event of the kind `config` in the store, which [History](web.md#history-history) lists. The
+  event says that the change came from the web view. It cannot say who pressed (the web view has no login);
+  History puts it down to `owner`, as it does every press on a page.
 - A terminal is a tmux client, so whoever can open one can do anything you can do in a shell on that machine, not
   only talk to Claude.
 - That guard is about the network and the browser, not about local users: there is no password, so any process on

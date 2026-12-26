@@ -15,7 +15,9 @@
   // through. While they are held the toggle reads as on, and a notice above the page's title says so, with a button
   // that resumes them.
   var paused = false, liveToggle = document.querySelector('.refresh-toggle'), pausedNote = document.querySelector('.paused-note');
-  var polling = !!document.querySelector('[hx-trigger*="every"]');
+  // (a part that refreshes itself begins its trigger with "every": the word inside one is no sign of it, and a
+  // field of the Settings page names a setting such as probe_every_s there)
+  var polling = !!document.querySelector('[hx-trigger^="every "]');
   try { paused = sessionStorage.getItem('kfk-pause-updates') === '1'; } catch (_) { /* private mode */ }
   function updateToggle(button) {
     button.querySelector('span').textContent = paused ? button.dataset.play : button.dataset.pause;
@@ -29,7 +31,7 @@
   if (polling) liveToggle.hidden = false;
   showPause();
   function automatic(cfg) {
-    return !cfg.triggeringEvent && cfg.elt && (cfg.elt.getAttribute('hx-trigger') || '').includes('every');
+    return !cfg.triggeringEvent && cfg.elt && (cfg.elt.getAttribute('hx-trigger') || '').indexOf('every ') === 0;
   }
   document.addEventListener('click', function (e) {
     var resume = e.target.closest('[data-resume-updates]');
@@ -268,7 +270,7 @@
     var into = e.detail.target, status = e.detail.xhr.status, cfg = e.detail.requestConfig || {};
     if (paused && automatic(cfg)) { e.detail.shouldSwap = false; return; }
     var began = 0;
-    var polled = into.id && (into.getAttribute('hx-trigger') || '').indexOf('every') >= 0;
+    var polled = into.id && (into.getAttribute('hx-trigger') || '').indexOf('every ') === 0;
     // An answer for the tree as it was before a ticket was opened or closed is not shown: it would undo what the
     // reader just did. The tree is asked for again, as it is now.
     if (root && into === root && cfg.kfkTree !== undefined && cfg.kfkTree !== now()) {
@@ -355,6 +357,12 @@
       if (t === body) opening = false;
       if (t && t.removeAttribute) t.removeAttribute('data-loading');
     });
+  });
+  // What a press on the Settings page came to is said by a change of the place that stays, and a sentence that
+  // stands there already would be no change: two presses that are answered alike would be said once. So the place
+  // is emptied as a press is sent.
+  document.body.addEventListener('htmx:beforeRequest', function (e) {
+    if (e.detail.target && e.detail.target.id === 'settings') document.getElementById('live-status').textContent = '';
   });
   // a press on the Settings page that never reached the web view (it was stopped, or the machine was asleep) says
   // so in the row of its setting: nothing else on that page shows that the web view is gone

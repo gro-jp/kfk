@@ -6,6 +6,7 @@ use common::*;
 use http_body_util::BodyExt;
 use kfk_store::tunable::{default_of, Unit, TUNABLES};
 use kfk_web::{router, App};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use tower::ServiceExt;
 
@@ -34,9 +35,12 @@ fn trace(w: &World) -> (Vec<String>, String) {
     (events, std::fs::read_to_string(kfk_store::kept::file_of(&w.s.kh)).unwrap_or_default())
 }
 
+/// the way back to the page, which takes the keyboard: the field or the button that had it is gone with the tables
+const BACK: &str = "<a href=\"/settings\" autofocus>Show the settings again</a>";
+
 /// what is shown in place of the tables when a press was not judged: the reason, and the way back
 fn refusal(why: &str) -> String {
-    format!("<p class=\"notice bad\" role=\"alert\">{why}</p><p><a href=\"/settings\">Show the settings again</a></p>")
+    format!("<p class=\"notice bad\" role=\"alert\">{why}</p><p>{BACK}</p>")
 }
 
 #[tokio::test]
@@ -67,8 +71,9 @@ async fn the_page_offers_its_fields_only_where_a_setting_may_be_changed_from_it(
     w.s.set_cfg("timeout_s", "90.5").unwrap();
     w.s.set_cfg("node_fresh", "120000").unwrap();
     let page = get(&app, "/settings").await.1;
-    // a press is answered with the part again, and the page script is handed what to say when none comes
-    assert!(page.contains("<div id=\"settings\" hx-target=\"#settings\" hx-swap=\"innerHTML\" hx-sync=\"#settings:replace\" data-unreachable=\"The web view is not answering.\"><p class=\"hint\">The numbers kfk goes by"));
+    // a press is answered with the part again, one while an answer is on its way is not sent, and the page script
+    // is handed what to say when no answer comes
+    assert!(page.contains("<div id=\"settings\" hx-target=\"#settings\" hx-swap=\"innerHTML\" hx-sync=\"#settings:drop\" data-unreachable=\"The web view is not answering.\"><p class=\"hint\">The numbers kfk goes by"));
     assert!(page.contains("<p class=\"hint\">Each number can also be set here, within the limits given under its field; Default gives a setting its default again.") && !page.contains("turned off"));
     assert_eq!((page.matches("<noscript><p class=\"empty\">Setting a number here needs JavaScript.</p></noscript>").count(), page.matches("kfk config &lt;key&gt; &lt;value&gt;").count()), (1, 1));
     for t in TUNABLES.iter() {
@@ -77,8 +82,9 @@ async fn the_page_offers_its_fields_only_where_a_setting_may_be_changed_from_it(
         // is named by its key and described by the line that says what it takes
         let holds = if ["timeout_s", "node_fresh"].contains(&key) { "" } else { stored.as_str() };
         let field = format!("<input id=\"v-{key}\" type=\"text\" inputmode=\"numeric\" autocomplete=\"off\" name=\"value\" value=\"{holds}\" aria-label=\"{key}\" aria-describedby=\"b-{key}\">");
-        // Set sends the field alone, by a click and by Enter in the field (not one that ends a composition, nor a key held down)
-        let set = format!("<button class=\"btn\" id=\"set-{key}\" type=\"button\" hx-post=\"/setting/{key}/set\" hx-include=\"#v-{key}\" hx-trigger=\"click, keydown[key=='Enter'&amp;&amp;!repeat&amp;&amp;!isComposing] from:#v-{key}\" aria-label=\"Set {key}\">Set</button>");
+        // Set sends the field alone, by a click (not the second of a double click) and by Enter in the field (not
+        // one that ends a composition, as Chrome and Firefox mark it or as Safari sends it, nor a key held down)
+        let set = format!("<button class=\"btn\" id=\"set-{key}\" type=\"button\" hx-post=\"/setting/{key}/set\" hx-include=\"#v-{key}\" hx-trigger=\"click[!(detail&gt;1)], keydown[key=='Enter'&amp;&amp;!repeat&amp;&amp;!isComposing&amp;&amp;keyCode!=229] from:#v-{key}\" aria-label=\"Set {key}\">Set</button>");
         let limits = format!("<p class=\"hint\" id=\"b-{key}\">From {} to {}{}.</p>", t.from, t.to, if t.zero { ", or 0" } else { "" });
         for needle in [&field, &set, &limits] {
             assert!(r.contains(needle.as_str()), "{key}: {needle}\n{r}");
@@ -93,7 +99,7 @@ async fn the_page_offers_its_fields_only_where_a_setting_may_be_changed_from_it(
         assert!(!r.contains("class=\"notice") && !r.contains("autofocus"), "{key}");
     }
     let named = row(&page, "max_agents");
-    assert!(named.contains("<button class=\"btn\" id=\"unset-max_agents\" type=\"button\" hx-post=\"/setting/max_agents/unset\" aria-label=\"Default (8) for max_agents\">Default (8)</button>"), "{named}");
+    assert!(named.contains("<button class=\"btn\" id=\"unset-max_agents\" type=\"button\" hx-post=\"/setting/max_agents/unset\" hx-trigger=\"click[!(detail&gt;1)]\" aria-label=\"Default (8) for max_agents\">Default (8)</button>"), "{named}");
     assert_eq!((page.matches("id=\"unset-").count(), page.matches("hx-post=").count(), page.matches("hx-include=").count()), (3, 29, 26));
     // in Japanese the field is still named by its key, and the buttons begin with the word they show
     let ja = router(app.clone()).oneshot(Request::builder().uri("/settings?lang=ja").body(Body::empty()).unwrap()).await.unwrap();
@@ -126,8 +132,8 @@ async fn a_press_sets_a_number_gives_it_its_default_again_and_says_so_in_its_row
     let (st, _, body) = press(&app, "/setting/max_attempts/set", &PAGE, &format!("value={}", w.s.cfg("max_attempts"))).await;
     assert!(st == StatusCode::OK && body.contains("already: nothing was changed.") && !w.s.is_set("max_attempts") && trace(&w) == written);
     // 0 where 0 has a meaning of its own
-    let (st, _, body) = press(&app, "/setting/probe_every_s/set", &PAGE, "value=0").await;
-    assert!(st == StatusCode::OK && row(&body, "probe_every_s").contains("<p class=\"notice\">probe_every_s is now 0 (it was "), "{st}");
+    let (st, _, body) = press(&app, "/setting/orch_skills_list/set", &PAGE, "value=0").await;
+    assert!(st == StatusCode::OK && row(&body, "orch_skills_list").contains("<p class=\"notice\">orch_skills_list is now 0 (it was 1000).</p>"), "{st}");
     // History has the change, under a kind of its own and on no ticket
     let history = get(&app, "/history").await.1;
     let line = history.split("<li>").find(|l| l.contains("max_agents 12, set in the web view (it was 8)")).expect("the change is in History");
@@ -164,7 +170,7 @@ async fn a_value_that_is_not_taken_is_said_in_its_row_and_changes_nothing() {
     // (as a browser sends them), a second field, no field at all
     for typed in ["value=", "value=many", "value=-5", "value=1.5", "value=1e3", "value=+12", "value=12+", "value=%EF%BC%91%EF%BC%92", "value=12&value=13", "value=12&x=1", "12", "", "other=12"] {
         let (st, head, body) = press(&app, "/setting/max_agents/set", &PAGE, typed).await;
-        assert_eq!((st, said(&body, "max_agents").as_str(), head["x-frame-options"].to_str().unwrap()), (StatusCode::UNPROCESSABLE_ENTITY, "Not taken: type a whole number in digits, for example 8.", "DENY"), "{typed:?}");
+        assert_eq!((st, said(&body, "max_agents").as_str(), head["x-frame-options"].to_str().unwrap()), (StatusCode::UNPROCESSABLE_ENTITY, "Not taken: type a whole number in the digits 0 to 9 and nothing else, for example 8.", "DENY"), "{typed:?}");
         // the part comes back whole, with the value in force in the field, and the notice is in that row alone
         assert!(body.starts_with("<p class=\"hint\">The numbers kfk goes by") && body.matches("class=\"notice").count() == 1 && row(&body, "max_agents").contains("value=\"8\""), "{typed:?}");
     }
@@ -173,8 +179,9 @@ async fn a_value_that_is_not_taken_is_said_in_its_row_and_changes_nothing() {
         ("max_agents", "0", "0 is not taken: this page sets max_agents from 1 to 64."),
         ("max_agents", "65", "65 is not taken: this page sets max_agents from 1 to 64."),
         ("node_fresh", "249999", "249999 is not taken: this page sets node_fresh from 250000 to 1000000."),
-        ("probe_every_s", "599", "599 is not taken: this page sets probe_every_s from 600 to 86400, or to 0."),
-        ("probe_every_s", "86401", "86401 is not taken: this page sets probe_every_s from 600 to 86400, or to 0."),
+        ("probe_every_s", "0", "0 is not taken: this page sets probe_every_s from 600 to 86400."),
+        ("orch_skills_list", "99", "99 is not taken: this page sets orch_skills_list from 100 to 100000, or to 0."),
+        ("agent_skills_list", "100001", "100001 is not taken: this page sets agent_skills_list from 100 to 100000, or to 0."),
     ] {
         let (st, _, body) = press(&app, &format!("/setting/{key}/set"), &PAGE, &format!("value={typed}")).await;
         assert_eq!((st, said(&body, key).as_str()), (StatusCode::UNPROCESSABLE_ENTITY, why));
@@ -185,11 +192,11 @@ async fn a_value_that_is_not_taken_is_said_in_its_row_and_changes_nothing() {
     assert_eq!((st, said(&body, "max_agents")), (StatusCode::UNPROCESSABLE_ENTITY, format!("{many} is not taken: this page sets max_agents from 1 to 64.")));
     // and a body that is longer than that is not read as a number at all
     let (st, _, body) = press(&app, "/setting/max_agents/set", &PAGE, &format!("value={more}")).await;
-    assert_eq!((st, said(&body, "max_agents").as_str()), (StatusCode::UNPROCESSABLE_ENTITY, "Not taken: type a whole number in digits, for example 8."));
+    assert_eq!((st, said(&body, "max_agents").as_str()), (StatusCode::UNPROCESSABLE_ENTITY, "Not taken: type a whole number in the digits 0 to 9 and nothing else, for example 8."));
     // in Turkish, and nothing of all this was written or recorded
     let mut tr = PAGE.to_vec();
     tr.push(("x-kfk-language", "tr"));
-    assert_eq!(said(&press(&app, "/setting/max_agents/set", &tr, "value=65").await.2, "max_agents"), "65 kabul edilmedi: bu sayfa max_agents için 1 ile 64 arasında bir değer ayarlar.");
+    assert_eq!(said(&press(&app, "/setting/max_agents/set", &tr, "value=65").await.2, "max_agents"), "65 kabul edilmedi: bu sayfada max_agents için yalnızca 1 ile 64 arasında bir değer ayarlanabilir.");
     assert_eq!(trace(&w), start);
     assert!(TUNABLES.iter().all(|t| !w.s.is_set(t.key) && w.s.cfg(t.key) == default_of(t)));
 }
@@ -216,7 +223,23 @@ async fn a_press_is_judged_only_from_kfks_own_page_on_this_machine_with_the_swit
             assert_eq!((st, body, head["x-frame-options"].to_str().unwrap()), (StatusCode::FORBIDDEN, refusal(why), "DENY"), "{headers:?} {local} {verb}");
         }
     }
-    // before a byte of the body is read: a body that would be refused for its length is not what is answered
+    // before a byte of the body is read: a body that says when it is asked for is not asked for where the headers
+    // turn the request away, and is where the request is judged (here: a value that is not taken)
+    let asked = Arc::new(AtomicBool::new(false));
+    let telling = |text: &'static str| {
+        let told = asked.clone();
+        Body::new(http_body_util::Full::new(axum::body::Bytes::from(text)).map_frame(move |frame| {
+            told.store(true, Ordering::SeqCst);
+            frame
+        }))
+    };
+    for (headers, local, why) in refused {
+        let (st, _, body) = press_body(&App { local, ..app.clone() }, "/setting/max_agents/set", headers, telling("value=12")).await;
+        assert_eq!((st, body, asked.load(Ordering::SeqCst)), (StatusCode::FORBIDDEN, refusal(why), false), "{headers:?} {local}");
+    }
+    let (st, _, _) = press_body(&app, "/setting/max_agents/set", &PAGE, telling("value=many")).await;
+    assert_eq!((st, asked.load(Ordering::SeqCst)), (StatusCode::UNPROCESSABLE_ENTITY, true));
+    // and a body that is longer than what is read has no answer of its own: the headers are what is answered
     let long = format!("value={}", "9".repeat(100_000));
     let (st, _, body) = press(&app, "/setting/max_agents/set", &[("host", "127.0.0.1:7878"), ("hx-request", "true")], &long).await;
     assert_eq!((st, body), (StatusCode::FORBIDDEN, refusal(own)));
@@ -259,18 +282,19 @@ async fn a_press_for_what_there_is_not_or_one_that_fails_says_so_and_shows_the_w
     // and only Set and Default
     for verb in ["double", "SET", "set%20", "delete"] {
         let (st, _, body) = press(&app, &format!("/setting/max_agents/{verb}"), &PAGE, "value=12").await;
-        assert!(st == StatusCode::NOT_FOUND && body.starts_with("<p class=\"notice bad\" role=\"alert\">no such action &quot;") && body.ends_with("<p><a href=\"/settings\">Show the settings again</a></p>"), "{verb}: {body}");
+        assert!(st == StatusCode::NOT_FOUND && body.starts_with("<p class=\"notice bad\" role=\"alert\">no such action &quot;") && body.ends_with(&format!("<p>{BACK}</p>")), "{verb}: {body}");
     }
     assert_eq!((trace(&w), w.s.cfg("web_settings").as_str(), w.s.cfg("max_agents").as_str()), (start.clone(), "on", "8"));
     // an address that the router itself turns away is said in the page's place too, with no drawer to close
     let (st, head, body) = press(&app, "/setting/%FF/set", &PAGE, "value=12").await;
     assert_eq!((st, body, head["x-frame-options"].to_str().unwrap()), (StatusCode::BAD_REQUEST, refusal("This address is invalid."), "DENY"));
     let read = router(app.clone()).oneshot(Request::builder().uri("/setting/max_agents/set").body(Body::empty()).unwrap()).await.unwrap();
-    assert_eq!(read.status(), StatusCode::METHOD_NOT_ALLOWED);
+    assert_eq!((read.status(), read.headers()["x-frame-options"].to_str().unwrap()), (StatusCode::METHOD_NOT_ALLOWED, "DENY"));
     assert_eq!(String::from_utf8(read.into_body().collect().await.unwrap().to_bytes().to_vec()).unwrap(), refusal("This request method is unavailable here."));
     // the page itself, whose address begins alike, is still a page
     assert!(get(&app, "/settings").await.1.contains("<html"));
-    // an error says itself, and says to look: the event is written before the file, so neither is there without the other
+    // an error says itself, and says to look. (The event is written before the file: one that cannot be written
+    // leaves the file as it was.)
     w.s.c.execute_batch("create trigger full before insert on events begin select raise(fail, 'the disk is full'); end").unwrap();
     let (st, head, body) = press(&app, "/setting/max_agents/set", &PAGE, "value=12").await;
     assert_eq!((st, body, head["x-frame-options"].to_str().unwrap()), (StatusCode::INTERNAL_SERVER_ERROR, refusal("An error stopped the change: the disk is full. Show the settings again to see whether it was made."), "DENY"));
@@ -281,7 +305,7 @@ async fn a_press_for_what_there_is_not_or_one_that_fails_says_so_and_shows_the_w
     assert_eq!((trace(&w), w.s.is_set("max_agents")), (start, false));
     // a home that cannot be opened is an error, not a change
     let (st, _, body) = press(&App { kh: "/dev/null/nope".into(), ..app.clone() }, "/setting/max_agents/set", &PAGE, "value=12").await;
-    assert!(st == StatusCode::INTERNAL_SERVER_ERROR && body.starts_with("<p class=\"notice bad\" role=\"alert\">An error stopped the change: ") && body.ends_with("<p><a href=\"/settings\">Show the settings again</a></p>"), "{body}");
+    assert!(st == StatusCode::INTERNAL_SERVER_ERROR && body.starts_with("<p class=\"notice bad\" role=\"alert\">An error stopped the change: ") && body.ends_with(&format!("<p>{BACK}</p>")), "{body}");
 }
 
 /// The web guide gives the limits of the page in a table: a row for each number setting, in the page's order, that
@@ -311,6 +335,7 @@ fn the_web_guide_lists_what_a_page_may_set_of_each_setting() {
         assert!(words.contains(needle), "{needle}");
     }
     assert_eq!((default_of(of("timeout_s")), default_of(of("check_timeout_s")), kfk_diwan::fresh_at(250000, 360000)), ("1200", "900", 250000));
-    // 0 is taken, beside the range, for the three that the guide names
-    assert_eq!(TUNABLES.iter().filter(|t| t.zero).map(|t| t.key).collect::<Vec<_>>(), ["probe_every_s", "orch_skills_list", "agent_skills_list"]);
+    // 0 is taken, beside the range, for the two that the guide names, and it says where the 0 of a third is typed
+    assert_eq!(TUNABLES.iter().filter(|t| t.zero).map(|t| t.key).collect::<Vec<_>>(), ["orch_skills_list", "agent_skills_list"]);
+    assert!(words.contains("A 0 that turns a rule off is taken where that does no harm by itself: for the room of the two lists of skills") && words.contains("`kfk config probe_every_s 0`"));
 }

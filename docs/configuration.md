@@ -33,9 +33,9 @@ The web view has a page of the sizes, limits, waits and intervals (every setting
 with what each does, when a change of it applies and what it is at ([Settings](web.md#settings-settings)). As kfk
 is installed it shows them, and changing one is done here. After `kfk config web_settings on` the page sets them
 too, each within limits of its own ([Changing a number from the page](web.md#changing-a-number-from-the-page)).
-Such a change is an event of the kind `config`, which the History page and `kfk diwan status` list; `kfk config`
-and a change in the file leave none. (The kind `settings` is another thing: a settings file that could not be
-read.)
+Such a change is an event of the kind `config`, which the [History](web.md#history-history) page lists;
+`kfk config` and a change in the file leave none. (The kind `settings` is another thing: a settings file that
+could not be read, or a setting of an earlier version that was not carried over.)
 
 The list of `kfk config` says the default beside each key you changed, in words where the default is no text at
 all, marks a key that the file names at its default, and ends with the path of the file:
@@ -165,7 +165,9 @@ A setting that came with a later kfk is a key that an earlier one does not have.
 what is still running as the earlier kfk: restart the keeper and the web view, as the upgrade asks anyway. A loop
 of `kfk exec` goes on as the installed kfk by itself (from v0.0.28); one that an earlier kfk started cannot read a
 file with such a key, and starts nothing until it is ended and started again
-([Troubleshooting](troubleshooting.md#tasks)).
+([Troubleshooting](troubleshooting.md#tasks)). A task that was at work at the upgrade is run by the earlier kfk
+until it has its verdict: where it has an attempt still to begin, it waits for the file, and keeps its loop from
+going on as the installed kfk, until its runner is ended (the same entry says how).
 
 A number has one spelling, however it is given: `kfk config timeout_s 1e3` answers `timeout_s = 1000`, `92.50` is
 kept as `92.5` and `-0` as `0`, never with an exponent, and every later read gives that same text. Whole numbers
@@ -182,9 +184,9 @@ Any editor will do. The file is one JSON object: every key in double quotes, a c
 after the last, no comments. kfk looks at the file each time it reads a setting, so there is nothing to reload, and
 a fleet that is running sees the change as described [above](#when-a-change-applies).
 
-`kfk config <key> <value>` and `kfk config <key> --unset` write the file whole: one key per line, in the order
-`kfk config` lists them, a number as a number (the rare long one in quotes, as above) and on or off as `"on"` or
-`"off"`. The layout you gave the file is not kept.
+`kfk config <key> <value>`, `kfk config <key> --unset` and a press on the Settings page of the web view write the
+file whole: one key per line, in the order `kfk config` lists them, a number as a number (the rare long one in
+quotes, as above) and on or off as `"on"` or `"off"`. The layout you gave the file is not kept.
 
 An editor that writes the file in place, and a `>` in a shell, leave it empty or half written for a moment. An
 editor that saves by renaming (vim and nvim do, as they come) takes the file away and writes a new one, so for a
@@ -199,12 +201,13 @@ does that beside the file the link leads to, and so should you: a copy moved ont
 and what you write into the file it led to no longer reaches kfk.
 
 The file may be a link, to a copy you keep with your other dotfiles for example. kfk reads the file the link leads
-to, and writes into that file (`kfk config`, and `kfk up` when it saves the directory it starts in): the link stays
-as it is, so an edit made through either name reaches the other. kfk writes that file as it writes its own, by
-making a new one in the same directory, so the directory must be one kfk may write in. Where it is not (a
-directory that is read only), what is set is read as usual, and `kfk config` fails. So does the first open of a
-data home that an earlier version of kfk used and in which something was set, which writes that into the file once.
-The error names the file the link leads to and its directory:
+to, and writes into that file (`kfk config`, `kfk up` when it saves the directory it starts in, and a number set on
+the Settings page): the link stays as it is, so an edit made through either name reaches the other. kfk writes that
+file as it writes its own, by making a new one in the same directory, so the directory must be one kfk may write in.
+Where it is not (a directory that is read only), what is set is read as usual, and `kfk config` fails, as does a
+press on the Settings page. So does the first open of a data home that an earlier version of kfk used and in which
+something was set, which writes that into the file once. The error names the file the link leads to and its
+directory:
 
 ```
 kfk: /Users/you/.kfk/settings.json cannot be written: it is a link to /Users/you/dotfiles/kfk/settings.json, which is written by making a new file in /Users/you/dotfiles/kfk: Permission denied (os error 13)
@@ -477,7 +480,7 @@ if you had narrowed them.
 | `web_addr` | `127.0.0.1:7878` | Where the web view listens. |
 | `web_shell` | `on` | `off` turns off the live terminals in the web view. They are also off whenever `web_addr` is not a loopback address. |
 | `web_actions` | `on` | `off` removes the pause and resume buttons from the web view. They are also absent whenever `web_addr` is not a loopback address. |
-| `web_settings` | `off` | `on` gives the Settings page of the web view a field for each number setting, which sets it within the page's limits ([Web](web.md#changing-a-number-from-the-page)). The fields are absent whenever `web_addr` is not a loopback address. It came with a later kfk than the other two: [restart what still runs as an earlier one](#what-a-value-may-be) before you turn it on. |
+| `web_settings` | `off` | `on` gives each number on the Settings page of the web view a field (every number setting but `pg_port`), which sets it within the page's limits ([Web](web.md#changing-a-number-from-the-page)). The fields are absent whenever `web_addr` is not a loopback address. It came with a later kfk than the other two: restart the keeper and the web view, and let the tasks that were running at the upgrade finish, before you turn it on ([why](#what-a-value-may-be)). |
 | `pg_bin` | *(empty: use `PATH`)* | The directory with `initdb`, `pg_ctl` and `postgres`. |
 | `pg_port` | `54329` | Names the archive's Unix socket; no TCP port is opened. |
 | `claude_projects` | *(empty: `~/.claude/projects`)* | Where Claude Code keeps session transcripts. |

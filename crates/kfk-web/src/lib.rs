@@ -2,6 +2,7 @@
 //! and a live terminal on each node
 //! (Axum, Maud, HTMX)
 pub mod act;
+mod errors;
 pub mod i18n;
 pub mod lane;
 pub mod live;

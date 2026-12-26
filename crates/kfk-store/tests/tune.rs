@@ -36,12 +36,13 @@ fn a_page_sets_digits_within_what_it_may_set_of_a_number_setting_and_nothing_els
         assert_eq!(set(key, text).err(), (!taken).then_some(Refused::Outside), "{key} {text}");
     }
     // more digits than any number holds are above the upper end, and no error of their own: also where 0 is taken
-    for key in ["max_agents", "probe_every_s", "capacity_wait_s"] {
+    for key in ["max_agents", "orch_skills_list", "capacity_wait_s"] {
         assert_eq!(set(key, &"9".repeat(58)).err(), Some(Refused::Outside), "{key}");
     }
-    // 0 where it has a meaning of its own that does no harm (never ask idle accounts; the list as Claude Code makes
-    // it), and where it is the lower end; nothing else below the lower end there
-    for (key, text, taken) in [("probe_every_s", "0", true), ("probe_every_s", "000", true), ("probe_every_s", "1", false), ("probe_every_s", "599", false), ("orch_skills_list", "0", true), ("agent_skills_list", "0", true), ("agent_skills_list", "99", false), ("capacity_wait_s", "0", true), ("node_fresh", "0", false), ("down_wait_s", "0", false)] {
+    // 0 where it has a meaning of its own that does no harm (the list of skills as Claude Code makes it), and where
+    // it is the lower end; nothing else below the lower end there. Not for `probe_every_s`: its 0 also leaves a
+    // node at its limit that found no place where it is, and is typed with `kfk config`
+    for (key, text, taken) in [("probe_every_s", "0", false), ("probe_every_s", "599", false), ("probe_every_s", "600", true), ("orch_skills_list", "0", true), ("orch_skills_list", "000", true), ("orch_skills_list", "1", false), ("agent_skills_list", "0", true), ("agent_skills_list", "99", false), ("capacity_wait_s", "0", true), ("node_fresh", "0", false), ("down_wait_s", "0", false)] {
         assert_eq!(set(key, text).err(), (!taken).then_some(Refused::Outside), "{key} {text}");
     }
     // every setting of the list at both ends, and one step past each
@@ -118,4 +119,28 @@ fn a_change_that_cannot_be_recorded_is_not_made_and_one_that_cannot_be_written_i
     std::fs::write(format!("{dot}/settings.json"), "{}").unwrap();
     assert_eq!(s.tune(&set("max_agents", "12").unwrap()).unwrap(), Tuned::Set { now: "12".into(), was: "8".into() });
     assert!(std::fs::symlink_metadata(settings_path(&s.kh)).unwrap().file_type().is_symlink() && recorded(&s).len() == 1);
+}
+
+/// The file is read once the change has the store, not before: what another kfk writes while a press waits for
+/// the store is in the file that the press then writes.
+#[test]
+fn a_change_reads_the_file_once_it_has_the_store_so_that_no_other_writers_setting_is_lost() {
+    let s = Store::temp();
+    let (kh, path) = (s.kh.clone(), settings_path(&s.kh));
+    // The kfk that serves the page has the store open before the other takes it: opening a store writes to it,
+    // and would wait for that. What waits below is the change itself.
+    let web = Store::open(&kh).unwrap();
+    let before = std::fs::read_to_string(&path).unwrap();
+    // a second hand has the store, as a `kfk config` that is setting something has it
+    let holder = rusqlite::Connection::open(format!("{kh}/kfk.db")).unwrap();
+    holder.execute_batch("begin immediate").unwrap();
+    let press = std::thread::spawn(move || web.tune(&set("max_agents", "12").unwrap()).map_err(|e| e.to_string()));
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    // nothing is written meanwhile; the holder writes its own setting, and lets the store go
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), before);
+    std::fs::write(&path, "{\"timeout_s\": 1500}\n").unwrap();
+    holder.execute_batch("commit").unwrap();
+    // the press is made on the file as it then is: both settings are in it
+    assert_eq!(press.join().unwrap(), Ok(Tuned::Set { now: "12".into(), was: "8".into() }));
+    assert_eq!((s.cfgi("max_agents"), s.cfgi("timeout_s"), recorded(&s)), (12, 1500, vec!["max_agents 12, set in the web view (it was 8)".to_string()]));
 }

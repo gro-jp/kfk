@@ -4,8 +4,8 @@ use crate::model as m;
 use crate::page as p;
 use crate::probe::Probe;
 use anyhow::{anyhow, Result};
-use axum::extract::{Path, Query, Request, State};
-use axum::middleware::{from_fn, Next};
+use axum::extract::{Path, Query, State};
+use axum::middleware::from_fn;
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::{routing::get, routing::post, Router};
@@ -18,7 +18,8 @@ use std::sync::Arc;
 pub struct App {
     pub kh: String,
     pub probe: Arc<dyn Probe>,
-    /// the server listens on a loopback address, so terminals and the pause and resume buttons may be offered
+    /// the server listens on a loopback address, so terminals, the pause and resume buttons and the fields of the
+    /// Settings page may be offered
     pub local: bool,
 }
 
@@ -255,38 +256,6 @@ async fn xterm_css() -> Response {
 async fn mark() -> Response {
     asset("image/svg+xml", true, p::MARK)
 }
-async fn missing() -> Response {
-    (StatusCode::NOT_FOUND, p::error_page(404, tr("There is no such page."))).into_response()
-}
-
-/// Path extraction and method matching can reject a request before a view is called.
-async fn request_errors(req: Request, next: Next) -> Response {
-    let path = req.uri().path();
-    // (with its closing stroke: /settings is a page)
-    let setting = path.starts_with("/setting/");
-    let inside = setting || path.starts_with("/part/") || path.starts_with("/item/");
-    let page = path.starts_with("/part/task/") || req.uri().query().unwrap_or_default().split('&').any(|q| q == "to=page");
-    let mut response = next.run(req).await;
-    let reason = match response.status() {
-        StatusCode::BAD_REQUEST => tr("This address is invalid."),
-        StatusCode::METHOD_NOT_ALLOWED => tr("This request method is unavailable here."),
-        _ => return response,
-    };
-    let markup = match (setting, inside) {
-        (true, _) => p::setting_refused(reason),
-        (_, true) => p::refusal(reason, page),
-        _ => p::error_page(response.status().as_u16(), reason),
-    };
-    *response.body_mut() = axum::body::Body::from(markup.into_string());
-    let headers = response.headers_mut();
-    headers.remove(header::CONTENT_LENGTH);
-    headers.insert(header::CONTENT_TYPE, "text/html; charset=utf-8".parse().unwrap());
-    for (name, value) in NO_FRAME {
-        headers.insert(name, value.parse().unwrap());
-    }
-    response
-}
-
 pub fn router(app: App) -> Router {
     Router::new()
         .route("/", get(overview))
@@ -328,8 +297,8 @@ pub fn router(app: App) -> Router {
         // a page names its icon itself (/assets/kfk.svg). A browser asks here for an address that is no page;
         // saying once a day that there is nothing keeps a failed request out of its console
         .route("/favicon.ico", get(|| async { (StatusCode::NO_CONTENT, [(header::CACHE_CONTROL, "max-age=86400")]) }))
-        .fallback(missing)
-        .layer(from_fn(request_errors))
+        .fallback(crate::errors::missing)
+        .layer(from_fn(crate::errors::request_errors))
         .layer(from_fn(crate::i18n::negotiate))
         .with_state(app)
 }

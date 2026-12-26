@@ -11,8 +11,12 @@
 //! an earlier kfk) are documented choices. The lower end is on the side where a number does harm by itself: a size
 //! that leaves a session no room to work in, a wait or a time limit that fails every task, a share of an account
 //! that blocks them all. The two compaction sizes of nodes start where `node_fresh` still has its lower end below
-//! them (the room that kfk keeps under a compaction: `kfk_diwan::fresh_at`). No page can set a number that kfk
-//! does not go by as it is written: every lower end is at or above the setting's `LEAST`.
+//! them (the room that kfk keeps under a compaction: `kfk_diwan::fresh_at`). No page can set a number below the
+//! least that kfk goes by for a setting: every lower end is at or above its `LEAST`.
+//!
+//! A 0 that turns a rule off is taken, beside the range, where that does no harm by itself: for the room of the two
+//! lists of skills, where the list is then as Claude Code makes it. Not for `probe_every_s`: its 0 stops the asking
+//! of the accounts by the clock, and with it the placing again of a node at its limit that found no place.
 use crate::defaults::DEFAULTS;
 
 /// the heading a setting is listed under: the headings of docs/configuration.md, in its order
@@ -84,7 +88,7 @@ pub const TUNABLES: &[Tunable] = &[
     t!("agent_max_util", Accounts, Percent, 80, 100),
     t!("node_max_util", Accounts, Percent, 80, 100),
     t!("probe_fresh_s", Accounts, Seconds, 60, 3600),
-    t!("probe_every_s", Accounts, Seconds, 600, 86400, or 0),
+    t!("probe_every_s", Accounts, Seconds, 600, 86400),
     t!("capacity_wait_s", Accounts, Seconds, 0, 604800),
     t!("worktree_wait_s", Worktrees, Seconds, 60, 86400),
     t!("diwan_every", Diwan, Seconds, 5, 120),

@@ -278,19 +278,23 @@ is not on the page: no page turns it on.
 
 - **Set** writes the number in the field to the settings file at once, and so does Enter in the field. The number
   is whole and in plain digits (no sign, no point, no separators), within the limits that stand under the field
-  and in the table below. A number that is in force already is not written: a default that is typed into a field
-  stays out of the file, so a later kfk with another default still moves the setting. To hold a setting at its
-  default, use `kfk config <key> <value>`.
+  and in the table below. A number that is in force already is not written. So a default typed into the field of
+  a setting that the file does not name stays out of the file, and a later kfk with another default still moves
+  that setting. Where the file names the setting at another number, the default is written like any number and
+  the file then holds the setting there: **Default (N)** is what takes it out of the file. To hold a setting that
+  the file does not name at its default, use `kfk config <key> <value>`.
 - **Default (N)** stands where the file names the setting, and takes it out of the file: the setting is then at the
   default of the kfk that runs.
 - The answer is the whole list again, so that no other row goes on showing what no longer holds (what `node_fresh`
   comes to, say, after `cos_compact` was set), with one line in the row of the setting: what it is now and what it
   was, that nothing was changed, or why the number was not taken. A number that was typed into another row and not
-  set is put back to what is in force.
+  set is gone: every field is drawn again, with the number in force where a page may set it and empty where not.
+- One press at a time. While the answer to a press is on its way its button is dimmed and no other press on the
+  page is sent, and the second click of a double click presses nothing: the first has made the change.
 - When the change applies is what the row says, as for a change made with `kfk config`.
 - Each change is on record as an event of the kind `config` ("max_agents 12, set in the web view (it was 8)"),
-  which [History](#history-history) and `kfk diwan status` list. `kfk config` and a change in the file leave no
-  event.
+  which [History](#history-history) lists, and `kfk diwan status` among its last ten events. `kfk config` and a
+  change in the file leave no event.
 
 Who may press: the rule of the [pause and resume buttons](#pausing-and-resuming), under this switch. The web view
 must listen on this machine, and the request must name this machine and come from the page's own script, so the
@@ -301,12 +305,14 @@ its row.
 The limits bind the page alone. `kfk config` and the file take any number, and a number in the file that a page
 could not set (one that is not whole, a 0 that turns a rule off, a size from an earlier kfk) is shown as it is,
 over an empty field. Each lower end is on the side where a number does harm by itself. An agent's time limit under
-20 minutes, its default, kills tasks of the size that orchestrators are told to cut, and a check's limit under 15
-minutes, its default, fails checks that take that long. A share of an account under 80% blocks tasks or moves nodes
-while a fifth of the account is unused. A `node_fresh` under 250000 replaces a session soon after it has picked its
-work up, and the two sizes at which a node compacts start at 360000, where a `node_fresh` of 250000 still holds
-beneath them. A 0 that turns a rule off is taken where that does no harm by itself: for the asking of idle
-accounts (`probe_every_s`) and for the room of the two lists of skills.
+20 minutes, its default, stops agents in the middle of tasks of the size that orchestrators are told to cut, and a
+check's limit under 15 minutes, its default, fails checks that take that long. A share of an account under 80%
+blocks tasks or moves nodes while a fifth of the account is unused. A `node_fresh` under 250000 replaces a session
+soon after it has picked its work up, and the two sizes at which a node compacts start at 360000, where a
+`node_fresh` of 250000 still holds beneath them. A 0 that turns a rule off is taken where that does no harm by
+itself: for the room of the two lists of skills, where the list is then as Claude Code makes it. The 0 of
+`probe_every_s` is not taken: it stops the asking of the accounts by the clock, and with it the placing again of a
+node at its limit that found no place, so it is typed with `kfk config probe_every_s 0`.
 
 | Setting | A page sets |
 | --- | --- |
@@ -326,7 +332,7 @@ accounts (`probe_every_s`) and for the room of the two lists of skills.
 | `agent_max_util` | 80 to 100% |
 | `node_max_util` | 80 to 100% |
 | `probe_fresh_s` | 60 to 3600 seconds |
-| `probe_every_s` | 600 to 86400 seconds, or 0 |
+| `probe_every_s` | 600 to 86400 seconds |
 | `capacity_wait_s` | 0 to 604800 seconds |
 | `worktree_wait_s` | 60 to 86400 seconds |
 | `diwan_every` | 5 to 120 seconds |

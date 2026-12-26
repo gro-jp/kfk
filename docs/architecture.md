@@ -172,19 +172,20 @@ does, and take it up again when it is right. So does the process in a node's win
 it tries every five seconds until it can put the exit on record, and keeps the window meanwhile.
 
 A write (`kfk config`, `kfk up` saving the directory, a number set on the Settings page) reads the file as it is at
-that moment, changes the one key,
-writes the whole file under another name, through to the disk, and only then renames it into place (where the
-file is a link, beside the file it leads to and onto that file, so the link stays), all inside one write
-transaction of the store. Two kfk that write at once take turns, and a reader sees the old file or the
-new one, never half of one and never an empty one; after a power cut the file is one of the two as well. A value
-is checked against the kind of its setting before it is written, by the same rule the file is read with, and a
+that moment, changes the one key, writes the whole file under another name, through to the disk, and only then
+renames it into place (where the file is a link, beside the file it leads to and onto that file, so the link stays),
+all inside one write transaction of the store. Two kfk that write at once take turns, and a reader sees the old file
+or the new one, never half of one and never an empty one; after a power cut the file is one of the two as well. A
+value is checked against the kind of its setting before it is written, by the same rule the file is read with, and a
 number is brought to its one spelling (`settings::value_of`).
 
 A change that the Settings page asks for goes through `tune` in the store, which says what a page may change: one
-of the 26 number settings, to a whole number within the limits of that setting (`tunable`). It writes an event of
-the kind `config` in that same transaction, before the file, so that neither is there without the other, and a
-number that is in force already is neither written nor recorded. `kfk config` does not come this way: it takes
-every setting and any number, and records nothing.
+of the number settings of that page, to a whole number within the limits of that setting (`tunable`). It writes an
+event of the kind `config` in that same transaction, before the file: an event that cannot be written leaves the
+file as it was, and a file that cannot be written takes the event back with it. (A commit that fails after the file
+was written, or a kfk that is ended between the two, leaves the number in force and unrecorded; the page then says
+that an error stopped the change, and to look.) A number that is in force already is neither written nor recorded.
+`kfk config` does not come this way: it takes every setting and any number, and records nothing.
 
 Before there was a file, settings were rows of the table `config`. The first open of such a data home carries
 them into the file, in a write transaction, and puts a mark in the table (the row `_carried_to_settings_json`).

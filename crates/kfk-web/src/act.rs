@@ -49,8 +49,9 @@ pub fn offered(enabled: bool, local: bool) -> Result<(), Refuse> {
     }
 }
 
-/// May this request change a ticket? Stricter than opening a terminal: the browser must say that the request
-/// comes from the very address it is sent to, and the page script must have made it.
+/// May this request change something: a ticket, or a number setting (`tune`)? Stricter than opening a terminal:
+/// the browser must say that the request comes from the very address it is sent to, and the page script must
+/// have made it.
 pub fn admitted(a: &Asked) -> Result<(), Refuse> {
     offered(a.enabled, a.local)?;
     let host = a.host.filter(|h| loopback_host(h)).ok_or(Refuse::Host)?;

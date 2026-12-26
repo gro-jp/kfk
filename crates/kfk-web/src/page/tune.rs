@@ -5,6 +5,10 @@ use crate::model::{Notice, SettingRow};
 use kfk_store::tune;
 use maud::{html, Markup};
 
+/// A click, but not the second of a double click. (A click made with the keyboard counts none, and htmx reads
+/// what is 0 as not there: so it is "not more than one", and not "less than two", which would stop the keyboard.)
+const ONCE: &str = "click[!(detail>1)]";
+
 /// said once above the tables, where a setting may be changed from the page
 pub fn setting_how() -> Markup {
     html! {
@@ -17,10 +21,12 @@ pub fn setting_how() -> Markup {
 ///
 /// The field holds the number that is in force where a page may set that number, and nothing where it may not (a
 /// number that is not whole, or one outside what a page sets; the line under the field says what that is). Set
-/// sends the field alone, and Enter in the field presses it: not the Enter that ends the composition of an input
-/// method, and not a key that is held down. Default is there where the file names the setting. Neither button
-/// has a `name`, which the page script would add to what is sent. The numbers are written as they are typed, with
-/// no separators.
+/// sends the field alone, and Enter in the field presses it: not a key that is held down, and not the Enter that
+/// ends the composition of an input method (which Chrome and Firefox mark as composing, and Safari sends after
+/// the composition has ended, with the key code 229). The second click of a double click presses nothing: the
+/// first has made the change, and the second would only be told that nothing was changed. Default is there
+/// where the file names the setting. Neither button has a `name`, which the page script would add to what is
+/// sent. The numbers are written as they are typed, with no separators.
 ///
 /// The field is named by its setting's key, and each button by its word and the key. A notice that the value was
 /// not taken is an alert; one of a change that was made is said by the page script, in a place that stays.
@@ -32,10 +38,10 @@ pub fn setting_control(r: &SettingRow, notice: Option<&Notice>) -> Markup {
     html! {
         div.tune {
             input id=(field) type="text" inputmode="numeric" autocomplete="off" name="value" value=(holds) aria-label=(key) aria-describedby=(limits) autofocus[notice.is_some_and(|n| n.focus)];
-            button.btn id=(format!("set-{key}")) type="button" hx-post=(format!("/setting/{key}/set")) hx-include=(format!("#{field}")) hx-trigger=(format!("click, keydown[key=='Enter'&&!repeat&&!isComposing] from:#{field}"))
+            button.btn id=(format!("set-{key}")) type="button" hx-post=(format!("/setting/{key}/set")) hx-include=(format!("#{field}")) hx-trigger=(format!("{ONCE}, keydown[key=='Enter'&&!repeat&&!isComposing&&keyCode!=229] from:#{field}"))
                 aria-label=(msg("Set {key}", &[("key", key)])) { (tr("Set")) }
             @if r.set {
-                button.btn id=(format!("unset-{key}")) type="button" hx-post=(format!("/setting/{key}/unset")) aria-label=(msg("Default ({default}) for {key}", &[("default", r.default), ("key", key)])) { (msg("Default ({default})", &[("default", r.default)])) }
+                button.btn id=(format!("unset-{key}")) type="button" hx-post=(format!("/setting/{key}/unset")) hx-trigger=(ONCE) aria-label=(msg("Default ({default}) for {key}", &[("default", r.default), ("key", key)])) { (msg("Default ({default})", &[("default", r.default)])) }
             }
         }
         p.hint id=(limits) { (msg(within, &[("from", &r.t.from.to_string()), ("to", &r.t.to.to_string())])) }
@@ -44,10 +50,11 @@ pub fn setting_control(r: &SettingRow, notice: Option<&Notice>) -> Markup {
 }
 
 /// What the Settings page shows in place of its tables when a press was refused, asked for what there is not, or
-/// ran into an error: the reason, and the way back to the page.
+/// ran into an error: the reason, and the way back to the page, which takes the keyboard (the field or the button
+/// that had it is gone).
 pub fn setting_refused(why: &str) -> Markup {
     html! {
         p.notice.bad role="alert" { (why) }
-        p { a href="/settings" { (tr("Show the settings again")) } }
+        p { a href="/settings" autofocus { (tr("Show the settings again")) } }
     }
 }
