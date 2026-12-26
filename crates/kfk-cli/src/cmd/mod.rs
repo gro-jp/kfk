@@ -70,7 +70,7 @@ pub fn dispatch(c: &Ctx, cmd: Cmd) -> Result<i32> {
         Cmd::Logs(a) => logs::logs(c, &a.action, a.path.as_deref()),
         Cmd::Web(a) => web::web(c, &a.action),
         Cmd::WebLoop => web::web(c, "run"),
-        Cmd::Config(a) => config::config(c, a.key, a.value, a.unset),
+        Cmd::Config(a) => config::config(c, a.key, a.value, a.unset, a.move_to),
         Cmd::Node { seat, resume } => hidden::node(seat, resume),
         Cmd::Statusline => hidden::statusline(c),
         Cmd::Hook { event } => hidden::hook(c, &event),

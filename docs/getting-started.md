@@ -39,17 +39,24 @@ What it does:
 1. Builds `target/release/kfk`.
 2. Copies it to `<prefix>/bin/kfk` (default `~/.local/bin/kfk`). Make sure that directory is on your `PATH`.
 3. Records the data home in `~/.config/kfk/home` (or `$XDG_CONFIG_HOME/kfk/home`).
-4. Makes the settings file, `<data home>/settings.json`, by running `kfk config` once. In a data home of an
-   earlier version, that carries over what was set in the database
-   ([Configuration](configuration.md#coming-from-an-earlier-version)).
-5. Stores the PostgreSQL directory with `kfk config pg_bin`, which writes it into that file.
+4. Makes the settings file by running `kfk config` once. In a data home of an earlier version, that carries
+   over what was set in the database ([Configuration](configuration.md#coming-from-an-earlier-version)).
+5. Keeps that file in your config directory, `~/.config/kfk/settings.json` (or `$XDG_CONFIG_HOME/kfk/`), with a
+   link to it in the data home (`kfk config --move-to`; [Configuration](configuration.md#where-the-file-is)). An
+   install that is there has its file moved; one whose file is a link already is left as it is. A file that is
+   in the config directory already is not written over. At a first install (no data home on record, and a data
+   home that no kfk has used) the new data home takes it as its settings. Everywhere else the installer leaves a
+   file that this data home does not go by, at every run, and says so: a second data home does not take the
+   first one's file, and a file you brought back into the data home stays there.
+6. Stores the PostgreSQL directory with `kfk config pg_bin`, which writes it into that file.
 
 It ends by saying where everything is and what to do next:
 
 ```
 installed: /Users/you/.local/bin/kfk
 data home: /Users/you/.kfk   (recorded in /Users/you/.config/kfk/home; $KFK_HOME overrides it)
-settings:  /Users/you/.kfk/settings.json   (what you set; kfk config lists every key)
+settings:  /Users/you/.config/kfk/settings.json (moved there; /Users/you/.kfk/settings.json is a link to it)
+           (the file names what you set; kfk config lists every key, and sets one)
 PostgreSQL: not set; the log archive is optional (kfk config pg_bin <dir>, then kfk logs init)
 
 next:  kfk auth              # optional: add an account to the pool (again for each further one)
@@ -81,7 +88,7 @@ as theirs. The first time there is none yet, and kfk asks:
 kfk: no directory to start in is set yet. cos and the orchestrators work in it, and new tasks take it as their repository.
   1  start here: /Users/you/code/my-repo
 a number, or the path of another directory: 1
-kfk: /Users/you/code/my-repo is the default directory from now on (/Users/you/.kfk/settings.json)
+kfk: /Users/you/code/my-repo is the default directory from now on (/Users/you/.config/kfk/settings.json)
 diwan started (pid 32696; log /Users/you/.kfk/log/diwan.log)
 web started (pid 32697): http://127.0.0.1:7878
 seat  node  slot   account      usage  model       ctx  since
@@ -119,7 +126,7 @@ directory and is refused. `kfk up` does not move a node
 that is up, and says that as well:
 
 ```
-kfk: /Users/you/code/other is the default directory from now on (/Users/you/.kfk/settings.json)
+kfk: /Users/you/code/other is the default directory from now on (/Users/you/.config/kfk/settings.json)
 kfk: note - cos is up and stays in the directory it was started in; a node starts in /Users/you/code/other when it is next started (cos: kfk down, then kfk up)
 ```
 

@@ -105,6 +105,10 @@ kill -9 $R3
 ok "the exec loop that the old kfk started ends the new kfk's attempt: its process and its agent are gone, and the attempt is lost" 'wait_for "gone $A3 && gone $P3 && [ \"\$(q \"select status from runs where id=$RUN3\")\" = lost ]" 120'
 touch $U/go.three
 ok "the task is run again and the milestone ends done, under the exec loop the old kfk started" 'wait_for "[ \"\$(status_of T-3)\" = done ]" && wait $EXEC && grep -q "^M-1: 3/3 done" $U/exec.out'
+# The new kfk keeps the settings file elsewhere, as its installer does, and a kfk of before goes on reading and
+# writing it through the link (a second copy of the old binary: the one in use is the new kfk by now).
+cp "$OLD" $U/bin/kfk.old
+ok "the old kfk reads and writes the settings through the link that the new one made" '$K config --move-to $U/conf/settings.json >/dev/null && $K config timeout_s 77 >/dev/null && [ "$($U/bin/kfk.old config timeout_s)" = 77 ] && $U/bin/kfk.old config timeout_s 78 >/dev/null && [ "$($K config timeout_s)" = 78 ] && [ -L $KFK_HOME/settings.json ] && grep -q "\"timeout_s\": 78" $U/conf/settings.json'
 echo "--- attempts"
 q "select 'run '||r.id||' '||t.label||' '||r.status||' | '||r.note from runs r join tasks t on t.id=r.task order by r.id"
 [ $fails = 0 ] && echo "UPGRADE REHEARSAL PASSED ($OLDV -> $NEWV; the exec loop ended as the $IS kfk)" || { echo "$fails FAILED"; exit 1; }

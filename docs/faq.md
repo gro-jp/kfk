@@ -112,14 +112,19 @@ Edit `roles/cos.md`, `roles/orch.md` or `roles/agent.md`, rebuild and reinstall.
 
 ### Where is everything stored? How do I back it up?
 
-In the data home (default `~/.kfk`): `kfk.db` (SQLite), `settings.json` (what you set), `runs/`, `wt/`, `log/` and
-`pg/`. `kfk status` prints the path. See [Architecture](architecture.md#the-data-home) and
+In the data home (default `~/.kfk`): `kfk.db` (SQLite), `runs/`, `wt/`, `log/` and `pg/`. `kfk status` prints the
+path. What you set is one file, which the installer keeps in `~/.config/kfk/settings.json`; `settings.json` in the
+data home is then a link to it, so a copy of the data home alone does not hold your settings: back the file up
+with it. A copy that you mean to run beside the original goes by the original's file through that link until you
+give it its own (`KFK_HOME=<copy> kfk config --move-to <copy>/settings.json`). See
+[Architecture](architecture.md#the-data-home), [Configuration](configuration.md#where-the-file-is) and
 [Log archive](logs.md#notes).
 
 ### Where are my settings? Can I edit them?
 
-In `settings.json` in the data home, and yes. The file names only what you set; every other key is at kfk's
-default, which is why it is short. `kfk config` lists every key and writes the file for you; an editor does as
+In `~/.config/kfk/settings.json`, where the installer keeps them (`kfk config` says where the file is; without the
+installer it is `settings.json` in the data home), and yes. The file names only what you set; every other key is
+at kfk's default, which is why it is short. `kfk config` lists every key and writes the file for you; an editor does as
 well. A file kfk cannot understand is an error, never a silent return to the defaults. See
 [Configuration](configuration.md).
 
@@ -134,9 +139,18 @@ not there. `kfk up --dir <path>` says it in advance. See [Getting started](getti
 ```sh
 kfk down --stop --all     # nodes, agents, loops, diwan, the web view and the PostgreSQL of the archive
 for s in $(seq 0 9); do kfk rm $s --yes 2>/dev/null; done     # Keychain entries of the slots you used
-rm ~/.local/bin/kfk ~/.config/kfk/home
+rm ~/.local/bin/kfk
+rm -r ~/.config/kfk       # the record of the data home, and the settings file the installer keeps there
 rm -rf ~/.kfk                                                  # your data home: this deletes all history
 ```
+
+A settings file that you leave in `~/.config/kfk` is taken by the next install as the settings of its new data
+home only when the record beside it (`~/.config/kfk/home`) is gone, which makes it a first install. With the
+record there the installer leaves the file, and names the command that takes it
+(`kfk config --move-to ~/.config/kfk/settings.json`) for a data home that has set nothing or the same. Where
+the installer has set the PostgreSQL directory in the new data home, it says that `kfk config pg_bin --unset`
+comes first. One that you kept elsewhere with `kfk config --move-to` stays where it is; `kfk config` says
+where, before you remove the data home.
 
 Task branches (`kfk/T*`) and worktrees remain in your repositories; remove them with git. (While you use kfk,
 `kfk tidy --yes` has git remove the worktrees of closed tasks, and `kfk config tidy on` makes that daily.)
