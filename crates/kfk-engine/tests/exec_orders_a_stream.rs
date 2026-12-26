@@ -20,7 +20,7 @@ fn exec_orders_a_stream() {
     let mut order = vec![];
     let mut peak = 0usize;
     let other = Store::open(&s.kh).unwrap();
-    exec_stream(&s, stream.id, 2, &mut |id| {
+    exec_stream(&s, stream.id, 2, &mut |_| {}, &mut |id| {
         order.push(id);
         peak = peak.max(other.tasks(&kfk_store::TaskFilter { status: Some("running".into()), limit: 50, ..Default::default() }).unwrap().len());
         stand_in(&s.kh, id, if id == d { "failed" } else { "slow:done" }) // the runner, and its verdict
@@ -33,24 +33,24 @@ fn exec_orders_a_stream() {
     assert_eq!(peak, 1, "with two at a time, one other is at work whenever one is started, and never two");
     assert_eq!(s.events(Some(stream.id), &["exec-settled"], 5).unwrap().len(), 1);
     // nothing open: settles at once; a failing start is an error
-    exec_stream(&s, stream.id, 2, &mut |_| unreachable!()).unwrap();
+    exec_stream(&s, stream.id, 2, &mut |_| {}, &mut |_| unreachable!()).unwrap();
     // A task that cannot run yet (it has no check) is passed over, and does not end the loop with a refusal: what
     // can run beside it is run. Once it is whole, a loop runs it.
     let stub = s.add_task(&Task { title: "to be filled in".into(), parent: Some(stream.id), spec: "s".into(), dod: "d".into(), class: "impl".into(), ..Default::default() }).unwrap();
     let whole = kid("whole", "");
     let mut ran = vec![];
-    exec_stream(&s, stream.id, 2, &mut |id| {
+    exec_stream(&s, stream.id, 2, &mut |_| {}, &mut |id| {
         ran.push(id);
         stand_in(&s.kh, id, "done")
     })
     .unwrap();
     assert_eq!((ran, st(stub), st(whole)), (vec![whole], "todo".to_string(), "done".to_string()));
     s.c.execute("update tasks set chk='true' where id=?1", [stub]).unwrap();
-    exec_stream(&s, stream.id, 2, &mut |id| stand_in(&s.kh, id, "done")).unwrap();
+    exec_stream(&s, stream.id, 2, &mut |_| {}, &mut |id| stand_in(&s.kh, id, "done")).unwrap();
     assert_eq!(st(stub), "done");
     s.c.execute("update tasks set status='todo' where id=?1", [e]).unwrap();
     s.c.execute("update tasks set status='done' where id=?1", [d]).unwrap();
-    assert!(exec_stream(&s, stream.id, 1, &mut |_| Err(anyhow::anyhow!("no runner"))).is_err());
+    assert!(exec_stream(&s, stream.id, 1, &mut |_| {}, &mut |_| Err(anyhow::anyhow!("no runner"))).is_err());
     assert_eq!((st(e), s.task(e).unwrap().runner), ("todo".to_string(), None)); // no runner, so nothing was taken
     // a child someone else took between the listing and the claim is left to them: the runner started for it finds
     // that the task is not its own, and leaves without a word
@@ -58,7 +58,7 @@ fn exec_orders_a_stream() {
     let mk = |title: &str| s.add_task(&Task { title: title.into(), parent: Some(other_stream.id), spec: "s".into(), dod: "d".into(), chk: "true".into(), class: "impl".into(), ..Default::default() }).unwrap();
     let (x, y) = (mk("x"), mk("y"));
     let mut started = vec![];
-    exec_stream(&s, other_stream.id, 2, &mut |id| {
+    exec_stream(&s, other_stream.id, 2, &mut |_| {}, &mut |id| {
         started.push(id);
         other.c.execute("update tasks set status='done', result='theirs' where id=?1", [y]).unwrap();
         stand_in(&s.kh, id, "failed")
@@ -75,7 +75,7 @@ fn a_runner_that_dies_without_a_verdict_is_started_again_and_then_given_up_on() 
     let mk = |title: &str| s.add_task(&Task { title: title.into(), parent: Some(m.id), spec: "s".into(), dod: "d".into(), chk: "true".into(), class: "impl".into(), ..Default::default() }).unwrap();
     let (once, always, quiet, loud) = (mk("its runner dies once"), mk("its runner dies every time"), mk("its runner leaves once without a word"), mk("its runner ends badly after its verdict"));
     let mut starts = std::collections::HashMap::new();
-    exec_stream(&s, m.id, 4, &mut |id| {
+    exec_stream(&s, m.id, 4, &mut |_| {}, &mut |id| {
         let n = starts.entry(id).or_insert(0);
         *n += 1;
         let first = *n == 1;
@@ -120,7 +120,7 @@ fn a_runner_that_waits_under(jobs: usize, meanwhile: bool) {
     );
     let other = Store::open(&s.kh).unwrap();
     let mut while_it_waited = None;
-    exec_stream(&s, m.id, jobs, &mut |id| {
+    exec_stream(&s, m.id, jobs, &mut |_| {}, &mut |id| {
         if id == a {
             return Ok(std::process::Command::new("sh").args(["-c", &waits]).stdin(std::process::Stdio::piped()).spawn()?);
         }

@@ -18,7 +18,12 @@ kfk diwan stop && kfk diwan start
 kfk web stop && kfk web start
 ```
 
-Nodes pick it up at their next start. Agents use whatever is installed when they are launched.
+Nodes pick it up at their next start. Agents use whatever is installed when they are launched. A loop of
+`kfk exec` goes on as the new binary by itself, once none of its runners is at work and the new binary has said
+that it takes the loop over ([Architecture](architecture.md#processes)); so `kfk _exec <ticket> <jobs>` has to stay
+what a loop is started with, `--fits` the question it is asked first, and `kfk <version> takes the loop over` the
+answer. A fleet that runs from a build directory follows every build that way. The binary is replaced by a
+rename, as `install.sh` does it, and never written in place.
 
 ## Test
 

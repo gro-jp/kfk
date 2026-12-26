@@ -46,12 +46,20 @@ impl Store {
     /// This process takes the ticket's loop, unless another process has it that is alive (`alive`, by its id and
     /// when it started): then that one's id is returned and nothing changes. Decided in one transaction, so that of
     /// two loops started at the same moment one runs the ticket and the other waits for it.
+    ///
+    /// A record that names this very process, by its id and by when it started, stands as it is. A loop that goes
+    /// on as the kfk that was installed since it started is the same process (`kfk _exec`), and takes its loop
+    /// again as that kfk: a mark that `kfk down` put on the record a moment before is not taken off by it, or
+    /// `kfk up` would not start again the loop that `kfk down` ends next.
     pub fn exec_loop_take(&self, task: i64, pid: i64, born: Option<i64>, jobs: i64, alive: &dyn Fn(i64, Option<i64>) -> bool) -> Result<Option<i64>> {
         self.tx(|| {
-            if let Some((other, _)) = self.exec_loop(task)?.filter(|(other, since)| *other != pid && alive(*other, *since)) {
+            let on_record = self.exec_loop(task)?;
+            if let Some((other, _)) = on_record.filter(|(other, since)| *other != pid && alive(*other, *since)) {
                 return Ok(Some(other));
             }
-            self.exec_loop_put(task, pid, born, jobs)?;
+            if born.is_none() || on_record != Some((pid, born)) {
+                self.exec_loop_put(task, pid, born, jobs)?;
+            }
             Ok(None)
         })
     }

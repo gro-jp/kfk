@@ -3,6 +3,9 @@
 # the way install.sh replaces it (by rename), and the two versions then work side by side, as they do on a fleet
 # that is not stopped for an upgrade. A stand-in for the agent, so it costs nothing. A data home, a repository and a
 # tmux server of its own under /tmp; nothing here touches a live fleet (the old binary is copied, not run in place).
+# An exec loop of v0.0.28 or later goes on as the new kfk once it has nothing at work, as the same process; one
+# of before stays the kfk it was started as. The checks say which of the two they saw. The same build can be given
+# as both, to rehearse the first.
 set -u
 OLD=${1:?the kfk that is installed now, for example ~/.local/bin/kfk (a copy of it is run)}
 NEW=${2:?the kfk to upgrade to}
@@ -46,6 +49,10 @@ trap cleanup EXIT
 echo '{"0":"tok-a","1":"tok-b"}' > "$KFK_TOKEN_FILE"
 $K config diwan_every 1 >/dev/null; $K config project_dir $U/repo >/dev/null
 q "insert into accounts(slot,label,minted) values(0,'a@x','2026-11-22'),(1,'b@x','2026-11-22')"
+# (asked the question that only a kfk of v0.0.28 or later knows, the old kfk tells whether its loops go on as a
+# kfk that is installed later)
+RENEWS=no; $K _exec 1 0 --fits > /dev/null 2>&1 && RENEWS=yes
+renewed() { q "select count(*) from events where kind='exec-renewed'"; }
 # (a branch has its release's number until it is merged: the two are told apart by what is in them)
 sum() { shasum -a 256 "$1" | cut -c1-8; }
 OLDV="$($K --version) ($(sum $K))"; NEWV="$("$NEW" --version) ($(sum "$NEW"))"
@@ -65,26 +72,39 @@ LOOP=$(pgrep -f "^$K _exec " | head -1)
 echo "before: kfk exec $EXEC, exec loop $LOOP, runner $R1, attempt on record $(q "select pid from runs where id=$RUN1"), agent $A1"
 
 # the upgrade, as install.sh and the owner do it: the binary by rename, then the keeper again
+WAS=$(stat -f %i $K)
 cp "$NEW" $U/bin/kfk.new && mv $U/bin/kfk.new $U/bin/kfk
 $K diwan stop >/dev/null 2>&1; $K diwan start >/dev/null 2>&1
-ok "the binary is the new one, and its keeper is up" 'cmp -s $K "$NEW" && ! cmp -s $K "$OLD" && wait_for "$K diwan | grep -q running" 40'
+ok "the binary is the new one, another file than before, and its keeper is up" 'cmp -s $K "$NEW" && [ "$(stat -f %i $K)" != "$WAS" ] && wait_for "$K diwan | grep -q running" 40'
 sleep 3 # the new keeper has looked at the home a few times by now
-ok "what the old kfk had at work is untouched" 'kill -0 $EXEC && kill -0 $LOOP && kill -0 $R1 && kill -0 $A1 && [ "$(q "select count(*)||status from runs")" = 1running ] && [ "$(q "select status||runner from tasks where label=\"T-1\"")" = "running$R1" ]'
+ok "what the old kfk had at work is untouched, and its loop is the old kfk while its runner is at work" 'kill -0 $EXEC && kill -0 $LOOP && kill -0 $R1 && kill -0 $A1 && [ "$(q "select count(*)||status from runs")" = 1running ] && [ "$(q "select status||runner from tasks where label=\"T-1\"")" = "running$R1" ] && [ "$(renewed)" = 0 ]'
 ok "the node of the old kfk is still up" '$K status | grep -qE "^cos +up"'
+# (the last task is held back for a while: a loop goes on as the kfk that is installed in a round in which it has
+# nothing at work, and with one task ready as soon as the one before it is done it would have no such round)
+$K task pause T-3 >/dev/null
 touch $U/go.one
 ok "work in flight ends under the runner that began it, and counts once" 'wait_for "[ \"\$(status_of T-1)\" = done ]" && [ "$(q "select count(*)||status from runs where task=(select id from tasks where label=\"T-1\")")" = 1pass ]'
-ok "what the old exec loop starts next is run by the new kfk" 'wait_for "[ \"\$(status_of T-2)\" = done ]" && [ -e "$KFK_HOME/runs/$(q "select id from runs where task=(select id from tasks where label=\"T-2\")")/kfk.log" ]'
+ok "what the exec loop starts next is run by the new kfk" 'wait_for "[ \"\$(status_of T-2)\" = done ]" && [ -e "$KFK_HOME/runs/$(q "select id from runs where task=(select id from tasks where label=\"T-2\")")/kfk.log" ]'
+if [ $RENEWS = yes ]; then
+  ok "the loop itself went on as the new kfk once it had nothing at work: the same process on the same record, and its ticket says so once" 'wait_for "[ \"\$(renewed)\" = 1 ]" 120 && sleep 2 && [ "$(renewed)" = 1 ] && kill -0 $LOOP && [ "$(q "select pid from loops")" = "$LOOP" ] && [ "$(q "select count(*) from events where kind=\"exec-not-renewed\"")" = 0 ]'
+  IS=new
+else
+  ok "a loop of before v0.0.28 stays the kfk it was started as, with nothing at work too" 'sleep 5 && [ "$(renewed)" = 0 ] && kill -0 $LOOP'
+  IS=old
+fi
+$K task resume T-3 >/dev/null
 
-# the two versions against each other: an attempt of the new kfk loses its runner, and only the exec loop that the
-# old kfk started is there to notice (the keeper is stopped for this)
+# An attempt of the new kfk loses its runner, and only the exec loop that the old kfk started is there to notice
+# (the keeper is stopped for this). With a loop of before v0.0.28 these are the two versions against each other;
+# a later one is the new kfk itself by now.
 ok "an agent of the new kfk is at work, under an attempt of its own" 'wait_for "[ -s $U/agent.three ]" && wait_for "[ -n \"\$(q \"select pid from runs where status=\\\"running\\\" and pid is not null\")\" ]"'
 $K diwan stop >/dev/null 2>&1
 A3=$(cat $U/agent.three); R3=$(q "select runner from tasks where label='T-3'"); RUN3=$(q "select id from runs where status='running'"); P3=$(q "select pid from runs where id=$RUN3")
-echo "after:  exec loop $LOOP (old), runner $R3, attempt on record $P3 ($(ps -o command= -p $P3 | sed "s|^$K ||")), agent $A3"
+echo "after:  exec loop $LOOP ($IS), runner $R3, attempt on record $P3 ($(ps -o command= -p $P3 | sed "s|^$K ||")), agent $A3"
 kill -9 $R3
-ok "the old exec loop ends the new kfk's attempt: its process and its agent are gone, and the attempt is lost" 'wait_for "gone $A3 && gone $P3 && [ \"\$(q \"select status from runs where id=$RUN3\")\" = lost ]" 120'
+ok "the exec loop that the old kfk started ends the new kfk's attempt: its process and its agent are gone, and the attempt is lost" 'wait_for "gone $A3 && gone $P3 && [ \"\$(q \"select status from runs where id=$RUN3\")\" = lost ]" 120'
 touch $U/go.three
 ok "the task is run again and the milestone ends done, under the exec loop the old kfk started" 'wait_for "[ \"\$(status_of T-3)\" = done ]" && wait $EXEC && grep -q "^M-1: 3/3 done" $U/exec.out'
 echo "--- attempts"
 q "select 'run '||r.id||' '||t.label||' '||r.status||' | '||r.note from runs r join tasks t on t.id=r.task order by r.id"
-[ $fails = 0 ] && echo "UPGRADE REHEARSAL PASSED ($OLDV -> $NEWV)" || { echo "$fails FAILED"; exit 1; }
+[ $fails = 0 ] && echo "UPGRADE REHEARSAL PASSED ($OLDV -> $NEWV; the exec loop ended as the $IS kfk)" || { echo "$fails FAILED"; exit 1; }

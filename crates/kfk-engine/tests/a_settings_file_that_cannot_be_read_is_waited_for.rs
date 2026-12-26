@@ -141,7 +141,7 @@ fn exec_starts_no_runner_while_the_settings_file_cannot_be_read() {
     let counted = starts.clone();
     fs::write(settings(&s), "{\"nope\": 1}\n").unwrap();
     let it = std::thread::spawn(move || {
-        exec_stream(&store, root, 0, &mut |id| {
+        exec_stream(&store, root, 0, &mut |_| {}, &mut |id| {
             counted.fetch_add(1, SeqCst);
             stand_in(&kh, id, "done")
         })

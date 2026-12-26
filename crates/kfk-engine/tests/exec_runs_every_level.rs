@@ -63,7 +63,7 @@ fn exec_runs_what_is_under_a_goal_in_order_and_waits_for_what_is_above() {
     let (b1, b2) = (add(&s, "b1", "", Some(b.id), &[]), add(&s, "b2", "", Some(b.id), &[]));
     let c = add(&s, "c, under the second milestone", "", Some(m2.id), &[]);
     let mut order = vec![];
-    let go = |root: i64, order: &mut Vec<i64>| exec_stream(&s, root, 4, &mut |id| {
+    let go = |root: i64, order: &mut Vec<i64>| exec_stream(&s, root, 4, &mut |_| {}, &mut |id| {
         order.push(id);
         stand_in(&s.kh, id, "done")
     }).unwrap();
@@ -103,7 +103,7 @@ fn exec_joins_work_that_someone_elses_runner_is_on() {
     });
     let began = std::time::Instant::now();
     let mut started = vec![];
-    exec_stream(&s, m.id, 4, &mut |id| {
+    exec_stream(&s, m.id, 4, &mut |_| {}, &mut |id| {
         started.push((id, began.elapsed().as_millis()));
         stand_in(&s.kh, id, "done")
     })

@@ -31,10 +31,10 @@ pane() { tmux -L "$KFK_TMUX_SOCKET" capture-pane -p -J -t "=kfk:=cos" 2>/dev/nul
 # checks would say the same, ten seconds later each.)
 drawn() { local n; for n in $(seq 150); do kill -0 "$1" 2>/dev/null || break; tmux -L "$KFK_TMUX_SOCKET" send-keys -l -t "=kfk:=cos" "ctx 1k " 2>/dev/null; sleep 0.2; done; wait "$1"; }
 # what a failed check may leave at work: an exec loop and its runner, if they are still this test's
-ours() { [ -n "${1:-}" ] && ps -o command= -p "$1" 2>/dev/null | grep -q "^$K _"; }
+ours() { [ -n "${1:-}" ] && ps -o command= -p "$1" 2>/dev/null | grep -q -e "^$K _" -e "^$T/own/kfk _"; }
 # (while the settings file is broken on purpose under a fleet that is running, $RIGHT is the good one: it is put
 # back first, because a kfk that finds the broken one stops nothing)
-cleanup() { [ -n "${RIGHT:-}" ] && cp "$RIGHT" "$KFK_HOME/settings.json"; for p in "${LOOP:-}" "${RUNNER:-}"; do ours "$p" && kill "$p" 2>/dev/null; done; $K web stop >/dev/null 2>&1; $K logs stop >/dev/null 2>&1; $K diwan stop >/dev/null 2>&1; tmux -L "$KFK_TMUX_SOCKET" kill-server 2>/dev/null; [ "${KEEP:-}" ] || rm -rf "$T"; }
+cleanup() { [ -n "${RIGHT:-}" ] && cp "$RIGHT" "$KFK_HOME/settings.json"; for p in "${LOOP:-}" "${RUNNER:-}" "${RLOOP:-}"; do ours "$p" && kill "$p" 2>/dev/null; done; $K web stop >/dev/null 2>&1; $K logs stop >/dev/null 2>&1; $K diwan stop >/dev/null 2>&1; tmux -L "$KFK_TMUX_SOCKET" kill-server 2>/dev/null; [ "${KEEP:-}" ] || rm -rf "$T"; }
 trap cleanup EXIT
 cd "$T/repo" && git init -q && git -c user.email=t@t -c user.name=t commit -q --allow-empty -m init
 # kfk says a directory that is there by its real path, and on a Mac /tmp is /private/tmp: what is compared with
@@ -679,6 +679,36 @@ logged_out; gone_loop; $K down > "$T/down-gone.out" 2>&1
 ($K up > "$T/up-down-gone.out" 2>&1 < /dev/null) & drawn $!
 ok "kfk down on a fleet that is gone as a whole keeps its loops for kfk up" 'grep -q "^down: nodes stopped; " "$T/down-gone.out" && grep -q "the hold is lifted$" "$T/up-down-gone.out" && grep -qx "kfk: the work under $LM goes on: its loop was started again" "$T/up-down-gone.out" && ! grep -q "had ended" "$T/up-down-gone.out"'
 $K task cancel "$LM" > /dev/null; no_loop
+# A loop goes on as the kfk that is installed. The loop of a ticket runs for as long as the ticket has work, which
+# can be weeks, and an installer puts another file where the binary is. Whenever no runner of its own is at work
+# the loop asks a file that has stood there for a moment whether it takes the loop over (kfk _exec <ticket> <jobs>
+# --fits, which a kfk answers in one line), and that file is then put in the place of the loop's process: the same
+# process, on the same record. Here the loop is started from a copy of the kfk under test, in a place of its own,
+# so that another file can be put there as an installer does: written beside it, and moved over it.
+mkdir -p "$T/own"; OWN="$T/own/kfk"; cp "$K" "$OWN"
+put_there() { chmod +x "$OWN.new" && mv "$OWN.new" "$OWN"; }
+RM=$($K task add "work that outlives the kfk that began it" --kind milestone --spec s --dod d --check true | awk '{print $1}'); RMID=$(db "select id from tasks where label=\"$RM\"")
+RT=$($K task add "waits to be resumed" --parent "$RM" --class mech --spec "write good" --dod d --check true | awk '{print $1}'); $K task pause "$RT" > /dev/null
+said() { db "select count(*) from events where task=$RMID and kind=\"$1\""; }
+on_record() { db "select pid || \":\" || born || \":\" || coalesce(down, 0) from loops where task=$RMID"; }
+own_loop() { ps -o command= -p "$RLOOP" 2>/dev/null | grep -q "/own/kfk _exec $RMID 0$"; }
+"$OWN" exec "$RM" --detach > /dev/null
+for i in $(seq 40); do RLOOP=$(db "select pid from loops where task=$RMID"); [ -n "$RLOOP" ] && break; sleep 0.25; done
+RWAS=$(on_record); RLOG="$KFK_HOME/log/exec-$(echo "$RM" | tr -d -).log"
+# (a file that runs and ends well, and is no kfk: whatever it is asked, it says nothing. An empty file is one.)
+printf '#!/bin/sh\nexit 0\n' > "$OWN.new"; put_there
+for i in $(seq 80); do [ "$(said exec-not-renewed)" -ge 1 ] && break; sleep 0.25; done; sleep 4
+ok "a loop does not go on as a file that does not say that it takes it over, though it ends well: it says so on its ticket, once, and stays the kfk it was" '[ "$(said exec-not-renewed)" = 1 ] && [ "$(said exec-renewed)" = 0 ] && db "select data from events where task=$RMID and kind=\"exec-not-renewed\"" | grep -qxE "its loop stays kfk [0-9.]+: the kfk that is installed now did not say that it takes the loop over \(kfk _exec $RMID 0 --fits asks it; what it did is in this loop.s log\)" && grep -qE "^kfk: asked whether it takes this loop over \(kfk _exec $RMID 0 --fits\), the kfk at .*/own/kfk said \"\"$" "$RLOG" && own_loop && [ "$(on_record)" = "$RWAS" ]'
+cp "$K" "$OWN.new"; put_there
+for i in $(seq 80); do [ "$(said exec-renewed)" -ge 1 ] && break; sleep 0.25; done
+ok "it goes on as the kfk that is put there next: the same process on the same record, which says on the ticket which kfk it is now" '[ "$(said exec-renewed)" = 1 ] && [ "$(said exec-not-renewed)" = 1 ] && db "select data from events where task=$RMID and kind=\"exec-renewed\"" | grep -qxE "its loop goes on as kfk [0-9.]+, the one that is installed now" && own_loop && [ "$(on_record)" = "$RWAS" ] && grep -qE "^kfk: this loop goes on as the kfk that is installed now \(.*/own/kfk\); it was kfk [0-9.]+$" "$RLOG"'
+# (the kfk that it is now was told which file it is: it looks, and does not go on as itself again and again)
+sleep 4
+$K task resume "$RT" > /dev/null
+for i in $(seq 160); do [ "$(db "select status from tasks where label=\"$RT\"")" = done ] && [ -z "$(on_record)" ] && break; sleep 0.25; done
+ok "and runs what waited under the ticket, and ends when nothing is left, as any loop does" '[ "$(said exec-renewed)" = 1 ] && [ "$(db "select status from tasks where label=\"$RT\"")" = done ] && [ -z "$(on_record)" ] && ! own_loop && [ "$(said exec-settled)" = 1 ]'
+ok "asked whether it takes a loop over, a kfk says in one line that it does, and starts no loop" '$K _exec "$RMID" 0 --fits > "$T/fits.out" 2>&1 && grep -qxE "kfk [0-9]+\.[0-9]+\.[0-9]+ takes the loop over" "$T/fits.out" && [ "$(wc -l < "$T/fits.out" | tr -d " ")" = 1 ] && [ -z "$(on_record)" ]'
+own_loop && kill "$RLOOP" 2>/dev/null; $K task done "$RM" > /dev/null
 # Notices: a line to a Slack webhook when the fleet as a whole is in trouble. They are off until their owner turns
 # them on. The webhook is read from standard input, kept with the tokens and in no file of the data home, and given
 # to curl on its standard input: what curl is started with does not name it.

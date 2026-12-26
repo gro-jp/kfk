@@ -95,7 +95,9 @@ fn what_kfk_starts_for_itself_has_no_short_form() {
     assert_eq!(parse("kfk _launch run.log _exec 7 0 -x --y").unwrap(), Cli { cmd: Cmd::Launch { log: "run.log".into(), argv: ["_exec", "7", "0", "-x", "--y"].map(String::from).to_vec() } });
     // (also where its first word begins with a dash, -h among them)
     assert_eq!(parse("kfk _launch run.log -x -h _exec").unwrap(), Cli { cmd: Cmd::Launch { log: "run.log".into(), argv: ["-x", "-h", "_exec"].map(String::from).to_vec() } });
-    assert_eq!(parse("kfk _exec 7 0").unwrap(), Cli { cmd: Cmd::ExecLoop { id: 7, jobs: 0 } });
+    assert_eq!(parse("kfk _exec 7 0").unwrap(), Cli { cmd: Cmd::ExecLoop { id: 7, jobs: 0, fits: false } });
+    // (what a loop asks the kfk that is installed before it goes on as it: the same words, and the question after them)
+    assert_eq!(parse("kfk _exec 7 0 --fits").unwrap(), Cli { cmd: Cmd::ExecLoop { id: 7, jobs: 0, fits: true } });
     assert_eq!(parse("kfk _runner 7").unwrap(), Cli { cmd: Cmd::Runner { id: 7 } });
     assert!(parse("kfk _runner T-1").is_err());
 }

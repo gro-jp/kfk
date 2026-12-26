@@ -61,7 +61,11 @@ The settings file names only what you set; a new one holds `{}`, or the PostgreS
 `kfk config` lists every setting, and [Configuration](configuration.md) explains them.
 
 Run the installer again at any time to upgrade or to change the answers. The environment variable `KFK_HOME`
-overrides the recorded data home for one command or one shell.
+overrides the recorded data home for one command or one shell. After an upgrade, restart the keeper and the web
+view (`kfk diwan stop && kfk diwan start`, `kfk web stop && kfk web start`); the nodes stay up through both and
+take the new kfk at their next start, agents take it with their next attempt, and the loops of `kfk exec` that
+v0.0.28 or later started go on as it by themselves once none of their runners is at work (one that an earlier kfk
+started is ended and started again: [Troubleshooting](troubleshooting.md#tasks)).
 
 ## 3. Start the fleet
 
