@@ -16,8 +16,9 @@ pub fn check_with(s: &Store, t: &Task, wd: &str, log: &str, attempt: Option<(i64
     let mut c = Command::new("bash");
     c.args(["-c", &t.chk]).current_dir(wd).env_remove("KFK_ATTEMPT_HOME").env_remove("KFK_ATTEMPT_CMD").env_remove(MARK).envs(attempt.map(|a| (MARK, a.1)));
     GIT_ELSEWHERE.iter().for_each(|k| { c.env_remove(k); });
-    // (No credential for Claude reaches a check: not the account's token, and not a key or a token that the shell
-    // which started the fleet happens to hold. A check is a command that an orchestrator wrote.)
+    // (What the caller holds for Claude is not handed on to a check: not the account's token, and not a key or a
+    // token that the shell which started the work happens to hold. A check is a command that an orchestrator wrote,
+    // and a tool in it would use such a key unasked. It still runs as the owner: this is not a wall.)
     std::env::vars_os().filter_map(|(k, _)| k.into_string().ok()).filter(|k| of_the_caller(k)).for_each(|k| { c.env_remove(k); });
     c.env("KFK_TASK", t.env_id()).env("KFK_DIR", wd).stdin(Stdio::null()).stdout(f.try_clone()?).stderr(f);
     if attempt.is_none() {

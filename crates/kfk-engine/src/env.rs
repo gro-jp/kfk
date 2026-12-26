@@ -11,7 +11,7 @@ pub const GIT_ELSEWHERE: [&str; 5] = ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FIL
 
 /// What the caller's own environment holds for Claude: a credential (an API key, a token of a gateway, the token of
 /// the account the caller's session runs on) and what Claude Code told its own session. None of it is for what kfk
-/// starts: a session gets the account kfk chose and nothing else, and a task's check gets no credential at all.
+/// starts: a session gets the account kfk chose and nothing else, and a task's check is handed none of it.
 pub fn of_the_caller(name: &str) -> bool {
     name == "ANTHROPIC_API_KEY" || name == "ANTHROPIC_AUTH_TOKEN" || name.starts_with("CLAUDE_CODE_")
 }
