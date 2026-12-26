@@ -3,6 +3,14 @@
 Versions are `v<0-99>.<0-99>.<0-99>`, counting up by one with every release. Newest first. The release job writes
 this file, from what the pull requests say under [`changes/`](changes/README.md).
 
+## v0.0.31 (2026-12-26)
+
+- **`kfk as <number>` runs a command only on an account of the pool.** It took any number for which something
+  was kept beside the tokens, and gave the command what was there as the account's token. The Slack webhook of
+  `kfk notify slack` is kept there under a number of its own, so `kfk as` with that number put the webhook into
+  the environment of whatever command it was given. A number that is no account of the pool is now refused, and
+  nothing is run ([Accounts](docs/accounts.md#running-something-as-an-account)).
+
 ## v0.0.30 (2026-12-26)
 
 - Add a security policy file, and say where the private report form is (#49)
