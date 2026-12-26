@@ -3,6 +3,10 @@
 Versions are `v<0-99>.<0-99>.<0-99>`, counting up by one with every release. Newest first. The release job writes
 this file, from what the pull requests say under [`changes/`](changes/README.md).
 
+## v0.0.30 (2026-12-26)
+
+- Add a security policy file, and say where the private report form is (#49)
+
 ## v0.0.29 (2026-12-26)
 
 - **The web view's tab has an icon.** It is kfk's mark, the K on a mint tile that stands beside the name in the
