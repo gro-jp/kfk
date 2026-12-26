@@ -282,6 +282,15 @@ check tests something the spec did not ask for. Fix it, then `kfk run 7`.
 Every account is at its limit. The message carries the earliest reset. Then `kfk run 7`, or `kfk task reopen 7`
 and `kfk exec <stream>`. To make runners wait instead of blocking: `kfk config capacity_wait_s 14400`.
 
+**A task is `blocked`: "the saved login refused its last attempt"** (or `slot 3 refused ...`)
+The account refused the task's agent for a limit (`usage limit`) or would not sign it in (`auth rejected`), and
+there was no other account to give the task. With no pool that is every limit you meet: the login Claude Code has
+is the only account. The message carries when kfk would try that account again: the reset of the window the
+server named, 15 minutes on where it named none, an hour on after a refused sign-in. `kfk run 7` tries at once,
+whatever that time. Other tasks are not held back: each is given the login and finds out by an agent of its own.
+For `auth rejected` on the saved login, sign in first (`claude`, then `/login`). To make runners wait and try
+again by themselves: `kfk config capacity_wait_s 14400`.
+
 **A task is `blocked`: "kfk could not run it"**
 The message says why: most often the `claude` binary was not found, or `git worktree add` failed (the branch
 `kfk/T7` is checked out somewhere else, or the `base` does not exist).
