@@ -98,7 +98,7 @@ no longer be resumed (`kfk down && kfk up --fresh`).
 
 **A node started with a new session, and says it runs `kfk brief`**
 
-That is how kfk keeps a node from growing old: a session whose context has reached `node_fresh` (350000 tokens),
+That is how kfk keeps a node from growing old: a session whose context has reached `node_fresh` (450000 tokens),
 that was compacted in the middle of a turn, or that has run for `node_age_h` (24) hours is replaced by a new one,
 and the new one picks the work up from the store
 ([Sessions](sessions.md)). So is one that a node could not take up as it started, because it does not fit what
@@ -115,8 +115,8 @@ in the middle of its work, check, in this order:
 
 - `kfk report`: how often each node was compacted in a turn, and how much a new session reads before its first
   step. A node that reads more than the room it has left is replaced too late: lower `node_fresh`.
-- `kfk config cos_compact`, `kfk config orch_compact`: where a session compacts (500000). A value from an older
-  kfk in `settings.json` (200000) stays until you take it out: `kfk config orch_compact --unset`, then
+- `kfk config cos_compact`, `kfk config orch_compact`: where a session compacts (650000). A value from an older
+  kfk in `settings.json` (200000, 500000) stays until you take it out: `kfk config orch_compact --unset`, then
   `kfk fresh <seat>` for each node.
 - `kfk seat ls`: the context of the node. Far above `node_fresh` means the node was not asked for its hand-off.
 - `kfk config node_fresh`: `0` turns the replacement off.

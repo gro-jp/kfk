@@ -22,7 +22,7 @@ Examples:
 ///
 /// A node that is started takes its session up again while that is small.
 /// One whose session has grown (its context has reached the setting
-/// node_fresh (350000), in tokens, or it was compacted in the middle of a
+/// node_fresh (450000), in tokens, or it was compacted in the middle of a
 /// turn), or does not fit what its model takes on its account, starts with
 /// a new one, and kfk says so: the work is on record in kfk, and the new
 /// session picks it up from kfk brief. A session that has only run for long

@@ -30,21 +30,23 @@ bound.
 
 Two sizes matter, and kfk sets both:
 
-- **Where a session compacts.** kfk tells each Claude Code it starts (`cos_compact`, `orch_compact`,
-  `agent_compact`: 500000 tokens each). Claude Code compacts no later than where the model ends, whatever it is
-  asked for: a model that takes one million tokens compacts at 500000, one that takes 200000 at 200000. kfk reads
-  what the model takes from the node's status line. A setting that is changed reaches a node at its next start:
-  a node that runs goes on compacting where it was started to, and says so with its status line too, so kfk
-  replaces its session by that and not by the setting.
-- **Where a node's session is replaced** (`node_fresh`, 350000 tokens). Never so close to the first size that the
+- **Where a session compacts.** kfk tells each Claude Code it starts (`cos_compact` and `orch_compact`: 650000
+  tokens; `agent_compact`: 500000). Claude Code compacts no later than where the model ends, whatever it is asked
+  for: a node on a model that takes one million tokens compacts at 650000, one that takes 200000 at 200000. kfk
+  reads what the model takes from the node's status line. A setting that is changed reaches a node at its next
+  start: a node that runs goes on compacting where it was started to, and says so with its status line too, so
+  kfk replaces its session by that and not by the setting.
+- **Where a node's session is replaced** (`node_fresh`, 450000 tokens). Never so close to the first size that the
   node has no room to hand over: at most that size less three tenths of it, and less 80000 at least. A session
-  that compacts at 500000 is so replaced at 350000, and one that compacts at 200000 at 120000, whatever the
-  setting says.
+  that compacts at 650000 is so replaced at 455000 at the latest, one that compacts at 500000 at 350000, and one
+  that compacts at 200000 at 120000, whatever the setting says. So the two go together: to have sessions replaced
+  later, raise where they compact as well.
 
-These were 120000 and 200000 until v0.0.19, for models that take a million. Measured in a fleet of eight nodes on
-those numbers: a new session reads 40000 to 125000 tokens to pick its work up (the tickets, its notes, files),
-so three of the eight were compacted within six minutes of starting. And of the agents, 36% of all attempts were
-compacted at least once at 150000, which took 12% of all the time agents worked.
+These were 120000 and 200000 until v0.0.19, and 350000 and 500000 until v0.0.33, for models that take a million.
+Measured in a fleet of eight nodes on the first numbers: a new session reads 40000 to 125000 tokens to pick its
+work up (the tickets, its notes, files), so three of the eight were compacted within six minutes of starting. And
+of the agents, 36% of all attempts were compacted at least once at 150000, which took 12% of all the time agents
+worked.
 
 `kfk report` says how it goes in your fleet ([below](#what-the-numbers-say)).
 
@@ -52,7 +54,7 @@ compacted at least once at 150000, which took 12% of all the time agents worked.
 
 | What kfk sees | What happens |
 | --- | --- |
-| A tool call ends in a turn, and the node's context has reached `node_fresh` (350000 tokens, or less for a model that takes less) | The node is told, once, to finish the step it is in, write its hand-off and end the turn. |
+| A tool call ends in a turn, and the node's context has reached `node_fresh` (450000 tokens, or less for a model that takes less) | The node is told, once, to finish the step it is in, write its hand-off and end the turn. |
 | A turn ends, and the context has reached `node_fresh` | The node is asked for its hand-off; when its turn ends again, diwan starts it with a new session. |
 | A turn ends, and the session has run for `node_age_h` (24) hours | The same, however small the session is. |
 | The session was compacted in the middle of a turn: its context was full | The summary is asked to be short, the node is told that the session ends with its turn, and it is asked for its hand-off as the turn ends. |
@@ -180,7 +182,7 @@ A node's session is compacted in two ways, and kfk treats them differently. It t
 of the node is open, as the node's hooks say, and by how large the context was before (below).
 
 **In the middle of a turn: the context is full.** That is the brake for a turn that grows past everything in one
-go (`cos_compact` and `orch_compact`, 500000); a session is replaced long before it. When it does happen, kfk asks
+go (`cos_compact` and `orch_compact`, 650000); a session is replaced long before it. When it does happen, kfk asks
 for a short summary (800 words: what the turn in progress needs, nothing that a ticket holds), counts it, and
 replaces the session at the end of the turn. A turn that is compacted three times before it ends
 (`node_compactions`) does not get that far: its session is replaced in the middle of it.
@@ -197,7 +199,7 @@ after `node_age_h` hours.
 kfk tells the two apart by the node's hooks and by the size of the context before the compaction. A turn that is
 open does not say by itself that the context was full: a turn that you interrupted with Esc has no end that
 Claude Code tells kfk of, so the node counts as in a turn while it only waits. A context that was full had grown
-into the room that is kept below where the session compacts (350000 of 500000). A compaction below that is one of
+into the room that is kept below where the session compacts (455000 of 650000). A compaction below that is one of
 a conversation that was left alone, whatever the hooks said last.
 
 Each compaction is an event (`kfk diwan` lists `compact o3: between turns, at 231k`), and `kfk report` counts both
@@ -250,8 +252,8 @@ kfk seat ls          # the context size of every node
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `node_fresh` | `350000` | A node's session is replaced once its context has reached this many tokens, or it was compacted in the middle of a turn. kfk takes less where the session compacts sooner ([How large a session may grow](#how-large-a-session-may-grow)). `0`: no session is replaced for what it has grown to (only `kfk fresh`, and its age, replace one). |
+| `node_fresh` | `450000` | A node's session is replaced once its context has reached this many tokens, or it was compacted in the middle of a turn. kfk takes less where the session compacts sooner ([How large a session may grow](#how-large-a-session-may-grow)). `0`: no session is replaced for what it has grown to (only `kfk fresh`, and its age, replace one). |
 | `node_age_h` | `24` | A node's session is replaced once it has run for this many hours, as a turn ends. `0`: a session is kept for any time. |
 | `node_compactions` | `3` | A session compacted this many times in one turn is replaced in the middle of that turn, without a hand-off. `0`: never for that. Not with `node_fresh` at `0`. |
-| `cos_compact`, `orch_compact` | `500000` | Where the session of cos, and of an orchestrator, compacts. A node gets it as it starts: after a change, `kfk fresh <seat>`. |
+| `cos_compact`, `orch_compact` | `650000` | Where the session of cos, and of an orchestrator, compacts. A node gets it as it starts: after a change, `kfk fresh <seat>`. |
 | `agent_compact` | `500000` | Where the session of an agent compacts. |

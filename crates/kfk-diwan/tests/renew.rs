@@ -66,11 +66,13 @@ fn the_end_of_a_transcript_is_read_from_the_first_whole_line() {
 #[test]
 fn a_session_is_replaced_while_its_node_has_room_to_hand_over_before_it_compacts() {
     // the setting, where the session compacts far above it
+    assert_eq!(fresh_at(450_000, 650_000), 450_000);
     assert_eq!(fresh_at(350_000, 500_000), 350_000);
     assert_eq!(fresh_at(120_000, 500_000), 120_000);
     // and no more than leaves three tenths of the size at which it compacts
     assert_eq!(fresh_at(350_000, 400_000), 280_000);
     assert_eq!(fresh_at(450_000, 500_000), 350_000);
+    assert_eq!(fresh_at(500_000, 650_000), 455_000);
     assert_eq!(fresh_at(900_000, 1_000_000), 700_000);
     // or 80k, where that is more: a session that compacts at 200k is replaced at 120k
     assert_eq!(fresh_at(350_000, 200_000), 120_000);
@@ -86,6 +88,10 @@ fn a_session_is_replaced_while_its_node_has_room_to_hand_over_before_it_compacts
     let s = Store::temp();
     let o = node(&s, "o1");
     let c = node(&s, "cos");
+    // As kfk is shipped the setting stands as it is: where a node compacts by default leaves the room for it.
+    // (`node` set it for these tests.)
+    s.unset_cfg("node_fresh").unwrap();
+    assert_eq!((s.cfgi("node_fresh"), fresh_of(&s, &o), fresh_of(&s, &c)), (450_000, 450_000, 450_000));
     s.set_cfg("node_fresh", "350000").unwrap();
     assert_eq!((fresh_of(&s, &o), fresh_of(&s, &c)), (350_000, 350_000));
     s.set_cfg("orch_compact", "400000").unwrap();
@@ -459,7 +465,7 @@ fn a_turn_that_is_open_does_not_say_by_itself_that_a_compaction_came_from_a_full
     node(&s, "o1");
     s.session_open("sid-1", "o1", "orch", 1, "opus", "high").unwrap();
     // A turn that was interrupted has no end that kfk is told of: the node counts as in a turn while it only waits.
-    // Its session compacts at 500k, and was left alone at 230k: Claude Code compacted a conversation that waited.
+    // Its session compacts at 650k, and was left alone at 230k: Claude Code compacted a conversation that waited.
     s.seat_in_turn("o1", true).unwrap();
     s.seat_ctx("o1", 230_000, 0, 0).unwrap();
     let o = seat(&s, "o1");
@@ -472,8 +478,8 @@ fn a_turn_that_is_open_does_not_say_by_itself_that_a_compaction_came_from_a_full
     std::fs::write(&path, format!("{}\n", answer(1000, 0, 229_000, false))).unwrap();
     assert_eq!(hook(&s, "o1", "precompact", &format!(r#"{{"transcript_path":"{path}"}}"#)).unwrap().as_deref(), Some(SUMMARY_IDLE));
     assert!(hook(&s, "o1", "compact", &format!(r#"{{"transcript_path":"{path}"}}"#)).unwrap().unwrap().contains("while nothing ran in it"));
-    // A context that was full had grown into the room that is kept below where the session compacts: 350k of 500k.
-    assert!(!full(&s, &o, Some(349_999)) && full(&s, &o, Some(350_000)));
+    // A context that was full had grown into the room that is kept below where the session compacts: 455k of 650k.
+    assert!(!full(&s, &o, Some(454_999)) && full(&s, &o, Some(455_000)));
     std::fs::write(&path, format!("{}\n", answer(1000, 0, 460_000, false))).unwrap();
     assert_eq!(hook(&s, "o1", "precompact", &format!(r#"{{"transcript_path":"{path}"}}"#)).unwrap().as_deref(), Some(SUMMARY));
     assert!(hook(&s, "o1", "compact", &format!(r#"{{"transcript_path":"{path}"}}"#)).unwrap().unwrap().contains("compacted (once by now)"));
