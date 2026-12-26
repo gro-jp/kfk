@@ -69,7 +69,8 @@ A link that is in the data home already, to another file, is left as it is, the 
 who made it. `kfk config --move-to` then moves nothing, says where the file is, and exits with status 1. To move
 a file that is kept elsewhere, bring it home first (the second command above), then move it (the third). What
 you name is the file: a directory is refused, and so is a link that leads back to the data home's own file,
-because the file would become a link to itself.
+because the file would become a link to itself. A link that leads nowhere is refused as well, and so is a second
+name of the data home's own file beside it (a hard link), which kfk cannot tell from the file itself.
 
 A data home that the installer did not make (one that `KFK_HOME` alone names, a throwaway one) has its file in
 itself until you move it. A copy of a data home is another matter: it holds the link and not the file, so the
@@ -80,19 +81,27 @@ Do not lead two data homes to one file: both fleets would start in the same dire
 nothing makes two that write the file at the same moment take turns. The installer keeps to that, at every run:
 
 - It moves the file of the data home it installs for into the config directory, when nothing is there.
-- It takes a file that is in the config directory already only on a machine where no data home was on record, or
-  the one on record is gone. That is how a new install comes by what you had set before.
-- Where a data home was there before the run and does not go by the file in the config directory, it leaves
-  both as they are and says so. That holds for a second data home, for a data home whose link you moved away to
-  start from the defaults, and for one whose file you brought back into the data home.
-  `kfk config --move-to ~/.config/kfk/settings.json` takes the file when that is what you want.
+- It takes a file that is in the config directory already only at a first install: no data home is on record,
+  and no kfk has used the data home it installs for. That is how a new machine comes by what you had set before.
+- Everywhere else it leaves a file there that this data home does not go by, and says so: the record does not
+  say which data home goes by the file. That holds for a second data home, for one that is installed for again
+  after it was removed, for a data home whose link you moved away to start from the defaults, and for one whose
+  file you brought back into the data home. `kfk config --move-to ~/.config/kfk/settings.json` takes the file
+  when that is what you want, for a data home that has set nothing or the same.
 - It leaves a link in the data home that leads to another file, and a link in the config directory that leads to
   the data home's own file.
 
 So to keep the file in the data home across upgrades, bring it home and leave something in the config
-directory: the file that stays behind there (it is no longer read), or a link to the data home's file in its
-place (`ln -sf ~/.kfk/settings.json ~/.config/kfk/settings.json`), which also shows the settings where you would
-look for them. With nothing in the config directory, the next install moves the file there again.
+directory. The file that stays behind there will do: it is no longer read. A link to the data home's file in its
+place also shows the settings where you would look for them:
+
+```sh
+kfk config --move-to ~/.kfk/settings.json && ln -sf ~/.kfk/settings.json ~/.config/kfk/settings.json
+```
+
+In that order, and the second only when the first has succeeded: until the settings are home again the file in
+the config directory is the only copy, and the link takes its place. With nothing in the config directory, the
+next install moves the file there again.
 
 ## When a change applies
 

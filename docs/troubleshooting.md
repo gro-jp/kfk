@@ -161,7 +161,9 @@ with `--dangerously-skip-permissions`. They include the name of the tmux session
 `fleet: down` ...** below).
 
 **`<data home>/settings.json cannot be read: Permission denied`**
-The file is there and kfk may not read it. Give it back to your user (`chmod u+rw ~/.kfk/settings.json`).
+The file is there and kfk may not read it. Give it back to your user (`chmod u+rw ~/.kfk/settings.json`). Where
+the file is kept elsewhere the message names that file too, `<data home>/settings.json (a link to <file>) cannot
+be read`, and that is the one to give back.
 
 **`kfk status` says `fleet: down` and shows every node as `down`, and the nodes are running**
 `tmux_session` has another value than the fleet was started with: it was changed under the running fleet, or the
@@ -626,12 +628,17 @@ about 90 characters), or a server from a previous run is still shutting down.
 kfk down --stop --all     # nodes, agents, loops, diwan, the web view and the PostgreSQL of the archive
 ```
 
-Your tasks, runs, history and settings are the directory printed by `kfk status` as `data:`. Moving that directory
-away gives you an empty kfk with every setting at its default, the directory `kfk up` starts in among them: it
-asks again. To keep your settings: where the installer keeps them in `~/.config/kfk/settings.json`, run
-`kfk config --move-to ~/.config/kfk/settings.json` in the new data home before anything else (a data home that has
-set nothing takes the file that is there); where the file was in the data home itself, copy `settings.json` from
-the old directory into the new one. The installer takes that file by itself only when it finds no data home
-where the record says one is; once the new data home is there, it leaves the file where it is. Tokens stay in
-the Keychain (`kfk rm <slot>` removes them). Task branches (`kfk/T*`) and worktrees stay in your repositories
-until you delete them.
+Your tasks, runs and history are the directory printed by `kfk status` as `data:`. Your settings are the file
+that the last line of `kfk config` names: `settings.json` in that directory, or the file its link leads to
+(`~/.config/kfk/settings.json` after an install). Moving the directory away gives you an empty kfk with every
+setting at its default, the directory `kfk up` starts in among them: it asks again.
+
+To keep your settings where the installer keeps them, run `kfk config --move-to ~/.config/kfk/settings.json` in
+the new data home before anything else (a data home that has set nothing takes the file that is there). The
+installer does not do that by itself: a data home is on record, and the directory you moved away still goes by
+the file through its link. Give that directory a file of its own before you run it again
+(`KFK_HOME=<old> kfk config --move-to <old>/settings.json`), since two data homes do not go by one file. Where the
+file was in the data home itself, copy `settings.json` from the old directory into the new one.
+
+Tokens stay in the Keychain (`kfk rm <slot>` removes them). Task branches (`kfk/T*`) and worktrees stay in your
+repositories until you delete them.

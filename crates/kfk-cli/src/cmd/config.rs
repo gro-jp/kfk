@@ -22,7 +22,7 @@ pub fn config(c: &Ctx, key: Option<String>, value: Option<String>, unset: bool, 
         // (A directory is not the file. Asked before anything is written: the slash at the end of a name is gone
         // once the path is tidied, and a file of the directory's name would be made where there is no such directory.)
         if named_dir || std::path::Path::new(&to).is_dir() {
-            bail!("{to} is a directory: name the file, as in {}/settings.json", to.trim_end_matches('/'));
+            bail!("{to} names a directory: name the file, as in {}/settings.json", to.trim_end_matches('/'));
         }
         println!("settings file: {}", match c.s.keep_settings_at(&to)? {
             Moved::Moved => format!("{to} (moved there; {path} is a link to it)"),

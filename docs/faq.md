@@ -144,8 +144,11 @@ rm -r ~/.config/kfk       # the record of the data home, and the settings file t
 rm -rf ~/.kfk                                                  # your data home: this deletes all history
 ```
 
-A settings file that is left in `~/.config/kfk` is taken by the next install as the settings of its new data
-home. One that you kept elsewhere with `kfk config --move-to` stays where it is; `kfk config` says where, before
+A settings file that you leave in `~/.config/kfk` is taken by the next install as the settings of its new data
+home only when the record beside it (`~/.config/kfk/home`) is gone, which makes it a first install. With the
+record there the installer leaves the file, and names the command that takes it
+(`kfk config --move-to ~/.config/kfk/settings.json`). One that you kept elsewhere with `kfk config --move-to`
+stays where it is; `kfk config` says where, before
 you remove the data home.
 
 Task branches (`kfk/T*`) and worktrees remain in your repositories; remove them with git. (While you use kfk,

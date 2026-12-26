@@ -6,7 +6,7 @@
 //! taken for one that sets nothing: the flags that sessions are started with are settings, and a file that fell
 //! back to the defaults without a word would start them with rights its owner had taken away. That goes for a file
 //! with nothing in it as well, which is what an editor that writes in place, or a full disk, leaves for a moment:
-//! what sets nothing is `{}`, or no file at all. kfk never leaves a file with nothing in it itself (`write`).
+//! what sets nothing is `{}`, or no file at all. kfk never leaves a file with nothing in it itself (`kept::put`).
 //!
 //! No file is not taken at its word at once either. An editor that saves by renaming (vim and nvim, as they come)
 //! takes the file away and writes a new one, which has nothing in it for a moment: a kfk that took that moment for
@@ -138,6 +138,9 @@ pub fn read(kh: &str) -> Result<BTreeMap<String, String>> {
 /// does not read the file; the carrying over at the first open of a data home looks once (`Store::carry_over`).
 pub(crate) fn look(kh: &str) -> Result<Option<BTreeMap<String, String>>> {
     let path = settings_path(kh);
+    // (where the file is kept elsewhere, an error names that file too: it is the one its owner wrote, and the one
+    // to put right)
+    let named = || kept_at(kh).map_or(path.clone(), |at| format!("{path} (a link to {at})"));
     let text = match std::fs::read_to_string(&path) {
         Ok(text) => text,
         // (a link that is there is not "no file", wherever it leads. What it leads to may be a link that is there in
@@ -146,11 +149,9 @@ pub(crate) fn look(kh: &str) -> Result<Option<BTreeMap<String, String>>> {
             Ok(to) => bail!("{path}: it is a link to {} that leads nowhere. Put it right, or move it away to start from the defaults", to.display()),
             Err(_) => return Ok(None),
         },
-        Err(e) => bail!("{path} cannot be read: {e}"),
+        Err(e) => bail!("{} cannot be read: {e}", named()),
     };
-    // (where the file is kept elsewhere, the error names that file too: it is the one its owner wrote)
-    let named = kept_at(kh).map_or(path.clone(), |at| format!("{path} (a link to {at})"));
-    parse(&text).map(Some).map_err(|e| anyhow!("{named}: {e}. Put it right, or move it away to start from the defaults"))
+    parse(&text).map(Some).map_err(|e| anyhow!("{}: {e}. Put it right, or move it away to start from the defaults", named()))
 }
 
 /// Where the settings file of a data home is kept when that is not the data home itself: the file that its link
@@ -162,7 +163,8 @@ pub fn kept_at(kh: &str) -> Option<String> {
 }
 
 /// Write the file whole, under another name first: a kfk that reads meanwhile sees the old file or the new one,
-/// and never one with nothing in it yet. This is the only place kfk writes the file from.
+/// and never one with nothing in it yet. kfk writes the file from here, and where the file is moved
+/// (`kept::keep_at`); both through `kept::put`.
 ///
 /// A file that is a link is written where the link leads, and the link stays: renamed onto the link, the new file
 /// would take its place, and what its owner writes into the file the link led to would no longer reach kfk. A link
