@@ -1,7 +1,7 @@
 //! the number settings, as the Settings page shows them
 use crate::probe::Probe;
 use anyhow::Result;
-use kfk_store::tunable::{default_of, goes_by, Group, Tunable, GROUPS, TUNABLES};
+use kfk_store::tunable::{default_of, Group, Tunable, GROUPS, TUNABLES};
 use kfk_store::{kept, settings::settings_path, Store};
 
 /// one setting of the page
@@ -12,8 +12,8 @@ pub struct SettingRow {
     pub default: &'static str,
     /// the file names it, so a later kfk with another default does not move it
     pub set: bool,
-    /// what kfk goes by: the whole part of what is written, and no less than the reader of the setting takes
-    /// (`tunable::goes_by`)
+    /// what kfk goes by: the whole part of what is written, and no less than the least of the setting
+    /// (`Store::goes_by`, which the code that reads the setting asks as well)
     pub n: i64,
 }
 
@@ -40,7 +40,7 @@ pub struct SettingsView {
 }
 
 fn row(s: &Store, t: &'static Tunable) -> SettingRow {
-    SettingRow { t, value: s.cfg(t.key), n: goes_by(t, s.cfgi(t.key)), default: default_of(t), set: s.is_set(t.key) }
+    SettingRow { t, value: s.cfg(t.key), n: s.goes_by(t.key), default: default_of(t), set: s.is_set(t.key) }
 }
 
 /// What `node_fresh` comes to: for cos and for an orchestrator that start now, by the settings; and for each node

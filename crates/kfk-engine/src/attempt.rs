@@ -76,7 +76,7 @@ pub fn attempt(s: &Store, vault: &dyn Vault, rid: i64) -> Result<()> {
     }
     fs::create_dir_all(&rdir)?;
     fs::write(format!("{rdir}/prompt.md"), prompt(s, &t, rid, &wd))?;
-    let timeout = t.timeout_s.unwrap_or_else(|| s.cfgi("timeout_s")).max(1) as u64;
+    let timeout = t.timeout_s.unwrap_or_else(|| s.goes_by("timeout_s")).max(1) as u64; // (a task's own limit too is no less than a second)
     let tok = vault.get(slot);
     // (what the settings give it: its flags, and with what its session starts)
     let (flags, set) = agent_start(s);
@@ -138,10 +138,11 @@ pub fn attempt(s: &Store, vault: &dyn Vault, rid: i64) -> Result<()> {
     let (gone, waited) = (|| over(s, rid) || !s.mine(t.id, runner).unwrap_or(true), rc == NOT_YET);
     if waited && !gone() {
         s.run_pending(rid)?;
-        let end = Instant::now() + Duration::from_secs(s.cfgi("check_wait_s").max(0) as u64);
+        let end = Instant::now() + Duration::from_secs(s.goes_by("check_wait_s") as u64);
         while rc == NOT_YET && Instant::now() < end {
-            let _ = s.waiting(t.id, runner, &format!("waiting: its check says not yet (exit {NOT_YET}); kfk runs it again every {}s", s.cfgi("check_retry_s")));
-            if nap(s.cfgi("check_retry_s").max(1) as u64, &gone) {
+            let every = s.goes_by("check_retry_s");
+            let _ = s.waiting(t.id, runner, &format!("waiting: its check says not yet (exit {NOT_YET}); kfk runs it again every {every}s"));
+            if nap(every as u64, &gone) {
                 break;
             }
             // (the check as it is now: someone may have mended it meanwhile)
@@ -157,7 +158,7 @@ pub fn attempt(s: &Store, vault: &dyn Vault, rid: i64) -> Result<()> {
     }
     if rc == NOT_YET || rc == UNUSABLE {
         let why = match rc == NOT_YET {
-            true => format!("kfk could not finish it: its check still said not yet (exit {NOT_YET}) after {}s. The agent's work is done: see what the check waits for (kfk task show {1}); once it has settled, kfk run {1} goes on, on the same rung", s.cfgi("check_wait_s"), t.label),
+            true => format!("kfk could not finish it: its check still said not yet (exit {NOT_YET}) after {}s. The agent's work is done: see what the check waits for (kfk task show {1}); once it has settled, kfk run {1} goes on, on the same rung", s.goes_by("check_wait_s"), t.label),
             // (a review says so that it asks for changes: that is its verdict, and nothing is missing)
             false if t.reviews.is_some() => format!("{} (exit {UNUSABLE}): {}", kfk_store::CHANGES_ASKED, tail_lines(&fs::read_to_string(&log).unwrap_or_default(), 3, 400)),
             // (for whoever owns it to mend or to ask about: a check does not call for the owner by itself)

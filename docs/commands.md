@@ -61,7 +61,7 @@ action that `kfk diwan`, `kfk logs` or `kfk web` does not know (`kfk diwan bogus
 
 | Command | Does |
 | --- | --- |
-| `kfk orch start [-m, --model <MODEL>] [-e, --effort <EFFORT>]` | Starts an orchestrator with a new session on the account that suits it best, by what every account says when it is asked about the orchestrator's model ([how](accounts.md#for-a-node)), and prints its name. Refused, and nothing is started, while the token store cannot be read. The name is the lowest from `o1` on that no orchestrator has had; once each name up to `max_orchestrators` (`o1` to `o7`) has been used, the lowest that is stopped. Refused while the fleet is down, and when `max_orchestrators` are up. Without `--model` and `--effort`, the settings `orch_model` and `orch_effort`. Normally cos runs this. |
+| `kfk orch start [-m, --model <MODEL>] [-e, --effort <EFFORT>]` | Starts an orchestrator with a new session on the account that suits it best, by what every account says when it is asked about the orchestrator's model ([how](accounts.md#for-a-node)), and prints its name. Refused, and nothing is started, while the token store cannot be read. The name is the lowest from `o1` on that no orchestrator has had; once each name up to `max_orchestrators` (`o1` to `o7`) has been used, the lowest that is stopped. Refused while the fleet is down, and while every name up to `max_orchestrators` is up. Without `--model` and `--effort`, the settings `orch_model` and `orch_effort`. Normally cos runs this. |
 | `kfk orch stop <SEAT>` | Stops it. Refused while it owns open tasks (`kfk task ls --owner <seat> --open` lists them). |
 | `kfk orch ls` | Every seat and its account, cos included: the same list as `kfk seat ls`. |
 

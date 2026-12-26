@@ -236,11 +236,14 @@ text. Read it with `store.cfg("key")` or `store.cfgi("key")`. Document it in
 
 A key whose default is a number is shown on the Settings page of the web view (every one but `pg_port`, which
 names a socket). List it in `crates/kfk-store/src/tunable.rs` under its heading, with what its number counts, at
-the place its row has in the tables of `docs/configuration.md`; where the code that reads it takes no less than
-1, name it in `AT_LEAST_ONE` there, since the page says what kfk goes by. Give it its two sentences in
-`crates/kfk-web/src/page/settings.rs` (what it does, and when a change of it applies; the length of `WORDS` is
-raised with the entry), with their Japanese and Turkish in `crates/kfk-web/src/i18n/settings.tsv`, and raise the
-count in [`docs/web.md`](web.md#settings-settings). The tests of kfk-store and kfk-web name what is missing.
+the place its row has in the tables of `docs/configuration.md`. Where kfk is to take no less than some least of
+it, name the key with that least in `LEAST` there, read it with `store.goes_by("key")`, and say the least in its
+row of the guide ("less than 1 counts as 1"): the page asks the same function, so it says the number that is gone
+by. Give it its two sentences in `crates/kfk-web/src/page/settings.rs` (what it does, and when a change of it
+applies; the length of `WORDS` is raised with the entry), with their Japanese and Turkish in
+`crates/kfk-web/src/i18n/settings.tsv`, and raise the count in [`docs/web.md`](web.md#settings-settings). The
+tests of kfk-store and kfk-web name what is missing, with one exception: no test reads the code that reads a
+setting, so a least that is put under a number anywhere but in `LEAST` is not on the page.
 
 ## Changing how the fleet behaves
 

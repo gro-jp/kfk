@@ -1,5 +1,5 @@
 //! the list of number settings that a page shows holds every one of them, once, with its default
-use kfk_store::tunable::{default_of, goes_by, Group, AT_LEAST_ONE, GROUPS, TUNABLES};
+use kfk_store::tunable::{default_of, goes_by, Group, GROUPS, LEAST, TUNABLES};
 use kfk_store::{Store, DEFAULTS};
 use std::collections::BTreeSet;
 
@@ -30,17 +30,25 @@ fn every_number_setting_but_the_port_is_listed_once_under_a_heading() {
 }
 
 #[test]
-fn kfk_goes_by_no_less_than_one_of_a_time_limit_a_pause_between_checks_and_the_wait_between_rounds() {
-    let of = |key: &str, n: i64| goes_by(TUNABLES.iter().find(|t| t.key == key).unwrap_or_else(|| panic!("{key} is not listed")), n);
-    // the four whose readers put 1 under the number that is written
-    assert_eq!(AT_LEAST_ONE, ["timeout_s", "check_timeout_s", "check_retry_s", "diwan_every"]);
-    for key in AT_LEAST_ONE {
-        assert_eq!((of(key, -5), of(key, 0), of(key, 1), of(key, 90)), (1, 1, 1, 90), "{key}");
+fn kfk_goes_by_no_less_than_the_least_of_a_setting_that_has_one() {
+    // a second for the two time limits, for the pause between two runs of a check and for the wait between two
+    // rounds; no time for how long a check may go on saying "not yet"
+    assert_eq!(LEAST, [("timeout_s", 1), ("check_timeout_s", 1), ("check_retry_s", 1), ("check_wait_s", 0), ("diwan_every", 1)]);
+    for (key, least) in LEAST {
+        assert!(TUNABLES.iter().any(|t| t.key == key), "{key} is not listed");
+        assert_eq!((goes_by(key, -5), goes_by(key, least - 1), goes_by(key, least), goes_by(key, 90)), (least, least, least, 90), "{key}");
     }
-    // every other setting is gone by as it is written, nothing and less than nothing too
-    for t in TUNABLES.iter().filter(|t| !AT_LEAST_ONE.contains(&t.key)) {
-        assert_eq!((goes_by(t, -5), goes_by(t, 0), goes_by(t, 7)), (-5, 0, 7), "{}", t.key);
+    // goes_by leaves every other number as it is
+    for t in TUNABLES.iter().filter(|t| LEAST.iter().all(|l| l.0 != t.key)) {
+        assert_eq!((goes_by(t.key, -5), goes_by(t.key, 0), goes_by(t.key, 7)), (-5, 0, 7), "{}", t.key);
     }
+    // the store answers of what the file says: its whole part, and no less than the least
+    let s = Store::temp();
+    for (key, value, n) in [("check_retry_s", "0.5", 1), ("check_wait_s", "-5", 0), ("diwan_every", "0", 1), ("timeout_s", "90.5", 90), ("max_agents", "-1.5", -1)] {
+        s.set_cfg(key, value).unwrap();
+        assert_eq!(s.goes_by(key), n, "{key} at {value}");
+    }
+    assert_eq!((s.goes_by("check_timeout_s"), s.goes_by("no_such_key")), (900, 0));
 }
 
 #[test]

@@ -5,7 +5,7 @@ use axum::http::{Request, StatusCode};
 use common::*;
 use http_body_util::BodyExt;
 use kfk_diwan::fresh_at;
-use kfk_store::tunable::{default_of, AT_LEAST_ONE, TUNABLES};
+use kfk_store::tunable::{default_of, LEAST, TUNABLES};
 use kfk_web::i18n::number;
 use kfk_web::{router, App};
 use std::sync::Arc;
@@ -48,15 +48,31 @@ async fn the_page_lists_every_number_setting_once_with_what_it_is_at_and_what_it
     assert_eq!((page.matches("<h2 ").count(), page.matches("<table ").count(), page.matches("<caption ").count()), (7, 7, 7));
     let headings: Vec<&str> = page.split("<h2 id=\"").skip(1).map(|h| h.split("</h2>").next().unwrap()).collect();
     assert_eq!(headings, ["h-fleet\">Fleet shape", "h-attempts\">Attempts and time", "h-context\">Context size", "h-accounts\">Accounts and limits", "h-worktrees\">Worktrees", "h-diwan\">diwan", "h-flags\">Flags passed to Claude Code"]);
+    // each setting under the heading that the guide has it under, in the guide's order
     let guide = include_str!("../../../docs/configuration.md");
-    for heading in &headings {
-        let name = heading.split_once('>').unwrap().1;
-        assert!(guide.contains(&format!("\n### {name}\n")), "the guide has no heading {name}");
-    }
     let keys: Vec<&str> = TUNABLES.iter().map(|t| t.key).collect();
-    let in_the_guide: Vec<&str> = guide.lines().filter_map(|l| l.strip_prefix("| `")).filter_map(|l| l.split('`').next()).filter(|k| keys.contains(k)).collect();
-    let on_the_page: Vec<&str> = page.split("<tr id=\"s-").skip(1).map(|r| r.split('"').next().unwrap()).collect();
-    assert_eq!(on_the_page, in_the_guide, "the page lists the settings in another order than the guide");
+    let (mut in_the_guide, mut above) = (Vec::new(), "");
+    for l in guide.lines() {
+        match (l.strip_prefix("### "), l.strip_prefix("| `").and_then(|l| l.split('`').next())) {
+            (Some(heading), _) => above = heading,
+            (_, Some(key)) if keys.contains(&key) => in_the_guide.push((above, key)),
+            _ => {}
+        }
+    }
+    let on_the_page: Vec<(&str, &str)> = page.split("<h2 id=\"").skip(1).flat_map(|section| {
+        let name = section.split_once('>').unwrap().1.split("</h2>").next().unwrap();
+        section.split("<tr id=\"s-").skip(1).map(move |r| (name, r.split('"').next().unwrap()))
+    }).collect();
+    assert_eq!(on_the_page, in_the_guide, "the page has a setting at another place than the guide");
+    assert_eq!(on_the_page.len(), TUNABLES.len());
+    // where kfk takes no less than a least of a setting, its row in the guide says so, and no other row does
+    for l in guide.lines().filter(|l| l.starts_with("| `")) {
+        let key = l[3..].split('`').next().unwrap();
+        let says = [0, 1].into_iter().find(|n| l.contains(&format!("ess than {n} counts as {n}")));
+        assert_eq!(says, LEAST.iter().find(|x| x.0 == key).map(|x| x.1), "{key}");
+    }
+    // and the guide to the web view counts the settings of the page
+    assert!(include_str!("../../../docs/web.md").contains(&format!(", {} of them: ", TUNABLES.len())));
     // A narrow window shows each setting as a block under its key. The roles are written out, so that it is a
     // table there too: a key, then what it is at, then what it does.
     let n = TUNABLES.len();
@@ -84,9 +100,11 @@ async fn the_page_lists_every_number_setting_once_with_what_it_is_at_and_what_it
     }
     // A setting that reaches what waits or is up now says so; none says that it stops an agent or a check.
     for (key, said) in [("max_agents", "also to tasks that are waiting for a place"), ("max_attempts", "one that has used up the new number is failed"), ("node_fresh", "A node that was already told to hand over still does."),
-        ("node_fresh", "kfk up, and diwan after a node's Claude Code has exited, start a new session in place of one that is due; a node that is moved to another account keeps such a session until its next turn ends."),
+        ("node_fresh", "kfk up, and diwan after a node's Claude Code has exited, start a new session in place of one that is due; a node that is moved to another account keeps such a session until its next turn ends, where it leaves room in what its model takes there."),
+        ("node_fresh", "once its context has reached this many tokens, or it was compacted in the middle of a turn: the node writes a hand-off"),
+        ("node_fresh", "so is one that was compacted in the middle of a turn, whatever its size (also while this was 0); the node hands over as its turn ends."),
         ("node_fresh", "a node that starts still gives up a session that leaves no room in what its model takes."), ("max_orchestrators", "kfk starts them under the names o1 up to this number."),
-        ("max_orchestrators", "one that is up under a higher name is not counted."), ("orch_skills_list", "every skill is still named, and skills of the user and of the project may keep theirs, so the list can be longer."),
+        ("max_orchestrators", "kfk orch start does not count one that is up under a higher name; kfk status counts every one that is up."), ("orch_skills_list", "every skill is still named, and skills of the user and of the project may keep theirs, so the list can be longer."),
         ("node_compactions", "also to a node that is in the middle of a turn"), ("orch_idle_s", "also to an orchestrator that is idle now"), ("node_max_util", "also to nodes that are up, and wherever a node is placed: kfk up, kfk orch start, kfk swap."),
         ("agent_max_util", "also to tasks that are waiting for an account"), ("capacity_wait_s", "the time a task has waited counts"), ("worktree_wait_s", "the time a task has waited counts"), ("notice_after_s", "also to a trouble that is being counted now"),
         ("check_wait_s", "A wait that is under way keeps its length."), ("down_wait_s", "kfk down --nodes stops every node at once, whatever the number."), ("tidy_after_days", "also the one that diwan starts once a day"),
@@ -101,8 +119,9 @@ async fn the_page_lists_every_number_setting_once_with_what_it_is_at_and_what_it
     // where the file is, and how a setting is changed: this page only shows
     assert!(page.contains(&format!("Settings file: <code>{}/settings.json</code>", w.s.kh)) && !page.contains("through the link"));
     assert!(page.contains("kfk config &lt;key&gt; &lt;value&gt;") && page.contains("kfk config &lt;key&gt; --unset") && !page.contains("hx-post") && !page.contains("<input"));
-    // what is no size, limit, wait or interval is not on the page: flags, tools, paths, models, switches, a port
-    assert!(page.contains("Flags, tools, models, paths, addresses, ports and switches are not shown here"));
+    // What is no size, limit, wait or interval is not on the page: the flags that sessions are started with, tools,
+    // paths, models, switches, a port. (The heading over the two rooms for a list of skills is the guide's.)
+    assert!(page.contains("The extra flags that nodes and agents are started with, tools, models, paths, addresses, ports and switches are not shown here"));
     for key in ["node_flags", "agent_tools", "project_dir", "cos_model", "web_shell", "pg_port", "ladder_impl"] {
         assert!(!page.contains(key), "{key} is on the page");
     }
@@ -127,25 +146,29 @@ async fn a_value_that_the_file_names_is_marked_as_set_also_at_its_default_and_on
     assert!(!row(&page, "max_agents").contains("kfk goes by"));
     // Claude Code is given a size to compact at, and the room for a list of skills, as they are written; kfk goes
     // by the whole part where it reckons itself, and hands no room over where that is 0. Of a time limit, of the
-    // pause between two runs of a check and of the wait between two rounds kfk takes no less than 1.
+    // pause between two runs of a check and of the wait between two rounds kfk takes no less than 1, and no less
+    // than 0 of the time a check may go on saying "not yet" (`tunable::LEAST`).
     for (key, value, said) in [("cos_compact", "500000.5", "Claude Code is given the number as it is written."), ("agent_skills_list", "900.5", "Claude Code is given the number as it is written."),
-        ("node_fresh", "400000.9", "kfk goes by 400000."), ("check_retry_s", "0.5", "kfk goes by 1."), ("check_wait_s", "0.5", "kfk goes by 0."), ("timeout_s", "-5", "kfk goes by 1.")] {
+        ("node_fresh", "400000.9", "kfk goes by 400000."), ("check_retry_s", "0.5", "kfk goes by 1."), ("check_wait_s", "0.5", "kfk goes by 0."), ("check_wait_s", "-1.5", "kfk goes by 0."), ("timeout_s", "-5", "kfk goes by 1.")] {
         w.s.set_cfg(key, value).unwrap();
         let page = get(&app, "/settings").await.1;
         assert!(row(&page, key).contains(&format!("<p class=\"hint\">{said}</p>")) && row(&page, key).contains(&format!("<span class=\"num\">{value} ")), "{key}: {}", row(&page, key));
         w.s.unset_cfg(key).unwrap();
     }
-    // also where a whole 0 is written for one of those four; a whole number that kfk goes by as it is has no such line
-    for key in AT_LEAST_ONE {
-        w.s.set_cfg(key, "0").unwrap();
+    // also where a whole number below its least is written for one of those; at the least itself, which kfk goes
+    // by as it is, the row has no such line
+    for (key, least) in LEAST {
+        w.s.set_cfg(key, &(least - 1).to_string()).unwrap();
         let page = get(&app, "/settings").await.1;
-        assert!(row(&page, key).contains("<span class=\"num\">0 seconds</span></p><p class=\"hint\">kfk goes by 1.</p>"), "{key}: {}", row(&page, key));
-        w.s.set_cfg(key, "1").unwrap();
+        assert!(row(&page, key).contains(&format!("<span class=\"num\">{} seconds</span></p><p class=\"hint\">kfk goes by {least}.</p>", least - 1)), "{key}: {}", row(&page, key));
+        w.s.set_cfg(key, &least.to_string()).unwrap();
         assert!(!row(&get(&app, "/settings").await.1, key).contains("kfk goes by"), "{key}");
         w.s.unset_cfg(key).unwrap();
     }
+    // (the loops have left two of the keys that were set at their defaults: set as before, and the page read anew)
     w.s.set_cfg("timeout_s", "90.5").unwrap();
     w.s.set_cfg("diwan_every", "1").unwrap();
+    let page = get(&app, "/settings").await.1;
     assert!(!row(&page, "capacity_wait_s").contains("kfk goes by") && row(&page, "capacity_wait_s").contains("<span class=\"num\">0 seconds</span>"));
     w.s.set_cfg("orch_skills_list", "0.5").unwrap();
     assert!(row(&get(&app, "/settings").await.1, "orch_skills_list").contains("<p class=\"hint\">kfk goes by 0.</p>"));

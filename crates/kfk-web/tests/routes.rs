@@ -645,6 +645,7 @@ async fn japanese_and_turkish_pages_have_no_english_left_in_them() {
         // The number settings by their keys, as the Settings page shows them, and where their file is. Each of
         // those keys holds an underscore, so no word of a sentence is taken for one; notify and tidy are settings
         // too, and are words.
+        assert!(kfk_store::tunable::TUNABLES.iter().all(|t| t.key.contains('_')), "a number setting whose key is one word would hide that word wherever a page leaves it in English");
         data.extend(kfk_store::tunable::TUNABLES.iter().map(|t| t.key.to_string()));
         data.extend([kfk_store::kept::file_of(store), kfk_store::settings::settings_path(store)]);
         let mut data: Vec<String> = data.iter().flat_map(|v| v.lines()).filter(|l| !l.trim().is_empty()).map(str::to_string).collect();

@@ -300,7 +300,7 @@ to restart a diwan or a web view that was running, as the last point says.
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `project_dir` | *(empty: `kfk up` asks)* | The default directory: where `kfk up` starts the fleet when it is given no `--dir` (`-d`), where nodes are started, and the default `repo` of new tasks. `kfk up` saves the directory it starts in here ([Getting started](getting-started.md#3-start-the-fleet)). `kfk config project_dir <path>` stores the path made absolute (`.` and `./app` count from where you are; `..` and a `/` at the end are taken out) and does not follow links: a link stays a link, and `kfk up` leaves it as written while it leads to the directory the fleet starts in. One written into the file by hand as `~/...` or as a path from here is written out in full by the next `kfk up`. A path that is not a directory is stored as well, with a note: `kfk: note - <path> is not a directory now; kfk up will ask where to start until it is`. A node that is up stays in the directory it was started in until it is next started, by you or by diwan; the next `kfk up` says so ([Troubleshooting](troubleshooting.md#starting)). `kfk status` shows it as `project:`. |
-| `max_orchestrators` | `7` | How many orchestrators may be up at once: kfk starts them under the names `o1` up to this number. Lowering it stops none, and one that is up under a higher name is not counted. |
+| `max_orchestrators` | `7` | How many orchestrators may be up at once: kfk starts them under the names `o1` up to this number. Lowering it stops none, and `kfk orch start` does not count one that is up under a higher name; `kfk status` counts every one that is up. |
 | `max_agents` | `8` | How many agents may run at once, across all streams. |
 | `tmux_session` | `kfk` | The name of the tmux session that holds the nodes. Change it only while the fleet is down ([When a change applies](#when-a-change-applies)). |
 
@@ -330,7 +330,7 @@ kfk config ladder_impl "sonnet:medium sonnet:high opus:high"
 | `timeout_s` | `1200` | Seconds an agent may run per attempt. It is then stopped, and the check still runs on what it left. Less than 1 counts as 1. |
 | `check_timeout_s` | `900` | Seconds a check may run. Past that it counts as exit 124. Less than 1 counts as 1. |
 | `check_retry_s` | `120` | A check that says "not yet" (exit 75) is run again after this many seconds, without an agent. Less than 1 counts as 1. |
-| `check_wait_s` | `3600` | How long a check may keep saying "not yet" after it first did; then the task is set `blocked`, uncounted. |
+| `check_wait_s` | `3600` | How long a check may keep saying "not yet" after it first did; then the task is set `blocked`, uncounted. `0`: the check is not run again; less than 0 counts as 0. |
 
 ### Context size
 
@@ -392,12 +392,12 @@ the upgrade; a value in `settings.json` stays as it is.
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `node_flags` | `--dangerously-skip-permissions` | Extra flags for cos and orchestrators. |
-| `orch_skills_list` | `1000` | How many characters the list of skills that an orchestrator is shown may take (`SLASH_COMMAND_TOOL_CHAR_BUDGET`). In a short list every skill is still named, and an orchestrator can call it; the descriptions are cut. `0`: the list as Claude Code makes it. cos is not affected. |
+| `orch_skills_list` | `1000` | The room, in characters, that Claude Code is given for the list of skills an orchestrator is shown (`SLASH_COMMAND_TOOL_CHAR_BUDGET`). The descriptions are cut to fit; every skill is still named, and an orchestrator can call it. Skills of the user and of the project may keep their descriptions, so the list can be longer than the number ([measured](#what-an-orchestrator-starts-with)). `0`: the list as Claude Code makes it. cos is not affected. |
 | `orch_workflows` | `off` | `on` lets orchestrators start workflows. Off (`CLAUDE_CODE_DISABLE_WORKFLOWS=1`), an orchestrator starts no agents that kfk neither places nor counts. cos is not affected. |
 | `agent_flags` | `--dangerously-skip-permissions` | Extra flags for agents. |
 | `agent_background` | `off` | `on` lets agents run commands and subagents in the background, schedule tasks and start workflows. Off (`CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1`, `CLAUDE_CODE_DISABLE_CRON=1`, `CLAUDE_CODE_DISABLE_WORKFLOWS=1`), an agent is not woken again after it has answered, and starts no agents that kfk neither places nor counts; a command that outlives Bash's time limit is stopped instead of moved to the background. Nodes are not affected. |
 | `agent_mcp` | `off` | `on` gives agents the MCP servers your Claude Code is set up with. Off (`--strict-mcp-config`), an agent starts with none, or with those that `agent_flags` names (`--mcp-config <file>`). Nodes are not affected. |
-| `agent_skills_list` | `1000` | How many characters the list of skills that an agent is shown may take (`SLASH_COMMAND_TOOL_CHAR_BUDGET`). In a short list every skill is still named, and an agent can call it; the descriptions are cut. `0`: the list as Claude Code makes it. Nodes are not affected. |
+| `agent_skills_list` | `1000` | The room, in characters, that Claude Code is given for the list of skills an agent is shown (`SLASH_COMMAND_TOOL_CHAR_BUDGET`). The descriptions are cut to fit; every skill is still named, and an agent can call it. Skills of the user and of the project may keep their descriptions, so the list can be longer than the number. `0`: the list as Claude Code makes it. Nodes are not affected. |
 | `agent_tools` | `Bash,Read,Edit,Write,WebFetch,WebSearch,Skill` | The built-in tools an agent starts with (`--tools`), with commas between them. `default`: every tool your Claude Code has. With `agent_background` `on` it is every tool too, since the work in the background has tools of its own; and where `agent_flags` says `--tools`, those are the ones. A name your Claude Code does not know is passed over by it. Nodes are not affected. |
 
 #### What an agent starts with

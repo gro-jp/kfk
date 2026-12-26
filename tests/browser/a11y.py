@@ -317,7 +317,9 @@ def terminal_keys(language):
         flag(name, "the terminal did not receive exactly Escape and Shift+Tab")
 
 
-# The tables of the Settings page, which a narrow window lays out as blocks: each is blocks, and fits its frame.
+# The tables of the Settings page, which a narrow window lays out as blocks: each is blocks and fits its frame, and
+# its header row is out of sight. (That row stays in the tree, which the count of the roles holds: a setting's
+# blocks are still cells under the three column headers.)
 BLOCKS = r"""(() => {
   const out = [];
   for (const t of document.querySelectorAll('table.settings')) {
@@ -325,6 +327,8 @@ BLOCKS = r"""(() => {
     if (getComputedStyle(t).display !== 'block') out.push('the table "' + name + '" is not laid out as blocks');
     if ([...t.querySelectorAll('tbody, tbody tr, tbody th, tbody td')].some(e => getComputedStyle(e).display !== 'block')) out.push('a row or a cell of the table "' + name + '" is not laid out as a block');
     if (t.parentElement.scrollWidth > t.parentElement.clientWidth + 1) out.push('the frame of the table "' + name + '" scrolls sideways');
+    const head = t.tHead && t.tHead.getBoundingClientRect();
+    if (head && (head.width > 1 || head.height > 1)) out.push('the header row of the table "' + name + '" is shown');
   }
   return out;
 })()"""

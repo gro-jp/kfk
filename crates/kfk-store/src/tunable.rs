@@ -1,7 +1,7 @@
 //! What the number settings are, beyond a key and a default (`defaults::DEFAULTS`): the heading a setting is listed
-//! under, what its number counts, and where kfk takes no less than 1 of it. It is for whoever shows the settings,
-//! which is the page of the web view; what a setting does and when a change of it applies, in words, is that
-//! page's and the docs' (docs/configuration.md).
+//! under, what its number counts, and the least kfk goes by where it takes no less (`LEAST`). The first two are for
+//! whoever shows the settings, which is the page of the web view; what a setting does and when a change of it
+//! applies, in words, is that page's and the docs' (docs/configuration.md).
 //!
 //! `pg_port` is a number and is not here: it names a socket.
 use crate::defaults::DEFAULTS;
@@ -82,14 +82,16 @@ pub const TUNABLES: &[Tunable] = &[
 /// the headings, in the order they are shown
 pub const GROUPS: [Group; 7] = [Group::Fleet, Group::Attempts, Group::Context, Group::Accounts, Group::Worktrees, Group::Diwan, Group::Flags];
 
-/// The settings of which kfk takes no less than 1, whatever is written: an agent's time limit and the pause between
-/// two runs of a check (`kfk_engine::attempt`), a check's time limit (`kfk_engine::check`), and the keeper's wait
-/// between two rounds (`kfk_diwan::diwan_loop`). Each of those readers puts 1 under the number.
-pub const AT_LEAST_ONE: [&str; 4] = ["timeout_s", "check_timeout_s", "check_retry_s", "diwan_every"];
+/// The least kfk goes by for a setting, where it takes no less than that whatever is written: a second for an
+/// agent's time limit, for a check's, for the pause between two runs of a check and for the keeper's wait between
+/// two rounds; no time at all for how long a check may go on saying "not yet". The code that reads one of these
+/// asks `Store::goes_by`, and so does the Settings page: the page cannot say another number than the one that is
+/// gone by. Any other setting is gone by as the whole number it comes to.
+pub const LEAST: [(&str, i64); 5] = [("timeout_s", 1), ("check_timeout_s", 1), ("check_retry_s", 1), ("check_wait_s", 0), ("diwan_every", 1)];
 
-/// what kfk goes by for a setting, of the whole number `n` that its value comes to (`Store::cfgi`)
-pub fn goes_by(t: &Tunable, n: i64) -> i64 {
-    if AT_LEAST_ONE.contains(&t.key) { n.max(1) } else { n }
+/// what kfk goes by for the setting `key`, of the whole number `n` that its value comes to (`Store::cfgi`)
+pub fn goes_by(key: &str, n: i64) -> i64 {
+    LEAST.iter().find(|l| l.0 == key).map_or(n, |l| n.max(l.1))
 }
 
 /// the default of a setting of the list

@@ -38,6 +38,11 @@ impl Store {
     pub fn cfgi(&self, k: &str) -> i64 {
         self.cfg(k).parse::<f64>().unwrap_or(0.0) as i64
     }
+    /// The whole number kfk goes by for a setting: what `cfgi` gives, and no less than the least that
+    /// `tunable::LEAST` names for it. Whatever reads such a setting asks here, and so does the Settings page.
+    pub fn goes_by(&self, k: &str) -> i64 {
+        crate::tunable::goes_by(k, self.cfgi(k))
+    }
     /// Does the file name the setting? What `cfg` gives is then what the file says, also where that is the
     /// default of this kfk: a later kfk with another default does not move it.
     pub fn is_set(&self, k: &str) -> bool {

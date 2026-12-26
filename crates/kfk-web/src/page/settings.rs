@@ -9,7 +9,7 @@ use maud::{html, Markup};
 /// each, and docs/configuration.md says the rest. No setting stops an agent or a check that runs; those that
 /// reach a task that waits or a node that is up say so. (`{grown}` and `{pickup}` are the keeper's own numbers.)
 const WORDS: [(&str, &str, &str); 26] = [
-    ("max_orchestrators", "How many orchestrators may be up at once: kfk starts them under the names o1 up to this number. Lowering it stops none, and one that is up under a higher name is not counted.",
+    ("max_orchestrators", "How many orchestrators may be up at once: kfk starts them under the names o1 up to this number. Lowering it stops none, and kfk orch start does not count one that is up under a higher name; kfk status counts every one that is up.",
         "A change applies at the next kfk orch start. cos is told the number when its own node next starts; kfk status shows it at once."),
     ("max_agents", "How many agents may run at once, across all streams. An attempt whose check is waiting is not counted. Lowering it stops none.",
         "A change applies at once, also to tasks that are waiting for a place: they ask again every second."),
@@ -23,8 +23,8 @@ const WORDS: [(&str, &str, &str); 26] = [
         "A change applies from the next pause between two runs of a check. A pause that is under way keeps its length."),
     ("check_wait_s", "How many seconds a check may go on saying \"not yet\" before its task is set aside as blocked. 0: it is not run again.",
         "A change applies the next time a check first says \"not yet\". A wait that is under way keeps its length."),
-    ("node_fresh", "The session of cos or an orchestrator is replaced by a new one once its context has reached this many tokens: the node writes a hand-off, and a new session picks the work up. 0: no session is replaced for the size it has grown to, or for being compacted; a node that starts still gives up a session that leaves no room in what its model takes.",
-        "A change applies at once: from a node's next tool call or end of turn on, a session that has reached the new number is due for a new one, once it has grown by {grown} tokens since its first step on the work, or by {pickup} since kfk first saw it where it has taken none; the node hands over as its turn ends. A node that was already told to hand over still does. kfk up, and diwan after a node's Claude Code has exited, start a new session in place of one that is due; a node that is moved to another account keeps such a session until its next turn ends."),
+    ("node_fresh", "The session of cos or an orchestrator is replaced by a new one once its context has reached this many tokens, or it was compacted in the middle of a turn: the node writes a hand-off, and a new session picks the work up. 0: no session is replaced for the size it has grown to, or for being compacted; a node that starts still gives up a session that leaves no room in what its model takes.",
+        "A change applies at once: from a node's next tool call or end of turn on, a session that has reached the new number is due for a new one, once it has grown by {grown} tokens since its first step on the work, or by {pickup} since kfk first saw it where it has taken none; so is one that was compacted in the middle of a turn, whatever its size (also while this was 0); the node hands over as its turn ends. A node that was already told to hand over still does. kfk up, and diwan after a node's Claude Code has exited, start a new session in place of one that is due; a node that is moved to another account keeps such a session until its next turn ends, where it leaves room in what its model takes there."),
     ("node_age_h", "The session of cos or an orchestrator is replaced once it is this many hours old, as a turn ends. 0: a session is kept for any time.",
         "A change applies as each node's next turn ends: a session that is as old as the new number is replaced then."),
     ("node_compactions", "A session that was compacted this many times in one turn is replaced in the middle of that turn, without a hand-off. 0: never for that.",
@@ -97,7 +97,7 @@ fn counted(r: &SettingRow) -> String {
 }
 
 /// What becomes of a number that kfk does not go by as it is written: one that is not whole, of which kfk takes
-/// the whole part, and one below the least that the setting's reader takes (`SettingRow::n`). Claude Code is given
+/// the whole part, and one below the least of its setting (`SettingRow::n`, `tunable::LEAST`). Claude Code is given
 /// the size at which a session compacts as it is written, and the room for a list of skills too, where kfk hands
 /// one over at all (above 0).
 fn not_whole(r: &SettingRow) -> String {
@@ -159,7 +159,7 @@ pub fn settings_page(v: &SettingsView) -> Markup {
         div #settings {
             p.hint { (tr("The numbers kfk goes by: sizes, limits, waits and intervals. A setting is at its default unless the settings file names it.")) }
             p.file { (with_markup("Settings file: {file}", "{file}", html! { code { (v.file) } })) @if let Some(link) = &v.link { " " (with_markup("kfk reads it through the link {link}.", "{link}", html! { code { (link) } })) } }
-            p.hint { (tr("To change a setting, type kfk config <key> <value> in a terminal; kfk config <key> --unset gives it its default again. Flags, tools, models, paths, addresses, ports and switches are not shown here: kfk config lists every setting.")) }
+            p.hint { (tr("To change a setting, type kfk config <key> <value> in a terminal; kfk config <key> --unset gives it its default again. The extra flags that nodes and agents are started with, tools, models, paths, addresses, ports and switches are not shown here: kfk config lists every setting.")) }
             @for (g, rows) in &v.groups {
                 @let (id, name) = heading(*g);
                 section aria-labelledby=(id) { h2 id=(id) { (tr(name)) }
