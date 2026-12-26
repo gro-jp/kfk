@@ -108,4 +108,9 @@ impl Store {
         let sql = format!("select ts,actor,kind,data from (select * from events where (?1 is null or task=?1) and kind in ({kinds}) order by id desc limit ?2) order by id");
         self.list(&sql, params![task, limit], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
     }
+    /// When the last note on each ticket was written, for every ticket that has one. Asked once for all of them:
+    /// the events have no index, so a question per ticket reads them all each time.
+    pub fn noted(&self) -> Result<BTreeMap<i64, f64>> {
+        Ok(self.list("select task, max(ts) from events where kind='note' and task is not null group by task", [], |r| Ok((r.get(0)?, r.get(1)?)))?.into_iter().collect())
+    }
 }

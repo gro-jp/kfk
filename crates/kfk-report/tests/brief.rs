@@ -168,3 +168,78 @@ fn a_page_that_grows_past_its_bound_is_cut_and_says_so() {
     assert!(p.ends_with(&format!("\n(the page is cut here, at {PAGE_MAX} characters: kfk task ls --open says the rest)")), "{}", &p[p.len() - 200..]);
     assert_eq!(p.chars().count(), PAGE_MAX + p.lines().last().unwrap().chars().count() + 1);
 }
+
+#[test]
+fn an_orchestrator_is_reminded_of_what_its_own_checks_set_aside_and_nobody_has_touched_since() {
+    let s = Store::temp();
+    node(&s, "o1", true);
+    let m = ticket(&s, "milestone", "a milestone", None, "o1");
+    let work = ticket(&s, "task", "the work", Some(m.id), "o1");
+    // a review says what it reads; its check set it aside with 69, which is its verdict: changes asked
+    let review = |title: &str| {
+        let r = ticket(&s, "task", title, Some(m.id), "o1");
+        s.c.execute("update tasks set reviews=?1 where id=?2", (work.id, r.id)).unwrap();
+        r
+    };
+    let (old, older, of_today) = (review("a review of three days ago"), review("one of last week"), review("one of today"));
+    // a task whose check said that what it needs is not there, as kfk wrote it before v0.0.24 and writes it now
+    let tool = ticket(&s, "task", "needs a licence", Some(m.id), "o1");
+    // not theirs: a question to the owner, however old; and another orchestrator's review
+    let asks = ticket(&s, "task", "asks the owner", Some(m.id), "o1");
+    let others = ticket(&s, "task", "a review of o2's", None, "o2");
+    s.c.execute("update tasks set reviews=?1 where id=?2", (work.id, others.id)).unwrap();
+    let lies = |t: &Task, result: &str, days: f64| {
+        at(&s, t, "blocked", result);
+        s.c.execute("update tasks set updated=?1 where id=?2", (kfk_util::now() - days * 86400.0 - 60.0, t.id)).unwrap();
+    };
+    lies(&of_today, "changes asked (exit 69): a finding", 0.5);
+    lies(&asks, "needs owner: which region?", 30.0);
+    lies(&others, "changes asked (exit 69): a finding", 30.0);
+    // nothing old enough yet: the page has no such line
+    assert!(!page(&s, "o1").contains("set aside by their own check"));
+    lies(&old, "changes asked (exit 69): two findings", 3.0);
+    lies(&older, "changes asked (exit 69): one finding", 9.5);
+    lies(&tool, "needs owner: its check says what it needs is not there (exit 69): no licence", 2.0);
+    let p = page(&s, "o1");
+    let line = |n: usize, longest: &str, named: &str| format!("\nset aside by their own check with 69, and neither changed nor noted for 2 days or more: {n} of your tickets, the one that lies longest ({longest} ago) first: {named}. They are yours to settle, as your role page says of reviews and of checks that say 69. A review among them is settled as a review, also one that an earlier kfk set aside in the words of a check that says 69. One that waits for an answer from above you: say so in a note on it, and it is left out here for 2 days.\n");
+    assert!(p.contains(&line(3, "9d", &[older.label.as_str(), old.label.as_str(), tool.label.as_str()].join(", "))), "{p}");
+    // A note on a ticket is a touch: the orchestrator that asked above it about one, and said so on it, is not told
+    // of it again until the note is two days old. Then the ticket counts from the note, not from when it was set
+    // aside: it comes after one that has lain longer untouched.
+    s.event(Some(older.id), "note", "asked cos: M-1 ask");
+    let p = page(&s, "o1");
+    assert!(p.contains(&line(2, "3d", &[old.label.as_str(), tool.label.as_str()].join(", "))), "{p}");
+    s.c.execute("update events set ts=?1 where task=?2 and kind='note'", (kfk_util::now() - 2.5 * 86400.0, older.id)).unwrap();
+    let p = page(&s, "o1");
+    assert!(p.contains(&line(3, "3d", &[old.label.as_str(), older.label.as_str(), tool.label.as_str()].join(", "))), "{p}");
+    // the one that lies longest first; a ticket whose state changed again is not among them, nor one that is not
+    // blocked. (Asked without its notes, as here, a ticket counts from its last change of state.)
+    let mine = |s: &Store| s.tasks(&kfk_store::TaskFilter { owner: Some("o1".into()), open: true, limit: 500, ..Default::default() }).unwrap();
+    let labels = |all: &[Task]| left_aside(all, &|_| 0.0, kfk_util::now()).iter().map(|(k, _)| k.label.clone()).collect::<Vec<_>>();
+    assert_eq!(labels(&mine(&s)), [older.label.clone(), old.label.clone(), tool.label.clone()]);
+    s.c.execute("update tasks set updated=?1 where id=?2", (kfk_util::now(), older.id)).unwrap();
+    at(&s, &old, "todo", "");
+    assert_eq!(labels(&mine(&s)), [tool.label.as_str()]);
+    // (not blocked: a ticket that was opened again by hand, or split, still says what its check said until an
+    // agent starts it, and it is nobody's to settle)
+    s.c.execute("update tasks set status='todo' where id=?1", [tool.id]).unwrap();
+    assert_eq!(labels(&mine(&s)), Vec::<String>::new());
+    s.c.execute("update tasks set status='blocked' where id=?1", [tool.id]).unwrap();
+    // more than the page names: the first of them by name, the rest as a number, with the command that lists them
+    for i in 0..ASIDE_NAMED + 2 {
+        lies(&review(&format!("one more old review, {i}")), "changes asked (exit 69): a finding", 20.0 + i as f64);
+    }
+    let p = page(&s, "o1");
+    let named = p.lines().find(|l| l.starts_with("set aside by their own check")).unwrap();
+    assert!(named.contains(&format!(": {} of your tickets, the one that lies longest (41d ago) first: ", ASIDE_NAMED + 3)), "{named}");
+    assert!(named.contains(" and 3 more (kfk task ls --owner o1 --status blocked -n 500 lists them, among your other blocked tickets). They are yours to settle"), "{named}");
+    assert!(!named.contains(&format!("{}, ", tool.label)) && !named.contains(&format!("{}.", tool.label)), "{named}");
+    assert_eq!((ASIDE_DAYS, ASIDE_NAMED), (2, 20));
+    // An orchestrator with more open tickets than its page lists is told of its oldest all the same: they are what
+    // the line is about, and the page's own list holds the newest 500.
+    for i in 0..500 {
+        ticket(&s, "task", &format!("newer work {i}"), Some(m.id), "o1");
+    }
+    let p = page(&s, "o1");
+    assert!(p.contains(&format!(": {} of your tickets, the one that lies longest (41d ago) first: ", ASIDE_NAMED + 3)), "{}", p.chars().take(3000).collect::<String>());
+}

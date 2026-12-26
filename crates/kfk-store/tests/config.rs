@@ -649,3 +649,18 @@ fn a_link_whose_file_cannot_be_written_is_an_error_that_names_where_it_leads() {
     // (and the link of the one that opened is still a link)
     assert!(std::fs::symlink_metadata(settings_path(&kh)).unwrap().file_type().is_symlink());
 }
+
+#[test]
+fn the_last_note_of_every_ticket_is_read_at_once() {
+    let s = temp();
+    assert!(s.noted().unwrap().is_empty());
+    s.event(Some(7), "note", "first");
+    s.event(Some(7), "note", "second");
+    s.event(Some(8), "requeued", "not a note");
+    s.event(None, "note", "on no ticket");
+    s.event(Some(9), "note", "on another ticket");
+    // each event gets a time of its own, in the order they were written
+    s.c.execute("update events set ts=id*10", []).unwrap();
+    let first = s.c.query_row("select min(id) from events where kind='note'", [], |r| r.get::<_, f64>(0)).unwrap() * 10.0;
+    assert_eq!(s.noted().unwrap().into_iter().collect::<Vec<_>>(), [(7, first + 10.0), (9, first + 40.0)]);
+}

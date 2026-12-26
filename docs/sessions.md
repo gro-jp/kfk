@@ -159,7 +159,8 @@ One page of plain text, at most 24000 characters, made from the store each time 
 - **for cos:** every open goal with its open milestones and their orchestrators, the milestones that closed since
   the session before, the blocked tickets that wait for the owner, and the orchestrators with what they own;
 - **for an orchestrator:** its open milestones, each with what is running, blocked and failed beneath it and the
-  last note on it, and its other open tickets;
+  last note on it, the tickets that their own check set aside with 69 and that nobody has changed or noted for two
+  days ([Reviews](tasks-and-checks.md#reviews)), and its other open tickets;
 - a line that says what to do next.
 
 Anyone can read it at any time; it changes nothing.
