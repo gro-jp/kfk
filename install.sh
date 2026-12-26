@@ -74,7 +74,10 @@ KFK_HOME="$home" "$prefix/bin/kfk" config >/dev/null
 #   this run installs for. That is how a new machine comes by what its owner had set. Wherever a data home was on
 #   record, there still or gone, or this one has been used, the file is left, at every run: the record does not
 #   say which data home goes by the file. kfk config --move-to takes it if its owner says so.
-mine=$home/settings.json
+# What the installer sets after this (the PostgreSQL directory) is set where the data home's settings then are: in
+# the file that a first install took, through the link; in the data home's own file where a file was left, which
+# the sentence then says, since a data home that has set something no longer takes a file that says something else.
+mine=$home/settings.json; own_link=""
 if [ "$home" -ef "$(dirname "$settings")" ]; then
   kept="settings file: $mine (the data home is the config directory itself: the file stays where it is)"
 elif [ -L "$mine" ] && [ ! "$mine" -ef "$settings" ]; then
@@ -88,6 +91,7 @@ elif { [ -n "$was" ] || [ -n "$had" ]; } && [ ! "$mine" -ef "$settings" ] && { [
     # a link that leads nowhere: to the file of this data home, which is not there while nothing is set, or elsewhere
     to=$(readlink "$settings"); case "$to" in /*) ;; *) to=$(dirname "$settings")/$to ;; esac
     if [ "$(dirname "$to")" -ef "$home" ] && [ "$(basename "$to")" = settings.json ]; then
+      own_link=1
       kept="settings file: $mine (it is not there, since nothing is set; $settings is a link to it, which is left as it is, and the next setting makes the file)"
     else
       kept="settings file: $mine (not moved: $settings is a link to $to, which leads nowhere. Take the link away, and the next install keeps the settings there)"
@@ -95,12 +99,14 @@ elif { [ -n "$was" ] || [ -n "$had" ]; } && [ ! "$mine" -ef "$settings" ] && { [
   elif [ -n "$was" ] && [ ! "$was" -ef "$home" ] && [ "$was/settings.json" -ef "$settings" ]; then
     kept="settings file: $mine (not moved: $settings holds the settings of the data home $was, which reads it still. kfk config --move-to <file> keeps the settings of this one where you say)"
   else
-    kept="settings file: $mine (not moved: $settings is there already, and this data home does not go by it. If no other data home does, kfk config --move-to $settings takes it for this one, where this one has set nothing or the same)"
+    kept="settings file: $mine (not moved: $settings is there already, and this data home does not go by it. If no other data home does, kfk config --move-to $settings takes it for this one, where this one has set nothing or the same${pgbin:+. This run has set pg_bin in this one: kfk config pg_bin --unset takes that out first})"
   fi
 else
   kept=$(KFK_HOME="$home" "$prefix/bin/kfk" config --move-to "$settings" 2>&1) || kept="settings file: $mine (not moved to $settings: ${kept#kfk: })"
 fi
 [ -z "$pgbin" ] || KFK_HOME="$home" "$prefix/bin/kfk" config pg_bin "$pgbin" >/dev/null
+# (that setting made the file which the link in the config directory leads to: said as it now is)
+[ -z "$own_link" ] || [ ! -e "$mine" ] || kept="settings file: $mine (kept in the data home; $settings is a link to it, which is left as it is)"
 
 echo
 echo "installed: $prefix/bin/kfk"

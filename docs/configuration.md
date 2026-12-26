@@ -87,21 +87,21 @@ nothing makes two that write the file at the same moment take turns. The install
   say which data home goes by the file. That holds for a second data home, for one that is installed for again
   after it was removed, for a data home whose link you moved away to start from the defaults, and for one whose
   file you brought back into the data home. `kfk config --move-to ~/.config/kfk/settings.json` takes the file
-  when that is what you want, for a data home that has set nothing or the same.
+  when that is what you want, for a data home that has set nothing or the same. The installer sets the
+  PostgreSQL directory it found (`pg_bin`) in the data home it installs for, and then says that
+  `kfk config pg_bin --unset` comes first.
 - It leaves a link in the data home that leads to another file, and a link in the config directory that leads to
   the data home's own file.
 
-So to keep the file in the data home across upgrades, bring it home and leave something in the config
-directory. The file that stays behind there will do: it is no longer read. A link to the data home's file in its
-place also shows the settings where you would look for them:
+So to keep the file in the data home across upgrades, bring it home (the second command above) and leave the
+file that stays behind in the config directory where it is. It is no longer read, and while something is there
+the installer moves nothing. With nothing there, the next install moves the file into the config directory
+again.
 
-```sh
-kfk config --move-to ~/.kfk/settings.json && ln -sf ~/.kfk/settings.json ~/.config/kfk/settings.json
-```
-
-In that order, and the second only when the first has succeeded: until the settings are home again the file in
-the config directory is the only copy, and the link takes its place. With nothing in the config directory, the
-next install moves the file there again.
+A link there to the data home's own file serves as well, and shows the settings where you would look for them.
+Put one in the place of the file only when no data home goes by that file any more: the last line of
+`kfk config`, asked in each data home, names the file it goes by. A link that is written over a file which a
+data home still goes by takes away the only copy of its settings.
 
 ## When a change applies
 

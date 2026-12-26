@@ -634,11 +634,13 @@ that the last line of `kfk config` names: `settings.json` in that directory, or 
 setting at its default, the directory `kfk up` starts in among them: it asks again.
 
 To keep your settings where the installer keeps them, run `kfk config --move-to ~/.config/kfk/settings.json` in
-the new data home before anything else (a data home that has set nothing takes the file that is there). The
-installer does not do that by itself: a data home is on record, and the directory you moved away still goes by
-the file through its link. Give that directory a file of its own before you run it again
-(`KFK_HOME=<old> kfk config --move-to <old>/settings.json`), since two data homes do not go by one file. Where the
-file was in the data home itself, copy `settings.json` from the old directory into the new one.
+the new data home before anything else (a data home that has set nothing takes the file that is there). Where
+an install came first and set the PostgreSQL directory there, which it says, `kfk config pg_bin --unset` takes
+that out before the command. The installer does not take the file by itself: a data home is on record, and the
+directory you moved away still goes by the file through its link. Give that directory a file of its own before
+you run it again (`KFK_HOME=<old> kfk config --move-to <old>/settings.json`), since two data homes do not go by
+one file. Where the file was in the data home itself, copy `settings.json` from the old directory into the new
+one.
 
 Tokens stay in the Keychain (`kfk rm <slot>` removes them). Task branches (`kfk/T*`) and worktrees stay in your
 repositories until you delete them.
