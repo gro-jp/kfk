@@ -75,6 +75,9 @@ fn pick_prefers_headroom_then_load() {
     let none = HashMap::new();
     assert_eq!(pick(&[], "opus", &[], 97.0, &none, 0.0), Some(LOGIN));
     assert_eq!(pick(&[c(0, 50.0, true)], "opus", &[], 97.0, &none, 0.0), Some(LOGIN));
+    // the saved login can be left out by whoever asks, as an account can: then there is none
+    assert_eq!((pick(&[], "opus", &[LOGIN], 97.0, &none, 0.0), pick(&[c(0, 50.0, true)], "opus", &[0, LOGIN], 97.0, &none, 0.0)), (None, None));
+    assert_eq!(pick(&[c(0, 50.0, true)], "opus", &[0], 97.0, &none, 0.0), Some(LOGIN));
     let pool = [c(0, 60.0, false), c(1, 20.0, false), c(2, 5.0, true), c(3, 98.0, false)];
     assert_eq!(pick(&pool, "opus", &[], 97.0, &none, 0.0), Some(1));
     assert_eq!(pick(&pool, "opus", &[1], 97.0, &none, 0.0), Some(0));

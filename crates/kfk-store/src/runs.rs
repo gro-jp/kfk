@@ -93,6 +93,13 @@ impl Store {
         self.c.execute("update runs set status=?1, check_rc=?2, ended=?3, note=?4 where id=?5 and status='running'", params![status, rc, now(), note, id])?;
         Ok(())
     }
+    /// The attempts of the task that ended at their account's limit, or were refused there, at `since` or later:
+    /// for each slot the last of them, as (the slot, when it ended, its note), the one that ended first before the
+    /// others.
+    pub fn limited_since(&self, tid: i64, since: f64) -> Result<Vec<(i64, f64, String)>> {
+        let last = "select slot, max(ended), note from runs where task=?1 and status='limit' and ended>=?2 group by slot order by 2, 1";
+        self.list(last, params![tid, since], |r| Ok((r.get(0)?, r.get(1)?, r.get::<_, Option<String>>(2)?.unwrap_or_default())))
+    }
     /// the last attempt before this one that failed its check: its directory, and where it worked
     pub fn last_failed(&self, tid: i64, before: i64) -> Result<Option<(String, String)>> {
         // (the last attempt that was judged; not when its check said "not yet" or that what it needs is not there: the

@@ -125,7 +125,8 @@ failing check, so it fixes rather than starts over. After `max_attempts` (3) the
 The ladders are configuration (`ladder_mech` and so on); a task can also pin `--model` and `--effort`.
 
 An attempt that hits a usage limit or an auth error is not counted. kfk marks that account as unavailable for a
-while and repeats the attempt on another.
+while and repeats the attempt on another. With one account, the task is set aside, or waits if `capacity_wait_s`
+is set.
 
 ## Worktrees
 
