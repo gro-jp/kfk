@@ -1,5 +1,5 @@
-//! changing something from a page (pausing and resuming a ticket): only from this machine, and only from kfk's
-//! own pages
+//! changing something from a page (pausing and resuming a ticket; setting a number setting, in `tune`): only from
+//! this machine, and only from kfk's own pages
 use crate::i18n::{lang, msg, number, tr, Lang};
 use anyhow::{anyhow, Result};
 use kfk_store::{How, Store};
@@ -7,7 +7,7 @@ use kfk_term::guard::loopback_host;
 
 #[derive(Debug, PartialEq, Clone, Copy)]
 pub enum Refuse {
-    /// `web_actions` is off
+    /// the switch for what is asked is off: `web_actions` for a ticket, `web_settings` for a setting
     Off,
     /// the web view listens on a network address
     Network,
@@ -29,7 +29,8 @@ impl Refuse {
 }
 
 pub struct Asked<'a> {
-    /// config `web_actions` is not off
+    /// the switch for what is asked is on: for a ticket, config `web_actions` is not off (for a setting the
+    /// switch is judged with the store open, after these, and this is true)
     pub enabled: bool,
     /// the server listens on a loopback address
     pub local: bool,

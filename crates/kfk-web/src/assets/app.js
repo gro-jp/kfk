@@ -316,6 +316,10 @@
       requestAnimationFrame(function () { if (!document.hidden) calm = Date.now() + Math.min(60000, 20 * (performance.now() - since)); });
     }
     if (into.querySelector && into.querySelector('.notice')) said = Date.now();
+    // what a press on the Settings page came to is said in a place that stays, so that a screen reader hears it (a
+    // value that was not taken is an alert, and says itself)
+    var made = into.id === 'settings' && into.querySelector('.notice:not(.bad)');
+    if (made) document.getElementById('live-status').textContent = made.textContent;
     if (into === body) {
       var item = body.querySelector('.item'), title = item && item.querySelector('h2');
       var bar = body.querySelector('.item[data-label] .item-head');
@@ -351,6 +355,18 @@
       if (t === body) opening = false;
       if (t && t.removeAttribute) t.removeAttribute('data-loading');
     });
+  });
+  // a press on the Settings page that never reached the web view (it was stopped, or the machine was asleep) says
+  // so in the row of its setting: nothing else on that page shows that the web view is gone
+  document.body.addEventListener('htmx:sendError', function (e) {
+    var row = e.detail.elt && e.detail.elt.closest ? e.detail.elt.closest('#settings tr') : null;
+    if (!row) return;
+    var old = row.querySelector('.notice'), note = document.createElement('p');
+    if (old) old.remove();
+    note.className = 'notice bad';
+    note.setAttribute('role', 'alert');
+    row.querySelector('td.value').appendChild(note);
+    note.textContent = row.closest('#settings').dataset.unreachable;
   });
 
   // ---- the grid: the server sorts, filters and cuts; here the reader keeps their place

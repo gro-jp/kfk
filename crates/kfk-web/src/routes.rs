@@ -40,7 +40,7 @@ where
 }
 
 /// no other site may show these pages inside its own, where a click could be steered onto a button
-const NO_FRAME: [(header::HeaderName, &str); 2] = [(header::X_FRAME_OPTIONS, "DENY"), (header::CONTENT_SECURITY_POLICY, "frame-ancestors 'none'")];
+pub(crate) const NO_FRAME: [(header::HeaderName, &str); 2] = [(header::X_FRAME_OPTIONS, "DENY"), (header::CONTENT_SECURITY_POLICY, "frame-ancestors 'none'")];
 
 /// what a page or a part says when it cannot be shown
 const PAGE_FAILED: &str = "The page could not be built.";
@@ -221,7 +221,8 @@ async fn history(State(a): State<App>, Query(q): Q) -> Response {
 }
 /// the number settings: what each is at, what it does, and when a change of it applies
 async fn settings(State(a): State<App>) -> Response {
-    render(a, |s, pr| Ok(p::layout(tr("Settings"), "/settings", p::settings_page(&m::settings(s, pr)?)))).await
+    let local = a.local;
+    render(a, move |s, pr| Ok(p::layout(tr("Settings"), "/settings", p::settings_page(&m::settings(s, pr, local)?)))).await
 }
 async fn css() -> Response {
     ([(header::CONTENT_TYPE, "text/css; charset=utf-8"), (header::CACHE_CONTROL, "no-cache")], include_str!("assets/app.css")).into_response()
@@ -261,7 +262,9 @@ async fn missing() -> Response {
 /// Path extraction and method matching can reject a request before a view is called.
 async fn request_errors(req: Request, next: Next) -> Response {
     let path = req.uri().path();
-    let inside = path.starts_with("/part/") || path.starts_with("/item/");
+    // (with its closing stroke: /settings is a page)
+    let setting = path.starts_with("/setting/");
+    let inside = setting || path.starts_with("/part/") || path.starts_with("/item/");
     let page = path.starts_with("/part/task/") || req.uri().query().unwrap_or_default().split('&').any(|q| q == "to=page");
     let mut response = next.run(req).await;
     let reason = match response.status() {
@@ -269,7 +272,11 @@ async fn request_errors(req: Request, next: Next) -> Response {
         StatusCode::METHOD_NOT_ALLOWED => tr("This request method is unavailable here."),
         _ => return response,
     };
-    let markup = if inside { p::refusal(reason, page) } else { p::error_page(response.status().as_u16(), reason) };
+    let markup = match (setting, inside) {
+        (true, _) => p::setting_refused(reason),
+        (_, true) => p::refusal(reason, page),
+        _ => p::error_page(response.status().as_u16(), reason),
+    };
     *response.body_mut() = axum::body::Body::from(markup.into_string());
     let headers = response.headers_mut();
     headers.remove(header::CONTENT_LENGTH);
@@ -308,6 +315,7 @@ pub fn router(app: App) -> Router {
         .route("/accounts", get(accounts))
         .route("/history", get(history))
         .route("/settings", get(settings))
+        .route("/setting/{key}/{verb}", post(crate::tune::act))
         .route("/assets/app.css", get(css))
         .route("/assets/htmx.min.js", get(htmx))
         .route("/assets/xterm.js", get(xterm))

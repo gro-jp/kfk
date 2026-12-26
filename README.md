@@ -354,9 +354,9 @@ That is one fleet on one day, on the versions up to v0.0.34, and no benchmark: t
 accounts decide such numbers, and `kfk report` gives yours. Known gaps:
 
 - **macOS only.** The token vault is the Keychain.
-- **The web interface acts little beyond its terminals.** Each node has a live terminal in the browser, and a ticket
-  can be paused and resumed there; there are no other buttons for tasks, and none for accounts, yet. Those go
-  through cos or the CLI.
+- **The web interface acts little beyond its terminals.** Each node has a live terminal in the browser, a ticket
+  can be paused and resumed there, and the number settings can be set there once you turn that on; there are no
+  other buttons for tasks, and none for accounts, yet. Those go through cos or the CLI.
 - **Nothing restarts kfk after a reboot.** Run `kfk up` again: cos and the orchestrators that own open work start
   again, and so do the loops of `kfk exec` that were running, and they go on from the store. `kfk down --stop`
   before the restart makes it a clean one ([Taking the fleet down](docs/shutdown.md)).

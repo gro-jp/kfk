@@ -78,3 +78,24 @@ A change applies in diwan's next round, also to a trouble that is being counted 
 A change applies at the next kfk tidy, also the one that diwan starts once a day where that is turned on.	変更は次の kfk tidy から反映されます。有効にしている場合に diwan が1日1回実行する kfk tidy も同じです。	Değişiklik bir sonraki kfk tidy komutunda geçerli olur; açıksa diwan'ın günde bir kez başlattığı kfk tidy için de.
 A change applies at the next kfk down. kfk down --nodes stops every node at once, whatever the number.	変更は次の kfk down から反映されます。kfk down --nodes は、この値にかかわらず、すべてのノードをただちに停止します。	Değişiklik bir sonraki kfk down komutunda geçerli olur. kfk down --nodes, bu sayı ne olursa olsun bütün düğümleri hemen durdurur.
 A change applies when an orchestrator's node next starts.	変更はオーケストレーターのノードが次に起動するときに反映されます。	Değişiklik bir orkestratörün düğümü bir sonraki kez başlatıldığında geçerli olur.
+Each number can also be set here, within the limits given under its field; Default gives a setting its default again. A change is written to the settings file at once and listed under History.	各数値はこのページでも、入力欄の下に示す範囲内で設定できます。「既定値」を押すと、その設定は既定値に戻ります。変更はすぐに設定ファイルに書き込まれ、「履歴」に表示されます。	Her sayı, alanının altında verilen sınırlar içinde buradan da ayarlanabilir; Varsayılan düğmesi ayarı yeniden varsayılan değerine döndürür. Değişiklik hemen ayar dosyasına yazılır ve Geçmiş sayfasında listelenir.
+Setting a number here needs JavaScript.	ここで数値を設定するには JavaScript を有効にしてください。	Burada sayı ayarlamak için JavaScript gereklidir.
+From {from} to {to}.	{from} から {to} まで。	{from} ile {to} arası.
+From {from} to {to}, or 0.	{from} から {to} まで、または 0。	{from} ile {to} arası ya da 0.
+Set	設定する	Ayarla
+Set {key}	設定する：{key}	Ayarla: {key}
+Default ({default})	既定値（{default}）	Varsayılan ({default})
+Default ({default}) for {key}	既定値（{default}）：{key}	Varsayılan ({default}): {key}
+Show the settings again	設定をもう一度表示する	Ayarları yeniden göster
+Changing settings from the web view is turned off (kfk config web_settings on).	Web 画面からの設定変更は無効です。kfk config web_settings on で有効にできます。	Ayarların web arayüzünden değiştirilmesi kapalı. Açmak için kfk config web_settings on komutunu kullanın.
+Settings can be changed from a page only when the web view listens on this machine (web_addr 127.0.0.1); it listens on a network address, so the page only shows.	ネットワーク経由では閲覧のみできます。このページで設定を変更するには web_addr を 127.0.0.1 に設定してください。	Web arayüzü bir ağ adresinde çalışırken ayarlar salt okunurdur. Bu sayfadan değiştirmek için web_addr değerini 127.0.0.1 olarak ayarlayın.
+Settings are changed only through this machine's own address (127.0.0.1 or localhost).	設定の変更には、このマシンのアドレス（127.0.0.1 または localhost）を使用してください。	Ayarları değiştirmek için bu makinenin yerel adresini (127.0.0.1 veya localhost) kullanın.
+Settings are changed only from kfk's own pages.	設定は kfk のページからのみ変更できます。	Ayarlar yalnızca kfk sayfalarından değiştirilebilir.
+An error stopped the change: {reason}. Show the settings again to see whether it was made.	変更中にエラーが発生しました：{reason}。変更されたかどうかは、設定をもう一度表示して確認してください。	Değişiklik bir hata nedeniyle durdu: {reason}. Yapılıp yapılmadığını görmek için ayarları yeniden gösterin.
+The Settings page has no setting {id}.	設定ページに {id} という設定はありません。	Ayarlar sayfasında {id} adlı bir ayar yok.
+{key} is now {now} (it was {was}).	{key} を {now} に変更しました（変更前：{was}）。	{key} artık {now} (önceki değer: {was}).
+{key} is at its default again, {now} (the file said {was}).	{key} を既定値の {now} に戻しました（ファイルの値：{was}）。	{key} yeniden varsayılan değerinde: {now} (dosyadaki değer: {was}).
+{key} is {now} already: nothing was changed.	{key} はすでに {now} です。変更はありません。	{key} zaten {now}: hiçbir şey değiştirilmedi.
+{typed} is not taken: this page sets {key} from {from} to {to}.	{typed} は設定できません。このページで {key} に設定できるのは {from} から {to} までです。	{typed} kabul edilmedi: bu sayfa {key} için {from} ile {to} arasında bir değer ayarlar.
+{typed} is not taken: this page sets {key} from {from} to {to}, or to 0.	{typed} は設定できません。このページで {key} に設定できるのは {from} から {to} まで、または 0 です。	{typed} kabul edilmedi: bu sayfa {key} için {from} ile {to} arasında bir değer ya da 0 ayarlar.
+Not taken: type a whole number in digits, for example {example}.	設定できません。整数を半角数字で入力してください（例：{example}）。	Kabul edilmedi: yalnızca rakamlardan oluşan bir tam sayı yazın, örneğin {example}.

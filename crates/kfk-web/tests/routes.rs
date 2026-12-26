@@ -143,6 +143,8 @@ async fn an_empty_home_explains_itself_and_a_broken_one_is_an_error_page() {
 async fn every_page_can_be_read_without_seeing_it() {
     let w = world();
     let app = App { kh: w.s.kh.clone(), probe: Arc::new(Fake::default()), local: true };
+    // (the Settings page with its fields and buttons, which it has only where the switch is on)
+    w.s.set_cfg("web_settings", "on").unwrap();
     let run = w.run;
     // one drawing of kfk's mark: a page names it as the icon of its tab, and carries the same file beside the name
     let r = router(app.clone()).oneshot(Request::builder().uri("/assets/kfk.svg").body(Body::empty()).unwrap()).await.unwrap();
@@ -611,7 +613,7 @@ fn unslotted(t: &str) -> String {
 }
 
 /// the commands that pages and messages quote, which stay as they are typed in every language
-const COMMANDS: [&str; 20] = ["kfk config web_actions on", "kfk config web_shell on", "kfk task resume", "kfk task set", "parent=", "kfk logs sync", "kfk attach", "kfk auth", "kfk up", "web_addr",
+const COMMANDS: [&str; 21] = ["kfk config web_actions on", "kfk config web_shell on", "kfk config web_settings on", "kfk task resume", "kfk task set", "parent=", "kfk logs sync", "kfk attach", "kfk auth", "kfk up", "web_addr",
     "kfk notify slack", "kfk orch start", "kfk config", "kfk fresh", "kfk down --nodes", "kfk down", "kfk tidy", "kfk status", "kfk swap", "--unset"];
 
 /// Every page, part, answer and error in Japanese and in Turkish holds no English word of kfk's own: only the data
@@ -747,6 +749,31 @@ async fn japanese_and_turkish_pages_have_no_english_left_in_them() {
         // (both sentences of a number that is not whole are on the page that is looked at)
         assert_eq!(page.matches("<span class=\"num\">90.5").count() + page.matches("<span class=\"num\">900.5").count(), 2, "{language}");
         look("/settings, set", &page);
+        // The page with its fields, and every answer to a press: made, nothing to do, the default again, a value
+        // that is not taken (no number; outside, where 0 is taken too and where it is not), what there is not, an
+        // address and a method that the router turns away, each refusal, an error; then History, which has the
+        // changes under a kind of their own. (`zzz` and `nine` are data above.)
+        w.s.set_cfg("web_settings", "on").unwrap();
+        look("/settings, fields", &get_with(&app, "/settings", &with).await.1);
+        for (path, typed, what) in [("/setting/max_attempts/set", "value=4", "set"), ("/setting/max_attempts/set", "value=4", "set again"), ("/setting/max_attempts/unset", "", "default"), ("/setting/max_attempts/set", "value=many", "no number"),
+            ("/setting/max_attempts/set", "value=99", "outside"), ("/setting/probe_every_s/set", "value=5", "outside, or 0"), ("/setting/zzz/set", "value=1", "no such setting"), ("/setting/max_attempts/nine", "", "no such action"), ("/setting/%FF/set", "", "an address that is none")] {
+            let (st, _, html) = press(&app, path, &ours, typed).await;
+            assert!(st != StatusCode::FORBIDDEN && html.contains(if st.is_success() { "class=\"notice\"" } else { "class=\"notice bad\"" }), "{language} {what}: {st}");
+            look(&format!("setting: {what}"), &html);
+        }
+        look("setting: read", &get_with(&app, "/setting/max_attempts/set", &with).await.1);
+        look("setting: no origin", &press(&app, "/setting/max_attempts/set", &[("host", "127.0.0.1:7878"), ("hx-request", "true"), ("cookie", cookie.as_str())], "value=4").await.2);
+        look("setting: host", &press(&app, "/setting/max_attempts/set", &[("host", "kfk.example.com"), ("origin", "http://kfk.example.com"), ("hx-request", "true"), ("cookie", cookie.as_str())], "value=4").await.2);
+        look("setting: network", &press(&net, "/setting/max_attempts/set", &ours, "value=4").await.2);
+        look("network /settings", &get_with(&net, "/settings", &with).await.1);
+        w.s.c.execute_batch("create trigger full before insert on events begin select raise(fail, 'the disk is full'); end").unwrap();
+        look("setting: failed", &press(&app, "/setting/max_attempts/set", &ours, "value=5").await.2);
+        w.s.c.execute_batch("drop trigger full").unwrap();
+        let history = get_with(&app, "/history", &with).await.1;
+        assert!(history.contains("max_attempts 4, set in the web view (it was ") && history.contains("max_attempts at its default again ("), "{language}: both changes are in History");
+        look("/history, changed", &history);
+        w.s.set_cfg("web_settings", "off").unwrap();
+        look("setting: off", &press(&app, "/setting/max_attempts/set", &ours, "value=4").await.2);
     }
     let left: Vec<String> = found.iter().map(|(word, places)| format!("{word}: {}", places.iter().cloned().collect::<Vec<_>>().join(" | "))).collect();
     assert!(left.is_empty(), "English words in Japanese or Turkish pages:\n{}", left.join("\n"));

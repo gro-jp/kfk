@@ -37,7 +37,8 @@ pub enum Tuned {
     Same { now: String },
 }
 
-fn find(key: &str) -> Result<&'static Tunable, Refused> {
+/// the setting `key`, where it is one that a page may change
+pub fn find(key: &str) -> Result<&'static Tunable, Refused> {
     TUNABLES.iter().find(|t| t.key == key).ok_or(Refused::NoSuch)
 }
 

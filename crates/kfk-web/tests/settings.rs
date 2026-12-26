@@ -116,7 +116,8 @@ async fn the_page_lists_every_number_setting_once_with_what_it_is_at_and_what_it
     assert!(row(&page, "node_fresh").contains(&grown) && !page.contains("{grown}") && !page.contains("{pickup}"), "{}", row(&page, "node_fresh"));
     // the days of a closed task are those since it was closed, and the page says nothing of what starts them again
     assert!(!row(&page, "tidy_after_days").contains("starts the days again"));
-    // where the file is, and how a setting is changed: this page only shows
+    // where the file is, and how a setting is changed: as kfk is installed this page only shows (with the switch
+    // `web_settings` on it has a field for each number: tests/tune.rs)
     assert!(page.contains(&format!("Settings file: <code>{}/settings.json</code>", w.s.kh)) && !page.contains("through the link"));
     assert!(page.contains("kfk config &lt;key&gt; &lt;value&gt;") && page.contains("kfk config &lt;key&gt; --unset") && !page.contains("hx-post") && !page.contains("<input"));
     // What is no size, limit, wait or interval is not on the page: the flags that sessions are started with, tools,

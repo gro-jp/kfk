@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """kfk's pages in Chrome, used as a person uses them, on a small data home with tickets at every level and in every
-lane (seed-demo.sh): the goals tree, the drawer, pause and resume, the board, the grid, a ticket's own page, and
-what the pages do when actions are turned off.   pages.py <base url> <out dir>     (needs KFK_BIN and KFK_HOME)"""
+lane (seed-demo.sh): the goals tree, the drawer, pause and resume, the board, the grid, a ticket's own page, what
+the pages do when actions are turned off, and the fields of the Settings page.
+pages.py <base url> <out dir>     (needs KFK_BIN and KFK_HOME)"""
 import json, os, subprocess, sys, time
 sys.argv = sys.argv[:3]
 exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "cdp.py")).read())
@@ -245,7 +246,56 @@ try:
     subprocess.run([kfk, "config", "web_actions", "on"], env=env, stdout=subprocess.DEVNULL)
     wait("the page comes back after the refusal", "document.getElementById('live').innerText.includes('History') && !document.getElementById('live').innerText.includes('turned off')", 25)
     check("ticket page: after a refusal the page comes back at its next refresh", js("!!document.querySelector('button[hx-post=\"/item/T-8/pause?to=page\"]')"))
-    errors = [e for e in events if e.get("method") in ("Runtime.exceptionThrown",) or (e.get("method") == "Log.entryAdded" and e["params"]["entry"]["level"] == "error" and not e["params"]["entry"].get("url", "").endswith("/favicon.ico") and "/item/T-8/pause" not in e["params"]["entry"].get("url", ""))]
+    # ---- the Settings page: a number is set from it, and given its default again, once its switch is on
+    conf = lambda key: subprocess.run([kfk, "config", key], env=env, capture_output=True, text=True).stdout.strip()
+    switch = lambda to: subprocess.run([kfk, "config", "web_settings", to], env=env, stdout=subprocess.DEVNULL)
+    def typed(key, text):
+        js(f"(() => {{ const f = document.getElementById('v-{key}'); f.focus(); f.select(); return 1; }})()")
+        call("Input.insertText", text=text)
+    switch("off")
+    goto("/settings")
+    check("settings: with its switch off the page has no field, and names the command that brings them", js("document.querySelectorAll('#settings input, #settings button').length") == 0 and js("document.getElementById('settings').innerText.includes('kfk config web_settings on')"))
+    switch("on")
+    goto("/settings")
+    check("settings: with the switch on each number has a field and Set, and Default where the file names the setting", js("document.querySelectorAll('#settings input').length") == 26 and js("document.querySelectorAll('#settings button[id^=set-]').length") == 26 and js("[...document.querySelectorAll('#settings button[id^=unset-]')].map(b => b.id)") == ["unset-timeout_s"])
+    typed("max_attempts", "4")
+    click("#set-max_attempts")
+    wait("the row says what was set", "document.querySelector('#s-max_attempts .notice')?.textContent === 'max_attempts is now 4 (it was 3).'")
+    check("settings: Set writes the number in the field, and the row shows it", conf("max_attempts") == "4" and js("document.getElementById('v-max_attempts').value") == "4" and js("document.querySelector('#s-max_attempts .num').textContent") == "4")
+    check("settings: what was done is said in a place that stays, the keyboard is still on Set, and Default is offered", js("document.getElementById('live-status').textContent") == "max_attempts is now 4 (it was 3)." and js("document.activeElement.id") == "set-max_attempts" and js("!!document.getElementById('unset-max_attempts')"))
+    # Enter in the field presses Set. A number that the page does not set is said in the row, as an alert; every
+    # field then holds what is in force (also one that was typed into and not set), and the keyboard stays put
+    typed("max_agents", "7")
+    typed("max_attempts", "99")
+    call("Input.dispatchKeyEvent", type="keyDown", key="Enter", code="Enter", windowsVirtualKeyCode=13, text="\r")
+    call("Input.dispatchKeyEvent", type="keyUp", key="Enter", code="Enter", windowsVirtualKeyCode=13)
+    wait("the row says why the number was not taken", "document.querySelector('#s-max_attempts .notice.bad')?.textContent === '99 is not taken: this page sets max_attempts from 2 to 10.'")
+    check("settings: Enter in the field presses Set, and a number outside the limits is said as an alert in its row", js("document.querySelector('#s-max_attempts .notice.bad').getAttribute('role')") == "alert" and conf("max_attempts") == "4")
+    check("settings: after the answer every field holds what is in force, and the keyboard is where it was", js("document.getElementById('v-max_attempts').value") == "4" and js("document.getElementById('v-max_agents').value") == conf("max_agents") and js("document.activeElement.id") == "v-max_attempts")
+    click("#unset-max_attempts")
+    wait("the row says that the default is back", "document.querySelector('#s-max_attempts .notice')?.textContent === 'max_attempts is at its default again, 3 (the file said 4).'")
+    check("settings: Default takes the setting out of the file; its button is gone, and the keyboard is in the row's field", conf("max_attempts") == "3" and js("!document.getElementById('unset-max_attempts')") and js("document.activeElement.id") == "v-max_attempts")
+    shot("10-settings")
+    goto("/history")
+    check("settings: each change is listed under History", js("['max_attempts 4, set in the web view (it was 3)', 'max_attempts at its default again (3), in the web view (the file said 4)'].every(t => document.querySelector('main').innerText.includes(t))"))
+    # the switch is turned off under a page that still shows its fields: the press is refused, which is said in the
+    # place of the tables with the way back
+    goto("/settings")
+    switch("off")
+    click("#set-max_attempts")
+    wait("the refusal takes the place of the tables", "document.getElementById('settings').innerText.includes('turned off') && document.querySelectorAll('#settings table').length === 0")
+    click("#settings a[href='/settings']")
+    wait("the way back shows the page again, now without fields", "document.readyState === 'complete' && document.querySelectorAll('#settings table').length === 7 && document.querySelectorAll('#settings input').length === 0")
+    check("settings: a press that is refused says why in the place of the tables, and its link shows the page again", js("document.getElementById('settings').innerText.includes('kfk config web_settings on')"))
+    # the web view is stopped under the page: a press that never arrives says so in its row (the last check that
+    # asks the web view for anything)
+    switch("on")
+    goto("/settings")
+    subprocess.run([kfk, "web", "stop"], env=env, stdout=subprocess.DEVNULL)
+    click("#set-max_attempts")
+    wait("the row says that the web view is not answering", "document.querySelector('#s-max_attempts .notice.bad')?.textContent === 'The web view is not answering.'")
+    check("settings: a press that never reaches the web view says so in its row, as an alert, and the tables stay", js("document.querySelector('#s-max_attempts .notice.bad').getAttribute('role')") == "alert" and js("document.querySelectorAll('#settings table').length") == 7)
+    errors = [e for e in events if e.get("method") in ("Runtime.exceptionThrown",) or (e.get("method") == "Log.entryAdded" and e["params"]["entry"]["level"] == "error" and not e["params"]["entry"].get("url", "").endswith("/favicon.ico") and not any(known in e["params"]["entry"].get("url", "") for known in ("/item/T-8/pause", "/setting/max_attempts/")))]
     check("no script error and no failed request in the console", not errors)
     for e in errors[:5]:
         print("   ", json.dumps(e.get("params"))[:300])

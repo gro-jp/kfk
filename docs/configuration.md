@@ -30,8 +30,12 @@ max_agents = 8 (the default)
 ```
 
 The web view has a page of the sizes, limits, waits and intervals (every setting that is a number but `pg_port`),
-with what each does, when a change of it applies and what it is at ([Settings](web.md#settings-settings)). It
-shows them; changing one is done here.
+with what each does, when a change of it applies and what it is at ([Settings](web.md#settings-settings)). As kfk
+is installed it shows them, and changing one is done here. After `kfk config web_settings on` the page sets them
+too, each within limits of its own ([Changing a number from the page](web.md#changing-a-number-from-the-page)).
+Such a change is an event of the kind `config`, which the History page and `kfk diwan status` list; `kfk config`
+and a change in the file leave none. (The kind `settings` is another thing: a settings file that could not be
+read.)
 
 The list of `kfk config` says the default beside each key you changed, in words where the default is no text at
 all, marks a key that the file names at its default, and ends with the path of the file:
@@ -112,7 +116,7 @@ data home still goes by takes away the only copy of its settings.
 ## When a change applies
 
 Most settings are read when they are used, so a change applies to the next agent, the next diwan round or the next
-node start, whether it was made with `kfk config` or in the file. Two settings ask for more:
+node start, whether it was made with `kfk config`, in the file or on the Settings page. Two settings ask for more:
 
 - `web_addr` is read when the web view starts, so the web view is restarted: `kfk web stop && kfk web start`.
 - `tmux_session` is changed while the fleet is down:
@@ -139,7 +143,7 @@ What a setting takes is told from its default: a number, `on` or `off`, or text.
 | Kind | Which settings | With `kfk config` | In the file |
 | --- | --- | --- | --- |
 | A number | Those whose default is a number: `max_agents`, `timeout_s`, `pg_port`, ... | `4` | `4`, or `"4"` |
-| On or off | `agent_background`, `agent_mcp`, `notify`, `orch_workflows`, `tidy`, `web_shell`, `web_actions` | `on`, `off` | `"on"`, `"off"`, or `true`, `false` |
+| On or off | `agent_background`, `agent_mcp`, `notify`, `orch_workflows`, `tidy`, `web_shell`, `web_actions`, `web_settings` | `on`, `off` | `"on"`, `"off"`, or `true`, `false` |
 | Text | All others: models, ladders, flags, paths, `web_addr`, `tmux_session` | any text | text in quotes |
 
 A value of another kind is refused, and the file stays as it was:
@@ -473,6 +477,7 @@ if you had narrowed them.
 | `web_addr` | `127.0.0.1:7878` | Where the web view listens. |
 | `web_shell` | `on` | `off` turns off the live terminals in the web view. They are also off whenever `web_addr` is not a loopback address. |
 | `web_actions` | `on` | `off` removes the pause and resume buttons from the web view. They are also absent whenever `web_addr` is not a loopback address. |
+| `web_settings` | `off` | `on` gives the Settings page of the web view a field for each number setting, which sets it within the page's limits ([Web](web.md#changing-a-number-from-the-page)). The fields are absent whenever `web_addr` is not a loopback address. It came with a later kfk than the other two: [restart what still runs as an earlier one](#what-a-value-may-be) before you turn it on. |
 | `pg_bin` | *(empty: use `PATH`)* | The directory with `initdb`, `pg_ctl` and `postgres`. |
 | `pg_port` | `54329` | Names the archive's Unix socket; no TCP port is opened. |
 | `claude_projects` | *(empty: `~/.claude/projects`)* | Where Claude Code keeps session transcripts. |
