@@ -509,6 +509,18 @@ not resize.
 **`kfk auth`: "the server rejected this token"**
 The token was cut or belongs to an account that cannot use it. Sign in again.
 
+**An attempt's note says "auth rejected on this account; moved to another"**
+The agent's session could not sign in on that account: the server refused the token, or Claude Code had nothing
+it could sign in with ("Not logged in · Please run /login"). kfk knows this by what Claude Code reports of the
+request, in whatever words it says it. The attempt does not count, the account is kept out of the choice for an
+hour, and the work goes on on another account. `kfk check <slot>` says whether the account answers now;
+`kfk auth <slot>` signs it in again. For the login Claude Code has (no pool), sign in there: `claude`, then
+`/login`.
+
+**`kfk check`: "REJECTED (sign in: run claude, then /login)"**
+The login Claude Code has was refused, or there is none on this machine. kfk cannot sign it in: run `claude` and
+`/login`, or add an account of your own with `kfk auth`.
+
 **`kfk auth`: "passed over slot(s) N"**
 Slot N holds no account here, and a token in the Keychain all the same: another data home put it there (the
 Keychain is one for all of them), or a data home that was deleted left it. kfk does not write over it by itself

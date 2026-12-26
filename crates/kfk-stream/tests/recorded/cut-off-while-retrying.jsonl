@@ -1,0 +1,4 @@
+{"type":"system","subtype":"init","model":"claude-haiku-5-5","tools":[],"apiKeySource":"apiKeyHelper","claude_code_version":"2.1.358"}
+{"type":"system","subtype":"api_retry","attempt":3,"max_retries":10,"retry_delay_ms":2481,"error_status":401,"error":"authentication_failed"}
+{"type":"system","subtype":"api_retry","attempt":4,"max_retries":10,"retry_delay_ms":4129,"error_status":401,"error":"authentication_failed"}
+{"type":"system","subtype":"api_retry","attempt":5,"max_retries":10,"retry_delay_ms":8196,"error_status":401,"error":"authentication_failed"}

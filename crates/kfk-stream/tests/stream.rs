@@ -149,6 +149,7 @@ fn a_refused_request_still_reports_every_window() {
     assert!(o.result && o.error && o.limited && !o.auth);
     assert_eq!((o.input, o.out, o.cost), (0, 0, 0.0));
     assert!(o.text.starts_with("You've hit your Fable limit"));
+    assert_eq!(o.api_error, "rate_limit");
     assert_eq!(o.wins.iter().map(|(k, w)| (k.as_str(), w.util, w.reset, w.status.as_deref())).collect::<Vec<_>>(), [("seven_day", Some(62.0), Some(1797066000.0), Some("allowed")), ("seven_day_overage_included", Some(100.0), Some(1797066000.0), Some("rejected"))]);
     // a request that was served, on fable: the same two windows, none of them full
     let served = r#"{"type":"rate_limit_event","rate_limit_info":{"status":"allowed","resetsAt":1796990400,"rateLimitType":"seven_day","overageStatus":"rejected","overageDisabledReason":"org_level_disabled","isUsingOverage":false,"unifiedWindows":{"seven_day":{"utilization":0.29,"resetsAt":1796990400,"status":"allowed"},"seven_day_overage_included":{"utilization":0.32,"resetsAt":1796990400,"status":"allowed"}}}}
@@ -156,4 +157,74 @@ fn a_refused_request_still_reports_every_window() {
     let o = parse(served);
     assert!(o.result && !o.error && !o.limited && !o.auth);
     assert_eq!((o.input, o.out, o.wins["seven_day"].util, o.wins["seven_day_overage_included"].util), (398, 4, Some(29.0), Some(32.0)));
+}
+
+/// Recordings of Claude Code 2.1.358, each of one small request with a made-up credential, cut down to the lines and
+/// the fields that say something here; ids are replaced.
+const REFUSED: [(&str, &str, &str, i64); 6] = [
+    ("a key in the environment", include_str!("recorded/key-in-environment-refused.jsonl"), "Invalid API key · Fix external API key", 401),
+    ("a key by a helper, tried again first", include_str!("recorded/key-by-helper-refused.jsonl"), "Invalid API key · Fix external API key", 401),
+    ("a key, after the lines of a hook", include_str!("recorded/hooks-before-init.jsonl"), "Invalid API key · Fix external API key", 401),
+    ("a token", include_str!("recorded/token-refused.jsonl"), "Failed to authenticate. API Error: 401 OAuth access token is invalid.", 401),
+    ("a key under the token's name", include_str!("recorded/key-under-the-tokens-name.jsonl"), "Not logged in · Please run /login", 401),
+    ("a token in bare mode, which is not read", include_str!("recorded/bare-token-not-read.jsonl"), "Not logged in · Please run /login", 0),
+];
+
+/// A refused credential is known by what Claude Code reports of it, in whatever words: a key or a token that the API
+/// refuses, and a session that was given nothing it can sign in with (no request is sent then, so there is no
+/// status). Of these words only the token's were known before.
+#[test]
+fn a_refused_credential_is_known_by_what_claude_code_reports() {
+    for (what, stream, words, status) in REFUSED {
+        let o = parse(stream);
+        assert!(o.result && o.error && o.auth && !o.limited, "{what}");
+        assert_eq!((o.text.as_str(), o.api_error.as_str(), o.api_status), (words, "authentication_failed", status), "{what}");
+        assert_eq!((o.input, o.out, o.turns, o.cost), (0, 0, 1, 0.0), "{what}");
+    }
+    // a refusal for a usage limit is an error of the API of another kind
+    let full = r#"{"type":"assistant","message":{"id":"m","usage":{}},"error":"rate_limit"}
+{"type":"result","is_error":true,"result":"You've hit your weekly limit"}"#;
+    let o = parse(full);
+    assert_eq!((o.api_error.as_str(), o.api_status, o.auth), ("rate_limit", 0, false));
+}
+
+/// A helper that fails gives Claude Code no key at all. The status is 401 again, but the error is of another kind:
+/// no credential was refused, and nothing is known of the account.
+#[test]
+fn a_helper_that_fails_is_no_refused_credential() {
+    let o = parse(include_str!("recorded/helper-fails.jsonl"));
+    assert!(o.result && o.error && !o.auth && !o.limited);
+    assert_eq!((o.api_error.as_str(), o.api_status), ("invalid_request", 401));
+    assert!(o.text.starts_with("Your apiKeyHelper script is failing"), "{}", o.text);
+}
+
+/// What a run ended on is what its last message and its result say. One that was refused and then served did not end
+/// on the refusal; and where the message and the result both name a status, the result's stands.
+#[test]
+fn only_the_end_of_a_run_says_what_it_ended_on() {
+    let refused = r#"{"type":"assistant","message":{"id":"m1","usage":{}},"error":"authentication_failed","api_error_status":401}"#;
+    let ended = |lines: &[&str]| {
+        let o = parse(&lines.join("\n"));
+        (o.api_error, o.api_status, o.auth)
+    };
+    let served = said("m2", [3, 0, 0, 2]);
+    // refused, and that was the end
+    assert_eq!(ended(&[refused, r#"{"type":"result","is_error":true,"result":"no"}"#]), ("authentication_failed".to_string(), 401, true));
+    // refused, then served: a result that is no error ended on none
+    assert_eq!(ended(&[refused, &served, r#"{"type":"result","is_error":false,"result":"OK"}"#]), (String::new(), 0, false));
+    assert_eq!(ended(&[refused, r#"{"type":"result","is_error":false,"result":"OK","api_error_status":401}"#]), (String::new(), 0, false));
+    // refused, then served, then an error that is none of the API: the refusal is not what it ended on
+    assert_eq!(ended(&[refused, &served, r#"{"type":"result","is_error":true,"result":"the turn limit was reached"}"#]), (String::new(), 0, false));
+    // the result's status stands where it names one
+    assert_eq!(ended(&[refused, r#"{"type":"result","is_error":true,"result":"no","api_error_status":403}"#]), ("authentication_failed".to_string(), 403, true));
+    assert_eq!(ended(&[r#"{"type":"assistant","message":{"id":"m1","usage":{}},"error":"server_error"}"#, r#"{"type":"result","is_error":true,"result":"no","api_error_status":529}"#]), ("server_error".to_string(), 529, false));
+}
+
+/// A run that was cut off while Claude Code tried a refused credential again and again has no message and no result:
+/// the status that its tries carry is all there is, and it says enough.
+#[test]
+fn a_run_cut_off_while_a_refused_credential_is_tried_again() {
+    let o = parse(include_str!("recorded/cut-off-while-retrying.jsonl"));
+    assert!(!o.result && !o.error && o.auth && !o.limited);
+    assert_eq!((o.api_error.as_str(), o.api_status), ("", 0));
 }

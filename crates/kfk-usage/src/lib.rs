@@ -5,6 +5,12 @@ use std::collections::{BTreeMap, HashMap};
 pub const LOGIN: i64 = -1; // pseudo-slot: the login saved in ~/.claude (no token injected)
 pub const GENERAL: [&str; 2] = ["seven_day", "five_hour"]; // these bind every model; any other window is model-scoped
 
+/// What to say of an account whose credential was refused, with what puts it right: a new token for an account of
+/// the pool; for the login Claude Code has, which kfk cannot sign in, Claude Code's own sign-in.
+pub fn refused(slot: i64) -> String {
+    if slot == LOGIN { "REJECTED (sign in: run claude, then /login)".to_string() } else { format!("REJECTED (mint again: kfk auth {slot})") }
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 pub struct Win {
     pub util: Option<f64>,

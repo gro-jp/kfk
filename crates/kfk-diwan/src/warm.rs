@@ -560,7 +560,7 @@ pub fn check_model_within(s: &Store, vault: &dyn Vault, slots: &[i64], model: &s
                 out.push(match a.state {
                     Said::Ok => (format!("slot {name}: ok | {}", fmt_for(&w, model, now())), true),
                     Said::Full => (format!("slot {name}: full for {}{}", fam(model), till(usage::util(&w, model, now()).1)), false),
-                    Said::Auth => (format!("slot {name}: REJECTED (mint again: kfk auth {n})"), false),
+                    Said::Auth => (format!("slot {name}: {}", usage::refused(n)), false),
                     Said::Failed => (format!("slot {name}: call failed ({})", a.why), false),
                 });
             }
