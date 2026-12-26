@@ -7,4 +7,5 @@
   and `kfk task set` itself failed on that ticket ("Invalid column type Text ... timeout_s"), and only sqlite3 by
   hand mended it. Both take a whole number now and refuse anything else, and with no value (`timeout=`) the ticket
   goes by the setting again. If a store has such a ticket: `sqlite3 <data home>/kfk.db "update tasks set
-  timeout_s=null where typeof(timeout_s)='text'"`, and the same for `max_attempts`.
+  timeout_s=null where typeof(timeout_s) not in ('integer','null')"`, and the same for `max_attempts` (a number
+  with a fraction, as in `timeout=9.5`, was kept as one and is as unreadable).
