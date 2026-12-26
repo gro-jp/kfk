@@ -17,7 +17,7 @@ K=${KFK_BIN:-}
 if [ -z "$K" ]; then
   K=$ROOT/target/debug/kfk
   [ -x "$K" ] || { echo "screenshots.sh: no kfk at $K (cargo build, or set KFK_BIN)" >&2; exit 2; }
-  newer=$(find "$ROOT/crates" -type f -path '*/src/*' -newer "$K" -print -quit)
+  newer=$(find "$ROOT/crates" "$ROOT/docs/images/kfk.svg" -type f \( -path '*/src/*' -o -name kfk.svg \) -newer "$K" -print -quit)
   [ -z "$newer" ] || { echo "screenshots.sh: $K is older than ${newer#"$ROOT/"}: cargo build first" >&2; exit 2; }
 fi
 [ -x "$K" ] || { echo "screenshots.sh: no kfk at $K" >&2; exit 2; }

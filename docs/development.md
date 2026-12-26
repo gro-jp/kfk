@@ -8,8 +8,8 @@ cargo build --release        # what install.sh installs
 ./install.sh --yes           # build and install over the current binary, keeping your data home
 ```
 
-Tested with stable Rust 1.100 on macOS. There is no build script and no code generation; the role prompts and
-the web assets are compiled in with `include_str!`.
+Tested with stable Rust 1.100 on macOS. There is no build script and no code generation; the role prompts, the
+web assets and kfk's mark (`docs/images/kfk.svg`) are compiled in with `include_str!`.
 
 After installing a new binary, restart the services so they run it:
 
@@ -339,6 +339,6 @@ tests/                e2e.sh, fake-claude, ws-type (a WebSocket client for the t
                       (the pages in Chrome), manual/ (checks that need a real Claude session)
 changes/              what each pull request says it changes; the release job gathers these into CHANGELOG.md
 .github/workflows/    release.yml: build, test and release every change to main
-docs/                 this documentation
+docs/                 this documentation; images/kfk.svg is the mark, which the web view is built with
 install.sh
 ```

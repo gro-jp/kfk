@@ -48,8 +48,9 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 header.top { --focus: var(--mint); display: grid; grid-template-columns: 1fr auto; align-items: center; gap: .7rem 1rem; background: var(--rail); color: var(--rail-ink); padding: .85rem var(--gutter); }
 .top nav { grid-column: 1 / -1; grid-row: 2; }
 .brand { display: inline-flex; gap: .6rem; align-items: center; width: fit-content; color: var(--rail-ink); text-decoration: none; font: 720 1.62rem/1 var(--mono); letter-spacing: -.09em; }
-.brand-mark { flex: none; display: grid; place-items: center; width: 2.35rem; height: 2.35rem; border-radius: .65rem; color: #12382d; background: var(--mint); }
-.brand-mark .icon { width: 1.45rem; height: 1.45rem; stroke-width: 2.4; }
+/* the mark is a drawing with its own tile and colours (docs/images/kfk.svg), which it keeps where colours are forced */
+.brand-mark { flex: none; width: 2.35rem; height: 2.35rem; }
+.brand-mark svg { display: block; width: 100%; height: 100%; }
 .brand-sub { font: 500 var(--xs)/1.15 var(--sans); letter-spacing: .01em; color: var(--rail-dim); }
 .top nav ul, .languages ul { list-style: none; margin: 0; padding: 0; }
 .top nav ul { display: flex; gap: .2rem; flex-wrap: wrap; }
@@ -410,6 +411,6 @@ html.drawer-open { overflow: hidden; }
   @keyframes pulse { from { transform: scale(1); opacity: .6; } 70%, to { transform: scale(2.8); opacity: 0; } }
 }
 @media (forced-colors: active) {
-  .badge, .kind, .bar, .brand-mark, .lanebar > span, .pulse { border: 1px solid CanvasText; }
+  .badge, .kind, .bar, .lanebar > span, .pulse { border: 1px solid CanvasText; }
   .top nav a[aria-current] { border-inline-start: 3px solid Highlight; }
 }

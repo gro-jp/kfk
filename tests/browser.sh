@@ -18,8 +18,9 @@ K=${KFK_BIN:-}
 if [ -z "$K" ]; then
   K=$ROOT/target/debug/kfk
   [ -x "$K" ] || { echo "browser.sh: no kfk at $K (cargo build, or set KFK_BIN)" >&2; exit 2; }
-  # the page script is compiled into the binary: one older than its sources would be checking yesterday's pages
-  newer=$(find "$ROOT/crates" -type f -path '*/src/*' -newer "$K" -print -quit)
+  # the page script is compiled into the binary, and so is the mark: one older than its sources would be checking
+  # yesterday's pages
+  newer=$(find "$ROOT/crates" "$ROOT/docs/images/kfk.svg" -type f \( -path '*/src/*' -o -name kfk.svg \) -newer "$K" -print -quit)
   [ -z "$newer" ] || { echo "browser.sh: $K is older than ${newer#"$ROOT/"}: cargo build first (or name the binary to check with KFK_BIN)" >&2; exit 2; }
 fi
 [ -x "$K" ] || { echo "browser.sh: no kfk at $K" >&2; exit 2; }

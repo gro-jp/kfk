@@ -245,6 +245,11 @@ async fn app_js() -> Response {
 async fn xterm_css() -> Response {
     asset("text/css; charset=utf-8", true, include_str!("assets/xterm.css"))
 }
+/// kfk's mark, which every page names as the icon of its tab, at an address that carries the release
+/// (`MARK_AT`): what a browser keeps of it, it keeps for that release.
+async fn mark() -> Response {
+    asset("image/svg+xml", true, p::MARK)
+}
 async fn missing() -> Response {
     (StatusCode::NOT_FOUND, p::error_page(404, tr("There is no such page."))).into_response()
 }
@@ -305,8 +310,10 @@ pub fn router(app: App) -> Router {
         .route("/assets/xterm.css", get(xterm_css))
         .route("/assets/term.js", get(term_js))
         .route("/assets/app.js", get(app_js))
+        .route("/assets/kfk.svg", get(mark))
         .route("/healthz", get(|| async { "ok" }))
-        // there is no icon; saying so once a day keeps a failed request out of every page's console
+        // a page names its icon itself (/assets/kfk.svg). A browser asks here for an address that is no page;
+        // saying once a day that there is nothing keeps a failed request out of its console
         .route("/favicon.ico", get(|| async { (StatusCode::NO_CONTENT, [(header::CACHE_CONTROL, "max-age=86400")]) }))
         .fallback(missing)
         .layer(from_fn(request_errors))
