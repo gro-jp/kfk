@@ -254,7 +254,7 @@ pause between two runs of a check or for diwan's wait between two rounds; and 0 
 time a check may go on saying "not yet". The code that reads such a setting and the page ask the same function
 for it. Where a size at which a session compacts, or the room for a list of skills, is not whole, the row says
 instead that Claude Code is given the number as it is written; a room below 1 is not handed over, and its row
-says that kfk goes by 0.
+says the whole part that kfk goes by: 0 for a room of 0.5.
 
 Under `node_fresh` the page works out what the numbers come to, which can be sooner than the setting says
 ([Configuration](configuration.md#context-size)): by the settings alone for cos and for an orchestrator that start
