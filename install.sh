@@ -67,9 +67,12 @@ echo "       kfk up                # start cos, diwan and the web view; asks whe
 echo "       kfk attach            # talk to cos"
 if [ -n "$upgrade" ]; then
   echo
-  echo "upgraded: a fleet that is up goes on as the kfk it was started as, except the loops of kfk exec,"
-  echo "which go on as this one by themselves. For the rest:"
+  echo "upgraded: a fleet that is up goes on as the kfk it was started as, except the loops of kfk exec that"
+  echo "v0.0.28 or later started, which go on as this one by themselves. For the rest:"
   echo "       kfk diwan stop; kfk diwan start    # the keeper"
   echo "       kfk web stop; kfk web start        # the web view"
-  echo "       kfk down --nodes; kfk up           # the nodes, when it suits: they stop at once, and take their sessions up again"
+  echo "       kfk down --nodes; kfk up           # the nodes, when it suits: they stop at once; a small session is"
+  echo "                                          # taken up again, a grown one starts new from kfk brief"
+  echo "       a loop of kfk exec that a kfk of before v0.0.28 started: end it once, when none of its agents is at"
+  echo "       work, and start it again (docs/troubleshooting.md, under Tasks)"
 fi

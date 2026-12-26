@@ -48,9 +48,12 @@ for the loop waits on, and `kfk down` and `kfk up` find it as before. The kfk th
 the ticket (an `exec-renewed` event, with its version). A file that does not give that answer is not gone on as: a
 kfk of before v0.0.28, which does not know the question; one that cannot read the settings file; a file that is no
 kfk, also one that ends well. The loop then stays the kfk it was, says why on the ticket (`exec-not-renewed`) and
-in its log, and asks again only when yet another file is there. Between a loop and the kfk it goes on as there is
-only that command line, the data home in `KFK_HOME`, the file in `KFK_STARTED_AS` and the record in `loops`; so
-none of them is changed in a way that an earlier loop would not fit.
+in its log, and asks again only when yet another file is there. One step has no guard: a kfk that gave the answer
+and then stops before its first round (the settings file was changed in that moment) ends the loop. Its log says
+why, `kfk status` counts its tasks among those that can start with no loop to run them, and `kfk exec <ticket>`
+starts it again. Between a loop and the kfk it goes on as there is only that command line, the data home in
+`KFK_HOME`, the file in `KFK_STARTED_AS` and the record in `loops`; so none of them is changed in a way that an
+earlier loop would not fit.
 
 What does not go on as the installed kfk: a loop for as long as one of its runners is at work, so one that is
 never without a runner stays the kfk it was; a runner, which is the kfk it was started as until its task has its
