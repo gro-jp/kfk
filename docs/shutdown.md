@@ -145,8 +145,8 @@ kfk down --nodes     # -n
 
 stops diwan and every node at once, and nothing else. The fleet is not held: agents, their checks and the loops go
 on by themselves and start what comes next, and `kfk run` and `kfk exec` can be used by hand meanwhile. It is for
-starting the nodes again while work runs: to move them to another directory, or onto a new kfk (the loops go on
-as a new kfk by themselves, from v0.0.28). `--force` (`-f`)
+starting the nodes again while work runs: to move them to another directory, or onto a new kfk (the loops that
+v0.0.28 or later started go on as a new kfk by themselves). `--force` (`-f`)
 is its name of before v0.0.19, and is still taken.
 
 ## If it is interrupted

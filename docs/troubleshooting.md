@@ -389,9 +389,15 @@ settings file now names a key that came with a later kfk (you set one with `kfk 
 file, and it starts no runner while it cannot; it says so once, as a `settings` event that `kfk diwan` lists
 (`unknown setting "..."; until then the settings are as they were last read`). That line may not be there to
 see: a loop that was started with `--jobs` writes none, and `kfk diwan` lists the newest ten events only (the
-History page of the web view has them all). The standstill is enough to go by. End the loop when no agent of it
-is at work, and start it again as the kfk that is installed. A loop's command line names its ticket by the
-store's own key, not by the number in its label (the loop of `M-12` is not `kfk _exec 12`):
+History page of the web view has them all). The standstill is enough to go by.
+
+Where the nodes may be stopped for a moment, `kfk down --finish` and then `kfk up` does it for every loop at once:
+`kfk down` ends the loops and keeps their records, and `kfk up` starts each again as the kfk that is installed,
+with the `--jobs` it had. It needs no key and no process id.
+
+To do it for one loop while the rest works on, end the loop when no agent of it is at work, and start it again. A
+loop's command line names its ticket by the store's own key, not by the number in its label (the loop of `M-12`
+is not `kfk _exec 12`):
 
 ```sh
 kfk task show <ticket> --json       # "key": the number the loop's command line names the ticket by
@@ -401,14 +407,16 @@ kfk exec <ticket> --detach          # the installed kfk takes the work up where 
 ```
 
 A loop that was started with a limit of its own (its `<jobs>` is not 0) is started again with it:
-`kfk exec <ticket> --jobs <jobs> --detach`.
+`kfk exec <ticket> --jobs <jobs> --detach`. If `ps` shows no such loop, it is gone already (a loop ends where the
+kfk it went on as could not read the store or the settings), and the last step alone starts it.
 
 A loop of v0.0.28 or later does not need this: it goes on as the installed kfk by itself, once its runners have
 ended. One thing keeps it from that. A runner is the kfk it was started as until its task has its verdict, and one
 that has an attempt still to begin when the file names a key it does not know waits for the file: its task says
 `waiting: ... unknown setting ...` and stays `running`, and its loop, which has a runner at work, does not go on
 as the installed kfk. End that runner: no attempt of it is running. Its loop finds it gone, puts the task back in
-the queue, goes on as the installed kfk, and starts the task again.
+the queue, goes on as the installed kfk, and starts the task again. The kill counts against the task as a runner
+that died: three with no verdict in between set the task `blocked`, and `kfk task reopen` starts the count again.
 
 ```sh
 kfk task show <task> --json         # "runner": the process id of the task's runner
@@ -416,7 +424,7 @@ kill <that process id>              # the runner of the task that waits
 ```
 
 (Pausing the task does not do it: a runner that has no attempt running keeps its task and waits.) `kfk down`
-and `kfk up` do the same for the whole fleet.
+and `kfk up` do the same for the whole fleet, and count no death.
 
 **"kfk could not start its own `kfk _exec ...` in the background"**
 The short step that starts an exec loop or a runner ended before it had said what it started (it was killed, or
