@@ -118,5 +118,6 @@ own and with nothing of a session kept. That sends the prompt and nothing of you
 
 ## Reporting a vulnerability
 
-Please do not open a public issue for a security problem. Report it privately to the maintainers through the
-repository's security advisory page, with steps to reproduce.
+Please do not open a public issue for a security problem. Report it privately: on the repository's
+[Security tab](https://github.com/gro-jp/kfk/security), choose **Report a vulnerability**, and give the steps to
+reproduce it. The report is seen by you and the maintainers only.
