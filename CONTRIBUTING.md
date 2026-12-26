@@ -43,7 +43,7 @@ Please do not:
   Leave the version and `CHANGELOG.md` alone: every change that reaches `main` is released as the next version,
   and the release job writes both (see [Releasing](docs/development.md#releasing)).
 - Describe what changed and how you verified it: paste the last lines of `tests/coverage.sh`.
-- If the change affects how the fleet behaves with real Claude (role prompts, routing, rotation), say what you ran
+- If the change affects how the fleet behaves with real Claude (role prompts, routing, the choice of account), say what you ran
   and what `kfk report` showed before and after.
 
 ## Reporting a bug

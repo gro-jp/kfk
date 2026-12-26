@@ -8,8 +8,10 @@ on.
 
 ### Do I need several Claude accounts?
 
-No. With none added, kfk runs everything on the login Claude Code already has. A pool only matters when one
-account's usage limits are too small for the work.
+No. With none added, kfk runs everything on the login Claude Code already has, and that is how to try it. Further
+accounts are an option, for accounts that are yours alone; what kfk does with them is in [Accounts](accounts.md).
+Whether you may use several accounts in that way is decided by the terms that apply to them, not by kfk, and a
+provider can suspend or close an account that is used against its terms.
 
 ### Why does `kfk auth` ask for the account's email?
 
@@ -23,7 +25,7 @@ offer and Enter keeps it. A label that was typed wrong is changed without a sign
 ### Does it work with an API key instead of a subscription login?
 
 Not as built. kfk removes `ANTHROPIC_API_KEY` from the environment of the sessions it starts and injects OAuth
-tokens from `claude setup-token`. Usage tracking and rotation are written around subscription usage windows.
+tokens from `claude setup-token`. Usage tracking and the choice of account are written around subscription usage windows.
 
 ### Does it run on Linux or Windows?
 
@@ -38,15 +40,15 @@ window closing, that you can look into (`kfk attach`), and that diwan can read a
 
 ### Why are agents separate processes instead of Claude Code's own subagents?
 
-So that kfk, not a model, controls four things: which account each one runs on, which model and effort it gets,
+So that four things are decided outside the session that asked for the work: which account each one runs on, which
+model and effort it gets (the task's class says where it starts, and each failed check moves it one rung up),
 whether its result counts (the check), and what it cost. A subagent started inside a session inherits that
 session's account and is judged by that session.
 
 ### How is this different from just asking Claude Code to do the whole thing?
 
 For a small change, it is not, and you should just ask. kfk is for work that is wider than one context: many
-independent changes, in parallel, over hours or days, across usage limits, where you want each piece verified and
-the cost visible.
+independent changes, in parallel, over hours or days, where you want each piece verified and the cost visible.
 
 ### How long can it run?
 

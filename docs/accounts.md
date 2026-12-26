@@ -1,12 +1,15 @@
 # Accounts
 
-kfk can run on a single Claude login or on a pool of accounts. With a pool, every agent is put on the account with
-the most headroom, and every node (cos, an orchestrator) on the account that suits it best by what each account
-says when kfk asks it. A node keeps its account while that has room, and is moved to another before it hits a
-limit.
+kfk runs on the one login Claude Code has, and needs no more. A pool of accounts is an option on top of that, for
+accounts that are your own. With a pool, every agent is put on the account with the most headroom, and every node
+(cos, an orchestrator) on the account that suits it best by what each account says when kfk asks it. A node keeps
+its account while that has room, and is moved to another before it hits a limit.
 
-Make sure the way you use several accounts is allowed by the terms that apply to them. kfk does not decide that
-for you.
+Whether you may use several accounts in this way is decided by the terms that apply to them, not by kfk: read
+them before you add an account. A provider can suspend or close an account that is used against its terms, and
+may do so without notice. Two more things to know before you decide: an attempt that meets a usage limit is
+repeated on another account ([Limits in mid-flight](#limits-in-mid-flight)), and kfk asks every account how full
+it is, with one small request each, also while the account is idle ([How usage is learned](#how-usage-is-learned)).
 
 ## No pool
 
@@ -200,7 +203,7 @@ account.
 ### For a node
 
 Whenever a node is started (`kfk up`, `kfk orch start`, a restart by diwan) or moved by kfk (`kfk swap <seat>`
-without a slot, a rotation by diwan), kfk first asks every account about the node's model whose answer is older
+without a slot, a move by diwan), kfk first asks every account about the node's model whose answer is older
 than `probe_fresh_s` (600 s). A slot that you name is taken as it is.
 Then it puts each account that is on and holds a token in a tier, best first. `node_max_util` is 95 by default,
 which makes the line between tiers 2 and 3 80%.
