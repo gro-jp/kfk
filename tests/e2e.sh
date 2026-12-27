@@ -1073,9 +1073,15 @@ ok "kfk up lifts the hold once the store can be read" 'grep -q "(kfk down); the 
 sqlite3 -cmd ".timeout 5000" "$KFK_HOME/kfk.db" "update seats set restarts='[]' where seat='cos'"
 RESTARTS=$(sqlite3 "$KFK_HOME/kfk.db" "select restarts from seats where seat='cos'"); LOGN=$(wc -l < "$KFK_HOME/log/diwan.log")
 echo "not json" > "$KFK_TOKEN_FILE"; kill "$(sqlite3 "$KFK_HOME/kfk.db" "select pid from seats where seat='cos'")"
+# (a task whose turn comes meanwhile)
+WAITS=$($K task add "waits for its token" --parent $MS --class mech --spec "write good" --dod d --check 'grep -q good out.txt' | cut -d' ' -f1); $K run $WAITS --detach > /dev/null
 for i in $(seq 240); do tail -n +$((LOGN + 1)) "$KFK_HOME/log/diwan.log" | grep -q " cos (dead) not restarted: " && break; sleep 0.5; done
 ok "diwan does not restart a node while the store cannot be read, which uses none of its restarts, and kfk orch start is refused" 'tail -n +$((LOGN + 1)) "$KFK_HOME/log/diwan.log" | grep -qE " cos \(dead\) not restarted: the token store cannot be read \(.+\); cos stays on slot 1\$" && [ "$(seat_slot)" = "1 pinned" ] && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select restarts from seats where seat=\"cos\"")" = "$RESTARTS" ] && ! $K orch start > "$T/orch-unreadable.out" 2>&1 && grep -qE "^kfk: the token store cannot be read \(.+\); o[0-9]+ is not started without its token\$" "$T/orch-unreadable.out"'
+for i in $(seq 120); do db "select result from tasks where label='$WAITS'" | grep -q "^waiting: the token store" && break; sleep 0.5; done
+ok "nor is an agent started without its token: the task waits, says for what, and holds no place" 'db "select status||\" \"||attempts||\" \"||result from tasks where label=\"$WAITS\"" | grep -q "^running 0 waiting: the token store cannot be read (" && [ "$(at_work $WAITS)" = 0 ]'
 cp "$T/tok.aside" "$KFK_TOKEN_FILE"
+for i in $(seq 180); do [ "$(db "select status from tasks where label='$WAITS'")" = done ] && break; sleep 0.5; done
+ok "and it goes on by itself once the store can be read" '[ "$(db "select group_concat(status, \" \") from (select status from runs where task=(select id from tasks where label=\"$WAITS\") order by id)")" = "error pass" ] && [ "$(db "select status||attempts from tasks where label=\"$WAITS\"")" = done1 ]'
 # (what the fake node says first is looked for in all its window has shown, not in what is on its screen: it says
 # everything it was started with, and that is longer than the screen where the paths are long)
 for i in $(seq 240); do $K status 2>/dev/null | grep -qE "^cos +up +1 pinned " && win cos | grep -q "fake node: cos slot=1 token=set" && break; sleep 0.5; done

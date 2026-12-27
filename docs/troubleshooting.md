@@ -546,7 +546,7 @@ account's plan or organization does not allow this sign-in, a new one changes no
 The server refused the credential of the agent's session: a token that has run out or was taken back, or an
 account whose plan or organization does not allow its sign-in (another sign-in to the same one does not mend
 that: `kfk off <slot>`, and another account). `(it holds no token)`: the Keychain has no entry for the account, and
-no agent was started; `kfk auth <slot>`. On the saved login, which kfk gives no token, it is also what a
+no agent was started; `kfk auth <slot>`. (Such an account is not kept out: the next task finds out by itself.) On the saved login, which kfk gives no token, it is also what a
 Claude Code that is not signed in ends as. kfk knows this by the kind of error that Claude Code reports; what it
 said is in the brackets. A 403 from a firewall, a proxy or a network that is not served is no such refusal, though
 Claude Code gives it the same kind: that attempt is judged like any other, and no account is kept out for it. (One
@@ -647,10 +647,11 @@ a Keychain it cannot read is not one without tokens. It also starts no node: a n
 token, and would run on the saved login. `kfk up` says `cos is not started without its token`, `kfk orch start`
 is refused, and diwan restarts no node that is gone (its log says so each round). A node whose window started
 just as the Keychain locked waits in it, says `the token store cannot be read (...)`, and starts by itself once
-the store can be read. So does a task whose turn has come: it says `waiting: the token store cannot be read (...)`,
-keeps its place among the agents, and its agent starts once the store can be read. Unlock the login keychain (`security unlock-keychain`) and run `kfk up` again. With every
-account off (`kfk off`), kfk reads no token to place or start a node, and nodes start on the saved login, locked
-Keychain or not.
+the store can be read. No agent starts without its token either: a task whose turn has come says `waiting: the
+token store cannot be read (...)`, holds no agent's place, and goes on by itself within a minute of the store being
+readable again. (Where macOS asks for the password in a dialog, kfk hears nothing before that is answered.) Unlock the login keychain (`security unlock-keychain`) and run `kfk up` again. With every
+account off (`kfk off`), kfk reads no token to place or start a node or an agent, and they start on the saved
+login, locked Keychain or not.
 
 **A node stays on an account that another has more room on**
 That is on purpose. A node that runs is moved only when its account is at `node_max_util` (95%) for its model:

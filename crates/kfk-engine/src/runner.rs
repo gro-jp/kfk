@@ -1,8 +1,11 @@
 //! one task: attempts with escalation
 use crate::prelude::*;
 
+/// how long after a look at the token store that could not read it a runner looks for the first time again
+const LOOK: Duration = Duration::from_secs(2);
+
 /// the runner of one task: attempts with escalation until its check passes or the attempts run out
-pub fn run_task(s: &Store, tid: i64) -> Result<()> {
+pub fn run_task(s: &Store, vault: &dyn Vault, tid: i64) -> Result<()> {
     let me = std::process::id() as i64;
     // The task was claimed in this runner's name before it was let through its gate (a runner started by an older
     // kfk finds its task claimed for nobody yet, and takes it). It is this runner's while it is running under this
@@ -17,6 +20,7 @@ pub fn run_task(s: &Store, tid: i64) -> Result<()> {
     let mut spent: Vec<i64> = vec![]; // an account for each attempt there that worked and was refused with no window named
     let mut unmade: Option<Instant> = None; // since when the task's worktree has been there and not finished
     let mut unread = false; // the task says that it waits for the settings file to be put right
+    let mut locked: Option<(Instant, Duration)> = None; // the token store could not be read: when it is looked at next, and how long after that
     loop {
         let t = s.task(tid)?;
         let attempt_no = t.attempts + 1;
@@ -73,6 +77,27 @@ pub fn run_task(s: &Store, tid: i64) -> Result<()> {
         }
         // (that wait is over too: also where no attempt begins yet, because the task is paused or no place is free)
         if std::mem::take(&mut unread) {
+            s.runs_again(tid, me)?;
+        }
+        // Nor does one while the token store cannot be read, once an attempt found it so (below): every account's token
+        // is in the one store. The runner waits, holding no agent's place, and the task says for what. It looks again
+        // after two seconds, then after twice as long each time, up to a minute: on a Mac a look may put up a dialog.
+        // With no account on (any more), no token is needed.
+        if let Some((at, pause)) = locked {
+            if !s.mine(tid, me)? {
+                return Ok(());
+            }
+            let on: Vec<i64> = s.pool()?.into_iter().filter(|a| !a.off).map(|a| a.slot).collect();
+            if !on.is_empty() && Instant::now() < at {
+                std::thread::sleep(Duration::from_millis(500));
+                continue;
+            }
+            if let Some(e) = on.first().and_then(|slot| vault.read(*slot).err()) {
+                s.waiting(tid, me, &format!("waiting: {UNREAD} ({e})"))?;
+                locked = Some((Instant::now() + pause, (pause * 2).min(Duration::from_secs(60))));
+                continue;
+            }
+            locked = None;
             s.runs_again(tid, me)?;
         }
         // (asked again after every wait below, with the task and its worktree looked at anew: a wait can be long)
@@ -154,6 +179,12 @@ pub fn run_task(s: &Store, tid: i64) -> Result<()> {
                 } else if !named(s, &run)? {
                     spent.push(run.slot);
                 }
+            }
+            // It started no agent, as the token store could not be read: not counted, and waited for (above).
+            (Ok(_), "error") if run.note.starts_with(UNREAD) => {
+                s.unattempt(tid, me)?;
+                s.waiting(tid, me, &format!("waiting: {}", run.note))?;
+                locked = Some((Instant::now() + LOOK, LOOK * 2));
             }
             // It never had a process: there was no place for it to work, or kfk could not be started. It is not
             // counted. A worktree that turned out not to be whole is waited for, above; for anything else the task
@@ -314,7 +345,8 @@ fn in_vain(s: &Store, never: &[i64]) -> Result<bool> {
 /// take the task, so the task says that of it for as long as it refused the last attempt, with what Claude Code
 /// said, which names what to do. Of an account of the pool it says so while the mark of that refusal stands on its
 /// record: also beside "no account has headroom", as the mark keeps it out for want of room, like a full one. Once
-/// the mark is gone the hour is over, or its owner has signed it in, and it is only tried again.
+/// the mark is gone the hour is over, or its owner has signed it in, and it is only tried again. One that holds no
+/// token carries no mark, and is named by the task whose attempt found it so.
 ///
 /// It names no command of kfk's: an orchestrator runs a command that a blocked task names, at once.
 fn no_account(s: &Store, model: &str, kept: &[Kept], waits: bool) -> Result<String> {
@@ -343,8 +375,9 @@ fn no_account(s: &Store, model: &str, kept: &[Kept], waits: bool) -> Result<Stri
                 Some("") => "at sign-in".to_string(),
                 Some(said) => format!("at sign-in ({said})"),
             };
-            let mend = match k.sign_in.as_deref().filter(|_| k.slot == LOGIN || unmended.contains(&k.slot)) {
+            let mend = match k.sign_in.as_deref().filter(|what| k.slot == LOGIN || *what == NO_TOKEN || unmended.contains(&k.slot)) {
                 None => None,
+                Some(NO_TOKEN) => Some("its owner signs it in again"),
                 Some(what) if what.starts_with(kfk_usage::NOT_ALLOWED) => Some("its owner puts another account in its place"),
                 Some(what) if what.starts_with(kfk_usage::OWN_KEY) => Some("its owner mends that key"),
                 Some(_) if k.slot == LOGIN => Some("its owner signs in (claude, then /login)"),
