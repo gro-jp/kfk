@@ -365,13 +365,18 @@ figcaption, .hourly-values { color: var(--muted); margin-block-start: .5rem; fon
 .term-status { color: var(--muted); font-size: var(--sm); margin-right: auto; }
 .term-keys { margin: 0 0 .5rem; }
 /* the same colours as the last lines of a node's screen (pre.pane): one screen, one look (term.js sets them too) */
-.term-screen { height: min(68vh, 42rem); border: 1px solid var(--control); padding: .5rem; overflow: hidden; border-radius: var(--radius); background: #13201d; }
+/* content-box: the script asks the browser how much room the box has, and is told the size that is set here */
+.term-screen { box-sizing: content-box; height: calc(min(68vh, 42rem) - 1rem - 2px); border: 1px solid var(--control); padding: .5rem; overflow: hidden; border-radius: var(--radius); background: #13201d; }
+/* no room for the fewest columns and rows that a terminal has */
+.term-screen.term-over { overflow: auto; overscroll-behavior-x: contain; }
 /* The bundled terminal stylesheet loads after this file and gives its fading scrollbar 800ms. */
 .term-screen .xterm .xterm-scrollable-element > .scrollbar:is(.visible, .invisible.fade) { transition: opacity 120ms linear; }
 @media (prefers-reduced-motion: reduce) {
   .term-screen .xterm .xterm-scrollable-element > .scrollbar:is(.visible, .invisible.fade) { transition: none; }
 }
 .term-screen:focus-within { outline: 3px solid var(--focus); outline-offset: 2px; }
+/* a click beside the terminal gives the keyboard to a box that scrolls: no outline, for nothing that is typed arrives */
+.term-screen:focus:not(:focus-visible) { outline: none; }
 .term.term-max { position: fixed; z-index: 50; inset: 0; margin: 0; padding: .5rem; background: var(--bg); display: flex; flex-direction: column; overflow: auto; }
 .term.term-max .term-screen { min-height: 8rem; flex: 1; }
 .term.shell-alone, .shell-alone .term { position: static; margin: 0; padding: 0; height: max(18rem, calc(100dvh - 9rem)); }

@@ -12,6 +12,7 @@
     var full = box.querySelector('[data-term-full]');
     var type = box.querySelector('[data-term-type]');
     var words = box.dataset;
+    var least = { cols: Number(words.cols) || 0, rows: Number(words.rows) || 0 };
     Terminal.strings.promptLabel = words.input;
     Terminal.strings.tooMuchOutput = words.tooFast;
     var term = new Terminal({
@@ -46,7 +47,48 @@
     });
 
     function say(text, offerRetry) { status.textContent = text; again.hidden = !offerRetry; }
-    function refit() { try { fit.fit(); } catch (e) { /* not laid out yet */ } }
+    // As many columns and rows as the box has room for, and never fewer than the least: a node has one screen, at the
+    // size of whoever was active on it last, and keeps it. A box with less room than that scrolls.
+    var over = false, height = 0;
+    function room() {
+      var fits = null;
+      try { fits = fit.proposeDimensions(); } catch (e) { /* not laid out yet */ }
+      return fits && !isNaN(fits.cols) && !isNaN(fits.rows) ? fits : null;
+    }
+    function refit() {
+      var fits = room();
+      if (!fits) return;
+      var was = over;
+      scrolls(fits.cols < least.cols || fits.rows < least.rows);
+      // (scroll bars that take room of their own have come or gone with that)
+      if (over !== was) fits = room() || fits;
+      var cols = Math.max(fits.cols, least.cols), rows = Math.max(fits.rows, least.rows);
+      if (cols !== term.cols || rows !== term.rows) term.resize(cols, rows);
+      // a box that scrolls shows the bottom left, where the prompt is, until its viewer moves it
+      if (over && (!was || fits.rows !== height)) screen.scrollTop = screen.scrollHeight;
+      height = fits.rows;
+    }
+    function scrolls(on) {
+      if (on === over) return;
+      over = on;
+      screen.classList.toggle('term-over', on);
+      if (on) {
+        // what scrolls has a name and can be reached with the keyboard
+        screen.tabIndex = 0;
+        screen.setAttribute('role', 'region');
+        screen.setAttribute('aria-label', words.screen);
+      } else {
+        ['tabindex', 'role', 'aria-label'].forEach(function (name) { screen.removeAttribute(name); });
+      }
+    }
+    // xterm takes every turn of the wheel over a terminal, also a sideways one, which it does nothing with. A box that
+    // can move the way the wheel turns takes it instead: sideways always, up and down while the terminal has not the
+    // keyboard.
+    screen.addEventListener('wheel', function (e) {
+      var sideways = e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY);
+      var moves = sideways ? screen.scrollWidth > screen.clientWidth : screen.scrollHeight > screen.clientHeight && document.activeElement !== term.textarea;
+      if (over && moves) e.stopPropagation();
+    }, { capture: true, passive: true });
     function send(data) { if (ws && ws.readyState === 1) ws.send(data); }
     function sendSize() { send(JSON.stringify({ cols: term.cols, rows: term.rows })); }
 
@@ -79,7 +121,9 @@
     term.onData(function (d) { send(enc.encode(d)); });
     term.onBinary(function (d) { var b = new Uint8Array(d.length); for (var i = 0; i < d.length; i++) b[i] = d.charCodeAt(i) & 255; send(b); });
     term.onResize(sendSize);
-    new ResizeObserver(refit).observe(screen);
+    // a window that is being dragged passes through many sizes: the node is given the one it stays at
+    var settling = 0;
+    new ResizeObserver(function () { clearTimeout(settling); settling = setTimeout(refit, 120); }).observe(screen);
     again.addEventListener('click', function () { connect(true); });
 
     // Full screen fills the window. Where the browser can leave Escape to the page (keyboard lock), it also

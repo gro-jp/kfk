@@ -198,12 +198,17 @@ you type goes to it, and what it prints comes back.
   Escape still reaching the node. In Safari and Firefox it fills the window only, because there Escape would leave
   full screen instead of interrupting Claude.
 - **Keyboard:** Choose **Type in terminal** to send keystrokes to the node. Ctrl+Shift+Enter returns to its controls.
-- **Scrolling:** the mouse wheel scrolls back through the node's history. Scroll back down to the bottom, or press
-  `q`, to type again.
+- **Scrolling:** the mouse wheel scrolls back through the node's history; in a box that scrolls up and down itself
+  (see Size), while you are typing in the terminal. Scroll back down to the bottom, or press `q`, to type again.
 - **Selecting text:** hold Option (macOS) or Shift while dragging. Paste works as usual.
 - **Several viewers** can have the same node open, in browsers and in `kfk attach`; they see the same screen, at
-  the size of whichever viewer was active last. A web terminal does not change which window `kfk attach` shows,
-  nor its mouse or status-line settings.
+  the size of whichever viewer was active last. The node keeps that size when its last viewer leaves. A web terminal
+  does not change which window `kfk attach` shows, nor its mouse or status-line settings.
+- **Size:** a terminal has as many columns and rows as its box has room for, and never fewer than 80 by 24. A
+  smaller viewer would make the node itself that small: Claude Code would have no room, and diwan, which reads a
+  node's screen for what it waits for, could miss it. In a window too small for 80 by 24 the box scrolls instead:
+  sideways with the trackpad, or with the mouse wheel while you hold Shift; up and down with either while you are not
+  typing in the terminal; and with the arrow keys once Tab has reached the box.
 - **One terminal, one node.** A terminal shows the node it was opened for, and no other. When diwan starts the
   node again where it is (a new session, a move to another account), the terminal stays and shows what runs there
   now. When the node is stopped, its terminal disconnects; **Connect** opens it again once the node is up. A

@@ -2,6 +2,7 @@
 use super::{icon, layout};
 use crate::i18n::{msg, tr};
 use crate::shell::ShellView;
+use kfk_term::LEAST;
 use maud::{html, Markup};
 
 /// A live terminal on `seat`. Connect immediately when it is up.
@@ -11,7 +12,8 @@ pub fn term_part(seat: &str, up: bool, alone: bool) -> Markup {
             data-connecting=(tr("Connecting…")) data-connected=(msg("Connected to {seat}.", &[("seat", seat)]))
             data-disconnected=(tr("Disconnected.")) data-refused=(tr("Not connected. {reason}"))
             data-unreachable=(tr("The web view is not answering.")) data-full=[(!alone).then(|| tr("Full screen"))] data-exit-full=[(!alone).then(|| tr("Exit full screen"))]
-            data-input=(msg("Terminal input for {seat}", &[("seat", seat)])) data-too-fast=(tr("Output is too fast to announce. Review the rows above.")) {
+            data-input=(msg("Terminal input for {seat}", &[("seat", seat)])) data-too-fast=(tr("Output is too fast to announce. Review the rows above."))
+            data-cols=(LEAST.0) data-rows=(LEAST.1) data-screen=(msg("Terminal screen of {seat}", &[("seat", seat)])) {
             header.term-bar {
                 @if alone { h1 #h-term { (msg("{seat} terminal", &[("seat", seat)])) } } @else { h2 #h-term { (tr("Terminal")) } }
                 span.term-status role="status" { @if up { (tr("Starting…")) } @else { (tr("The node is not up.")) } }
