@@ -3,7 +3,7 @@
 of this run's own, in which `cat` runs, so that what is typed into a node stays on its screen, and the web view
 opens each terminal with tmux as it does on a fleet.
 several.py <base url> <out dir>     (needs KFK_HOME, KFK_TMUX_SOCKET and tmux; tests/browser.sh ends the server)"""
-import json, os, sqlite3, subprocess, sys, time
+import json, os, sqlite3, subprocess, sys, time, urllib.parse
 sys.argv = sys.argv[:3]
 exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "cdp.py")).read())
 
@@ -31,20 +31,42 @@ def types(text):
         call("Input.dispatchKeyEvent", type="keyUp", key=c)
     press("Enter", 13, "\r")
 
-def wheel(seat):
+def wheel(seat, down=False):
     x, y = js(f"(() => {{ const r = document.querySelector('[data-term={seat}] .term-screen').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }})()")
-    call("Input.dispatchMouseEvent", type="mouseWheel", x=x, y=y, deltaX=0, deltaY=-240)
+    call("Input.dispatchMouseEvent", type="mouseWheel", x=x, y=y, deltaX=0, deltaY=240 if down else -240)
     time.sleep(0.6)
 
 screen = lambda seat: tmux("capture-pane", "-p", "-t", f"=kfk:={seat}")
 back_in_history = lambda seat: tmux("display-message", "-p", "-t", f"=kfk:={seat}", "#{pane_in_mode}") == "1"
 sizes = lambda: {name: (int(w), int(h)) for name, w, h in (line.split() for line in tmux("list-windows", "-t", "=kfk:", "-F", "#{window_name} #{window_width} #{window_height}").splitlines())}
-viewers = lambda: sum(1 for s in tmux("list-sessions", "-F", "#{session_name}").splitlines() if s != "kfk")
+# (every connection of a terminal has a session of its own: the same names are the same connections)
+viewers = lambda: {name for name in tmux("list-sessions", "-F", "#{session_name}").splitlines() if name != "kfk"}
 ticked = lambda: js("[...document.querySelectorAll('.picks input')].filter(b => b.checked).map(b => b.value)")
 focus = lambda: js("(e => e.id || (e.closest('[data-term]') ? e.closest('[data-term]').dataset.term + ' ' + Object.keys(e.dataset).join(' ') : e.tagName))(document.activeElement)")
 connected = lambda *seats: " && ".join(f"(document.querySelector('.tile[data-term={s}] .term-status') || {{}}).textContent === 'Connected.'" for s in seats)
 
 said = lambda text: f"document.querySelector('.terms-news').textContent === {json.dumps(text)}"
+in_sight = lambda seat: js(f"((t, g) => t.top >= g.top - 1 && t.bottom <= g.bottom + 1)(document.querySelector('.tile[data-term={seat}]').getBoundingClientRect(), document.querySelector('.terms-grid').getBoundingClientRect())")
+
+def asked(since):
+    """the sizes that each terminal has asked its node for from that event on, in their order: in the address of its
+    connection, and in what it has sent on it"""
+    js("1")   # (the events that came meanwhile)
+    seats, last, found = {}, {}, {}
+    for n, e in enumerate(events):
+        p = e.get("params", {})
+        if e.get("method") == "Network.webSocketCreated":
+            at = urllib.parse.urlsplit(p["url"])
+            seats[p["requestId"]], size = at.path.rsplit("/", 1)[1], {k: int(v[0]) for k, v in urllib.parse.parse_qs(at.query).items() if k in ("cols", "rows")}
+        elif e.get("method") == "Network.webSocketFrameSent" and p["response"]["opcode"] == 1:
+            size = json.loads(p["response"]["payloadData"])
+        else:
+            continue
+        size = (size["cols"], size["rows"])
+        if last.get(p["requestId"]) != size and n >= since:
+            found.setdefault(seats[p["requestId"]], []).append(size)
+        last[p["requestId"]] = size
+    return found
 
 # every tile: its node, where it stands, how much room is left beside the terminal in it, and whether its box scrolls
 TILES = """[...document.querySelectorAll('.tile')].map(t => {
@@ -71,13 +93,13 @@ for n, seat in enumerate(("cos", "o1", "o2", "o3")):
     nodes(**{seat: ("up", int(tmux("display-message", "-p", "-t", f"=kfk:={seat}", "#{pane_pid}")))})
 nodes(o4=("stopped", None))
 
-for domain in ("Page", "Runtime", "Log"):
+for domain in ("Page", "Runtime", "Log", "Network"):
     call(domain + ".enable")
 window(1500, 1000)
 goto("/terminals")
 check("every node is in the list, cos first, with its state and its milestones", js("[...document.querySelectorAll('.picks li')].map(l => l.innerText.split(/\\s+/).slice(0, 2).join(' '))") == ["cos up", "o1 up", "o2 up", "o3 up", "o4 stopped"]
       and js("document.querySelector('#pick-o1').closest('li').innerText").endswith("M-1 Landing page live · M-5 Old stream without a goal"))
-check("nothing is shown before a node is picked, and the page says what to do", ticked() == [] and js("document.querySelectorAll('.tile').length === 0 && !document.querySelector('.terms-none').hidden") and viewers() == 0)
+check("nothing is shown before a node is picked, and the page says what to do", ticked() == [] and js("document.querySelectorAll('.tile').length === 0 && !document.querySelector('.terms-none').hidden") and not viewers())
 
 # ---- one, and a second beside it
 click("#pick-o1")
@@ -89,13 +111,13 @@ types("typed-into-o1")
 wait("o1 answers", "document.querySelector('[data-term=o1] .xterm-rows').textContent.split('typed-into-o1').length === 3")
 press("Enter", 13, "\r", modifiers=8 | 2)
 check("Ctrl+Shift+Enter leaves the terminal for its own controls", focus() == "o1 termType")
+alone = viewers()
 click("#pick-cos")
 wait("cos is connected", connected("cos", "o1"))
+wait("the page says that cos is connected", said("Connected: cos"))   # (by then the tiles have their sizes)
 # (one over the other here: beside each other their text would be smaller)
 laid_out("two", ["cos", "o1"], 1)
-check("what is typed into a tile goes to its node and to no other", "typed-into-o1" in screen("o1") and "typed-into-o1" not in screen("cos"))
-check("a tile that is there stays as it is when another comes", js("document.querySelector('[data-term=o1] .xterm-rows').textContent.includes('typed-into-o1')"))
-wait("the page says that cos is connected", said("Connected: cos"))
+check("a tile that is there stays as it is when another comes", alone < viewers() and js("document.querySelector('[data-term=o1] .xterm-rows').textContent.includes('typed-into-o1')"))
 shot("two")
 
 # ---- the wheel, which the reader turns to move the page
@@ -105,23 +127,42 @@ click("[data-term=cos] [data-term-type]")
 wheel("cos")
 check("with the keyboard in it, the wheel goes back in the node's history", back_in_history("cos"))
 press("q", 81, "q")
+types("typed-into-cos")
+wait("cos answers", "document.querySelector('[data-term=cos] .xterm-rows').textContent.split('typed-into-cos').length === 3")
+check("what is typed goes to the terminal that has the keyboard, and to no other",
+      "typed-into-cos" in screen("cos") and "typed-into-cos" not in screen("o1") and "typed-into-o1" in screen("o1") and "typed-into-o1" not in screen("cos"))
+check("and that one alone is read out", js("[...document.querySelectorAll('.tile .live-region')].map(l => l.getAttribute('aria-live'))") == ["polite", "off"])
+# the frame around it says where typing goes, so it must stand out from the screen it is drawn on
+for theme in ("light", "dark"):
+    call("Emulation.setEmulatedMedia", features=[{"name": "prefers-color-scheme", "value": theme}])
+    check(f"its frame stands out from the screen in the {theme} theme", js("""(box => {
+      const css = getComputedStyle(box), light = c => c.match(/[\\d.]+/g).slice(0, 3).map(v => (v /= 255) <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4).reduce((sum, v, n) => sum + v * [.2126, .7152, .0722][n], 0);
+      const [a, b] = [light(css.outlineColor), light(css.backgroundColor)].sort((x, y) => y - x);
+      return css.outlineStyle === 'solid' && parseFloat(css.outlineWidth) >= 3 && (a + .05) / (b + .05) >= 3; })(document.querySelector('[data-term=cos] .term-screen'))"""))
+call("Emulation.setEmulatedMedia", features=[])
 
 # ---- the list refreshes itself: ticks, tiles and the keyboard stay
 js("document.getElementById('pick-o2').focus(); window.__list = document.querySelector('.picks'); 1")
+both = viewers()
 nodes(o3=("stopped", None))
-wait("the list is a new one", "!window.__list.isConnected", 14)
+wait("the list is a new one", "!window.__list.isConnected && !document.querySelector('#pick-o3').dataset.up", 14)
 check("a refresh of the list keeps the ticks, the terminals and the keyboard", ticked() == ["cos", "o1"] and js(connected("cos", "o1")) and focus() == "pick-o2" and "o3 stopped" in js("document.querySelector('.picks').innerText.replace(/\\s+/g, ' ')"))
 nodes(o3=("up", int(tmux("display-message", "-p", "-t", "=kfk:=o3", "#{pane_pid}"))))
 wait("o3 is up again", "document.querySelector('#pick-o3').dataset.up", 14)
+check("nor did a terminal connect anew", viewers() == both)
 
 # ---- all of them; one over the whole window and back; one closed; none
 click("[data-pick=up]")
 wait("all are connected", connected("cos", "o1", "o2", "o3"))
+wait("the page says so", said("Connected: o2, o3"))
 laid_out("four", ["cos", "o1", "o2", "o3"], 2)
 shot("four")
-was = sizes()["o2"]
+was, before = sizes()["o2"], len(events)
+STATUS = "(e => e.getAttribute('aria-live') + ' ' + !!e.closest('[inert]'))(document.querySelector('[data-term=o2] .term-status'))"
 click("[data-term=o2] [data-term-full]")
 time.sleep(1)
+large = sizes()["o2"]
+check("what becomes of its connection is said beside it now: the page's own sentence is out of reach", js(STATUS) == "polite false" and js("!!document.querySelector('.terms-news').closest('[inert]')"))
 t = [t for t in js(TILES) if t["seat"] == "o2"][0]
 check("full screen gives one terminal the whole window and the node its size", t["at"] == [0, 0, *js("[innerWidth, innerHeight]")] and sizes()["o2"][0] > was[0] + 40 and sizes()["o2"][1] > was[1] + 10 and js("document.querySelector('[data-term=cos]').inert"))
 wheel("o2")
@@ -129,7 +170,8 @@ check("there the wheel goes to the node, as on a page with one terminal", back_i
 tmux("send-keys", "-t", "=kfk:=o2", "-X", "cancel")
 click("[data-term=o2] [data-term-full]")
 time.sleep(1)
-check("and back it stands where it stood, at the size it had", sizes()["o2"] == was and not js("document.querySelector('[data-term=cos]').inert"))
+check("and back it stands where it stood, at the size it had", sizes()["o2"] == was and not js("document.querySelector('[data-term=cos]').inert") and js(STATUS) == "off false")
+check("its node was given one new size each way, and no other node any", asked(before) == {"o2": [large, was]})
 laid_out("four again", ["cos", "o1", "o2", "o3"], 2)
 
 # ---- a window in which four have no room at once: they scroll, and one is whole in sight
@@ -139,9 +181,26 @@ tiles, tall = js(TILES), js("innerHeight")
 print("   four in a low window: " + ", ".join(f"{t['seat']} {'x'.join(map(str, sizes()[t['seat']]))} at {t['text']}px" for t in tiles))
 check("four in a low window scroll, each whole in its tile and with more than the smallest text",
       tiles[0]["at"][3] <= tall < tiles[3]["at"][3] and all(not t["scrolls"] and min(t["spare"]) > -1 and t["text"] > 8 for t in tiles) and js("(g => g.scrollHeight > g.clientHeight + 100)(document.querySelector('.terms-grid'))"))
+wheel("cos", down=True)
+check("a turn of the wheel over a terminal without the keyboard scrolls them", js("document.querySelector('.terms-grid').scrollTop") > 100 and not back_in_history("cos"))
+js("document.querySelector('.terms-grid').scrollTop = 0; 1")
+click("#pick-o3")
+click("#pick-o3")
+check("a node that is picked there is brought into sight", in_sight("o3") and not in_sight("cos"))
+js("document.querySelector('.terms-grid').scrollTop = 0; 1")
+click("[data-term=o2] [data-term-type]")
+check("and so is a terminal that is given the keyboard with its button", in_sight("o2") and focus().startswith("o2 "))
+wait("o3 is back", connected("o3"))
 window(1500, 1000)
 time.sleep(0.6)
 check("with room again they are as they were", sizes()["o2"] == was)
+
+# ---- the window goes to another display and keeps its size: a character is a little higher there
+call("Emulation.setDeviceMetricsOverride", width=1500, height=1000, deviceScaleFactor=1.25, mobile=False)
+shot("display")   # (the browser tells the page of it when it draws)
+time.sleep(1)
+check("on another display the last line of each terminal stays in sight", js("devicePixelRatio") == 1.25 and all(min(t["spare"]) > -1 for t in js(TILES)))
+window(1500, 1000)
 
 # ---- all of them over the whole window: in the browser's own full screen, and where it cannot leave Escape to the node
 # Headless Chrome refuses its own full screen. This stands in for it: it keeps which element has the screen, says so
@@ -163,10 +222,11 @@ def full_screen(how, native):
     goto("/terminals")
     wait("the tab brings its terminals back", connected("cos", "o1", "o2", "o3"))
     time.sleep(0.8)
-    normal, text = sizes(), js(TILES)[0]["text"]
+    normal, text, before = sizes(), js(TILES)[0]["text"], len(events)
     click("[data-terms-full]")
     wait("the terminals have the window", FILLED)
     time.sleep(0.8)
+    check(f"{how}: each node was given one new size for it", asked(before) == {seat: [sizes()[seat]] for seat in ("cos", "o1", "o2", "o3")})
     check(f"{how}: the list and the terminals fill the window, and nothing else is there to operate",
           js("(r => [r.left, r.top, r.right, r.bottom])(document.querySelector('.terms').getBoundingClientRect())") == [0, 0, *js("[innerWidth, innerHeight]")] and js(HIDDEN)
           and js("!!document.fullscreenElement") == native and js("document.querySelector('[data-terms-full]').innerText.trim()") == "Exit full screen" and focus() == "BUTTON")
@@ -186,11 +246,13 @@ def full_screen(how, native):
     click("[data-term=o2] [data-term-full]")
     time.sleep(0.8)
     check(f"{how}: and gives it back to all of them", js(FILLED) and js(HIDDEN) and js("!!document.fullscreenElement") == native and sizes() == before and focus() == "o2 termFull")
+    before = len(events)
     click("[data-terms-full]")
     wait("the page is back", "!" + FILLED)
     time.sleep(0.8)
     check(f"{how}: the page is as it was, and the button that brought it back has the keyboard",
           sizes() == normal and js(BACK) and js("document.activeElement.matches('[data-terms-full]')"))
+    check(f"{how}: and each node was given one new size again", asked(before) == {seat: [normal[seat]] for seat in ("cos", "o1", "o2", "o3")})
     if native:
         check(f"{how}: the browser was asked once, for all of them, and leaves Escape to the node", js("window.__asked") == ["terms"] and js("window.__locked") == ["Escape"])
         # the reader leaves it the browser's way (Escape held down), with one of them over the others
@@ -220,36 +282,79 @@ laid_out("after another window size behind one that filled it", ["cos", "o1", "o
 check("the ones behind it have kept their size until then", kept == was and sizes()["o1"] != was)
 window(1500, 1000)
 time.sleep(0.6)
+# (closed while it fills the window: the rest of the page must be there to operate again)
+click("[data-term=o1] [data-term-full]")
+wait("o1 has the window", "document.querySelector('[data-term=o1]').classList.contains('term-max')")
 click("[data-term=o1] [data-term-close]")
-check("a tile that is closed leaves the page, its box is cleared and has the keyboard", ticked() == ["cos", "o2", "o3"] and focus() == "pick-o1" and js("!document.querySelector('.tile[data-term=o1]')"))
+check("a tile that is closed leaves the page, its box is cleared and has the keyboard", ticked() == ["cos", "o2", "o3"] and focus() == "pick-o1" and js("!document.querySelector('.tile[data-term=o1], [inert]')") and js(BACK))
 time.sleep(0.8)
-check("and its tmux session is gone", viewers() == 3)
+check("and its tmux session is gone", len(viewers()) == 3)
+laid_out("three", ["cos", "o2", "o3"], 2)
+# (the note that updates are paused comes late, and takes room from the terminals)
+for paused in (False, True):
+    js(f"sessionStorage.setItem('kfk-pause-updates', '{int(paused)}'); 1")
+    before = len(events)
+    goto("/terminals")
+    wait("the tab brings its terminals back", connected("cos", "o2", "o3"))
+    wait("the page says so in one sentence", said("Connected: cos, o2, o3"))
+    how = "after the page was loaded again" + ", with updates paused" * paused
+    laid_out(how, ["cos", "o2", "o3"], 2)
+    check(f"{how}, each node was given the size it keeps, and no other before it", asked(before) == {seat: [sizes()[seat]] for seat in ("cos", "o2", "o3")})
+js("sessionStorage.removeItem('kfk-pause-updates'); 1")
 goto("/terminals")
 wait("the tab brings its terminals back", connected("cos", "o2", "o3"))
-first = sizes()
 wait("the page says so in one sentence", said("Connected: cos, o2, o3"))
-laid_out("three, after the page was loaded again", ["cos", "o2", "o3"], 2)
-check("a node is given the size it keeps, not a first one before it", sizes() == first)
 
 # ---- a node that stops, and one that is not up
+js("document.querySelector('[data-term=o2] [data-term-type]').focus(); 1")
 tmux("kill-window", "-t", "=kfk:=o2")
 wait("the tile of a node that stopped says so and offers to connect", "document.querySelector('[data-term=o2] .term-status').textContent === 'Disconnected.' && !document.querySelector('[data-term=o2] [data-term-connect]').hidden")
-wait("and so does the page", said("Disconnected: o2"))
-click("[data-term=o2] [data-term-connect]")
-wait("connected to while it is down, it says why not", "/^Not connected. o2 is down/.test(document.querySelector('[data-term=o2] .term-status').textContent)")
+check("the keyboard was on a control that can do nothing now, and is on the one that can", focus() == "o2 termConnect")
+wait("the page says so as well", said("Disconnected: o2"))
+js("window.__said = []; new MutationObserver(() => window.__said.push(document.querySelector('.terms-news').textContent)).observe(document.querySelector('.terms-news'), {childList: true}); 1")
+for times in (1, 2):
+    click("[data-term=o2] [data-term-connect]")
+    wait("connected to while it is down, it says why not", "/^Not connected. o2 is down/.test(document.querySelector('[data-term=o2] .term-status').textContent)")
+    check("the keyboard is on the button that was pressed", focus() == "o2 termConnect")
+    wait("and the page says it", f"window.__said.filter(Boolean).length === {times}")
+# (the same sentence again would be no change, and no screen reader would say it)
+check("each time in a place that was empty before it", js("window.__said") == ["", "Not connected: o2"] * 2)
+check("all of it can be read, and the node's name beside it", js("""(t => { const e = t.querySelector('.term-status'), at = e.getBoundingClientRect(), box = t.getBoundingClientRect(), name = document.createRange();
+  name.selectNodeContents(t.querySelector('h2'));
+  return e.scrollWidth <= e.clientWidth && e.scrollHeight <= e.clientHeight && at.left >= box.left && at.right <= box.right && at.bottom <= box.bottom && document.elementFromPoint(at.left + at.width / 2, at.bottom - 6) === e
+    && name.getClientRects().length === 1; })(document.querySelector('[data-term=o2]'))"""))
+shot("refused")
 click("#pick-o4")
 check("a node that was not up is shown without a connection", js("document.querySelector('[data-term=o4] .term-status').textContent") == "The node is not up." and js("!document.querySelector('[data-term=o4] [data-term-connect]').hidden"))
 
 # ---- a small window: the list first, then the terminals below each other, each in a box that scrolls
 window(390, 800)
-tiles = js(TILES)
+tiles, small = js(TILES), sizes()
+high = [t["at"][3] - t["at"][1] for t in tiles]
+print("   in a small window: " + ", ".join(f"{t['seat']} {'x'.join(map(str, small.get(t['seat'], ('no', 'window'))))} at {t['text']}px, {h} high" for t, h in zip(tiles, high)))
 check("in a small window the terminals stand below each other and below the list", all(a["at"][3] <= b["at"][1] for a, b in zip(tiles, tiles[1:])) and js("document.querySelector('.terms-side').getBoundingClientRect().bottom") <= tiles[0]["at"][1])
-check("each keeps 80 columns and 24 rows, its box scrolls, and the page does not scroll sideways", all(sizes()[s][0] == 80 and sizes()[s][1] >= 24 for s in ("cos", "o3")) and all(t["scrolls"] for t in tiles) and js("document.documentElement.scrollWidth <= innerWidth"))
+check("each is as high as the others, whatever it was before, with 80 columns and at least 24 rows in a box that scrolls; the page does not scroll sideways",
+      set(high) == {448} and all(small[seat][0] == 80 and small[seat][1] >= 24 for seat in ("cos", "o3")) and all(t["scrolls"] for t in tiles) and js("document.documentElement.scrollWidth <= innerWidth"))
+shot("small")
+click("[data-term=cos] [data-term-full]")
+time.sleep(0.6)
+large = sizes()["cos"]
+click("[data-term=cos] [data-term-full]")
+time.sleep(0.6)
+check("there too a terminal comes back from the whole window to the size it had", large[1] > small["cos"][1] and sizes() == small and [t["at"][3] - t["at"][1] for t in js(TILES)] == high)
 window(1500, 1000)
 click("[data-pick=none]")
 check("cleared, the page is as it was at first", ticked() == [] and js("document.querySelectorAll('.tile').length === 0 && !document.querySelector('.terms-none').hidden"))
 time.sleep(0.8)
-check("and no terminal is left in tmux", viewers() == 0 and tmux("list-clients") == "")
+check("and no terminal is left in tmux", not viewers() and tmux("list-clients") == "")
+
+# ---- terminals are turned off while the page is open: the list says so, and what is open can be closed
+click("#pick-cos")
+wait("cos is connected", connected("cos"))
+subprocess.run([os.environ["KFK_BIN"], "config", "web_shell", "off"], check=True, stdout=subprocess.DEVNULL, timeout=60)
+wait("the list says so", "!document.querySelector('.picks') && document.getElementById('live').textContent.includes('Terminals are turned off')", 14)
+click("[data-term=cos] [data-term-close]")
+check("a terminal that was open is closed, and the keyboard stays on the page", focus() == "main" and js("!document.querySelector('.tile')"))
 errors = [e for e in events if e.get("method") == "Runtime.exceptionThrown"]
 check("no script error", not errors)
 for e in errors[:5]:

@@ -34,7 +34,7 @@ async fn the_page_has_a_box_for_every_node_and_a_tile_for_the_script_to_show() {
         assert!(page.contains(needle), "the page lacks {needle:?}");
     }
     // what the page script needs, after the scripts that it uses
-    let scripts: Vec<usize> = ["/assets/xterm.js", "/assets/xterm-addon-fit.js", "/assets/term.js", "/assets/terms.js"].iter().map(|s| page.find(&format!("<script src=\"{s}\">")).unwrap_or_else(|| panic!("{s}"))).collect();
+    let scripts: Vec<usize> = ["/assets/app.js\" defer", "/assets/xterm.js\"", "/assets/xterm-addon-fit.js\"", "/assets/term.js\"", "/assets/terms.js\" defer"].iter().map(|s| page.find(&format!("<script src=\"{s}>")).unwrap_or_else(|| panic!("{s}"))).collect();
     assert!(scripts.windows(2).all(|p| p[0] < p[1]), "{scripts:?}");
     for needle in ["href=\"/assets/terms.css\"", "href=\"/assets/xterm.css\"", "data-pick=\"up\"", "data-pick=\"none\"", "class=\"terms-grid\"", "Select a node to see its terminal here.",
         "<div class=\"terms\" data-full=\"Full screen\" data-exit-full=\"Exit full screen\">", "data-terms-full aria-pressed=\"false\""] {
@@ -48,12 +48,22 @@ async fn the_page_has_a_box_for_every_node_and_a_tile_for_the_script_to_show() {
     assert!(!page.contains(" checked"));
     for (seat, state, up, on) in [("cos", "up", true, None), ("o1", "up", true, Some("M-1 milestone in flight · M-2 milestone planned · M-3 milestone queued · M-5 milestone that asks")), ("o2", "stopped", false, None)] {
         let (seen, tile) = row(&page, seat);
-        assert!(seen.contains(&format!("<label><input id=\"pick-{seat}\" type=\"checkbox\" value=\"{seat}\"{} autocomplete=\"off\">", if up { " data-up=\"1\"" } else { "" })), "{seen}");
+        // (what it works on is said with the box, not only shown under it)
+        let (is_up, says) = (if up { " data-up=\"1\"" } else { "" }, if on.is_some() { format!(" aria-describedby=\"on-{seat}\"") } else { String::new() });
+        assert!(seen.contains(&format!("<label><input id=\"pick-{seat}\" type=\"checkbox\" value=\"{seat}\"{is_up}{says} autocomplete=\"off\">")), "{seen}");
+        assert_eq!(seen.contains(&format!("<span class=\"pick-on\" id=\"on-{seat}\"")), on.is_some(), "{seen}");
         assert!(seen.contains(&format!("data-value=\"{state}\"")) && seen.contains(&format!("</svg> {state}</span></label>")), "{seen}");
         assert_eq!(seen.split_once("<span class=\"pick-on\"").map(|on| on.1.split_once('>').unwrap().1.trim_end_matches("</span>")), on, "{seat}");
         assert!(tile.starts_with(&format!("data-tile=\"{seat}\">")) && tile.contains(&format!("data-term=\"{seat}\" data-auto=\"{}\"", i32::from(up))), "{tile}");
         assert_eq!((tile.contains(">Connecting…</span>"), tile.contains(">The node is not up.</span>"), tile.contains("data-term-connect hidden")), (up, !up, up), "{tile}");
     }
+    // a node whose claude has ended still has its window, so a terminal can show it; but it is not up, and the button
+    // that takes all that are up does not take it
+    w.s.seat_state("o1", "dead").unwrap();
+    let list = get(&app, "/part/terminals", "en").await.1;
+    let (seen, tile) = row(&list, "o1");
+    assert!(seen.contains("</svg> dead</span>") && !seen.contains("data-up") && tile.contains("data-term=\"o1\" data-auto=\"1\""), "{seen}{tile}");
+    w.s.seat_state("o1", "up").unwrap();
     // the part that refreshes itself is that list alone
     let (st, part) = get(&app, "/part/terminals", "en").await;
     assert!(st == StatusCode::OK && part.starts_with("<ul class=\"picks\">") && page.contains(&part));

@@ -28,10 +28,13 @@
       open.set(seat, { tile: tile, term: null });
       tile.querySelector('[data-term-close]').addEventListener('click', function () {
         hide([seat]);
-        document.getElementById('pick-' + seat).focus();
+        // (the list has no boxes once terminals are turned off)
+        (document.getElementById('pick-' + seat) || document.getElementById('main')).focus();
       });
     });
     mark();
+    // (twice: the first can bring or take away a scroll bar that takes room)
+    lay();
     lay();
     fresh.forEach(function (seat) {
       open.get(seat).term = window.kfkTerm.start(open.get(seat).tile, function (what) {
@@ -44,6 +47,7 @@
       var gone = open.get(seat);
       if (!gone) return;
       open.delete(seat);
+      heard.delete(seat);
       gone.term.stop();
       gone.tile.remove();
     });
@@ -52,10 +56,12 @@
   }
 
   // What became of the connections, in one sentence a second after the last of them: with eight terminals a screen
-  // reader would else say the same words eight times.
+  // reader would else say the same words eight times. (Emptied before it: the same sentence again would be no change,
+  // and not be said.)
   var heard = new Map(), soon = 0;
   function tell(seat, what) {
     heard.set(seat, what);
+    news.textContent = '';
     clearTimeout(soon);
     soon = setTimeout(function () {
       news.textContent = ['connected', 'disconnected', 'refused'].map(function (what) {
@@ -71,18 +77,21 @@
   // the largest text in which one of them is whole in sight. In a small window (terms.css) they stand below each other,
   // and the page scrolls.
   var wide = window.matchMedia('(min-width: 60rem) and (min-height: 34rem)');
+  function together() { return wide.matches || whole.classList.contains('term-max'); }
   function lay() {
     // (one that fills the window is not laid out as a tile)
     var tile = Array.from(open.values(), function (o) { return o.tile; }).find(function (t) { return !t.classList.contains('term-max'); });
     if (!tile) return;
-    var inside = getComputedStyle(tile.querySelector('.term-screen')), kfk = window.kfkTerm;
+    var screen = tile.querySelector('.term-screen'), css = getComputedStyle(screen), kfk = window.kfkTerm;
     var size = { cols: Number(tile.dataset.cols), rows: Number(tile.dataset.rows) };
-    // the frame of a tile (its bar, and the edges of its box), what the least terminal takes, and both together
-    var frame = { w: tile.offsetWidth - parseFloat(inside.width), h: tile.offsetHeight - parseFloat(inside.height) };
+    function edges(a, b) { return ['padding' + a, 'padding' + b, 'border' + a + 'Width', 'border' + b + 'Width'].reduce(function (sum, name) { return sum + parseFloat(css[name]); }, 0); }
+    // the frame of a tile (its bar, and the edges of its box, without the scroll bars that it may have just now), what
+    // the least terminal takes, and both together
+    var frame = { w: tile.offsetWidth - screen.offsetWidth + edges('Left', 'Right'), h: tile.offsetHeight - screen.offsetHeight + edges('Top', 'Bottom') };
     var text = { w: size.cols * kfk.cell(kfk.smallest).w, h: size.rows * kfk.cell(kfk.smallest).h };
     var least = { w: Math.ceil(text.w + frame.w), h: Math.ceil(text.h + frame.h) };
     var gap = parseFloat(getComputedStyle(grid).columnGap), across = 1, best = 0, n = open.size;
-    if (wide.matches || whole.classList.contains('term-max')) {
+    if (together()) {
       for (var k = 1; k <= n; k++) {
         var rows = Math.ceil(n / k), w = (grid.clientWidth - (k - 1) * gap) / k, h = (grid.clientHeight - (rows - 1) * gap) / rows;
         var room = Math.min((w - frame.w) / text.w, (h - frame.h) / text.h);
@@ -105,8 +114,13 @@
   window.kfkTerm.fullScreen(whole, pane.querySelector('[data-terms-full]'), whole.dataset, lay);
   new ResizeObserver(lay).observe(grid);
   wide.addEventListener('change', lay);
+  window.kfkTerm.ratio(layAll);
 
-  list.addEventListener('change', function (e) { (e.target.checked ? show : hide)([e.target.value]); });
+  list.addEventListener('change', function (e) {
+    (e.target.checked ? show : hide)([e.target.value]);
+    // (in a small window the list is above the terminals, and stays in sight for the next box)
+    if (e.target.checked && together()) open.get(e.target.value).tile.scrollIntoView({ block: 'nearest' });
+  });
   list.addEventListener('htmx:afterSwap', mark);
   document.querySelectorAll('[data-pick]').forEach(function (button) {
     button.addEventListener('click', function () {

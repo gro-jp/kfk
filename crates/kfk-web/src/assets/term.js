@@ -25,7 +25,7 @@
 
   // `told`, where a page gives one, hears what becomes of the connection (connected, disconnected or refused), and when
   // a terminal that filled the window does so no more (uncovered). What comes back ends the terminal, with nothing of
-  // it left behind (stop), and looks at its size again (refit).
+  // it left behind (stop), and looks at its size again in a moment (refit).
   function start(box, told) {
     var seat = box.dataset.term, tile = box.classList.contains('tile');
     var path = '/ws/node/' + encodeURIComponent(seat) + '?lang=' + encodeURIComponent(document.documentElement.lang);
@@ -63,7 +63,12 @@
     term.textarea.tabIndex = -1;
     term.textarea.setAttribute('aria-describedby', 'term-keys');
     type.setAttribute('aria-describedby', 'term-keys');
-    type.addEventListener('click', function () { term.focus(); });
+    // (where the tiles scroll, one can be out of sight, or its prompt can)
+    function enter() {
+      if (tile) box.scrollIntoView({ block: 'nearest' });
+      term.focus();
+    }
+    type.addEventListener('click', enter);
     term.attachCustomKeyEventHandler(function (e) {
       // In screen-reader mode xterm sends Tab but also lets the browser move focus.
       if (e.type === 'keydown' && e.key === 'Tab' && !e.ctrlKey && !e.altKey && !e.metaKey) e.preventDefault();
@@ -71,7 +76,8 @@
       if (e.type === 'keydown') {
         e.preventDefault();
         // (the first that can take the keyboard: while it connects, neither of the first two can)
-        [type, again, full].find(function (b) { return b && !b.disabled && !b.hidden; }).focus();
+        var out = [type, again, full].find(function (b) { return b && !b.disabled && !b.hidden; });
+        if (out) out.focus();
       }
       return false;
     });
@@ -152,16 +158,26 @@
         say(words.connected, false);
         if (told) told('connected');
         sendSize();
-        if (requested) term.focus();
+        if (requested) enter();
       };
       sock.onmessage = function (e) { term.write(typeof e.data === 'string' ? e.data : new Uint8Array(e.data)); };
       sock.onclose = function () {
+        // (the button that has the keyboard goes away: the one that takes its place gets it)
+        var had = document.activeElement === type;
         ws = null;
         type.disabled = true;
         if (told) told(opened ? 'disconnected' : 'refused');
-        if (opened) { say(words.disconnected, true); return; }
+        if (opened) {
+          say(words.disconnected, true);
+          if (had) again.focus();
+          return;
+        }
         // the server says why in plain text when asked without a WebSocket
-        function refused(reason) { if (!stopped) say(words.refused.replace('{reason}', function () { return reason; }), true); }
+        function refused(reason) {
+          if (stopped) return;
+          say(words.refused.replace('{reason}', function () { return reason; }), true);
+          if (requested && document.activeElement === document.body) again.focus();
+        }
         fetch(path).then(function (r) { return r.text(); }).then(refused, function () { refused(words.unreachable); });
       };
     }
@@ -169,14 +185,20 @@
     term.onData(function (d) { send(enc.encode(d)); });
     term.onBinary(function (d) { var b = new Uint8Array(d.length); for (var i = 0; i < d.length; i++) b[i] = d.charCodeAt(i) & 255; send(b); });
     term.onResize(sendSize);
-    // a window that is being dragged passes through many sizes: the node is given the one it stays at
+    // a window that is being dragged passes through many sizes, and one that goes to full screen may: the node is given
+    // the one it stays at
     var settling = 0;
-    var watch = new ResizeObserver(function () { clearTimeout(settling); settling = setTimeout(refit, 120); });
+    function settle() {
+      clearTimeout(settling);
+      settling = setTimeout(refit, 120);
+    }
+    var watch = new ResizeObserver(settle);
     watch.observe(screen);
     again.addEventListener('click', function () { connect(true); });
 
     var leave = full && fullScreen(box, full, words, function (on) {
-      refit();
+      // (what says it for all the tiles is outside this one, and out of reach while it fills the window)
+      if (tile) status.setAttribute('aria-live', on ? 'polite' : 'off');
       if (told && !on) told('uncovered');
     });
 
@@ -190,7 +212,7 @@
       if (dialled) { dialled.onopen = dialled.onmessage = dialled.onclose = null; dialled.close(); }
       term.dispose();
     }
-    return { stop: stop, refit: refit };
+    return { stop: stop, refit: settle };
   }
 
   // Full screen: `box` fills the window, and only what is in it can take the keyboard until the reader leaves it. Where
@@ -250,6 +272,11 @@
     };
   }
 
-  window.kfkTerm = { start: start, fullScreen: fullScreen, cell: cell, textFor: textFor, smallest: SMALLEST };
-  document.querySelectorAll('[data-term]').forEach(function (box) { start(box); });
+  // A window that goes to another display can keep its size while a character does not. `changed` hears it.
+  function ratio(changed) {
+    window.matchMedia('(resolution: ' + devicePixelRatio + 'dppx)').addEventListener('change', function () { ratio(changed); changed(); }, { once: true });
+  }
+
+  window.kfkTerm = { start: start, fullScreen: fullScreen, ratio: ratio, cell: cell, textFor: textFor, smallest: SMALLEST };
+  document.querySelectorAll('[data-term]').forEach(function (box) { ratio(start(box).refit); });
 })();

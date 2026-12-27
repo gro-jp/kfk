@@ -1,5 +1,5 @@
 #!/bin/bash
-# kfk's web pages in a real browser, used as a person uses them: the page scripts (app.js and term.js in
+# kfk's web pages in a real browser, used as a person uses them: the page scripts (app.js, term.js and terms.js in
 # crates/kfk-web/src/assets) have no other test. Four passes in headless Chrome, each on a throwaway data home and a
 # spare port:
 #   a11y       an accessibility pass over the pages the demo data shows (names, headings, tables, contrast, keyboard)
@@ -9,8 +9,8 @@
 #              of several terminals, on windows of a tmux server of this run's own
 #   scale      the tree and the grid with 5,000 tickets
 #   tests/browser.sh [a11y|pages|terminals|scale ...]        (all four when none is named)
-# Needs a built kfk (target/debug/kfk, or KFK_BIN), python3, sqlite3, curl, git and Chrome (KFK_CHROME, or where
-# macOS has it). Without Chrome it says so and passes; with KFK_BROWSER_REQUIRED=1 (CI) that is a failure.
+# Needs a built kfk (target/debug/kfk, or KFK_BIN), python3, sqlite3, curl, git, tmux and Chrome (KFK_CHROME, or
+# where macOS has it). Without Chrome it says so and passes; with KFK_BROWSER_REQUIRED=1 (CI) that is a failure.
 # KFK_BROWSER_TIMED=1 also fails the run on what takes too long, which says as much about the machine as about kfk.
 # KEEP=1 keeps the scratch directory (each pass's output; screenshots of the pages pass, and of a failed wait).
 set -u
@@ -47,7 +47,7 @@ stop() {
   case "${KFK_HOME:-}" in "$T"/?*) [ -d "$KFK_HOME" ] && { "$K" web stop >/dev/null 2>&1; [ -s "$KFK_HOME/agent.pid" ] && kill "$(cat "$KFK_HOME/agent.pid")" 2>/dev/null; } ;; esac
   return 0
 }
-cleanup() { stop; tmux -L "$KFK_TMUX_SOCKET" kill-server 2>/dev/null; [ "${KEEP:-}" = 1 ] && echo "kept: $T" || rm -rf "$T"; }
+cleanup() { stop; tmux -L "$KFK_TMUX_SOCKET" kill-server 2>/dev/null; rm -f "${TMUX_TMPDIR:-/tmp}/tmux-$(id -u)/$KFK_TMUX_SOCKET"; [ "${KEEP:-}" = 1 ] && echo "kept: $T" || rm -rf "$T"; }
 trap cleanup EXIT
 up() { for i in $(seq 150); do curl -sf -o /dev/null "$1/" && return 0; sleep 0.2; done; echo "browser.sh: the web view did not come up at $1" >&2; return 1; }
 fails=0

@@ -39,7 +39,8 @@ pub fn terms_page(v: &TermsView) -> Markup {
             script src="/assets/xterm.js" {}
             script src="/assets/xterm-addon-fit.js" {}
             script src="/assets/term.js" {}
-            script src="/assets/terms.js" {}
+            // (after app.js, which can still change what is on the page: a node is given one size, the one it keeps)
+            script src="/assets/terms.js" defer {}
         }
     }
 }
@@ -53,10 +54,10 @@ pub fn terms_part(v: &TermsView) -> Markup {
         @else {
             ul.picks { @for n in &v.nodes { li data-watch=(format!("pick-{}", n.seat)) data-value=(n.state) {
                 label {
-                    input #{"pick-" (n.seat)} type="checkbox" value=(n.seat) data-up=[n.has_terminal().then_some("1")] autocomplete="off";
+                    input #{"pick-" (n.seat)} type="checkbox" value=(n.seat) data-up=[(n.state == "up").then_some("1")] aria-describedby=[(!n.on.is_empty()).then(|| format!("on-{}", n.seat))] autocomplete="off";
                     span.id { (n.seat) } " " (state_badge(&n.state))
                 }
-                @if !n.on.is_empty() { span.pick-on title=(n.on) { (n.on) } }
+                @if !n.on.is_empty() { span.pick-on #{"on-" (n.seat)} title=(n.on) { (n.on) } }
                 template data-tile=(n.seat) { (tile(&n.seat, n.has_terminal())) }
             } } }
         }

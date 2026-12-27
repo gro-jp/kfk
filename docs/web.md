@@ -168,13 +168,14 @@ has had.
 
 The terminals of several nodes on one page. The list on the left has every node, with its state and its open
 milestones. Tick the nodes you want: the terminal of each opens on the right, in the order of the list. **All that
-are up** ticks every node that has a terminal, and **Clear the selection** closes them all.
+are up** ticks every node that is up, and **Clear the selection** closes them all.
 
 - **Size:** the terminals share the window. As many stand beside each other as gives the largest text, from 13
   pixels down to 8, and they are laid out anew when you pick another node or change the window. Where even the
   smallest text leaves no room for 80 columns and 24 rows in each, the right side scrolls, and each terminal has the
   largest text in which it is whole in sight. In a small window (under 960 by 544 pixels) the terminals stand below
-  each other, under the list.
+  each other, under the list. For larger text, pick fewer nodes, give the terminals the whole window, or zoom in with
+  the browser.
 - **One at a time:** what you type goes to one terminal, the one with the frame around its screen. The mouse wheel
   goes to it as well; over the others it scrolls the page. Ctrl+Shift+Enter leaves a terminal for its controls.
 - **Each terminal has its controls:** type in it, give it the whole window and take that back, open it alone in a

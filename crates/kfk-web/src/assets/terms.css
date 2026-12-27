@@ -7,7 +7,9 @@
 .picks input { appearance: none; flex: none; display: grid; place-content: center; width: 1.5rem; height: 1.5rem; margin: 0; border: 1px solid var(--control); border-radius: .3rem; background: var(--panel); cursor: pointer; }
 .picks input:checked { background: var(--link); border-color: var(--link); }
 .picks input:checked::before { content: ""; width: .5rem; height: .85rem; margin-top: -.15rem; border: solid var(--panel); border-width: 0 .17rem .17rem 0; transform: rotate(45deg); }
-.pick-on { display: block; padding-inline-start: 2.05rem; color: var(--muted); font-size: var(--xs); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+/* (two lines, and all of them for the one that the keyboard is on: a click must not move the boxes below it) */
+.pick-on { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; margin-inline-start: 2.05rem; color: var(--muted); font-size: var(--xs); overflow: hidden; }
+.picks li:has(input:focus-visible) .pick-on { -webkit-line-clamp: none; }
 .terms-all { display: flex; flex-wrap: wrap; gap: .4rem; margin: 0 0 .6rem; }
 .terms-all .btn { padding-inline: .6rem; font-size: var(--sm); }
 .terms-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem 1.25rem; margin-bottom: .5rem; font-size: var(--sm); }
@@ -16,16 +18,21 @@
 .terms-bar > details[open] { flex-basis: 100%; }
 
 /* (the script sets how many stand beside each other, and the least height of one) */
-.terms-grid { display: grid; gap: .75rem; grid-template-columns: repeat(var(--across, 1), minmax(0, 1fr)); grid-auto-rows: minmax(max(var(--least, 20rem), 24rem), auto); }
+.terms-grid { display: grid; gap: .75rem; grid-template-columns: repeat(var(--across, 1), minmax(0, 1fr)); grid-auto-rows: max(var(--least, 20rem), 28rem); }
 .tile { display: flex; flex-direction: column; min-width: 0; min-height: 0; margin: 0; }
 .tile .term-screen { flex: 1; height: auto; min-height: 0; padding: .3rem; }
-/* (inside its edge: the grid that scrolls would cut it off outside) */
-.tile .term-screen:focus-within { outline-offset: -3px; }
-.tile .term-bar { flex-wrap: nowrap; gap: .4rem; padding-block: 0 .35rem; }
-.tile .term-bar h2 { font-size: var(--base); }
+/* (inside its edge: the grid that scrolls would cut it off outside. The screen is dark in both themes.) */
+.tile .term-screen:focus-within { --focus: var(--mint); outline-offset: -4px; }
+.tile .term-bar :is(button, a):focus-visible { outline-offset: -3px; }
+.tile .term-bar { position: relative; flex-wrap: nowrap; gap: .4rem; padding-block: 0 .35rem; }
+.tile .term-bar h2 { flex: none; font-size: var(--base); }
 .tile .term-bar button, .tile .term-bar a { flex: none; padding: .2rem .45rem; }
 .tile .term-bar a { justify-content: center; min-height: 2rem; min-width: 2rem; }
 .tile .term-status { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+/* Not connected, it says why, in as many lines as that takes: over the top of the screen, which has nothing new to show. */
+.tile .term-screen { isolation: isolate; }
+.tile .term-bar:has([data-term-connect]:not([hidden])) h2 { margin-inline-end: auto; }
+.tile .term-bar:has([data-term-connect]:not([hidden])) .term-status { position: absolute; z-index: 1; inset: 100% 0 auto; padding: .35rem .6rem; border: 1px solid var(--control); border-radius: var(--radius) var(--radius) 0 0; background: var(--panel); white-space: normal; }
 .tile .term-keys { display: none; }
 .tile.term-max .term-keys { display: block; }
 
@@ -35,7 +42,8 @@
   body:has(.terms) main { flex: 1; display: flex; flex-direction: column; width: 100%; min-height: 0; padding: 1rem; }
   body:has(.terms) footer { display: none; }
   .terms { flex: 1; min-height: 0; grid-template-columns: 14rem minmax(0, 1fr); }
-  .terms-side { min-height: 0; overflow-y: auto; }
+  /* (room for the mark of the keyboard, which stands out to the left of a box) */
+  .terms-side { min-height: 0; overflow-y: auto; padding-inline-start: 5px; margin-inline-start: -5px; }
   .terms-pane { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
   .terms-grid { flex: 1; min-height: 0; overflow: auto; grid-auto-rows: minmax(var(--least, 20rem), 1fr); }
 }

@@ -315,6 +315,12 @@ def terminal_keys(language):
         flag(name, "Ctrl+Shift+Enter did not return to the toolbar")
     if js("window.__terminalBytes") != [27, 27, 91, 90]:
         flag(name, "the terminal did not receive exactly Escape and Shift+Tab")
+    # while it connects no control can take the keyboard: the way out leads nowhere, and is no script error
+    goto("/shell/cos?lang=" + language)
+    js("window.WebSocket = class { send() {} close() {} }; document.querySelector('[data-term-connect]').click(); document.querySelector('.xterm-helper-textarea').focus(); 1")
+    key("Enter", "Enter", 13, shift=True, ctrl=True)
+    if not js("document.activeElement.matches('.xterm-helper-textarea') && document.querySelector('[data-term-connect]').hidden"):
+        flag(name, "Ctrl+Shift+Enter while it connects moved the keyboard")
 
 
 # The tables of the Settings page, which a narrow window lays out as blocks: each is blocks and fits its frame, and
