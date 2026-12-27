@@ -120,7 +120,8 @@ The board puts every goal, milestone and task in its lane. A click on a card ope
 ![The goals tree with a ticket open in the drawer: its state, the Pause button, its spec, its definition of done
 and its test cases](docs/images/goals-drawer.png)
 
-The terminals of the nodes you tick, live and side by side. You can type into each, and give one the whole window.
+The terminals of the nodes you tick, live and side by side. You can type into each, and give one of them, or all of
+them together, the whole screen.
 
 ![The terminals page: four nodes ticked in the list on the left, and the terminal of each on the right, with example
 text](docs/images/terminals.png)

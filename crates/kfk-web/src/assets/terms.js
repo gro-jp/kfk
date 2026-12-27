@@ -2,7 +2,7 @@
 // is a copy of the template that stands in the list beside its node, so a refresh of the list never touches one.
 (function () {
   'use strict';
-  var list = document.getElementById('live'), pane = document.querySelector('.terms-pane');
+  var list = document.getElementById('live'), pane = document.querySelector('.terms-pane'), whole = document.querySelector('.terms');
   if (!list || !pane) return;
   var grid = pane.querySelector('.terms-grid'), none = pane.querySelector('.terms-none'), news = pane.querySelector('.terms-news');
   var KEY = 'kfk-terminals', open = new Map();
@@ -25,7 +25,7 @@
       var tile = document.importNode(list.querySelector('template[data-tile="' + seat + '"]').content, true).querySelector('.tile');
       var next = order.slice(order.indexOf(seat) + 1).find(function (s) { return open.has(s); });
       grid.insertBefore(tile, next ? open.get(next).tile : null);
-      open.set(seat, { tile: tile, stop: null });
+      open.set(seat, { tile: tile, term: null });
       tile.querySelector('[data-term-close]').addEventListener('click', function () {
         hide([seat]);
         document.getElementById('pick-' + seat).focus();
@@ -33,18 +33,22 @@
     });
     mark();
     lay();
-    fresh.forEach(function (seat) { open.get(seat).stop = window.kfkTerm.start(open.get(seat).tile, function (what) { tell(seat, what); }); });
+    fresh.forEach(function (seat) {
+      open.get(seat).term = window.kfkTerm.start(open.get(seat).tile, function (what) {
+        if (what === 'uncovered') layAll(); else tell(seat, what);
+      });
+    });
   }
   function hide(seats) {
     seats.forEach(function (seat) {
       var gone = open.get(seat);
       if (!gone) return;
       open.delete(seat);
-      gone.stop();
+      gone.term.stop();
       gone.tile.remove();
     });
     mark();
-    lay();
+    layAll();
   }
 
   // What became of the connections, in one sentence a second after the last of them: with eight terminals a screen
@@ -68,15 +72,17 @@
   // and the page scrolls.
   var wide = window.matchMedia('(min-width: 60rem) and (min-height: 34rem)');
   function lay() {
-    if (!open.size) return;
-    var tile = open.values().next().value.tile, inside = getComputedStyle(tile.querySelector('.term-screen')), kfk = window.kfkTerm;
+    // (one that fills the window is not laid out as a tile)
+    var tile = Array.from(open.values(), function (o) { return o.tile; }).find(function (t) { return !t.classList.contains('term-max'); });
+    if (!tile) return;
+    var inside = getComputedStyle(tile.querySelector('.term-screen')), kfk = window.kfkTerm;
     var size = { cols: Number(tile.dataset.cols), rows: Number(tile.dataset.rows) };
     // the frame of a tile (its bar, and the edges of its box), what the least terminal takes, and both together
     var frame = { w: tile.offsetWidth - parseFloat(inside.width), h: tile.offsetHeight - parseFloat(inside.height) };
     var text = { w: size.cols * kfk.cell(kfk.smallest).w, h: size.rows * kfk.cell(kfk.smallest).h };
     var least = { w: Math.ceil(text.w + frame.w), h: Math.ceil(text.h + frame.h) };
     var gap = parseFloat(getComputedStyle(grid).columnGap), across = 1, best = 0, n = open.size;
-    if (wide.matches) {
+    if (wide.matches || whole.classList.contains('term-max')) {
       for (var k = 1; k <= n; k++) {
         var rows = Math.ceil(n / k), w = (grid.clientWidth - (k - 1) * gap) / k, h = (grid.clientHeight - (rows - 1) * gap) / rows;
         var room = Math.min((w - frame.w) / text.w, (h - frame.h) / text.h);
@@ -91,6 +97,12 @@
     grid.style.setProperty('--across', across);
     grid.style.setProperty('--least', least.h + 'px');
   }
+  // the terminals behind one that filled the window have kept their size meanwhile
+  function layAll() {
+    lay();
+    open.forEach(function (o) { if (o.term) o.term.refit(); });
+  }
+  window.kfkTerm.fullScreen(whole, pane.querySelector('[data-terms-full]'), whole.dataset, lay);
   new ResizeObserver(lay).observe(grid);
   wide.addEventListener('change', lay);
 

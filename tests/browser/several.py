@@ -142,6 +142,84 @@ check("four in a low window scroll, each whole in its tile and with more than th
 window(1500, 1000)
 time.sleep(0.6)
 check("with room again they are as they were", sizes()["o2"] == was)
+
+# ---- all of them over the whole window: in the browser's own full screen, and where it cannot leave Escape to the node
+# Headless Chrome refuses its own full screen. This stands in for it: it keeps which element has the screen, says so
+# after a moment as Chrome does, and keeps the keys that were locked.
+SCREEN = """(() => {
+  let top = null;
+  const moved = element => new Promise(done => setTimeout(() => { top = element; document.dispatchEvent(new Event('fullscreenchange')); done(); }, 60));
+  window.__asked = [];
+  Object.defineProperty(Document.prototype, 'fullscreenElement', {get: () => top});
+  Element.prototype.requestFullscreen = function () { window.__asked.push(this.className.split(' ')[0]); return moved(this); };
+  Document.prototype.exitFullscreen = () => moved(null);
+  navigator.keyboard.lock = keys => { window.__locked = keys; return Promise.resolve(); };
+})();"""
+FILLED = "document.querySelector('.terms').classList.contains('term-max')"
+HIDDEN = "document.querySelector('header.top').inert && document.documentElement.classList.contains('term-open')"
+BACK = "!document.querySelector('header.top').inert && !document.documentElement.classList.contains('term-open') && !document.fullscreenElement"
+def full_screen(how, native):
+    script = call("Page.addScriptToEvaluateOnNewDocument", source=SCREEN if native else "Object.defineProperty(Navigator.prototype, 'keyboard', {get: () => undefined});")["identifier"]
+    goto("/terminals")
+    wait("the tab brings its terminals back", connected("cos", "o1", "o2", "o3"))
+    time.sleep(0.8)
+    normal, text = sizes(), js(TILES)[0]["text"]
+    click("[data-terms-full]")
+    wait("the terminals have the window", FILLED)
+    time.sleep(0.8)
+    check(f"{how}: the list and the terminals fill the window, and nothing else is there to operate",
+          js("(r => [r.left, r.top, r.right, r.bottom])(document.querySelector('.terms').getBoundingClientRect())") == [0, 0, *js("[innerWidth, innerHeight]")] and js(HIDDEN)
+          and js("!!document.fullscreenElement") == native and js("document.querySelector('[data-terms-full]').innerText.trim()") == "Exit full screen" and focus() == "BUTTON")
+    laid_out(f"{how}: four", ["cos", "o1", "o2", "o3"], 2)
+    check(f"{how}: with larger text than before", all(t["text"] > text for t in js(TILES)))
+    shot("full-" + ("native" if native else "filled"))
+    click("#pick-o3")
+    wait("o3 is gone", "!document.querySelector('.tile[data-term=o3]')")
+    click("#pick-o3")
+    wait("o3 is back", connected("cos", "o1", "o2", "o3"))
+    time.sleep(0.6)
+    before = sizes()
+    click("[data-term=o2] [data-term-full]")
+    time.sleep(0.8)
+    t = [t for t in js(TILES) if t["seat"] == "o2"][0]
+    check(f"{how}: one of them can have it all, and the others keep their size meanwhile", t["at"] == [0, 0, *js("[innerWidth, innerHeight]")] and sizes()["o2"][0] > before["o2"][0] and all(sizes()[seat] == before[seat] for seat in ("cos", "o1", "o3")))
+    click("[data-term=o2] [data-term-full]")
+    time.sleep(0.8)
+    check(f"{how}: and gives it back to all of them", js(FILLED) and js(HIDDEN) and js("!!document.fullscreenElement") == native and sizes() == before and focus() == "o2 termFull")
+    click("[data-terms-full]")
+    wait("the page is back", "!" + FILLED)
+    time.sleep(0.8)
+    check(f"{how}: the page is as it was, and the button that brought it back has the keyboard",
+          sizes() == normal and js(BACK) and js("document.activeElement.matches('[data-terms-full]')"))
+    if native:
+        check(f"{how}: the browser was asked once, for all of them, and leaves Escape to the node", js("window.__asked") == ["terms"] and js("window.__locked") == ["Escape"])
+        # the reader leaves it the browser's way (Escape held down), with one of them over the others
+        click("[data-terms-full]")
+        wait("the terminals have the window", FILLED)
+        click("[data-term=o1] [data-term-full]")
+        wait("o1 has it", "document.querySelector('[data-term=o1]').classList.contains('term-max')")
+        js("document.exitFullscreen()")
+        wait("left the browser's way, everything is back in its place", "!document.querySelector('.term-max') && " + BACK)
+        time.sleep(0.8)
+        check(f"{how}: left the browser's way, each terminal is as it was", sizes() == normal)
+    call("Page.removeScriptToEvaluateOnNewDocument", identifier=script)
+
+full_screen("full screen", True)
+full_screen("without a keyboard lock", False)
+goto("/terminals")
+wait("the tab brings its terminals back", connected("cos", "o1", "o2", "o3"))
+time.sleep(0.8)
+# (another window size while one terminal fills the window: the others take it once they are seen again)
+click("[data-term=cos] [data-term-full]")
+time.sleep(0.6)
+window(1300, 900)
+kept = sizes()["o1"]
+click("[data-term=cos] [data-term-full]")
+time.sleep(0.6)
+laid_out("after another window size behind one that filled it", ["cos", "o1", "o2", "o3"], 2)
+check("the ones behind it have kept their size until then", kept == was and sizes()["o1"] != was)
+window(1500, 1000)
+time.sleep(0.6)
 click("[data-term=o1] [data-term-close]")
 check("a tile that is closed leaves the page, its box is cleared and has the keyboard", ticked() == ["cos", "o2", "o3"] and focus() == "pick-o1" and js("!document.querySelector('.tile[data-term=o1]')"))
 time.sleep(0.8)

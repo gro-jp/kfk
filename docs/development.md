@@ -85,7 +85,8 @@ real account.
    - `terminals`: the size a node's terminal asks for in a large window, in one that is dragged and in a small one,
      and who gets the mouse wheel. No node runs: the check stands in for the web view's end of the connection. Then
      the page of several terminals, with windows of a tmux server of its own for nodes: what is picked, laid out,
-     typed, given the whole window, closed and lost, and what tmux says of it.
+     typed, given the whole window (one and all of them), closed and lost, and what tmux says of it. Headless Chrome
+     refuses the browser's own full screen, so a stand-in answers for that part.
    - `scale`: the tree and the grid with 5,000 tickets.
 
    ```sh

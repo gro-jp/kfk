@@ -10,7 +10,7 @@ pub fn terms_page(v: &TermsView) -> Markup {
     html! {
         @if let Err(why) = v.usable { h1 { (tr("Terminals")) } (empty(tr(why))) }
         @else {
-            div.terms {
+            div.terms data-full=(tr("Full screen")) data-exit-full=(tr("Exit full screen")) {
                 div.terms-side {
                     h1 { (tr("Terminals")) }
                     section aria-labelledby="h-nodes" {
@@ -25,6 +25,7 @@ pub fn terms_page(v: &TermsView) -> Markup {
                 section.terms-pane aria-label=(tr("Selected terminals")) data-connected=(tr("Connected: {items}")) data-disconnected=(tr("Disconnected: {items}")) data-refused=(tr("Not connected: {items}")) {
                     div.terms-bar {
                         (term_controls(tr("While you type in a terminal, the mouse wheel scrolls through its history; otherwise it scrolls the page. Scroll to the bottom or press q to resume typing. To select text, hold Option (macOS) or Shift while dragging.")))
+                        button.btn type="button" data-terms-full aria-pressed="false" { (icon("fullscreen")) span { (tr("Full screen")) } }
                     }
                     p.empty.terms-none { (tr("Select a node to see its terminal here.")) }
                     div.terms-grid {}

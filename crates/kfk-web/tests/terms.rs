@@ -36,7 +36,8 @@ async fn the_page_has_a_box_for_every_node_and_a_tile_for_the_script_to_show() {
     // what the page script needs, after the scripts that it uses
     let scripts: Vec<usize> = ["/assets/xterm.js", "/assets/xterm-addon-fit.js", "/assets/term.js", "/assets/terms.js"].iter().map(|s| page.find(&format!("<script src=\"{s}\">")).unwrap_or_else(|| panic!("{s}"))).collect();
     assert!(scripts.windows(2).all(|p| p[0] < p[1]), "{scripts:?}");
-    for needle in ["href=\"/assets/terms.css\"", "href=\"/assets/xterm.css\"", "data-pick=\"up\"", "data-pick=\"none\"", "class=\"terms-grid\"", "Select a node to see its terminal here."] {
+    for needle in ["href=\"/assets/terms.css\"", "href=\"/assets/xterm.css\"", "data-pick=\"up\"", "data-pick=\"none\"", "class=\"terms-grid\"", "Select a node to see its terminal here.",
+        "<div class=\"terms\" data-full=\"Full screen\" data-exit-full=\"Exit full screen\">", "data-terms-full aria-pressed=\"false\""] {
         assert_eq!(page.matches(needle).count(), 1, "{needle}");
     }
     // the way out of a terminal is said once, over all of them

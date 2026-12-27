@@ -23,8 +23,9 @@
     return size;
   }
 
-  // `told`, where a page gives one, hears what becomes of the connection: connected, disconnected or refused. What
-  // comes back ends the terminal: nothing of it is left behind.
+  // `told`, where a page gives one, hears what becomes of the connection (connected, disconnected or refused), and when
+  // a terminal that filled the window does so no more (uncovered). What comes back ends the terminal, with nothing of
+  // it left behind (stop), and looks at its size again (refit).
   function start(box, told) {
     var seat = box.dataset.term, tile = box.classList.contains('tile');
     var path = '/ws/node/' + encodeURIComponent(seat) + '?lang=' + encodeURIComponent(document.documentElement.lang);
@@ -93,8 +94,10 @@
       // (what a browser draws can be a hair wider than what it measured)
       for (var fits = room(); fits && short(fits) && size > SMALLEST; fits = room()) term.options.fontSize = size -= 0.5;
     }
+    // (a tile behind the one that fills the window keeps its size: its node would be drawn anew for nobody)
+    function covered() { var top = tile && document.querySelector('.tile.term-max'); return !!top && top !== box; }
     function refit() {
-      if (stopped) return;
+      if (stopped || covered()) return;
       if (tile && room()) sizeText();
       var fits = room();
       if (!fits) return;
@@ -172,12 +175,33 @@
     watch.observe(screen);
     again.addEventListener('click', function () { connect(true); });
 
-    // Full screen fills the window. Where the browser can leave Escape to the page (keyboard lock), it also
-    // goes to real full screen; elsewhere Escape would leave full screen instead of reaching the node.
+    var leave = full && fullScreen(box, full, words, function (on) {
+      refit();
+      if (told && !on) told('uncovered');
+    });
+
+    if (box.dataset.auto === '1') connect(false);
+    function stop() {
+      stopped = true;
+      if (leave) leave();
+      clearTimeout(settling);
+      watch.disconnect();
+      // (also one that has not opened yet: it would, and stay)
+      if (dialled) { dialled.onopen = dialled.onmessage = dialled.onclose = null; dialled.close(); }
+      term.dispose();
+    }
+    return { stop: stop, refit: refit };
+  }
+
+  // Full screen: `box` fills the window, and only what is in it can take the keyboard until the reader leaves it. Where
+  // the browser can leave Escape to the page (keyboard lock) it is the browser's own full screen; elsewhere Escape would
+  // leave that instead of reaching the node. A box inside one that has the screen only fills it. `changed` hears each
+  // way, once the box has its new size. What comes back takes it all back, for a box that leaves the page.
+  function fullScreen(box, button, words, changed) {
     var native = !!(navigator.keyboard && navigator.keyboard.lock && box.requestFullscreen);
-    // The fallback also fills the window on browsers without keyboard lock. Only its
-    // controls should receive focus until the reader exits full screen.
     var outside = [];
+    function filled() { return box.classList.contains('term-max'); }
+    function mine() { return document.fullscreenElement === box; }
     function cover(on) {
       if (on) {
         for (var node = box; node.parentElement && node !== document.body; node = node.parentElement) {
@@ -193,47 +217,39 @@
         outside = [];
       }
       box.classList.toggle('term-max', on);
-      document.documentElement.classList.toggle('term-open', on);
+      document.documentElement.classList.toggle('term-open', !!document.querySelector('.term-max'));
     }
-    function setFull(on) {
+    function set(on) {
       cover(on);
-      full.setAttribute('aria-pressed', on ? 'true' : 'false');
-      full.querySelector('span').textContent = on ? words.exitFull : words.full;
-      if (full.title) full.title = on ? words.exitFull : words.full;
-      refit();
-      full.focus();
+      button.setAttribute('aria-pressed', on ? 'true' : 'false');
+      button.querySelector('span').textContent = on ? words.exitFull : words.full;
+      if (button.title) button.title = on ? words.exitFull : words.full;
+      changed(on);
+      button.focus();
     }
-    function left() {
-      if (native && !document.fullscreenElement && box.classList.contains('term-max')) setFull(false);
-      else refit();
+    // (with the browser's own full screen the box follows it, so that a node is given one new size and not two)
+    function moved() {
+      if (mine() && !filled()) set(true);
+      else if (native && filled() && !document.fullscreenElement) set(false);
     }
-    if (full) {
-      full.addEventListener('click', function () {
-        var on = !box.classList.contains('term-max');
-        setFull(on);
-        if (!native) return;
-        if (on) box.requestFullscreen().then(function () { return navigator.keyboard.lock(['Escape']); }).catch(function () {});
-        else if (document.fullscreenElement) document.exitFullscreen();
-      });
-      document.addEventListener('fullscreenchange', left);
-    }
-
-    if (box.dataset.auto === '1') connect(false);
-    return function stop() {
-      stopped = true;
-      if (full && box.classList.contains('term-max')) {
-        cover(false);
-        if (document.fullscreenElement) document.exitFullscreen();
+    button.addEventListener('click', function () {
+      if (mine()) document.exitFullscreen().then(moved);
+      else if (filled() || !native || document.fullscreenElement) set(!filled());
+      else {
+        box.requestFullscreen().then(function () {
+          moved();
+          return navigator.keyboard.lock(['Escape']);
+        }).catch(function () { if (!filled()) set(true); });
       }
-      document.removeEventListener('fullscreenchange', left);
-      clearTimeout(settling);
-      watch.disconnect();
-      // (also one that has not opened yet: it would, and stay)
-      if (dialled) { dialled.onopen = dialled.onmessage = dialled.onclose = null; dialled.close(); }
-      term.dispose();
+    });
+    document.addEventListener('fullscreenchange', moved);
+    return function () {
+      document.removeEventListener('fullscreenchange', moved);
+      if (mine()) document.exitFullscreen();
+      if (filled()) cover(false);
     };
   }
 
-  window.kfkTerm = { start: start, cell: cell, textFor: textFor, smallest: SMALLEST };
+  window.kfkTerm = { start: start, fullScreen: fullScreen, cell: cell, textFor: textFor, smallest: SMALLEST };
   document.querySelectorAll('[data-term]').forEach(function (box) { start(box); });
 })();
