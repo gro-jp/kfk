@@ -197,9 +197,16 @@ fn a_runner_looks_at_the_store_again_after_a_minute_at_the_most() {
 #[test]
 fn an_account_without_a_token_is_named_beside_those_that_are_full() {
     let _g = env_lock();
+    named_beside_the_full(None);
+    named_beside_the_full(Some(format!("{}{}", kfk_token::KEY_PREFIX, "k".repeat(95)))); // (an API key is no token)
+}
+
+/// `kept`: what is kept for the account without a token
+fn named_beside_the_full(kept: Option<String>) {
     let s = Store::temp();
     pool(&s, &[0, 1]);
     vault(&s).put(1, "tok1", "a@b").unwrap();
+    kept.iter().for_each(|secret| vault(&s).put(0, secret, "a@b").unwrap());
     // (what is on record of slot 0 ends sooner, which frees nothing)
     let free = now() + 50_000.0;
     for (slot, util, reset) in [(0, 30.0, now() + 5000.0), (1, 100.0, free)] {
