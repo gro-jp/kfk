@@ -24,8 +24,10 @@ offer and Enter keeps it. A label that was typed wrong is changed without a sign
 
 ### Does it work with an API key instead of a subscription login?
 
-Not as built. kfk removes `ANTHROPIC_API_KEY` from the environment of the sessions it starts and injects OAuth
-tokens from `claude setup-token`. Usage tracking and the choice of account are written around subscription usage windows.
+Not yet. kfk can take a key of the Claude Console (`kfk auth --api-key`), keep it in the Keychain and ask whether it
+works (`kfk check <slot>`), but it starts no agent and no node on one: see [An API key](accounts.md#an-api-key). Usage
+tracking and the choice of account are still written around subscription usage windows, which a key does not have. An
+`ANTHROPIC_API_KEY` in your shell is not used: kfk removes it from the environment of the sessions it starts.
 
 ### Does it run on Linux or Windows?
 

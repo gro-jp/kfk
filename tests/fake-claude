@@ -31,7 +31,9 @@ from=none; cred=${CLAUDE_CODE_OAUTH_TOKEN:-}; helper=; broken=
 case "$given" in ''|'{'*) ;; *) given=$(cat "$given" 2>/dev/null) ;; esac
 case "$given" in *apiKeyHelper*) helper=$(python3 -I -c 'import json, sys; print(json.loads(sys.argv[1]).get("apiKeyHelper", ""))' "$given") ;; esac
 if [ -n "${ANTHROPIC_API_KEY:-}" ]; then from=ANTHROPIC_API_KEY; cred=$ANTHROPIC_API_KEY
-elif [ -n "$helper" ]; then from=apiKeyHelper; cred=$(/bin/sh -c "$helper" < /dev/null) && [ -n "$cred" ] || broken=1
+elif [ -n "$helper" ]; then
+  from=apiKeyHelper; cred=$(/bin/sh -c "$helper" 2>/dev/null < /dev/null); rc=$?
+  if [ $rc != 0 ]; then broken="exited $rc: $(/bin/sh -c "$helper" 2>&1 >/dev/null < /dev/null)"; elif [ -z "$cred" ]; then broken="did not return a value"; fi
 fi
 said=$(answer "$cred" "$model")
 init() { echo "{\"type\":\"system\",\"subtype\":\"init\",\"model\":\"claude-$model\",\"tools\":[],\"apiKeySource\":\"$from\"}"; }
@@ -49,6 +51,7 @@ signed_out() {
 }
 # (what a key ends on it ends on whatever the call is: the small one, or an agent's)
 case "$from $* " in none*) ;; *" -p "*)
+  [ -z "$broken" ] || for i in 1 2 3; do echo "apiKeyHelper failed: $broken" >&2; done
   [ -z "$broken" ] || ends "Your apiKeyHelper script is failing · This usually means you need to re-authenticate with your provider · Run /status to see the script's error output" invalid_request
   [ "${said%% *}" != refused ] || ends "Invalid API key · Fix external API key" authentication_failed ;;
 esac

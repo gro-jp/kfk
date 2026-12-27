@@ -4,7 +4,9 @@ use regex::Regex;
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::process::{Command, Stdio};
+mod key;
 mod secret;
+pub use key::*;
 pub use secret::*;
 
 pub const PREFIX: &str = "sk-ant-oat01-";
@@ -48,7 +50,7 @@ pub fn shape_ok(tok: &str) -> bool {
 }
 
 pub fn label_ok(label: &str) -> bool {
-    !label.is_empty() && label.chars().all(|c| c.is_ascii_alphanumeric() || "._%+@-".contains(c))
+    !label.is_empty() && !holds_secret(label) && label.chars().all(|c| c.is_ascii_alphanumeric() || "._%+@-".contains(c))
 }
 
 /// The label that is offered when an account is asked for and the slots to be written already hold accounts:

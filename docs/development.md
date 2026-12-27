@@ -195,7 +195,7 @@ options and help of each command in the file of its group (`fleet.rs`, `accounts
   and what happens without it. A command whose form is not obvious ends its help with examples, in an `EX_...`
   constant of its group's file, and each of them is a command line that kfk accepts. No line of a help is wider than
   80 columns, but for the first line of `kfk -h`, which says what kfk is.
-- **What kfk starts for itself** (`_node`, `_runner`, `_launch`, ...) is hidden and has no short form.
+- **What kfk starts for itself** (`_node`, `_runner`, `_launch`, `_key`, ...) is hidden and has no short form.
 
 The unit tests in `crates/kfk-cli/src/cli/tests/` (`cargo test -p kfk-cli cli::tests`) fail when one of these is
 not kept:
@@ -368,7 +368,8 @@ log archive included.
 Cargo.toml            the workspace
 crates/               one crate per concern (see docs/architecture.md)
 roles/                cos.md, orch.md, agent.md
-tests/                e2e.sh, fake-claude, ws-type (a WebSocket client for the terminal check), coverage.sh,
+tests/                e2e.sh, fake-claude, ws-type (a WebSocket client for the terminal check), at-a-terminal.py (a
+                      command at a terminal of its own, and an answer to its question), coverage.sh,
                       release.sh (the next version, and stamping it into the tree), browser.sh and browser/
                       (the pages in Chrome), manual/ (checks that need a real Claude session)
 changes/              what each pull request says it changes; the release job gathers these into CHANGELOG.md

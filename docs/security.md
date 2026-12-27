@@ -74,6 +74,26 @@ pre-accepts it. It tells you a node is waiting (`kfk status`, the web view) and 
 - `KFK_TOKEN_FILE` stores tokens in a clear-text JSON file. It exists for the test suite. Do not use it for real
   accounts.
 
+### An API key
+
+An [API key](accounts.md#an-api-key) is kept as a token is, in the same place (service `kfk`, account `slot<N>`), and
+costs money when it leaks. On top of what holds for a token:
+
+- It is read without being shown at a terminal, or as one line of standard input. A key or a token among the words of
+  `kfk auth`, `check`, `label`, `on`, `off` or `rm` is refused, and not repeated.
+- When you enter it, it is tried before it is stored: it is then in the environment of one `claude` process, which has
+  no tools, no MCP servers and an empty configuration of its own, and ends within 30 seconds.
+- Once it is stored, it is in no environment and no argument list. Claude Code asks for it through its
+  `apiKeyHelper`, which is `kfk _key <slot>`. That command gives it to no terminal and to no command that a session
+  of Claude Code runs, also not through `kfk as`. This stops the careless case only: as with a token, any process
+  running as you can ask the Keychain itself.
+- It is taken out of all that kfk repeats of what Claude Code said, and it is not in the kfk database, a log or an
+  event.
+- It is sent where Claude Code sends its requests. Where `ANTHROPIC_BASE_URL` is set, kfk names that host before it
+  uses the key. An `x-api-key` header in your `ANTHROPIC_CUSTOM_HEADERS` is left out of kfk's calls on a key.
+- `kfk rm <slot>` deletes the entry and does not revoke the key: that is done in the Claude Console. The spend limit
+  there is the only bound on what a key that leaked can cost.
+
 Using several accounts is your responsibility: make sure it is allowed by the terms that apply to them.
 
 ## The web view
@@ -155,7 +175,8 @@ The Claude Code sessions kfk starts talk to Anthropic's service exactly as
 they would if you ran them by hand, and whatever tools an agent runs can reach whatever your network allows. To
 learn how full an account is, kfk starts Claude Code for one small call of its own:
 `claude -p "Reply with the single word OK."` with a one-line system prompt, no tools, in an empty directory of its
-own and with nothing of a session kept. That sends the prompt and nothing of your code.
+own and with nothing of a session kept. That sends the prompt and nothing of your code. The same call tries an API key as
+you enter it, and asks it at `kfk check <slot>`.
 
 ## Reporting a vulnerability
 

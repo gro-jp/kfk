@@ -579,14 +579,23 @@ or add an account of your own with `kfk auth`. "Fix external API key" means the 
 settings gives, which `/login` does not change.
 
 **`kfk auth`: "passed over slot(s) N"**
-Slot N holds no account here, and a token in the Keychain all the same: another data home put it there (the
+Slot N holds no account here, and a token or an API key in the Keychain all the same: another data home put it there (the
 Keychain is one for all of them), or a data home that was deleted left it. kfk does not write over it by itself
-and took the next free slot. If nothing uses that token any more, `kfk auth N` puts an account there.
+and took the next free slot. If nothing uses it any more: a token is replaced by a sign-in into that slot,
+`kfk auth N`. An API key is written over by nothing, and an API key is written over nothing
+(`kfk auth --api-key N` is refused): there the entry has to go first. Only when you are sure that no other data home has
+an account in that slot: `security delete-generic-password -s kfk -a slotN`. The Claude Console does not show a key a
+second time.
+
+**`kfk auth --api-key`: "passed over slot N: ... still runs on it", "... still runs on slot N"**
+A node or an agent was started on that slot before its account was removed, and has not ended. An API key is put into
+such a slot only when it has. Take another slot, or wait.
 
 **`kfk auth`: "every slot from 0 to 99 is in use"**
 All hundred slots hold an account, or a token without one (those are named in the line before). Name the slot
 this account is to take: `kfk auth <slot>` replaces what is there, an account or a kept token. `kfk rm <slot>`
-empties a slot that holds an account.
+empties a slot that holds an account. (That is for a sign-in. For an API key do not remove an account that work runs on:
+kfk starts nothing on a key.)
 
 **`slot N did not read back what was written (Keychain locked?)`**
 Unlock the login keychain (`security unlock-keychain`) and repeat. Over SSH the keychain is usually locked.
@@ -602,6 +611,18 @@ wanted.
 **`NO TOKEN` in `kfk accounts`**
 The Keychain entry is gone, or it holds an API key of the Claude Console where the token of a subscription belongs: kfk
 hands a key to no session. `kfk auth <slot>`.
+
+**`kfk check`: "slot N: not asked: an API key is paid by use, and is asked only by itself"**
+A key is asked by `kfk check N`, without another slot and without `--model`. Where that says "is for its owner to
+ask", the command was run by a node, an agent or a session of Claude Code (or in a shell that one of them started, which
+has `CLAUDECODE` set): run it in a terminal of your own. The same goes for `kfk auth --api-key`.
+
+**`kfk check`: "slot N: REJECTED (...): kfk auth --api-key N takes another key"**
+The server refused the key: it was revoked or has run out. Make another in the Claude Console and enter it into the same
+slot. "call failed (...)" is something else, and says nothing of the key: no network, no credit, or the limit that is
+set for the workspace. "Claude Code did not ask kfk for the key" and "did not use the key" mean that it has another
+credential that goes first, from settings that an organization manages: an `apiKeyHelper` or an `ANTHROPIC_API_KEY`. The
+answer was then about that one. A bearer token (`ANTHROPIC_AUTH_TOKEN`) in such settings is one that kfk may not see.
 
 **Usage shows `?` or looks old**
 kfk learns usage when an account is used, and when it asks the account before a node is placed or while nodes

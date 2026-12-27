@@ -1,7 +1,8 @@
 //! the account pool
+use crate::cmd::key;
 use crate::ctx::{slot_name, Ctx};
 use anyhow::{anyhow, bail, Result};
-use kfk_token::{holds_token, label_ok, token_of};
+use kfk_token::{enter, holds_token, label_ok, no_label, token_of, KEY};
 use kfk_usage::{fmt, util, LOGIN};
 use kfk_util::{ago, now, parse_slots, table, until};
 use std::collections::HashMap;
@@ -44,7 +45,7 @@ pub fn list(c: &Ctx) -> Result<i32> {
 const NONE_ON: &str = "no account in the pool is on: new work runs on the login that Claude Code has saved";
 
 /// `NONE_ON`, after a command that may have taken the last account out of the choice
-fn say_none_on(c: &Ctx) -> Result<()> {
+pub fn say_none_on(c: &Ctx) -> Result<()> {
     if c.s.pool()?.iter().all(|a| a.off) {
         println!("kfk: note - {NONE_ON}");
     }
@@ -56,13 +57,17 @@ pub fn check(c: &Ctx, slots: Option<String>, model: Option<String>) -> Result<i3
         None | Some("all") => c.s.pool()?.iter().map(|a| a.slot).collect(),
         Some(s) => parse_slots(s)?,
     };
-    // An account on an API key is asked nothing: nothing runs on one yet, and each question is paid for. Named, it is
-    // not ok; and the saved login, which is asked where no account can be, is not asked in place of one that was named.
+    // An API key is asked only by itself, as each question is paid for: named as the one slot, on no model (nothing runs
+    // on one yet, so there is nothing to place). Named with others it is not ok; and the saved login, which is asked
+    // where no account can be, is not asked in place of one that was named.
     let named = !matches!(slots.as_deref(), None | Some("all"));
     let keys: Vec<i64> = c.s.pool()?.iter().filter(|a| a.is_key() && list.contains(&a.slot)).map(|a| a.slot).collect();
+    if named && model.is_none() && list.len() == 1 && list == keys {
+        return key::check(c, list[0]);
+    }
     list.retain(|slot| !keys.contains(slot));
     for slot in &keys {
-        println!("slot {slot}: not asked: it holds an API key, and this kfk asks nothing of one");
+        println!("slot {slot}: not asked: an API key is paid by use, and is asked only by itself (kfk check {slot})");
     }
     let mut bad = if named { keys.len() } else { 0 };
     if list.is_empty() && !named {
@@ -78,6 +83,7 @@ pub fn check(c: &Ctx, slots: Option<String>, model: Option<String>) -> Result<i3
     for slot in list {
         // (an account whose token is not there or cannot be read is not asked: the saved login would answer for it)
         let tok = match token_of(c.v.as_ref(), slot) {
+            Ok(None) if slot != LOGIN && c.s.account(slot)?.is_none() && c.v.get(slot).is_some() => Err("it holds no account here, and what is kept for it is no token".to_string()),
             Ok(None) if slot != LOGIN => Err(format!("it holds no token (kfk auth {slot})")),
             read => read.map_err(|e| format!("the token store cannot be read ({e})")),
         };
@@ -120,7 +126,7 @@ pub fn onoff(c: &Ctx, slot: i64, off: bool) -> Result<i32> {
 /// one until it is started again; that is said when there is one.)
 pub fn label(c: &Ctx, slot: i64, label: &str) -> Result<i32> {
     if !label_ok(label) {
-        bail!("the label {label:?} is not an email-shaped word; nothing changed");
+        bail!("{}; nothing changed", no_label(label));
     }
     let Some(a) = c.s.account(slot)?.filter(|a| a.slot >= 0) else { bail!("slot {slot} holds no account") };
     let kept = c.v.relabel(slot, label).map_err(|e| anyhow!("{e}. Nothing was changed in the pool"))?;
@@ -130,7 +136,7 @@ pub fn label(c: &Ctx, slot: i64, label: &str) -> Result<i32> {
     c.s.event(None, "label", &format!("slot {slot} {} -> {label}", a.label));
     println!("slot {slot} = {label}{}", if a.label == label { ", as before".to_string() } else { format!(", was {}", a.label) });
     if !kept && a.is_key() {
-        println!("kfk: note - no key is kept for slot {slot}, so only the pool has the label (kfk rm {slot} takes the account out)");
+        println!("kfk: note - no key is kept for slot {slot}, so only the pool has the label ({} takes one)", enter(KEY, slot));
     } else if !kept {
         println!("kfk: note - no token is kept for slot {slot} (kfk auth {slot} signs it in again), so only the pool has the label");
     }

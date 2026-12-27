@@ -229,9 +229,9 @@ for each argument and option, `--help` what values each one takes, its default a
 
 | Command | Does |
 | --- | --- |
-| `kfk auth [SLOTS] [-p\|--paste] [-f\|--from-log <FILE>] [-l\|--label <EMAIL>]` | Sign in an account and keep its token in the Keychain; with no slot, in the next free one |
+| `kfk auth [SLOTS] [-p\|--paste] [-f\|--from-log <FILE>] [-l\|--label <EMAIL>] [-K\|--api-key]` | Sign in an account and keep its token in the Keychain; with no slot, in the next free one. With `--api-key`, take an API key of the Claude Console, billed by use (nothing runs on one yet) |
 | `kfk accounts`, or `kfk ls` | The pool: each account's state, usage windows and who is on it |
-| `kfk check [SLOTS] [-m\|--model <MODEL>]` | One small call per slot: does its token still work; with `--model`, how full the account is for that model |
+| `kfk check [SLOTS] [-m\|--model <MODEL>]` | One small call per slot: does its token still work; with `--model`, how full the account is for that model. An API key is asked only where its slot alone is named |
 | `kfk off <SLOT>`, `kfk on <SLOT>` | Take an account out of the choice for new agents and seats, or put it back |
 | `kfk label <SLOT> <EMAIL>` | Give the account in a slot another label (its email), without a new sign-in |
 | `kfk rm <SLOT> [-y\|--yes]` | Remove an account from the pool, and its token from the Keychain |

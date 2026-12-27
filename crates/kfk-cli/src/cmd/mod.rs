@@ -1,10 +1,12 @@
 //! one file per group of commands
 mod accounts;
+mod ask;
 mod auth;
 mod config;
 mod down;
 mod fleet;
 mod hidden;
+pub mod key;
 mod logs;
 mod notify;
 mod report;
@@ -50,6 +52,7 @@ pub fn dispatch(c: &Ctx, cmd: Cmd) -> Result<i32> {
         Cmd::Tidy(a) => tidy::tidy(c, a.yes, a.days),
         Cmd::Status(a) => status::status(c, a.json),
         Cmd::Report(a) => report::report(c, a.days),
+        Cmd::Auth(a) if a.api_key => key::enter(c, a.slots, a.label),
         Cmd::Auth(a) => auth::auth(c, a.slots, a.paste, a.from_log, a.label),
         Cmd::Accounts => accounts::list(c),
         Cmd::Check(a) => accounts::check(c, a.slots, a.model),
@@ -83,6 +86,6 @@ pub fn dispatch(c: &Ctx, cmd: Cmd) -> Result<i32> {
             Ok(0)
         }
         Cmd::ExecLoop { id, jobs, .. } => hidden::exec_loop(c, id, jobs),
-        Cmd::Launch { .. } => unreachable!("handled before the store is opened"),
+        Cmd::Launch { .. } | Cmd::Key { .. } => unreachable!("handled before the store is opened"),
     }
 }

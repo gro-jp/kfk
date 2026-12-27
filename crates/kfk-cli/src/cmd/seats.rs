@@ -67,6 +67,11 @@ pub fn run_as(c: &Ctx, who: &str, argv: &[String]) -> Result<i32> {
     if slot != LOGIN && tok.is_none() {
         bail!("slot {slot} has no token (kfk auth {slot})");
     }
-    let e = std::process::Command::new(&argv[0]).args(&argv[1..]).env_clear().envs(clean_env(tok.as_ref(), &[("KFK_SLOT", slot.to_string())])).exec();
+    // (the clean environment has none of the names by which a node, an agent or a session is known: it is told so)
+    let mut extra = vec![("KFK_SLOT", slot.to_string())];
+    if crate::cmd::key::in_a_session() {
+        extra.push((kfk_token::IN_SESSION, "1".into()));
+    }
+    let e = std::process::Command::new(&argv[0]).args(&argv[1..]).env_clear().envs(clean_env(tok.as_ref(), &extra)).exec();
     bail!("cannot run {}: {e}", argv[0])
 }
