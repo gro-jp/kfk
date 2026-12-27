@@ -1,17 +1,17 @@
 //! an account on an API key that agents may run on: its owner's yes to paying for that, and how it stands
 use crate::cmd::{accounts, key};
 use crate::ctx::Ctx;
-use anyhow::{bail, Result};
+use anyhow::{anyhow, bail, Result};
 use kfk_store::{Account, Store};
 use kfk_token::{host_of, kind_of, Vault, KEY};
 use kfk_util::dollars;
 
 /// The address that a key is sent to, as its owner's terminal has it: what `ANTHROPIC_BASE_URL` names, or the API of
 /// Anthropic. It is kept with the yes: a node hands its own environment on, and a repository can have set that.
-fn address(named: Option<String>, slot: i64) -> Result<String> {
+fn address(named: Option<String>, slot: i64, usd: f64) -> Result<String> {
     let to = named.filter(|u| !u.is_empty()).unwrap_or_else(|| kfk_engine::API.to_string());
     if !kfk_store::is_plain(&to) {
-        bail!("ANTHROPIC_BASE_URL names a user, a password or a query, or is no http(s) address (its host: {}). kfk would have to keep that and show it in the arguments of every agent: set one without, then kfk on {slot} again", host_of(&to));
+        bail!("ANTHROPIC_BASE_URL names a user, a password or a query, or is no http(s) address (it is not shown here). kfk would have to keep that and show it in the arguments of every agent: set one without, then kfk on {slot} --usd {usd}");
     }
     Ok(to)
 }
@@ -35,12 +35,27 @@ pub fn on(c: &Ctx, slot: i64, usd: Option<f64>) -> Result<i32> {
     if kfk_engine::names_settings(&kfk_engine::agent_start(&c.s).0) {
         bail!("agent_flags name --settings, which kfk needs to hand over the key: take it out (kfk config agent_flags), then kfk on {slot} --usd {usd}");
     }
-    let to = address(std::env::var("ANTHROPIC_BASE_URL").ok(), slot)?;
-    if let Err(why) = key::asked(c, slot)? {
-        bail!("slot {slot} stays as it was: {why}");
+    let to = address(std::env::var("ANTHROPIC_BASE_URL").ok(), slot, usd)?;
+    let on_before = |a: &Option<Account>| a.as_ref().is_some_and(|a| a.paid.is_some());
+    let was = c.s.account(slot)?;
+    let key = match key::asked(c, slot)? {
+        Ok(key) => key,
+        Err(why) => bail!("slot {slot} stays as it was: {why}"),
+    };
+    // The yes is for the key that was asked. The question took a while, and another terminal may have put another key
+    // there meanwhile, or turned this one off. (The key is compared, and once more after the yes: the account's row does
+    // not tell one key from the next. The Keychain is not asked in the middle of a write, which its dialog would hold up.)
+    let there = || c.v.read(slot).ok().flatten().is_some_and(|kept| kept == key.secret());
+    let other = || anyhow!("slot {slot} holds another key by now than the one that was asked, or it cannot be read: it is not turned on. kfk on {slot} --usd {usd} asks the one that is there");
+    if !there() {
+        return Err(other());
     }
-    if let Some(was) = c.s.account(slot)?.filter(|a| a.paid.is_some()) {
-        println!("kfk: slot {slot} was on, with {}: the amount begins anew", used(&c.s, &was)?);
+    let is = c.s.account(slot)?;
+    if on_before(&was) && is.as_ref().is_some_and(|a| a.paid.is_none() && a.unpaid.is_empty()) {
+        bail!("slot {slot} was turned off while its key was asked, and stays off: kfk on {slot} --usd {usd} turns it on");
+    }
+    if let Some(a) = is.filter(|a| a.paid.is_some()) {
+        println!("kfk: slot {slot} was on, with {}: the amount begins anew", used(&c.s, &a)?);
     }
     if let n @ 1.. = at_work(c, slot)? {
         println!("kfk: {n} at work there began before this: what they cost is not counted in the new amount");
@@ -48,38 +63,48 @@ pub fn on(c: &Ctx, slot: i64, usd: Option<f64>) -> Result<i32> {
     if !c.s.pay(slot, usd, &to)? {
         bail!("slot {slot} holds no API key any more");
     }
+    if !there() {
+        c.s.unpay(slot)?;
+        return Err(other());
+    }
     c.s.event(None, "on", &format!("slot {slot}, an API key: up to {}, sent to {}", dollars(usd), host_of(&to)));
-    println!("slot {slot} is ON for agents, up to about {}: they run on its API key when no subscription that is on has room", dollars(usd));
-    println!("kfk: it is billed by use, to the organization in the Claude Console that the key belongs to. kfk counts by Claude Code's own estimate and turns the key off at {}; agents at work then go on to their end, so it can come to more. The spend limit in the Console is the one that holds.", dollars(usd));
+    let each = dollars(c.s.goes_by("key_run_usd") as f64);
+    println!("slot {slot} is ON for agents, up to {}: they run on its API key when no subscription that is on has room, or can be used (its sign-in is refused, or it holds no token)", dollars(usd));
+    println!("kfk: it is billed by use, to the organization in the Claude Console that the key belongs to. kfk goes by Claude Code's own estimate: it ends one agent at {each} (key_run_usd), sets as much aside for each that is at work, and turns the key off at {}. The last step of an agent can go past that, and an estimate is no bill: the spend limit that you set in the Console is the one that holds.", dollars(usd));
     println!("kfk: no node runs on it. kfk off {slot} stops new agents");
     accounts::say_none_on(c)?;
     Ok(0)
 }
 
-/// `$4.10 of $20 used` (nothing, for a key that is off)
+/// `$4.10 of $20 used, by estimate; $10 set aside for 1 at work` (nothing, for a key that is off)
 fn used(s: &Store, a: &Account) -> Result<String> {
-    Ok(match &a.paid {
-        Some(p) => format!("{} of {} used", dollars(s.spent(a.slot)?), dollars(p.usd)),
-        None => String::new(),
-    })
+    let stand = s.stand(a)?;
+    let aside = if stand.at_work > 0 { format!("; {} set aside for {} at work", dollars(stand.aside), stand.at_work) } else { String::new() };
+    Ok(a.paid.as_ref().map_or(String::new(), |p| format!("{} of {} used, by estimate{aside}", dollars(stand.spent), dollars(p.usd))))
 }
 
 /// how `kfk accounts` and `kfk status` say that a key stands
 pub fn stands(s: &Store, a: &Account) -> Result<String> {
     Ok(match &a.paid {
-        Some(_) => format!("on for agents when no subscription has room; {} by Claude Code's estimate", used(s, a)?),
+        Some(_) if s.stand(a)?.used_up => format!("its amount is used up, and no agent is started on it ({})", used(s, a)?),
+        Some(_) => format!("on for agents when no subscription has room; {}", used(s, a)?),
         None if !a.unpaid.is_empty() => format!("kfk turned it off ({})", a.unpaid),
         None => "off, no agent runs on it".to_string(),
     })
 }
 
+/// whether agents go to it: its owner said yes, and something is left of the amount
+pub fn takes(s: &Store, a: &Account) -> Result<bool> {
+    Ok(a.paid.is_some() && !s.stand(a)?.used_up)
+}
+
 /// the word for it in the table of `kfk accounts` (a key that is off is not asked for in the token store)
-pub fn state(vault: &dyn Vault, a: &Account) -> &'static str {
-    match a.paid.is_some() {
+pub fn state(s: &Store, vault: &dyn Vault, a: &Account) -> Result<&'static str> {
+    Ok(match takes(s, a)? {
         false => "off",
         true if vault.get(a.slot).is_some_and(|kept| kind_of(&kept) == KEY) => "on",
         true => "NO KEY",
-    }
+    })
 }
 
 /// how many agents are at work there (an attempt whose agent has gone, and that waits for its check, costs no more)
@@ -95,9 +120,17 @@ pub fn none_starts(c: &Ctx, slot: i64) -> Result<String> {
     })
 }
 
-/// the lines of `kfk status`: of each key that is on, or that kfk turned off
+/// The lines of `kfk status`: of each key that is on, or that kfk turned off; and while one takes agents, of each
+/// subscription whose sign-in was refused, as its work costs money until its owner has seen to that. (It names no command:
+/// an orchestrator would run it.)
 pub fn lines(s: &Store) -> Result<Vec<String>> {
-    s.pool()?.iter().filter(|a| a.paid.is_some() || !a.unpaid.is_empty()).map(|a| Ok(format!("API key in slot {}: {}", a.slot, stands(s, a)?))).collect()
+    let pool = s.pool()?;
+    let mut all = pool.iter().filter(|a| a.paid.is_some() || !a.unpaid.is_empty()).map(|a| Ok(format!("API key in slot {}: {}", a.slot, stands(s, a)?))).collect::<Result<Vec<_>>>()?;
+    let (keys, on): (Vec<Account>, Vec<Account>) = pool.into_iter().filter(|a| a.is_key() || !a.off).partition(Account::is_key);
+    if keys.iter().map(|a| takes(s, a)).collect::<Result<Vec<_>>>()?.contains(&true) {
+        all.extend(kfk_engine::refused_at_sign_in(s, &on)?.iter().map(|slot| format!("slot {slot} was refused at sign-in, which its owner mends: until then its work goes elsewhere, also to an API key")));
+    }
+    Ok(all)
 }
 
 #[cfg(test)]
@@ -114,13 +147,13 @@ mod tests {
     }
 
     #[test]
-    fn an_address_with_a_user_a_password_or_a_query_is_refused_and_only_its_host_is_said() {
-        assert_eq!(address(None, 3).unwrap(), "https://api.anthropic.com");
-        assert_eq!(address(Some(String::new()), 3).unwrap(), "https://api.anthropic.com");
-        assert_eq!(address(Some("https://gate.example.com/v1".into()), 3).unwrap(), "https://gate.example.com/v1");
-        for named in ["https://me:hidden@gate.example.com", "https://gate.example.com/?token=hidden", "gate.example.com"] {
-            let said = address(Some(named.into()), 3).unwrap_err().to_string();
-            assert!(said.contains("(its host: gate.example.com)") && !said.contains("hidden"), "{said}");
+    fn an_address_with_a_user_a_password_or_a_query_is_refused_and_not_repeated() {
+        assert_eq!(address(None, 3, 20.0).unwrap(), "https://api.anthropic.com");
+        assert_eq!(address(Some(String::new()), 3, 20.0).unwrap(), "https://api.anthropic.com");
+        assert_eq!(address(Some("https://gate.example.com/v1".into()), 3, 20.0).unwrap(), "https://gate.example.com/v1");
+        for named in ["https://me:hidden@gate.example.com", "https://me:hid/den@gate.example.com", "https://gate.example.com/?token=hidden", "hidden"] {
+            let said = address(Some(named.into()), 3, 0.5).unwrap_err().to_string();
+            assert!(said.ends_with("set one without, then kfk on 3 --usd 0.5") && !said.contains("hid") && !said.contains("gate"), "{said}");
         }
     }
 }

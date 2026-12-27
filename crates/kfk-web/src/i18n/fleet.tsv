@@ -8,8 +8,16 @@ The pool is empty. All work uses the saved login. Add accounts with kfk auth.	�
 No account in the pool is on. All new work uses the saved login.	有効なアカウントがプールにありません。新しい処理には保存済みのログインを使います。	Havuzda açık hesap yok. Tüm yeni işler kayıtlı oturumu kullanır.
 subscription	サブスクリプション	abonelik
 API key	API キー	API anahtarı
-When that login refuses, agents use the API key that is on.	そのログインが拒否された場合、エージェントは有効な API キーを使います。	O oturum reddedildiğinde ajanlar açık olan API anahtarını kullanır.
-{used} of {amount} used, by Claude Code's estimate	{amount}のうち{used}を使用済み(Claude Code の推定)	{amount} tutarın {used} kadarı kullanıldı (Claude Code'un tahmini)
+When that login turns a task down (at its usage limit, say), agents use the API key that is on.	そのログインが(使用量の上限などで)処理を受け付けない場合、エージェントは有効な API キーを使います。	O oturum bir işi kabul etmezse (örneğin kullanım sınırında), ajanlar açık olan API anahtarını kullanır.
+{used} of {amount} used, by estimate	{amount}のうち{used}を使用済み(推定)	{amount} tutarın {used} kadarı kullanıldı (tahmini)
+{aside} set aside for agents at work	作業中のエージェント用に{aside}を確保しています	çalışan ajanlar için {aside} ayrıldı
+The amount is used up: no agent is started on it.	上限額を使い切ったため、このキーではエージェントを開始しません。	Tutarın tamamı kullanıldı: bu anahtarla yeni ajan başlatılmaz.
+Left alone for {family} models until {when}	{family} モデルには{when}まで使いません	{family} modelleri için şu zamana kadar kullanılmaz: {when}
+the {amount} that its owner said yes to are used up	所有者が認めた{amount}を使い切りました	sahibinin onayladığı {amount} tükendi
+no API key is kept for it	API キーが保存されていません	saklanan bir API anahtarı yok
+agent_flags name --settings, which kfk needs to hand over the key	agent_flags に --settings が指定されています。kfk はキーを渡すためにこれを使います	agent_flags içinde --settings var; kfk anahtarı onunla iletir
+Claude Code did not use it: it ran on no key, but on a token or a login	Claude Code はこのキーを使わず、トークンまたはログインで動作しました	Claude Code onu kullanmadı: anahtarla değil, bir belirteç ya da oturumla çalıştı
+Claude Code did not use it: it had a key from {from}	Claude Code はこのキーではなく、{from} のキーを使いました	Claude Code onu kullanmadı: anahtarı {from} kaynağından aldı
 kfk turned it off: {why}	kfk が無効にしました: {why}	kfk kapattı: {why}
 No agent uses it until it is turned on with an amount (kfk on).	上限額を指定して有効にする(kfk on)まで、エージェントは使いません。	Bir tutarla açılana (kfk on) kadar hiçbir ajan kullanmaz.
 Slot	スロット	Yuva

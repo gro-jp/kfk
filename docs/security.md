@@ -100,7 +100,8 @@ costs money when it leaks. On top of what holds for a token:
   the command line: they can name another address, and kfk does not see it.
 - **It is paid for only after your yes** (`kfk on <slot> --usd <dollars>`), which a node, an agent or a session of Claude
   Code cannot give. This too stops the careless case only: an agent that runs as you without permission prompts could
-  write to the database of kfk, or leave out what marks it as a session. Within your yes, any task can use it up.
+  write to the database of kfk, or leave out what marks it as a session. Within your yes, any task can use it up. The
+  amount bounds it by an estimate ([what agents may spend](accounts.md#what-agents-may-spend-on-it)).
 - `kfk rm <slot>` deletes the entry and does not revoke the key: that is done in the Claude Console. The spend limit
   there is the only bound on what a key that leaked can cost, and the one bound that nothing on this machine can move.
 
@@ -186,7 +187,7 @@ they would if you ran them by hand, and whatever tools an agent runs can reach w
 learn how full an account is, kfk starts Claude Code for one small call of its own:
 `claude -p "Reply with the single word OK."` with a one-line system prompt, no tools, in an empty directory of its
 own and with nothing of a session kept. That sends the prompt and nothing of your code. The same call tries an API key as
-you enter it, and asks it at `kfk check <slot>`.
+you enter it, and asks it at `kfk check <slot>` and `kfk on <slot>`.
 
 ## Reporting a vulnerability
 

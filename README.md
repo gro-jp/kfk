@@ -232,7 +232,7 @@ for each argument and option, `--help` what values each one takes, its default a
 | `kfk auth [SLOTS] [-p\|--paste] [-f\|--from-log <FILE>] [-l\|--label <EMAIL>] [-K\|--api-key]` | Sign in an account and keep its token in the Keychain; with no slot, in the next free one. With `--api-key`, take an API key of the Claude Console, billed by use (it is off until `kfk on`) |
 | `kfk accounts`, or `kfk ls` | The pool: each account's state, usage windows and who is on it |
 | `kfk check [SLOTS] [-m\|--model <MODEL>]` | One small call per slot: does its token still work; with `--model`, how full the account is for that model. An API key is asked only where its slot alone is named |
-| `kfk off <SLOT>`, `kfk on <SLOT> [-u\|--usd <DOLLARS>]` | Take an account out of the choice for new agents and seats, or put it back. One on an API key is turned on for agents only, with `--usd`: up to about how much they may spend |
+| `kfk off <SLOT>`, `kfk on <SLOT> [-u\|--usd <DOLLARS>]` | Take an account out of the choice for new agents and seats, or put it back. One on an API key is turned on for agents only, with `--usd`: how much they may spend, by an estimate |
 | `kfk label <SLOT> <EMAIL>` | Give the account in a slot another label (its email), without a new sign-in |
 | `kfk rm <SLOT> [-y\|--yes]` | Remove an account from the pool, and its token from the Keychain |
 | `kfk swap <SEAT> [SLOT] [-n\|--no-restart]` | Move a node to another account, by default the best one; its session is kept. A slot that is named pins it there |

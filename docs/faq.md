@@ -25,7 +25,7 @@ offer and Enter keeps it. A label that was typed wrong is changed without a sign
 ### Does it work with an API key instead of a subscription login?
 
 For agents, beside a login. `kfk auth --api-key` keeps a key of the Claude Console, and `kfk on <slot> --usd <dollars>`
-lets agents run on it when no subscription has room, up to about that amount: see [An API
+lets agents run on it when no subscription has room, up to that amount by an estimate: see [An API
 key](accounts.md#an-api-key). cos and the orchestrators run on a subscription only, so a fleet needs one. An
 `ANTHROPIC_API_KEY` in your shell is not used: kfk removes it from the environment of the sessions it starts.
 

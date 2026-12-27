@@ -1,0 +1,3 @@
+{"type":"system","subtype":"init","model":"claude-haiku-5-5","tools":["Bash"],"apiKeySource":"apiKeyHelper","claude_code_version":"2.1.358"}
+{"type":"assistant","message":{"model":"claude-haiku-5-5","id":"msg_1","role":"assistant","content":[{"type":"tool_use","id":"toolu_1","name":"Bash","input":{"command":"echo step"}}],"usage":{"input_tokens":200000,"cache_creation_input_tokens":200000,"cache_read_input_tokens":0,"output_tokens":3}}}
+{"type":"result","subtype":"error_max_budget_usd","is_error":true,"num_turns":3,"total_cost_usd":0.68175,"terminal_reason":"budget_exhausted","errors":["Reached maximum budget ($0.5)"],"usage":{"input_tokens":600000,"cache_creation_input_tokens":600000,"cache_read_input_tokens":0,"output_tokens":2700}}

@@ -3,7 +3,7 @@
 use crate::cmd::{accounts, ask, auth};
 use crate::ctx::Ctx;
 use anyhow::{anyhow, bail, Result};
-use kfk_token::{enter as enters, host_of, key_for_helper, label_ok, no_label, not_a_key, Key, KEY, OF_A_SESSION};
+use kfk_token::{enter as enters, key_for_helper, label_ok, no_label, not_a_key, Key, KEY, OF_A_SESSION};
 use kfk_usage::Said;
 use std::io::IsTerminal;
 use std::time::Duration;
@@ -25,7 +25,7 @@ pub fn in_a_session() -> bool {
 /// Where the key goes, if that is not to the API of Anthropic itself
 fn say_host() {
     if let Some(url) = std::env::var("ANTHROPIC_BASE_URL").ok().filter(|u| !u.is_empty()) {
-        println!("kfk: the key is sent to {}, which ANTHROPIC_BASE_URL names", host_of(&url));
+        println!("kfk: the key is sent to {}", kfk_token::host_to_show(&url).map_or("the address that ANTHROPIC_BASE_URL names".into(), |host| format!("{host}, which ANTHROPIC_BASE_URL names")));
     }
 }
 
@@ -60,8 +60,8 @@ pub fn check(c: &Ctx, slot: i64) -> Result<i32> {
     Ok(said.is_err() as i32)
 }
 
-/// Asks the key in a slot as `check` says, for its owner: whether it was served, or what was the matter.
-pub fn asked(c: &Ctx, slot: i64) -> Result<Result<(), String>> {
+/// Asks the key in a slot as `check` says, for its owner: the key that was served, or what was the matter.
+pub fn asked(c: &Ctx, slot: i64) -> Result<Result<Key, String>> {
     let key = match c.v.read(slot) {
         Err(e) => Err(format!("the token store cannot be read ({e})")),
         Ok(kept) => kept.as_deref().and_then(Key::of).ok_or_else(|| format!("no API key is kept for it ({} takes one)", enters(KEY, slot))),
@@ -73,7 +73,7 @@ pub fn asked(c: &Ctx, slot: i64) -> Result<Result<(), String>> {
     say_host();
     let kfk = std::env::current_exe().map_err(|e| anyhow!("kfk does not know its own path: {e}"))?;
     Ok(match kfk_engine::ask_key(&key, Some((&kfk.to_string_lossy(), slot)), EACH) {
-        (Said::Ok, _) => Ok(()),
+        (Said::Ok, _) => Ok(key),
         (Said::Auth, why) => Err(format!("REJECTED ({why}): {} takes another key", enters(KEY, slot))),
         (_, why) => Err(format!("call failed ({why})")),
     })

@@ -61,7 +61,7 @@ async fn the_page_offers_its_fields_only_where_a_setting_may_be_changed_from_it(
     }
     // the switch of the ticket buttons is another one: neither brings nor takes the fields
     w.s.set_cfg("web_actions", "off").unwrap();
-    assert_eq!(fields(&get(&app, "/settings").await.1), 26);
+    assert_eq!(fields(&get(&app, "/settings").await.1), 27);
     w.s.set_cfg("web_actions", "on").unwrap();
     w.s.set_cfg("web_settings", "off").unwrap();
     assert_eq!(fields(&get(&app, "/settings").await.1), 0);
@@ -103,7 +103,7 @@ async fn the_page_offers_its_fields_only_where_a_setting_may_be_changed_from_it(
     }
     let named = row(&page, "max_agents");
     assert!(named.contains("<button class=\"btn\" id=\"unset-max_agents\" type=\"button\" hx-post=\"/setting/max_agents/unset\" hx-trigger=\"click[!(detail&gt;1)]\" aria-label=\"Default (8) for max_agents\">Default (8)</button>"), "{named}");
-    assert_eq!((page.matches("id=\"unset-").count(), page.matches("hx-post=").count(), page.matches("hx-include=").count()), (3, 29, 26));
+    assert_eq!((page.matches("id=\"unset-").count(), page.matches("hx-post=").count(), page.matches("hx-include=").count()), (3, 30, 27));
     // in Japanese the field is still named by its key, and the buttons begin with the word they show
     let ja = router(app.clone()).oneshot(Request::builder().uri("/settings?lang=ja").body(Body::empty()).unwrap()).await.unwrap();
     // (the page keeps the language that was asked for, as every page does: its address begins like that of a
@@ -122,7 +122,7 @@ async fn a_press_sets_a_number_gives_it_its_default_again_and_says_so_in_its_row
     let (st, head, body) = press(&app, "/setting/max_agents/set", &PAGE, "value=12").await;
     assert_eq!((st, head["x-frame-options"].to_str().unwrap(), head["content-security-policy"].to_str().unwrap()), (StatusCode::OK, "DENY", "frame-ancestors 'none'"));
     assert!(body.starts_with("<p class=\"hint\">The numbers kfk goes by") && !body.contains("<html") && !body.contains("<h1") && !body.contains("id=\"settings\""), "{}", &body[..200]);
-    assert_eq!((body.matches("<tr id=\"s-").count(), body.matches("class=\"notice").count()), (26, 1));
+    assert_eq!((body.matches("<tr id=\"s-").count(), body.matches("class=\"notice").count()), (27, 1));
     let r = row(&body, "max_agents");
     assert!(r.contains("<p class=\"notice\">max_agents is now 12 (it was 8).</p>") && r.contains("<span class=\"num\">12</span>") && r.contains("value=\"12\"") && r.contains("id=\"unset-max_agents\"") && !r.contains("autofocus"), "{r}");
     assert_eq!((w.s.cfg("max_agents").as_str(), w.s.is_set("max_agents")), ("12", true));
@@ -337,6 +337,7 @@ fn the_web_guide_lists_what_a_page_may_set_of_each_setting() {
             Unit::Hours => " hours",
             Unit::Days => " days",
             Unit::Percent => "%",
+            Unit::Dollars => " US dollars",
             Unit::Count => "",
         };
         format!("| `{}` | {} to {}{counts}{} |", t.key, t.from, t.to, if t.zero { ", or 0" } else { "" })

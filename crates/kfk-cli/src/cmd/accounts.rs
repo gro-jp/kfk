@@ -21,13 +21,13 @@ pub fn list(c: &Ctx) -> Result<i32> {
     if none_on || seats.contains_key(&LOGIN) || live.contains_key(&LOGIN) {
         all.extend(c.s.account(LOGIN)?);
     }
-    let rows: Vec<Vec<String>> = all.iter().map(|a| {
-        let state = if a.is_key() { paid::state(c.v.as_ref(), a) } else if a.off { "off" } else if a.slot == LOGIN || holds_token(c.v.as_ref(), a.slot) { "ok" } else { "NO TOKEN" };
+    let rows = all.iter().map(|a| {
+        let state = if a.is_key() { paid::state(&c.s, c.v.as_ref(), a)? } else if a.off { "off" } else if a.slot == LOGIN || holds_token(c.v.as_ref(), a.slot) { "ok" } else { "NO TOKEN" };
         let dash = |x: &str| if x.is_empty() { "-".to_string() } else { x.to_string() };
         let kind = if a.slot == LOGIN { "-" } else { a.kind.as_str() };
-        vec![slot_name(Some(a.slot)), dash(&a.label), dash(&a.minted), state.into(), kind.into(), fmt(&a.wins, now()), until(util(&a.wins, "", now()).1), ago(a.asof, now()),
-             dash(&seats.get(&a.slot).map(|v| v.join(",")).unwrap_or_default()), live.get(&a.slot).map(|n| n.to_string()).unwrap_or_else(|| "-".into())]
-    }).collect();
+        Ok(vec![slot_name(Some(a.slot)), dash(&a.label), dash(&a.minted), state.into(), kind.into(), fmt(&a.wins, now()), until(util(&a.wins, "", now()).1), ago(a.asof, now()),
+             dash(&seats.get(&a.slot).map(|v| v.join(",")).unwrap_or_default()), live.get(&a.slot).map(|n| n.to_string()).unwrap_or_else(|| "-".into())])
+    }).collect::<Result<Vec<_>>>()?;
     println!("{}", table(&["slot", "account", "minted", "state", "kind", "usage", "resets", "seen", "seats", "agents"], &rows));
     if pool.is_empty() {
         println!("\nno accounts in the pool: everything runs on the saved login. Add one: kfk auth");
@@ -36,7 +36,7 @@ pub fn list(c: &Ctx) -> Result<i32> {
         println!("\nslot {} holds an API key: {}", a.slot, paid::stands(&c.s, a)?);
     }
     if none_on && !pool.is_empty() {
-        println!("\n{}", none(&pool));
+        println!("\n{}", none(c, &pool)?);
     }
     Ok(0)
 }
@@ -45,19 +45,22 @@ pub fn list(c: &Ctx) -> Result<i32> {
 const NONE_ON: &str = "no account in the pool is on: new work runs on the login that Claude Code has saved";
 
 /// `NONE_ON`, and what agents do where that login has no room either
-fn none(pool: &[kfk_store::Account]) -> String {
-    let keys: Vec<String> = pool.iter().filter(|a| a.paid.is_some()).map(|a| a.slot.to_string()).collect();
-    match keys.is_empty() {
-        true => NONE_ON.to_string(),
-        false => format!("{NONE_ON}, and agents go to the API key in slot {} when that login refuses", keys.join(", ")),
+fn none(c: &Ctx, pool: &[kfk_store::Account]) -> Result<String> {
+    let mut keys = vec![];
+    for a in pool {
+        keys.extend(paid::takes(&c.s, a)?.then(|| a.slot.to_string()));
     }
+    Ok(match keys.is_empty() {
+        true => NONE_ON.to_string(),
+        false => format!("{NONE_ON}, and agents go to the API key in slot {} when that login turns a task down", keys.join(", ")),
+    })
 }
 
 /// `none`, after a command that may have taken the last account out of the choice
 pub fn say_none_on(c: &Ctx) -> Result<()> {
     let pool = c.s.pool()?;
     if pool.iter().all(|a| a.off) {
-        println!("kfk: note - {}", none(&pool));
+        println!("kfk: note - {}", none(c, &pool)?);
     }
     Ok(())
 }
@@ -67,8 +70,8 @@ pub fn check(c: &Ctx, slots: Option<String>, model: Option<String>) -> Result<i3
         None | Some("all") => c.s.pool()?.iter().map(|a| a.slot).collect(),
         Some(s) => parse_slots(s)?,
     };
-    // An API key is asked only by itself, as each question is paid for: named as the one slot, on no model (nothing runs
-    // on one yet, so there is nothing to place). Named with others it is not ok; and the saved login, which is asked
+    // An API key is asked only by itself, as each question is paid for: named as the one slot, on no model (with
+    // one, accounts are asked as before a node is placed, and none is placed on a key). Named with others it is not ok; and the saved login, which is asked
     // where no account can be, is not asked in place of one that was named.
     let named = !matches!(slots.as_deref(), None | Some("all"));
     let keys: Vec<i64> = c.s.pool()?.iter().filter(|a| a.is_key() && list.contains(&a.slot)).map(|a| a.slot).collect();

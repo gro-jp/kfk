@@ -20,7 +20,7 @@ That login is then the only account, and kfk holds no work back from it on its o
 agent is started, and finds out. One that is refused there for a limit is not started again at once. Its task
 leaves the login alone until the refusal is over, is set aside (`blocked`) with that time, or waits for it if you
 set `capacity_wait_s` ([Limits in mid-flight](#limits-in-mid-flight)). The same holds while every account of the
-pool is off.
+pool is off, unless [an API key is on](#what-agents-may-spend-on-it): then the task goes there, and costs money.
 
 So with `capacity_wait_s` at its default (`0`), every task that is started while the login refuses is set aside
 after one agent, and none of them is started again by itself when the refusal is over: `kfk run 7` starts one
@@ -95,7 +95,7 @@ and until you turn it on nothing does.
 ```sh
 kfk auth --api-key        # or -K: into the next free slot
 kfk auth --api-key 3      # into slot 3: a new one there, or another key in place of the one it holds
-kfk on 3 --usd 20         # agents may run on it, up to about 20 US dollars
+kfk on 3 --usd 20         # agents may run on it, up to 20 US dollars by an estimate
 kfk off 3                 # no new agent runs on it
 ```
 
@@ -132,21 +132,29 @@ slot 3 = api-key, an API key, verified ok. It is off: no agent runs on it until 
 if that fails. From then on:
 
 - **An agent goes to the key only where no subscription will do**: each that is on is at `agent_max_util` or above for
-  the agent's model, or has just refused this task. Once a subscription has room again, new agents go back to it. With
-  no subscription on, the login that Claude Code has saved goes first, and the key takes what that login refuses.
-- **kfk counts what agents cost since your yes, and turns the key off at the amount.** It takes the cost that Claude
-  Code gives at the end of a session, which is its own estimate at list price. An agent at work counts as one dollar
-  until it has ended, so no more begin at once than the amount has dollars left; the next task waits for a place. One
-  that was cut off before it gave a cost is counted by its tokens, on the high side.
-- **It can come to more than the amount.** Agents that are at work when it is reached go on to their end, and an
-  estimate is not a bill. The bill stands in the Console, and only the spend limit there holds.
+  the agent's model, has just refused this task, or cannot be used, because its sign-in was refused (it is left alone
+  for an hour then) or it holds no token. So a subscription that has to be signed in again sends its work to the key:
+  while a key is on, `kfk status` names one whose sign-in was refused. Once a subscription has room again, agents go
+  back to it. With no subscription on, the login that Claude Code has saved goes first, and the key takes what that
+  login refuses.
+- **One agent costs up to 10 dollars at the most**, the setting [`key_run_usd`](configuration.md#accounts-and-limits):
+  Claude Code ends its session there, and the attempt is judged by its check. As much of your amount is set aside for
+  each agent while it is at work. So with 20 dollars two run at once, and the next task waits until one has ended and
+  what it did not use is free again. Where less than that is left, an agent is given what is left. For many small tasks
+  at once, set a smaller `key_run_usd`.
+- **kfk turns the key off once your amount is used.** It counts what Claude Code gives as the cost at the end of a
+  session, which is its own estimate at list price. An agent that was cut off before it gave one is counted by its
+  tokens, on the high side.
+- **It can come to more than the amount all the same**: an agent is ended after the step that reaches its limit, not
+  before it, and an estimate is not a bill. The bill stands in the Console, and only the spend limit there holds.
 - Given again, the amount begins anew. What is at work at that moment is not counted in the new one.
 - A key that is refused, has no credit or is at a limit of its organization is turned off by kfk, with the reason. The
-  task is not failed for it. After too many requests at once, or a server that is busy or cannot be reached, the key is
-  left alone for 15 minutes.
+  task is not failed for it. After too many requests at once, a server that is busy or cannot be reached, or a Keychain
+  that cannot be read, the key is left alone for 15 minutes for models of that family.
 - Another key in the slot (`kfk auth --api-key 3`) starts without a yes.
 - `kfk accounts` and `kfk status` say how it stands, for example: `on for agents when no subscription has room; $4.10
-  of $20 used by Claude Code's estimate`. `kfk task show` and `kfk report` say which attempts ran on a key.
+  of $20 used, by estimate; $10 set aside for 1 at work`. `kfk task show` says which attempts ran on a key, and `kfk
+  report` how many did and what they cost.
 
 The key is sent to the address that was in force when you said yes: the API of Anthropic, or the one that
 `ANTHROPIC_BASE_URL` named in that terminal. Your `ANTHROPIC_CUSTOM_HEADERS` are not sent with it.
@@ -364,7 +372,8 @@ while it lasts: `no account in the pool is on: new work runs on the login that C
   is not kept out of the choice, so another task may be given it and find the same, until `kfk auth <slot>` signs it
   in or `kfk off <slot>` takes it out; the runner of a task that met it goes back to it as soon as it holds a token,
   and otherwise after 15 minutes, where it waits or another attempt of the task has failed its check since.
-- **Every account is full.** By default the task becomes `blocked` with the earliest reset time. Set
+- **Every account is full**, and no [API key](#what-agents-may-spend-on-it) is on that could take the task. By default
+  the task becomes `blocked` with the earliest reset time. Set
   `kfk config capacity_wait_s 14400` and the runner instead waits up to that many seconds for a window to reset,
   which is what you want for runs that last days. A runner that waits goes back to an account that refused its
   task when that refusal is over: at the reset the server named, or 15 minutes after the attempt where it named

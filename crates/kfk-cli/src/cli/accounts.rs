@@ -111,13 +111,15 @@ pub struct OffArgs {
 ///   kfk on 3 --usd 20
 ///
 /// Agents then run on the key of slot 3 when no subscription that is on has
-/// room, and you pay for what they use. kfk counts it by Claude Code's own
-/// estimate, and turns the key off once the amount is spent; agents that are
-/// at work then go on to their end, so it can come to more. The spend limit
-/// that you set in the Claude Console is the one that holds. No node runs on
-/// a key. The key is asked one small question first, which is paid for too.
-/// Given again, the amount begins anew. Only for you, in a terminal of your
-/// own: a node, an agent or a session of Claude Code is refused.
+/// room, or can be used (its sign-in is refused, or it holds no token), and you
+/// pay for what they use. kfk goes by Claude Code's own estimate: it ends one
+/// agent at key_run_usd dollars, sets as much aside for each that is at work,
+/// and turns the key off once the amount is used. The last step of an agent can
+/// go past that, and an estimate is no bill: the spend limit that you set in
+/// the Claude Console is the one that holds. No node runs on a key. The key is
+/// asked one small question first, which is paid for too. Given again, the
+/// amount begins anew. Only for you, in a terminal of your own: a node, an
+/// agent or a session of Claude Code is refused.
 #[cfg_attr(test, derive(Debug, PartialEq))]
 #[derive(Args)]
 #[command(verbatim_doc_comment)]

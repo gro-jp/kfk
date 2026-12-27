@@ -323,3 +323,12 @@ fn a_run_cut_off_before_its_result_ended_on_what_its_last_message_says() {
     assert!(!o.result && !o.error && o.auth && o.unsent);
     assert_eq!((o.api_error.as_str(), o.api_status), ("authentication_failed", 0));
 }
+
+/// A session that Claude Code ended at the limit that it was given for its cost says so in a field of its own. (Printed
+/// by 2.1.358 for a stand-in of the API that named large numbers of tokens.)
+#[test]
+fn a_session_that_reached_the_limit_of_its_cost_is_known_by_that() {
+    let o = parse(include_str!("recorded/budget-reached.jsonl"));
+    assert_eq!((o.over_budget, o.result, o.error, o.auth, o.limited, o.cost, o.text.as_str()), (true, true, true, false, false, 0.68175, "Reached maximum budget ($0.5)"));
+    assert!(!parse(r#"{"type":"result","is_error":false,"result":"done"}"#).over_budget);
+}

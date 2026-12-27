@@ -1,5 +1,6 @@
 //! one attempt: a process of its own that launches the agent, accounts for it, has it judged and gives the verdict
 use crate::prelude::*;
+use kfk_util::dollars;
 use std::os::unix::fs::FileExt;
 
 /// The command that runs kfk as one attempt: this binary with `_attempt`; or what `KFK_ATTEMPT_CMD` names, its
@@ -128,7 +129,7 @@ pub fn attempt(s: &Store, vault: &dyn Vault, rid: i64) -> Result<()> {
     extra.extend(set);
     let mut env = clean_env(tok.as_ref(), &extra);
     if let Some(k) = &on_key {
-        flags.extend(["--settings".to_string(), k.settings.clone()]); // (the last flag: see `names_settings`)
+        flags.extend(k.flags());
         env = for_a_key(env, Some(&k.to));
     }
     let out = File::create(format!("{rdir}/stream.jsonl"))?;
@@ -170,8 +171,15 @@ pub fn attempt(s: &Store, vault: &dyn Vault, rid: i64) -> Result<()> {
     if over(s, rid) {
         return Ok(());
     }
-    if let Some(note) = on_key.as_ref().map(|k| k.ended(s, &run, &o)).transpose()?.flatten() {
-        return s.run_end(rid, "limit", None, &note);
+    if let Some(k) = &on_key {
+        let ended = k.ended(s, &run, &o)?;
+        s.settle(slot, t.id)?; // (after that: what the API said against the key is the better reason to turn it off)
+        if let Some(note) = ended {
+            return s.run_end(rid, "limit", None, &note);
+        }
+    }
+    if let Some(k) = on_key.as_ref().filter(|_| o.over_budget) {
+        note.push_str(&format!("Claude Code ended it at {}, its limit on an API key (key_run_usd); ", dollars(k.allowed.usd)));
     }
     // (what follows reads words as well, for the token of a subscription and its windows)
     let refused = on_key.is_none() && o.refused(tok.is_some());
@@ -258,12 +266,12 @@ pub fn over(s: &Store, rid: i64) -> bool {
 /// words into `result.md`. The attempt's own process does this when the agent has gone.
 pub fn account(s: &Store, run: &kfk_store::Run) -> Result<Parsed> {
     let rdir = format!("{}/runs/{}", s.kh, run.id);
-    let mut said = fs::read_to_string(format!("{rdir}/stream.jsonl")).unwrap_or_default();
+    // (as bytes: one that is no text, from whatever else wrote there, does not make all of it unread)
+    let mut said = fs::read(format!("{rdir}/stream.jsonl")).unwrap_or_default();
     if run.on_key() {
-        cover(&format!("{rdir}/stream.jsonl"), &said)?;
-        said = kfk_token::without_keys(&said);
+        cover(&format!("{rdir}/stream.jsonl"), &mut said)?;
     }
-    let mut o = stream::parse(&said);
+    let mut o = stream::parse(&String::from_utf8_lossy(&said));
     if run.on_key() && o.cost > 0.0 {
         o.cost += kfk_store::priced(o.tail.0, o.tail.1); // (cut short after a result: the cost covers no more than that)
     }
@@ -276,12 +284,14 @@ pub fn account(s: &Store, run: &kfk_store::Run) -> Result<Parsed> {
     Ok(o)
 }
 
-/// Covers every API key in what an attempt on one printed (`said`, as read from `file`): the address that it was sent to
-/// may repeat it in its answer. Each is written over where it stands, so that the file stays as long as it was: the
-/// archive of the logs reads it by its length, and something that the agent left behind may still write to it.
-fn cover(file: &str, said: &str) -> Result<()> {
+/// Covers every API key in what an attempt on one printed (`said`, as read from `file`), there and in the file: the
+/// address that it was sent to may repeat it in its answer. Each is written over where it stands, so that the file stays
+/// as long as it was: the archive of the logs reads it by its length, and something that the agent left behind may still
+/// write to it.
+fn cover(file: &str, said: &mut [u8]) -> Result<()> {
     for key in kfk_token::keys_in(said) {
-        File::options().write(true).open(file)?.write_all_at("*".repeat(key.len()).as_bytes(), key.start as u64)?;
+        said[key.clone()].fill(b'*');
+        File::options().write(true).open(file)?.write_all_at(&said[key.clone()], key.start as u64)?;
     }
     Ok(())
 }
@@ -292,6 +302,9 @@ fn cover(file: &str, said: &str) -> Result<()> {
 pub fn account_late(s: &Store, run: &kfk_store::Run) -> Result<()> {
     if fs::metadata(format!("{}/runs/{}/stream.jsonl", s.kh, run.id)).map(|m| m.len() > 0).unwrap_or(false) {
         account(s, run)?;
+        if run.on_key() {
+            s.settle(run.slot, run.task)?;
+        }
     }
     Ok(())
 }

@@ -271,7 +271,9 @@ The full transcript of one node session.
 ### Accounts `/accounts`
 
 The pool: each account with its kind, its usage windows as bars, when they reset, and who is on it. With no account on,
-the page says that new work uses the saved login.
+the page says that new work uses the saved login. An account on an API key has no windows: its row says what is used of
+its amount, what is set aside for agents at work, for which models it is left alone just now, or why kfk turned it off.
+A key is turned on and off in a terminal only.
 
 ### History `/history`
 
@@ -284,7 +286,7 @@ period applies to the numbers above it, not to the event log.
 
 ### Settings `/settings`
 
-The sizes, limits, waits and intervals kfk goes by, 26 of them: every setting that is a number but `pg_port`, which
+The sizes, limits, waits and intervals kfk goes by, 27 of them: every setting that is a number but `pg_port`, which
 names a socket. They stand under the headings and in the order of the [configuration guide](configuration.md#keys)
 (fleet shape; attempts and time; context size; accounts and limits; worktrees; diwan; and, under the guide's heading
 for the flags passed to Claude Code, the room for the two lists of skills). Each row gives the key, the value with
@@ -381,6 +383,7 @@ still asked), and with it the placing again of a node at its limit that found no
 | `probe_fresh_s` | 60 to 3600 seconds |
 | `probe_every_s` | 600 to 86400 seconds |
 | `capacity_wait_s` | 0 to 604800 seconds |
+| `key_run_usd` | 1 to 1000 US dollars |
 | `worktree_wait_s` | 60 to 86400 seconds |
 | `diwan_every` | 5 to 120 seconds |
 | `orch_idle_s` | 900 to 86400 seconds |

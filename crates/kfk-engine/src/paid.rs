@@ -1,7 +1,8 @@
 //! an attempt on an API key, which is paid by use: what it takes to start one, and what its end says of the key
 use crate::prelude::*;
-use kfk_store::{Account, Run};
+use kfk_store::{Account, Allowed, Run};
 use kfk_token::{key_settings, Key};
+use kfk_util::dollars;
 
 /// The path of the kfk that Claude Code runs for the key: this one; or what `KFK_KEY_HELPER` names (the tests' way in:
 /// they have no `kfk`).
@@ -15,6 +16,18 @@ pub fn names_settings(flags: &[String]) -> bool {
     flags.iter().any(|f| f == "--settings" || f.starts_with("--settings="))
 }
 
+/// the flag by which Claude Code ends a session at a limit of its cost, in US dollars
+pub(crate) const BUDGET: &str = "--max-budget-usd";
+
+/// The limit of a session's cost that its owner's flags name, if they do: the last one, as Claude Code reads it.
+fn own_budget(flags: &[String]) -> Option<f64> {
+    let named = flags.iter().enumerate().rev().find_map(|(i, f)| match f.strip_prefix(BUDGET)? {
+        "" => flags.get(i + 1).map(String::as_str),
+        joined => joined.strip_prefix('='),
+    });
+    named?.parse().ok()
+}
+
 /// What an attempt on an API key is started with.
 pub(crate) struct OnKey {
     /// (to take it out of what Claude Code says; the session has it from the helper)
@@ -23,6 +36,8 @@ pub(crate) struct OnKey {
     pub settings: String,
     /// the address that the key is sent to
     pub to: String,
+    /// up to how much it may cost
+    pub allowed: Allowed,
 }
 
 /// The note of an attempt on a key that is off, or that kfk turned off (`why`). In words of its own: a runner looks for
@@ -34,20 +49,39 @@ fn off(slot: i64, why: &str) -> String {
     }
 }
 
+/// The key is left alone for a while, for models of this one's family; the note that the attempt ends with.
+fn leave(s: &Store, run: &Run, why: &str) -> Result<String> {
+    let mark = Win { util: Some(100.0), status: Some("rejected".into()), reset: Some(now() + KEPT_OUT_S) };
+    s.record_windows(run.slot, &[("blocked".to_string(), mark)].into_iter().collect(), &run.model)?;
+    Ok(format!("the API key in slot {} {why}; moved to another", run.slot))
+}
+
+/// How an attempt ends that was begun on a key whose owner gave the yes anew before its agent was there: it belongs to
+/// neither yes, the new one counts from the next attempt on. Its runner begins that one at once.
+pub(crate) const RENEWED: &str = "the yes to its API key was given anew before its agent was started; the next attempt goes by that one";
+
 /// What an attempt on the account `a`, which is on an API key, is started with; or the note it ends with, not counted:
-/// its owner has given no yes to paying (`Store::pay`), or gave it after this attempt had begun; or the key cannot be
-/// used, and then kfk turns it off. An error, as for a token, where the store cannot be read.
+/// its owner has given no yes to paying (`Store::pay`); or the key cannot be used, and then kfk turns it off. An error
+/// (`RENEWED`) where the yes was given after this attempt had begun. One that cannot be read just now is left alone for a while: unlike a token it is not
+/// waited for, as it is the last place that a task goes to, and what goes before it may have room meanwhile.
 pub(crate) fn on_key(s: &Store, vault: &dyn Vault, run: &Run, a: &Account, flags: &[String]) -> Result<Result<OnKey, String>> {
-    let Some(paid) = a.paid.as_ref().filter(|p| p.after < run.id) else { return Ok(Err(off(run.slot, ""))) };
+    let Some(paid) = &a.paid else { return Ok(Err(off(run.slot, ""))) };
+    if paid.after >= run.id {
+        return Err(anyhow!("{RENEWED}"));
+    }
     let unfit = |why: &str| s.stop_paying(run, why).map(|_| Err(off(run.slot, why)));
     if names_settings(flags) {
         return unfit("agent_flags name --settings, which kfk needs to hand over the key");
     }
     match vault.read(run.slot) {
-        Err(e) => Err(anyhow!("{UNREAD} ({e})")),
+        Err(e) => leave(s, run, &format!("could not be read ({e})")).map(Err),
         Ok(kept) => match kept.as_deref().and_then(Key::of) {
             None => unfit("no API key is kept for it"),
-            Some(key) => Ok(Ok(OnKey { key, settings: key_settings(&helper()?, run.slot, None, Some(&paid.to)), to: paid.to.clone() })),
+            Some(key) => {
+                let allowed = s.allowed(run, paid)?;
+                let allowed = own_budget(flags).filter(|own| *own < allowed.usd).map_or(allowed, |usd| Allowed { usd, rest: false });
+                Ok(Ok(OnKey { key, settings: key_settings(&helper()?, run.slot, None, Some(&paid.to)), to: paid.to.clone(), allowed }))
+            }
         },
     }
 }
@@ -59,7 +93,7 @@ pub enum KeyEnd {
     Served,
     /// too many requests at once, or a server that is busy or was not reached: the key is left alone for a while
     Busy,
-    /// the key has no such model, or there is none: it is left alone for that one
+    /// the key has no such model, or there is none: it is left alone for models of that family
     NoModel,
     /// Claude Code could not get the key from kfk: the next attempt looks itself at what is kept (`on_key`)
     NotHanded,
@@ -90,6 +124,10 @@ pub fn key_end(o: &Parsed) -> KeyEnd {
 }
 
 impl OnKey {
+    /// The flags that go last, after those of its owner: Claude Code reads the last of each.
+    pub fn flags(&self) -> [String; 4] {
+        [BUDGET.to_string(), format!("{:.2}", self.allowed.usd), "--settings".to_string(), self.settings.clone()]
+    }
     /// After the agent has gone: what is kept of the key by how the attempt ended, and the note that the attempt ends with
     /// if it is not to be judged. An error of the API is judged by the check only where the task is at fault (`key_end`):
     /// any other would be a failed attempt, and the next one would run on a dearer model.
@@ -100,17 +138,20 @@ impl OnKey {
             "none" => s.stop_paying(run, "Claude Code did not use it: it ran on no key, but on a token or a login")?,
             other => s.stop_paying(run, &format!("Claude Code did not use it: it had a key from {other}"))?,
         };
+        // (Where Claude Code ended it at what was left of the amount, that is not the task's fault, and its next attempt
+        // goes on from what is there. At the limit that every attempt has, it is judged, as at its time limit.)
+        if o.over_budget && self.allowed.rest {
+            return Ok(Some(format!("the {} that were left of the amount for the API key in slot {} are used; moved to another", dollars(self.allowed.usd), run.slot)));
+        }
         let status = if o.api_status > 0 { format!(", status {}", o.api_status) } else { String::new() };
-        let later = match key_end(o) {
+        match key_end(o) {
             KeyEnd::Served => return Ok(None),
-            KeyEnd::Unfit => return self.unfit(s, run, o, &status).map(Some),
-            KeyEnd::Busy => format!("was not served ({}{status})", o.api_error),
-            KeyEnd::NoModel => format!("has no model {}", run.model),
-            KeyEnd::NotHanded => "was not handed over: Claude Code could not get it from kfk".to_string(),
-        };
-        let mark = Win { util: Some(100.0), status: Some("rejected".into()), reset: Some(now() + KEPT_OUT_S) };
-        s.record_windows(run.slot, &[("blocked".to_string(), mark)].into_iter().collect(), &run.model)?;
-        Ok(Some(format!("the API key in slot {} {later}; moved to another", run.slot)))
+            KeyEnd::Unfit => self.unfit(s, run, o, &status),
+            KeyEnd::Busy => leave(s, run, &format!("was not served ({}{status})", o.api_error)),
+            KeyEnd::NoModel => leave(s, run, &format!("has no model {}", run.model)),
+            KeyEnd::NotHanded => leave(s, run, "was not handed over: Claude Code could not get it from kfk"),
+        }
+        .map(Some)
     }
     /// kfk turns the key off, with Claude Code's words for why. The note says so unless the key is on all the same: its
     /// owner has said yes again since this attempt began.

@@ -131,3 +131,32 @@ fn a_runner_that_waits_under(jobs: usize, meanwhile: bool) {
     .unwrap();
     assert_eq!((s.task(a).unwrap().status, s.task(b).unwrap().status, while_it_waited), ("done".to_string(), "done".to_string(), Some(meanwhile)), "jobs {jobs}");
 }
+
+/// Nor do runners hold one that wait for a place on an API key, as many of them as there are places: a subscription may
+/// have room for a task behind theirs. More than that many are not started for nothing. (`--jobs` counts them all.)
+#[test]
+fn runners_that_wait_for_a_place_on_a_key_do_not_keep_the_next_task_back() {
+    for (jobs, waiting, meanwhile) in [(0, 1, true), (0, 2, false), (1, 1, false)] {
+        let s = Store::temp();
+        s.set_cfg("max_agents", "1").unwrap();
+        let m = task(&s, "milestone", "x", "true", "");
+        let kid = |title: &str| s.add_task(&Task { title: title.into(), parent: Some(m.id), spec: "s".into(), dod: "d".into(), chk: "true".into(), class: "impl".into(), ..Default::default() }).unwrap();
+        let wait: Vec<i64> = (0..waiting).map(|n| kid(&format!("waits {n}"))).collect();
+        let last = kid("has room elsewhere");
+        let go = format!("{}/go", s.kh);
+        let mut seen = None;
+        exec_stream(&s, m.id, jobs, &mut |_| {}, &mut |id| {
+            if id != last {
+                let db = |sql: &str| format!("sqlite3 -cmd '.timeout 60000' '{}/kfk.db' \"{sql}\" > /dev/null", s.kh);
+                let says = db(&format!("update tasks set said='{}' where id={id} and runner=$$", kfk_store::spoken(1)));
+                let done = db(&format!("update tasks set status='done', said=null, runner=null where id={id} and runner=$$"));
+                return Ok(std::process::Command::new("sh").args(["-c", &format!("cat > /dev/null; {says}; i=0; while [ ! -e {go} ] && [ $i -lt 40 ]; do sleep 0.1; i=$((i+1)); done; {done}")]).stdin(std::process::Stdio::piped()).spawn()?);
+            }
+            seen = Some(wait.iter().all(|w| s.task(*w).unwrap().status == "running"));
+            fs::write(&go, "").unwrap();
+            stand_in(&s.kh, id, "done")
+        })
+        .unwrap();
+        assert_eq!(seen, Some(meanwhile), "jobs {jobs}, {waiting} waiting");
+    }
+}

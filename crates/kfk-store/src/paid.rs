@@ -17,16 +17,46 @@ const TOKEN_USD: f64 = 10.0 / 1_000_000.0;
 /// nothing of its output. (An agent's step has some hundreds.)
 const UNSEEN_OUT: i64 = 1000;
 
-/// What an attempt counts for of which nothing is known, in US dollars: one that is at work, and one that was cut off
-/// before it said anything. So as many begin at once on a key as its amount has dollars left, and no more.
-const AT_WORK_USD: f64 = 1.0;
+/// What an attempt counts for that was cut off before it said anything, in US dollars.
+const UNKNOWN_USD: f64 = 1.0;
+
+/// For how long after an attempt's end what it cost may still be on its way to its record, in seconds: whoever stops one
+/// ends it on record first, and reads what it used once its agent has gone.
+const SETTLES_S: f64 = 60.0;
+
+/// How an owner's yes to an API key stands (`Store::stand`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Stand {
+    /// what agents have cost since it was given, in US dollars
+    pub spent: f64,
+    /// how many attempts are at work, whose cost nobody knows yet
+    pub at_work: usize,
+    /// what is set aside of the amount for them, in US dollars
+    pub aside: f64,
+    /// what is spent has come to the amount: no agent is started any more, though the yes may stand until that is noticed
+    pub used_up: bool,
+}
+
+/// Up to how much one attempt on an API key may cost (`Store::allowed`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Allowed {
+    pub usd: f64,
+    /// that is what is left of the amount, and less than an attempt is given otherwise
+    pub rest: bool,
+}
+
+/// what a task says that waits for a place on the API key in a slot (`Gate::Spoken`)
+pub fn spoken(slot: i64) -> String {
+    format!("{SPOKEN} for the API key in slot {slot} is set aside for the agents at work on it")
+}
+const SPOKEN: &str = "waiting: what is left of the amount";
 
 /// Where an attempt goes that no subscription has room for (`Store::pick_key`).
 pub(crate) enum Key {
     /// to the API key in this slot
     Slot(i64),
-    /// to one whose amount is spoken for by what is at work on it: once some of that has ended
-    Later,
+    /// to the one in this slot, once some of what is at work there has ended: all that is left is set aside for that
+    Later(i64),
     /// there is none for it
     None,
 }
@@ -75,45 +105,68 @@ impl Store {
         }
         Ok(was_on)
     }
-    /// What agents have cost on the API key in a slot since its owner's yes, in US dollars; 0 where there is none.
+    /// How the yes to the key of an account stands; nothing spent and nothing at work where there is none.
     ///
-    /// Of each attempt what Claude Code gave as its cost (its own estimate at list price). One that was cut off before
-    /// it gave any is counted by its tokens, on the high side (`priced`). One of which nothing is known counts a dollar:
-    /// it is at work, or was cut off before it said anything. One that was refused before it did anything, or that
-    /// started no agent, cost nothing.
-    pub fn spent(&self, slot: i64) -> Result<f64> {
-        let Some(paid) = self.account(slot)?.and_then(|a| a.paid) else { return Ok(0.0) };
-        self.used(slot, &paid).map(|(over, at_work)| over + at_work)
+    /// Of each attempt since the yes what Claude Code gave as its cost (its own estimate at list price). One that was cut
+    /// off before it gave any is counted by its tokens, on the high side (`priced`), and one that was cut off before it
+    /// said anything as a dollar. One that was refused before it did anything, or that started no agent, cost nothing.
+    /// For one at work as much is set aside as it may cost at the most, `key_run_usd`: Claude Code ends it there
+    /// (`allowed`). So attempts that are at work together come to no more than the amount, but for the last step of each.
+    pub fn stand(&self, a: &Account) -> Result<Stand> {
+        let Some(paid) = &a.paid else { return Ok(Stand { spent: 0.0, at_work: 0, aside: 0.0, used_up: false }) };
+        let (spent, open) = self.used(a.slot, paid)?;
+        Ok(Stand { spent, at_work: open.len(), aside: open.len() as f64 * self.key_run_usd(), used_up: spent >= paid.usd })
     }
-    /// The same in two parts: what is known to be spent, and what is counted for attempts at work of which nothing is
-    /// known yet.
-    fn used(&self, slot: i64, paid: &Paid) -> Result<(f64, f64)> {
+    /// Up to how much an attempt that was begun on a key may cost: what is set aside for each, or what is left of the
+    /// amount where that is less. (Of attempts that began together, each leaves aside what those before it were given.)
+    pub fn allowed(&self, run: &Run, paid: &Paid) -> Result<Allowed> {
+        let (spent, open) = self.used(run.slot, paid)?;
+        let (each, before) = (self.key_run_usd(), open.iter().filter(|id| **id < run.id).count());
+        let left = paid.usd - spent - before as f64 * each;
+        Ok(Allowed { usd: left.min(each).max(0.01), rest: left < each })
+    }
+    fn key_run_usd(&self) -> f64 {
+        self.goes_by("key_run_usd") as f64
+    }
+    /// What is known to be spent since a yes, and the attempts whose cost is not known yet: those at work, and those that
+    /// were stopped a moment ago.
+    fn used(&self, slot: i64, paid: &Paid) -> Result<(f64, Vec<i64>)> {
         let runs = self.list("select * from runs where slot=?1 and id>?2", params![slot, paid.after], crate::rows::run)?;
-        let (open, over): (Vec<&Run>, Vec<&Run>) = runs.iter().partition(|r| r.status == "running" && r.cost <= 0.0 && r.weighted() == 0);
+        let settled = now() - SETTLES_S;
+        let open = |r: &&Run| r.cost <= 0.0 && r.weighted() == 0 && (r.status == "running" || r.work.is_some() && r.status != "limit" && r.ended.is_some_and(|end| end > settled));
+        let (open, over): (Vec<&Run>, Vec<&Run>) = runs.iter().partition(open);
         // (from 0 on: Rust's sum of nothing is a minus zero, which would be shown as one)
-        let sum = |runs: Vec<&Run>| runs.into_iter().map(cost).fold(0.0, |a, b| a + b);
-        Ok((sum(over), sum(open)))
+        Ok((over.into_iter().map(cost).fold(0.0, |a, b| a + b), open.into_iter().map(|r| r.id).collect()))
+    }
+    /// The yes to the key in a slot is over once its amount is used: found at an attempt of `task`. `true`: it was on, and
+    /// is off now. (Not one that was given while this looked: that is another yes, with an amount of its own.)
+    pub fn settle(&self, slot: i64, task: i64) -> Result<bool> {
+        let Some(paid) = self.account(slot)?.and_then(|a| a.paid) else { return Ok(false) };
+        Ok(self.used(slot, &paid)?.0 >= paid.usd && self.take_back(slot, paid.after + 1, task, &format!("the {} that its owner said yes to are used up", dollars(paid.usd)))?)
     }
     /// The API key that an attempt of `task` goes to when no subscription has room for it (`pick_slot`): of those that
     /// their owner said yes to, the first that is not one of `exclude`, is not kept out for `model` by a mark, and has
-    /// something left of its amount. One whose amount is spent loses its yes here, so this is asked in a transaction
-    /// that is kept whatever it finds.
+    /// something left of its amount that is not set aside. One whose amount is used loses its yes here, so this is asked
+    /// in a transaction that is kept whatever it finds.
     pub(crate) fn pick_key(&self, task: i64, model: &str, exclude: &[i64]) -> Result<Key> {
         let mut found = Key::None;
         for a in self.pool()? {
-            let Some(paid) = &a.paid else { continue };
-            let (over, at_work) = self.used(a.slot, paid)?;
-            if over >= paid.usd {
-                self.take_back(a.slot, i64::MAX, task, &format!("the {} of its owner's yes are spent", dollars(paid.usd)))?;
-            } else if exclude.contains(&a.slot) || usage::util(&a.wins, model, now()).0.is_some_and(|u| u >= 100.0) {
+            let Some(usd) = a.paid.as_ref().map(|p| p.usd) else { continue };
+            if self.settle(a.slot, task)? || exclude.contains(&a.slot) || usage::util(&a.wins, model, now()).0.is_some_and(|u| u >= 100.0) {
                 continue;
-            } else if over + at_work < paid.usd {
-                return Ok(Key::Slot(a.slot));
-            } else {
-                found = Key::Later;
+            }
+            let stand = self.stand(&a)?;
+            match found {
+                _ if stand.spent + stand.aside < usd => return Ok(Key::Slot(a.slot)),
+                Key::None => found = Key::Later(a.slot),
+                _ => {}
             }
         }
         Ok(found)
+    }
+    /// the tasks that wait for a place on an API key (`spoken`)
+    pub fn spoken_tasks(&self) -> Result<Vec<i64>> {
+        self.list("select id from tasks where status='running' and substr(said,1,length(?1))=?1", [SPOKEN], |r| r.get(0))
     }
 }
 
@@ -123,13 +176,12 @@ pub fn for_agents(pool: Vec<Account>) -> Vec<Account> {
     pool.into_iter().filter(|a| !a.off || a.paid.is_some()).collect()
 }
 
-/// what one attempt on an API key counts for (`Store::spent`)
+/// what one attempt on an API key counts for that is over (`Store::stand`)
 fn cost(run: &Run) -> f64 {
-    let begun = run.status == "running" || run.work.is_some() && run.status != "limit";
     match run.weighted() {
         _ if run.cost > 0.0 => run.cost,
         used if used > 0 => priced(used, run.turns),
-        _ if begun => AT_WORK_USD,
+        _ if run.work.is_some() && run.status != "limit" => UNKNOWN_USD,
         _ => 0.0,
     }
 }
