@@ -595,7 +595,7 @@ such a slot only when it has. Take another slot, or wait.
 All hundred slots hold an account, or a token without one (those are named in the line before). Name the slot
 this account is to take: `kfk auth <slot>` replaces what is there, an account or a kept token. `kfk rm <slot>`
 empties a slot that holds an account. (That is for a sign-in. For an API key do not remove an account that work runs on:
-kfk starts nothing on a key.)
+no node runs on a key, and an agent only when no subscription has room.)
 
 **`slot N did not read back what was written (Keychain locked?)`**
 Unlock the login keychain (`security unlock-keychain`) and repeat. Over SSH the keychain is usually locked.

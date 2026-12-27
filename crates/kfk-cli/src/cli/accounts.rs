@@ -51,7 +51,7 @@ pub struct AuthArgs {
     ///
     /// kfk asks for the key and does not show it (or reads one line of
     /// standard input), tries it with one small call, and keeps it in the
-    /// Keychain, for one slot. This kfk starts nothing on it yet. For its
+    /// Keychain, for one slot. It is off until kfk on turns it on. For its
     /// owner alone: refused in a node, an agent or a Claude Code session.
     /// Without --label a slot keeps the label it has; a new one is `api-key`.
     #[arg(short = 'K', long, conflicts_with_all = ["paste", "from_log"], verbatim_doc_comment)] pub api_key: bool,

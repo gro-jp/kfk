@@ -6,4 +6,5 @@
   in a terminal of your own; anyone can turn it off.
 - `kfk accounts`, `kfk status` and the Accounts page say what is used of the amount, or why kfk turned a key off. A task
   that finds no account says so too.
-- After an upgrade, a runner that is still at work from the kfk before does not use a key.
+- After an upgrade, a runner that is still at work from the kfk before does not use a key. Before you go back to an earlier
+  kfk, turn the key off.
