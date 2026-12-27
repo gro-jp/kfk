@@ -1,7 +1,9 @@
-//! the number settings: what each is at, what it does, and when a change of it applies
+//! the number settings: what each is at, what it does, and when a change of it applies (what the page adds where
+//! a setting may be changed from it is in `tune`)
 use super::parts::*;
 use crate::i18n::{lang, msg, number, tr, Lang};
 use crate::model::{Fresh, SettingRow, SettingsView};
+use super::tune::{setting_control, setting_how};
 use kfk_store::tunable::{Group, Unit};
 use maud::{html, Markup};
 
@@ -134,7 +136,7 @@ fn comes_to(fresh: &[Fresh]) -> Markup {
 /// One setting: its key, what it is at, what it does. (The roles say what the elements are already. They are
 /// written out because a narrow window shows each setting as a block under its key, and a browser may take a table
 /// that is laid out as blocks for no table at all.)
-fn row(r: &SettingRow, fresh: &[Fresh]) -> Markup {
+fn row(r: &SettingRow, v: &SettingsView) -> Markup {
     let (what, when) = words(r.t.key);
     html! {
         tr id=(format!("s-{}", r.t.key)) role="row" {
@@ -143,32 +145,45 @@ fn row(r: &SettingRow, fresh: &[Fresh]) -> Markup {
                 p { span.num { (counted(r)) } @if r.t.unit == Unit::Seconds && r.n >= 60 { @if lang() != Lang::Ja { " " } span.muted { (msg("({time})", &[("time", &dur(r.n as f64))])) } } }
                 @if r.value != r.n.to_string() { p.hint { (not_whole(r)) } }
                 p.hint { @if r.set { (msg("Set in the file; the default is {default}.", &[("default", r.default)])) } @else { (tr("The default.")) } }
+                @if v.change.is_ok() { (setting_control(r, v.notice.as_ref().filter(|n| n.key == r.t.key))) }
             }
             td.what role="cell" {
                 p { (tr(what)) }
                 p.hint { (msg(when, &[("grown", &number(kfk_diwan::GROWN)), ("pickup", &number(kfk_diwan::PICKUP))])) }
-                @if r.t.key == "node_fresh" { (comes_to(fresh)) }
+                @if r.t.key == "node_fresh" { (comes_to(&v.fresh)) }
             }
         }
     }
 }
 
+/// The page. Where a setting may be changed from it, a press is answered with the part again, which takes the
+/// place of the one that is shown. A press while the answer to another is on its way is not sent: the web view
+/// makes a change whether its answer is waited for or not, so two on their way could be made in either order,
+/// and the page would show the answer to one of them. The page script is handed what to say of a press that
+/// got no answer.
 pub fn settings_page(v: &SettingsView) -> Markup {
+    let on = v.change.is_ok();
     html! {
         h1 { (tr("Settings")) }
-        div #settings {
-            p.hint { (tr("The numbers kfk goes by: sizes, limits, waits and intervals. A setting is at its default unless the settings file names it.")) }
-            p.file { (with_markup("Settings file: {file}", "{file}", html! { code { (v.file) } })) @if let Some(link) = &v.link { " " (with_markup("kfk reads it through the link {link}.", "{link}", html! { code { (link) } })) } }
-            p.hint { (tr("To change a setting, type kfk config <key> <value> in a terminal; kfk config <key> --unset gives it its default again. The extra flags that nodes and agents are started with, tools, models, paths, addresses, ports and switches are not shown here: kfk config lists every setting.")) }
-            @for (g, rows) in &v.groups {
-                @let (id, name) = heading(*g);
-                section aria-labelledby=(id) { h2 id=(id) { (tr(name)) }
-                    div.tablewrap role="region" aria-labelledby=(id) tabindex="0" {
-                        table.settings role="table" aria-labelledby=(id) {
-                            caption.sr-only { (tr(name)) }
-                            thead role="rowgroup" { tr role="row" { @for label in ["Setting", "Value", "What it does"] { th scope="col" role="columnheader" { (tr(label)) } } } }
-                            tbody role="rowgroup" { @for r in rows { (row(r, &v.fresh)) } }
-                        }
+        div #settings hx-target=[on.then_some("#settings")] hx-swap=[on.then_some("innerHTML")] hx-sync=[on.then_some("#settings:drop")] data-unreachable=[on.then_some(tr("The web view is not answering."))] { (settings_part(v)) }
+    }
+}
+
+/// what is inside `div#settings`: the page shows it, and so does every answer to a press that was judged
+pub fn settings_part(v: &SettingsView) -> Markup {
+    html! {
+        p.hint { (tr("The numbers kfk goes by: sizes, limits, waits and intervals. A setting is at its default unless the settings file names it.")) }
+        p.file { (with_markup("Settings file: {file}", "{file}", html! { code { (v.file) } })) @if let Some(link) = &v.link { " " (with_markup("kfk reads it through the link {link}.", "{link}", html! { code { (link) } })) } }
+        p.hint { (tr("To change a setting, type kfk config <key> <value> in a terminal; kfk config <key> --unset gives it its default again. The extra flags that nodes and agents are started with, tools, models, paths, addresses, ports and switches are not shown here: kfk config lists every setting.")) }
+        @match v.change { Ok(()) => { (setting_how()) }, Err(why) => { p.hint { (why) } } }
+        @for (g, rows) in &v.groups {
+            @let (id, name) = heading(*g);
+            section aria-labelledby=(id) { h2 id=(id) { (tr(name)) }
+                div.tablewrap role="region" aria-labelledby=(id) tabindex="0" {
+                    table.settings role="table" aria-labelledby=(id) {
+                        caption.sr-only { (tr(name)) }
+                        thead role="rowgroup" { tr role="row" { @for label in ["Setting", "Value", "What it does"] { th scope="col" role="columnheader" { (tr(label)) } } } }
+                        tbody role="rowgroup" { @for r in rows { (row(r, v)) } }
                     }
                 }
             }

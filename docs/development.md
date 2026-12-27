@@ -80,8 +80,8 @@ real account.
      leaves the keyboard where it was.
      It checks its own contrast check first. At the end it changes the data home under the pages: what moves, with
      and without reduced motion, and what a live update announces, and when.
-   - `pages`: the goals tree, the drawer, pause and resume, the board, the grid and a ticket's page, on a small
-     data home with tickets at every level and in every lane.
+   - `pages`: the goals tree, the drawer, pause and resume, the board, the grid, a ticket's page and the fields
+     of the Settings page, on a small data home with tickets at every level and in every lane.
    - `scale`: the tree and the grid with 5,000 tickets.
 
    ```sh
@@ -239,7 +239,11 @@ names a socket). List it in `crates/kfk-store/src/tunable.rs` under its heading,
 the place its row has in the tables of `docs/configuration.md`. Where kfk is to take no less than some least of
 it, name the key with that least in `LEAST` there, read it with `store.goes_by("key")`, and say the least in its
 row of the guide ("less than 1 counts as 1"): the page asks the same function, so it says the number that is gone
-by. Give it its two sentences in `crates/kfk-web/src/page/settings.rs` (what it does, and when a change of it
+by. Say between which numbers a page may set it (`from` and `to` in its row of the list, and `or 0` where 0 has a
+meaning of its own that does no harm by itself): the lower end on the side where a number does harm, not below the
+setting's least, and the default inside; and give it its row in the table of
+[`docs/web.md`](web.md#changing-a-number-from-the-page). Give it its two sentences in
+`crates/kfk-web/src/page/settings.rs` (what it does, and when a change of it
 applies; the length of `WORDS` is raised with the entry), with their Japanese and Turkish in
 `crates/kfk-web/src/i18n/settings.tsv`, and raise the count in [`docs/web.md`](web.md#settings-settings). The
 tests of kfk-store and kfk-web name what is missing, with one exception: no test reads the code that reads a

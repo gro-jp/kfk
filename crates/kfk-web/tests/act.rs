@@ -33,6 +33,21 @@ fn a_ticket_is_changed_only_from_kfks_own_pages_on_this_machine() {
 }
 
 #[test]
+fn a_setting_has_reasons_of_its_own_and_its_listener_is_judged_before_its_switch() {
+    use kfk_web::tune;
+    // on a network address the command that turns the switch on would not help, so it is not what is said
+    assert_eq!((tune::offered(true, true), tune::offered(false, true), tune::offered(true, false), tune::offered(false, false)), (Ok(()), Err(Refuse::Off), Err(Refuse::Network), Err(Refuse::Network)));
+    let all = [Refuse::Off, Refuse::Network, Refuse::Host, Refuse::Origin];
+    for (i, r) in all.iter().enumerate() {
+        let why = tune::why(*r);
+        assert!(why.len() > 30 && all[i + 1..].iter().all(|o| tune::why(*o) != why) && all.iter().all(|o| o.why() != why), "{why}");
+    }
+    assert!(tune::why(Refuse::Off).contains("(kfk config web_settings on)") && !tune::why(Refuse::Network).contains("kfk config"));
+    // the reasons of the tickets name their own switch, and those of the settings theirs
+    assert!(Refuse::Off.why().contains("web_actions") && !all.iter().any(|r| tune::why(*r).contains("web_actions") || tune::why(*r).contains("icket")));
+}
+
+#[test]
 fn a_button_does_what_the_command_does() {
     let w = world();
     let paused = |label: &str| w.s.find(label).unwrap().paused;

@@ -13,6 +13,9 @@ echo '{}' > "$KFK_TOKEN_FILE"
 # (a number that the file names, here at its default, so that nothing else changes: the Settings page marks such a
 # setting as set, and the checks then see that mark as well)
 "$K" config timeout_s 1200 >/dev/null
+# (and the switch that gives the Settings page its fields and buttons, so that the checks meet them: it is off as
+# kfk is installed)
+"$K" config web_settings on >/dev/null
 q() { sqlite3 "$H/kfk.db" "$1"; }
 add() { "$K" task add "$@" --repo "$H/repo" >/dev/null; }
 add "Create the website" --kind goal --spec "A public site for the product, with sign-up."

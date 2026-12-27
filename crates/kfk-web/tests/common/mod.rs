@@ -122,6 +122,27 @@ impl World {
     }
 }
 
+/// a press of a button as kfk's own page makes it: from this address, by the page script
+pub const PAGE: [(&str, &str); 3] = [("host", "127.0.0.1:7878"), ("origin", "http://127.0.0.1:7878"), ("hx-request", "true")];
+
+/// a POST with a body, and what came back: the status, the headers, the text
+pub async fn press(app: &kfk_web::App, path: &str, headers: &[(&str, &str)], body: &str) -> (axum::http::StatusCode, axum::http::HeaderMap, String) {
+    press_body(app, path, headers, axum::body::Body::from(body.to_string())).await
+}
+
+/// the same with a body of the test's own making: one that says when it is read, say
+pub async fn press_body(app: &kfk_web::App, path: &str, headers: &[(&str, &str)], body: axum::body::Body) -> (axum::http::StatusCode, axum::http::HeaderMap, String) {
+    use http_body_util::BodyExt;
+    use tower::ServiceExt;
+    let mut req = axum::http::Request::builder().method("POST").uri(path);
+    for (k, v) in headers {
+        req = req.header(*k, *v);
+    }
+    let r = kfk_web::router(app.clone()).oneshot(req.body(body).unwrap()).await.unwrap();
+    let (status, head) = (r.status(), r.headers().clone());
+    (status, head, String::from_utf8(r.into_body().collect().await.unwrap().to_bytes().to_vec()).unwrap())
+}
+
 /// this process, as the runner of the tasks a test takes
 pub fn me() -> i64 {
     std::process::id() as i64

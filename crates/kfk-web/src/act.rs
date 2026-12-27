@@ -1,5 +1,5 @@
-//! changing something from a page (pausing and resuming a ticket): only from this machine, and only from kfk's
-//! own pages
+//! changing something from a page (pausing and resuming a ticket; setting a number setting, in `tune`): only from
+//! this machine, and only from kfk's own pages
 use crate::i18n::{lang, msg, number, tr, Lang};
 use anyhow::{anyhow, Result};
 use kfk_store::{How, Store};
@@ -7,7 +7,7 @@ use kfk_term::guard::loopback_host;
 
 #[derive(Debug, PartialEq, Clone, Copy)]
 pub enum Refuse {
-    /// `web_actions` is off
+    /// the switch for what is asked is off: `web_actions` for a ticket, `web_settings` for a setting
     Off,
     /// the web view listens on a network address
     Network,
@@ -29,7 +29,8 @@ impl Refuse {
 }
 
 pub struct Asked<'a> {
-    /// config `web_actions` is not off
+    /// the switch for what is asked is on: for a ticket, config `web_actions` is not off (for a setting the
+    /// switch is judged with the store open, after these, and this is true)
     pub enabled: bool,
     /// the server listens on a loopback address
     pub local: bool,
@@ -48,8 +49,9 @@ pub fn offered(enabled: bool, local: bool) -> Result<(), Refuse> {
     }
 }
 
-/// May this request change a ticket? Stricter than opening a terminal: the browser must say that the request
-/// comes from the very address it is sent to, and the page script must have made it.
+/// May this request change something: a ticket, or a number setting (`tune`)? Stricter than opening a terminal:
+/// the browser must say that the request comes from the very address it is sent to, and the page script must
+/// have made it.
 pub fn admitted(a: &Asked) -> Result<(), Refuse> {
     offered(a.enabled, a.local)?;
     let host = a.host.filter(|h| loopback_host(h)).ok_or(Refuse::Host)?;

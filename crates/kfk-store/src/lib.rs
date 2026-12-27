@@ -20,6 +20,7 @@ pub mod settings;
 mod tasks;
 pub mod ticket;
 pub mod tunable;
+pub mod tune;
 
 pub use defaults::DEFAULTS;
 pub use fleet::{Hold, SETTLE_S};

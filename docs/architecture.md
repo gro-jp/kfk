@@ -171,13 +171,25 @@ and the web view open the store anew for each round and each request, so they st
 does, and take it up again when it is right. So does the process in a node's window when its session has ended:
 it tries every five seconds until it can put the exit on record, and keeps the window meanwhile.
 
-A write (`kfk config`, `kfk up` saving the directory) reads the file as it is at that moment, changes the one key,
-writes the whole file under another name, through to the disk, and only then renames it into place (where the
-file is a link, beside the file it leads to and onto that file, so the link stays), all inside one write
-transaction of the store. Two kfk that write at once take turns, and a reader sees the old file or the
-new one, never half of one and never an empty one; after a power cut the file is one of the two as well. A value
-is checked against the kind of its setting before it is written, by the same rule the file is read with, and a
+A write (`kfk config`, `kfk up` saving the directory, a number set on the Settings page) reads the file as it is at
+that moment, changes the one key, writes the whole file under another name, through to the disk, and only then
+renames it into place (where the file is a link, beside the file it leads to and onto that file, so the link stays),
+all inside one write transaction of the store. Two kfk that write at once take turns, and a reader sees the old file
+or the new one, never half of one and never an empty one; after a power cut the file is one of the two as well. A
+value is checked against the kind of its setting before it is written, by the same rule the file is read with, and a
 number is brought to its one spelling (`settings::value_of`).
+
+A change that the Settings page asks for goes through `tune` in the store, which says what a page may change: one
+of the number settings of that page, to a whole number within the limits of that setting (`tunable`), and only
+where the switch `web_settings` is on in the file as that transaction reads it (the web view asks the switch
+first; a press that then waited for the store while the switch was turned off is refused here). It writes an
+event of the kind `config` in that same transaction, before the file: an event that cannot be written leaves the
+file as it was, and a file that cannot be written takes the event back with it. (A commit that fails after the
+file was written leaves the number in force and unrecorded, and the page then says that an error stopped the
+change, and to look. A web view that is ended after it has written the file and before the commit leaves the same;
+it has no answer to give, and the row says that the web view is not answering.) A number that is in force already
+is neither written nor recorded. `kfk config` does not come this way: it takes every setting and any number, and
+records nothing.
 
 Before there was a file, settings were rows of the table `config`. The first open of such a data home carries
 them into the file, in a write transaction, and puts a mark in the table (the row `_carried_to_settings_json`).
@@ -211,7 +223,7 @@ rows (`schema::RENAMED`); see [Development](development.md#conventions).
 | `hold` | `one`, `since`, `how`, `pid`, `born`, `marks` | At most one row: the fleet is held, since when, and what `kfk down` was told of the agents (`stop`, `finish`, or `idle` when none was at work). While it is there no task is taken and no attempt begins; `kfk up` takes it off ([Taking the fleet down](shutdown.md)). `pid` and `born` name the `kfk down` that last held it (its process, and when that started), for which a `kfk up` that lifts the hold waits; `marks` is 1 where the `kfk down` that set the hold marks the loops it ends, and empty in a hold that a kfk before v0.0.22 set, after which every loop that is gone is started again. |
 | `model_windows` | `model`, `slot`, `window` | How many tokens a model takes on an account, under the name the model was started or asked with: as the account answered when it was asked about the model, and as the status line of a node that ran so said. A session is taken up only where it fits that ([Sessions](sessions.md#where-a-session-fits)). |
 | `notices` | `what`, `since`, `seen`, `sent`, `tried` | What diwan found wrong with the fleet as a whole (`fleet`, `limit`, `node:<seat>`): since when it lasts (empty once a round no longer saw it), when a round last saw it, and when it was said to the owner and last tried. By it a trouble is said once ([Notices](diwan.md#notices)). The webhook is not here: it is in the Keychain. |
-| `events` | `id`, `ts`, `task`, `actor`, `kind`, `data` | The append-only log: adds, notes, results, starts, stops, swaps, rotations, sessions that were replaced (`renew`) and what they left (`handoff`), a settings file that could not be read (`settings`), and a loop that went on as the kfk that is installed, or did not (`exec-renewed`, `exec-not-renewed`). |
+| `events` | `id`, `ts`, `task`, `actor`, `kind`, `data` | The append-only log: adds, notes, results, starts, stops, swaps, rotations, sessions that were replaced (`renew`) and what they left (`handoff`), a settings file that could not be read (`settings`), a number setting that was changed on the Settings page (`config`), and a loop that went on as the kfk that is installed, or did not (`exec-renewed`, `exec-not-renewed`). |
 
 Times are Unix seconds. Rows in `tasks`, `runs` and `events` are never deleted.
 

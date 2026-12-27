@@ -16,6 +16,7 @@ mod run;
 mod settings;
 mod task;
 mod term;
+mod tune;
 
 pub use accounts::*;
 pub use agents::*;
@@ -33,3 +34,4 @@ pub use run::*;
 pub use settings::*;
 pub use task::*;
 pub use term::*;
+pub use tune::*;

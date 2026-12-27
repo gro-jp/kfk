@@ -80,10 +80,11 @@ Using several accounts is your responsibility: make sure it is allowed by the te
 
 - No authentication, no TLS.
 - Listens on `127.0.0.1` by default. Bind it elsewhere only behind something that authenticates.
-- Two things on the pages change something. The terminal of a node (`/ws/node/<seat>`) types into that node's
+- Three things on the pages change something. The terminal of a node (`/ws/node/<seat>`) types into that node's
   session, and nodes run with the permissions described above. The pause and resume buttons
-  (`POST /item/<label>/...`) hold and release a ticket, and can stop the agents at work under it. Everything else
-  only shows.
+  (`POST /item/<label>/...`) hold and release a ticket, and can stop the agents at work under it. The fields of the
+  Settings page (`POST /setting/<key>/...`) set a number setting, and are there only after
+  `kfk config web_settings on`. Everything else only shows.
 - A terminal is served only when all of this holds: `web_shell` is not `off`; the server listens on a loopback
   address; the request's `Host` names this machine (which defeats DNS rebinding); and its `Origin`, when a browser
   sends one, is the web view itself (which stops other sites' pages). Otherwise the answer is `403` and the reason.
@@ -92,17 +93,39 @@ Using several accounts is your responsibility: make sure it is allowed by the te
   and it was made by the page's own script. A request with no `Origin` is refused here, unlike for a terminal: a
   button is only ever pressed in a browser. Otherwise the answer is `403` and the reason. No page may be shown
   inside another site's page (`X-Frame-Options: DENY`), so a click cannot be steered onto a button.
+- A number setting is changed from the Settings page only when all of this holds: `web_settings` is `on`, which it
+  is not unless you turned it on, and the rule for a ticket: a loopback listener, a `Host` that names this machine,
+  an `Origin` that is exactly that address, and the page's own script. Where the request comes from is judged on
+  its headers, before its body is read; a body of more than 64 bytes is not taken at all (its value counts as
+  none). A press from elsewhere is refused without a word on how the switch stands. The switch is asked first,
+  and again as the change is made, in the store's turn to write: once `kfk config web_settings off` has answered,
+  no press is made. A press changes one of the numbers of that page and nothing else, to a whole number within
+  [limits](web.md#changing-a-number-from-the-page) that kfk keeps, not the page; the switch itself is not among
+  them, so no page turns it on.
+- Within those limits a press can still slow the fleet down, set work aside, or make it do more at once. It can
+  slow it down or set work aside: one agent at a time, tasks failed after two attempts, tasks that wait set
+  aside sooner (for an account at once, for a worktree after a minute, for a check that says "not yet" after ten
+  minutes), nodes made to hand over or moved to another account, idle orchestrators stopped, a node at its limit
+  placed again only a day later, more worktrees of closed tasks due for tidying, the keeper's notices an hour
+  late. It can make the fleet spend more and sooner: up to 64 agents at once and 32 orchestrators allowed, ten
+  attempts for a task, two hours for an agent or for a check, sessions that compact only at a million tokens,
+  accounts used up to their limit. A number that is set back stops nothing that has started. A press cannot
+  change what a session may do: no flags, no tools, no models, no paths, no addresses.
+- Each change is an event of the kind `config` in the store, which [History](web.md#history-history) lists. The
+  event says that the change came from the web view. It cannot say who pressed (the web view has no login);
+  History puts it down to `owner`, as it does every press on a page.
 - A terminal is a tmux client, so whoever can open one can do anything you can do in a shell on that machine, not
   only talk to Claude.
 - That guard is about the network and the browser, not about local users: there is no password, so any process on
-  the machine that can open `127.0.0.1` can open a terminal or pause a ticket. On a shared machine, run
-  `kfk config web_shell off` and `kfk config web_actions off`.
+  the machine that can open `127.0.0.1` can open a terminal or pause a ticket, and can set those numbers where
+  `web_settings` is on. On a shared machine, run `kfk config web_shell off` and `kfk config web_actions off`, and
+  leave `web_settings` off.
 - It shows prompts, transcripts and check output, which can contain whatever your code and tools print, including
   secrets an agent happened to display.
 - Of the settings it shows the default directory (on the overview), the sizes, limits, waits and intervals (on
   the Settings page) and where the settings file is; the pages of the nodes show the model and effort each node
-  was started with. It shows neither `node_flags` nor `agent_flags`, no tools and no addresses, and it changes no
-  setting.
+  was started with. It shows neither `node_flags` nor `agent_flags`, no tools and no addresses. As kfk is installed
+  it changes no setting, and with `web_settings` on only those numbers.
 
 ## The log archive
 

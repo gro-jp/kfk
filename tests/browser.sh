@@ -2,7 +2,8 @@
 # kfk's web pages in a real browser, used as a person uses them: the page script (crates/kfk-web/src/assets/app.js)
 # has no other test. Three passes in headless Chrome, each on a throwaway data home and a spare port:
 #   a11y   an accessibility pass over the pages the demo data shows (names, headings, tables, contrast, keyboard)
-#   pages  the goals tree, the drawer, pause and resume, the board, the grid, a ticket's page (small data home)
+#   pages  the goals tree, the drawer, pause and resume, the board, the grid, a ticket's page, the fields of the
+#          Settings page (small data home)
 #   scale  the tree and the grid with 5,000 tickets
 #   tests/browser.sh [a11y|pages|scale ...]        (all three when none is named)
 # Needs a built kfk (target/debug/kfk, or KFK_BIN), python3, sqlite3, curl, git and Chrome (KFK_CHROME, or where

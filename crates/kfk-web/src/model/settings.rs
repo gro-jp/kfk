@@ -1,4 +1,4 @@
-//! the number settings, as the Settings page shows them
+//! the number settings, as the Settings page shows them and, where it may, offers to change them
 use crate::probe::Probe;
 use anyhow::Result;
 use kfk_store::tunable::{default_of, Group, Tunable, GROUPS, TUNABLES};
@@ -29,6 +29,16 @@ pub struct Fresh {
     pub at: i64,
 }
 
+/// what a press of Set or Default came to, said in the row of its setting
+pub struct Notice {
+    pub key: String,
+    pub words: String,
+    /// the value was not taken
+    pub bad: bool,
+    /// the row's field takes the keyboard: after Default, whose button may be gone with the press
+    pub focus: bool,
+}
+
 pub struct SettingsView {
     /// the file that holds the settings
     pub file: String,
@@ -37,6 +47,9 @@ pub struct SettingsView {
     pub groups: Vec<(Group, Vec<SettingRow>)>,
     /// what `node_fresh` comes to; empty where it is 0, and no session is replaced for its size
     pub fresh: Vec<Fresh>,
+    /// whether the page offers to change a setting, and why not where it does not (as `TaskView::acts`)
+    pub change: Result<(), &'static str>,
+    pub notice: Option<Notice>,
 }
 
 fn row(s: &Store, t: &'static Tunable) -> SettingRow {
@@ -64,7 +77,10 @@ fn fresh(s: &Store, p: &dyn Probe) -> Result<Vec<Fresh>> {
     Ok(out)
 }
 
-pub fn settings(s: &Store, p: &dyn Probe) -> Result<SettingsView> {
+/// `local`: the web view listens on this machine, so the page may offer to change a setting. The switch is read as
+/// on, not as "not off": a key that were misspelt here would then offer nothing.
+pub fn settings(s: &Store, p: &dyn Probe, local: bool) -> Result<SettingsView> {
     let groups = GROUPS.iter().map(|g| (*g, TUNABLES.iter().filter(|t| t.group == *g).map(|t| row(s, t)).collect())).collect();
-    Ok(SettingsView { file: kept::file_of(&s.kh), link: kept::kept_at(&s.kh).map(|_| settings_path(&s.kh)), groups, fresh: fresh(s, p)? })
+    let change = crate::tune::offered(s.cfg("web_settings") == "on", local).map_err(crate::tune::why);
+    Ok(SettingsView { file: kept::file_of(&s.kh), link: kept::kept_at(&s.kh).map(|_| settings_path(&s.kh)), groups, fresh: fresh(s, p)?, change, notice: None })
 }

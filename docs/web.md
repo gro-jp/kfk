@@ -1,8 +1,9 @@
 # Web interface
 
 A view of the fleet: what needs you, every goal with what is under it, what is running, what is stuck, what was
-done, and every transcript. From the pages you can also [pause and resume](#pausing-and-resuming) a ticket and
-type into a node's [live terminal](#terminals).
+done, and every transcript. From the pages you can also [pause and resume](#pausing-and-resuming) a ticket, type
+into a node's [live terminal](#terminals) and, once you have turned that on, set the
+[number settings](#changing-a-number-from-the-page).
 It is one process inside the `kfk` binary (Axum, Maud and HTMX); there is nothing else to install and no build
 step. The pages are checked in Chrome on every change ([`tests/browser.sh`](development.md#four-layers)); other
 browsers are not part of the checks.
@@ -231,7 +232,8 @@ The pool: each account's usage windows as bars, when they reset, and who is on i
 ### History `/history`
 
 Numbers for the last 1, 7, 30 or 365 days (`/history?days=7`): node spend, agent runs by class and model with
-pass rates, the milestones touched, and the event log (starts, stops, rotations, swaps, notes, results).
+pass rates, the milestones touched, and the event log (starts, stops, rotations, swaps, notes, results, and the
+number settings that were changed on the Settings page).
 
 The event log covers everything ever recorded, newest first, 50 events to a page (`/history?days=7&page=2`). The
 period applies to the numbers above it, not to the event log.
@@ -262,10 +264,87 @@ from now on, and, for each node that is up and goes by other numbers, where its 
 since a node keeps the size it was started with and no model compacts later than where it ends. A node that is
 not up has no line: where its model takes fewer tokens than the size set, the page says so once the node is up.
 
-The page shows, and changes nothing. A setting is changed with `kfk config <key> <value>` or in the file, whose
-path the page gives ([Configuration](configuration.md)). The extra flags that nodes and agents are started with
-(`node_flags`, `agent_flags`), tools, models, paths, addresses, ports and the settings that are on or off are not
-on the page; `kfk config` lists every setting. The page does not refresh by itself: load it again after a change.
+As kfk is installed the page shows, and changes nothing. A setting is changed with `kfk config <key> <value>` or in
+the file, whose path the page gives ([Configuration](configuration.md)). The extra flags that nodes and agents are
+started with (`node_flags`, `agent_flags`), tools, models, paths, addresses, ports and the settings that are on or
+off are not on the page; `kfk config` lists every setting. The page does not refresh by itself: load it again after
+a change that was made elsewhere.
+
+#### Changing a number from the page
+
+`kfk config web_settings on` gives each row a field with its buttons; `off`, the default, takes them away again,
+and the page then names the command that brings them. It is a switch of its own, apart from `web_actions`, and it
+is not on the page: no page turns it on.
+
+- **Set** writes the number in the field to the settings file at once, and so does Enter in the field. The number
+  is whole and in plain digits (no sign, no point, no separators), within the limits that stand under the field
+  and in the table below. A number that is in force already is not written. So a default typed into the field of
+  a setting that the file does not name stays out of the file, and a later kfk with another default still moves
+  that setting. Where the file names the setting at another number, the default is written like any number and
+  the file then holds the setting there: **Default (N)** is what takes it out of the file. To hold a setting that
+  the file does not name at its default, use `kfk config <key> <value>`.
+- **Default (N)** stands where the file names the setting, and takes it out of the file: the setting is then at the
+  default of the kfk that runs.
+- The answer is the whole list again, so that no other row goes on showing what no longer holds (what `node_fresh`
+  comes to, say, after `cos_compact` was set), with one line in the row of the setting: what it is now and what it
+  was, that nothing was changed, or why the number was not taken. A number that was typed into another row and not
+  set is gone: every field is drawn again, with the number in force where a page may set it and empty where not.
+- One press at a time. While the answer to a press is on its way its button is dimmed and no other press on the
+  page is sent, and the second click of a double click presses nothing: the first has made the change.
+- When the change applies is what the row says, as for a change made with `kfk config`.
+- Each change is on record as an event of the kind `config` ("max_agents 12, set in the web view (it was 8)"),
+  which [History](#history-history) lists, and `kfk diwan status` among its last ten events. `kfk config` and a
+  change in the file leave no event.
+
+Who may press: the rule of the [pause and resume buttons](#pausing-and-resuming), under this switch. The web view
+must listen on this machine, and the request must name this machine and come from the page's own script, so the
+fields need JavaScript. Otherwise the page has no fields and says why, or the press is refused and says why
+([Security](security.md#the-web-view)). The switch is asked again as the change is made: once
+`kfk config web_settings off` has answered, a press that was still on its way is refused. A press that gets no
+answer, because the web view was stopped, says so in its row; load the page again, once the web view runs, to see
+what holds.
+
+The limits bind the page alone. `kfk config` and the file take any number, and a number in the file that a page
+could not set (one that is not whole, a 0 that turns a rule off, a size from an earlier kfk) is shown as it is,
+over an empty field. Each lower end is on the side where a number does harm by itself. An agent's time limit under
+20 minutes, its default, stops agents in the middle of tasks of the size that orchestrators are told to cut, and a
+check's limit under 15 minutes, its default, fails checks that take that long. A share of an account under 80%
+blocks tasks or moves nodes while a fifth of the account is unused. A `node_fresh` under 250000 replaces a session
+soon after it has picked its work up, and the two sizes at which a node compacts start at 360000, where a
+`node_fresh` of 250000 still holds beneath them. A 0 that turns a rule off is taken where that does no harm by
+itself: for the room of the two lists of skills, where the list is then as Claude Code makes it. The 0 of
+`probe_every_s` is not taken: it stops the asking of the other accounts by the clock (the account a node runs on is
+still asked), and with it the placing again of a node at its limit that found no place, so it is typed with
+`kfk config probe_every_s 0`.
+
+| Setting | A page sets |
+| --- | --- |
+| `max_orchestrators` | 1 to 32 |
+| `max_agents` | 1 to 64 |
+| `max_attempts` | 2 to 10 |
+| `timeout_s` | 1200 to 7200 seconds |
+| `check_timeout_s` | 900 to 7200 seconds |
+| `check_retry_s` | 10 to 3600 seconds |
+| `check_wait_s` | 600 to 604800 seconds |
+| `node_fresh` | 250000 to 1000000 tokens |
+| `node_age_h` | 6 to 720 hours |
+| `node_compactions` | 2 to 20 |
+| `cos_compact` | 360000 to 1000000 tokens |
+| `orch_compact` | 360000 to 1000000 tokens |
+| `agent_compact` | 200000 to 1000000 tokens |
+| `agent_max_util` | 80 to 100% |
+| `node_max_util` | 80 to 100% |
+| `probe_fresh_s` | 60 to 3600 seconds |
+| `probe_every_s` | 600 to 86400 seconds |
+| `capacity_wait_s` | 0 to 604800 seconds |
+| `worktree_wait_s` | 60 to 86400 seconds |
+| `diwan_every` | 5 to 120 seconds |
+| `orch_idle_s` | 900 to 86400 seconds |
+| `notice_after_s` | 60 to 3600 seconds |
+| `tidy_after_days` | 3 to 365 days |
+| `down_wait_s` | 30 to 3600 seconds |
+| `orch_skills_list` | 100 to 100000 characters, or 0 |
+| `agent_skills_list` | 100 to 100000 characters, or 0 |
 
 ## Transcripts
 
