@@ -237,6 +237,11 @@ pub struct Run {
     /// how often the session of its agent was compacted
     pub compactions: i64,
     pub note: String,
+    /// the kind of the account it began on (`Account::kind`), whatever its slot holds now; none where its process never
+    /// began, where its account was removed before that, or where a kfk ran it that knew no kinds
+    pub kind: Option<String>,
+    /// where its session said it had its key from (`apiKeySource` of Claude Code's first line); none where it did not say
+    pub src: Option<String>,
 }
 
 /// An attempt that was cut short, and the process it had at work: to be stopped.
@@ -309,6 +314,10 @@ impl Task {
 }
 
 impl Run {
+    /// whether it ran on an API key, which is paid by use
+    pub fn on_key(&self) -> bool {
+        self.kind.as_deref() == Some("key")
+    }
     pub fn weighted(&self) -> i64 {
         kfk_util::weighted(self.in_tok, self.cw_tok, self.cr_tok, self.out_tok)
     }

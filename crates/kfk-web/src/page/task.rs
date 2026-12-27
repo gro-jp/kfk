@@ -30,7 +30,7 @@ pub fn runs_table(runs: &[Run]) -> Markup {
                 td.num { (number(r.attempt)) }
                 td { (state_badge(&r.status)) }
                 td { (r.model) "/" (r.effort) }
-                td.num { (crate::model::account_label_short(r.slot)) }
+                td.num { (crate::model::ran_on(r)) }
                 td.num { (dur(r.ended.unwrap_or_else(now) - r.started)) }
                 td.num { (number(r.turns)) }
                 td { (tok(r.weighted())) }

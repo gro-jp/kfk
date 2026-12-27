@@ -1,12 +1,12 @@
 //! everything about one ticket
-use crate::ctx::{slot_name, Ctx};
+use crate::ctx::{ran_on, Ctx};
 use anyhow::Result;
 use kfk_store::{Run, Task};
 use kfk_util::{ktok, now, stamp, tail_lines};
 
 pub fn run_line(x: &Run) -> String {
     let dur = (x.ended.unwrap_or_else(now) - x.started).max(0.0) as i64;
-    format!("  run {} try {}: {} | {}/{} slot {} | {}m{:02}s | {} turns | out {}, weighted {} | {}", x.id, x.attempt, x.status.to_uppercase(), x.model, x.effort, slot_name(Some(x.slot)),
+    format!("  run {} try {}: {} | {}/{} slot {} | {}m{:02}s | {} turns | out {}, weighted {} | {}", x.id, x.attempt, x.status.to_uppercase(), x.model, x.effort, ran_on(x),
             dur / 60, dur % 60, x.turns, ktok(x.out_tok), ktok(x.weighted()), if x.note.is_empty() { &x.dir } else { &x.note })
 }
 

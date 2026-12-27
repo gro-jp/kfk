@@ -1,7 +1,7 @@
 //! the agents at work now
 use super::parts::*;
 use crate::i18n::{msg, number, tr};
-use crate::model::{account_label_short, AgentRow};
+use crate::model::{ran_on, AgentRow};
 use kfk_util::now;
 use maud::{html, Markup};
 
@@ -28,7 +28,7 @@ pub fn agents_part(agents: &[AgentRow], max: i64) -> Markup {
                         td { (task_link(&a.label)) " " (a.title) }
                         td { @if let Some(u) = &a.under { (task_link(u)) } @else { "–" } }
                         td { (a.run.model) "/" (a.run.effort) }
-                        td.num { (account_label_short(a.run.slot)) }
+                        td.num { (ran_on(&a.run)) }
                         td.num { (dur(now() - a.run.started)) }
                     } } }
                 }

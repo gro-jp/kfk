@@ -2,7 +2,7 @@
 use super::log::log_part;
 use super::parts::*;
 use crate::i18n::{msg, number, tr};
-use crate::model::{account_label_short, RunView, SessionView};
+use crate::model::{account_label_short, ran_on, RunView, SessionView};
 use kfk_util::now;
 use maud::{html, Markup};
 
@@ -21,7 +21,7 @@ pub fn run_page(v: &RunView) -> Markup {
         } }
         p.strip { (state_badge(&r.status)) " " (r.model) "/" (r.effort) }
         dl.meta {
-            dt { (tr("Account")) } dd { (account_label_short(r.slot)) }
+            dt { (tr("Account")) } dd { (ran_on(r)) }
             dt { (tr("Duration")) } dd { (dur(r.ended.unwrap_or_else(now) - r.started)) }
             dt { (tr("Turns")) } dd { (number(r.turns)) }
             dt { (tr("Weighted tokens")) } dd.num { (number(r.weighted())) }

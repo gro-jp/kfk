@@ -75,6 +75,12 @@ pub fn account_label_short(slot: i64) -> String {
     if slot == LOGIN { crate::i18n::tr("login").into() } else { slot.to_string() }
 }
 
+/// the account an attempt ran on: its slot, and that it was on an API key where it was
+pub fn ran_on(run: &kfk_store::Run) -> String {
+    let slot = account_label_short(run.slot);
+    if run.on_key() { format!("{slot} · {}", crate::i18n::tr("API key")) } else { slot }
+}
+
 pub fn node_row(s: &Store, p: &dyn Probe, seat: Seat) -> Result<NodeRow> {
     let (u, reset) = s.account(seat.slot.unwrap_or(LOGIN))?.map(|a| util(&a.wins, &seat.model, now())).unwrap_or((None, None));
     let (running, todo, blocked) = s.open_counts(&seat.seat)?;
