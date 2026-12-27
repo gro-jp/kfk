@@ -5,10 +5,11 @@ use kfk_util::now;
 use rusqlite::{params, OptionalExtension};
 
 impl Store {
-    /// a node started or resumed this session; a resume on another account moves the session to that slot
+    /// A node started or resumed this session. A resume on another account moves the session to that slot; the kind of
+    /// account it began on stays on record.
     pub fn session_open(&self, sid: &str, seat: &str, role: &str, slot: i64, model: &str, effort: &str) -> Result<()> {
         self.c.execute(
-            "insert into sessions(sid,seat,role,slot,model,effort,started) values(?1,?2,?3,?4,?5,?6,?7) on conflict(sid) do update set slot=excluded.slot, ended=null",
+            "insert into sessions(sid,seat,role,slot,model,effort,started,kind) values(?1,?2,?3,?4,?5,?6,?7,(select a.kind from accounts a where a.slot=?4)) on conflict(sid) do update set slot=excluded.slot, ended=null",
             params![sid, seat, role, slot, model, effort, now()],
         )?;
         Ok(())

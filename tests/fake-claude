@@ -22,13 +22,36 @@ answer() {
     if { [ "$tok" = '*' ] || [ "$tok" = "${1:--}" ]; } && { [ "$mod" = '*' ] || [ "$mod" = "$2" ]; }; then echo "$said $rest"; return 0; fi
   done < "$KFK_FAKE_ANSWERS"
 }
-model=; prev=; for a in "$@"; do [ "$prev" = --model ] && model=$a; prev=$a; done
-said=$(answer "${CLAUDE_CODE_OAUTH_TOKEN:-}" "$model")
+model=; given=; prev=
+for a in "$@"; do case "$prev" in --model) model=$a ;; --settings) given=$a ;; esac; prev=$a; done
+# What the session runs on: a key in its environment; else the key that the `apiKeyHelper` of its --settings prints (JSON,
+# or a file of it; of several the last is read), a command that /bin/sh runs; else the token, or the saved login.
+# `from` is what its first line says of that (`apiKeySource`), and `cred` the secret.
+from=none; cred=${CLAUDE_CODE_OAUTH_TOKEN:-}; helper=; broken=
+case "$given" in ''|'{'*) ;; *) given=$(cat "$given" 2>/dev/null) ;; esac
+case "$given" in *apiKeyHelper*) helper=$(python3 -I -c 'import json, sys; print(json.loads(sys.argv[1]).get("apiKeyHelper", ""))' "$given") ;; esac
+if [ -n "${ANTHROPIC_API_KEY:-}" ]; then from=ANTHROPIC_API_KEY; cred=$ANTHROPIC_API_KEY
+elif [ -n "$helper" ]; then from=apiKeyHelper; cred=$(/bin/sh -c "$helper" < /dev/null) && [ -n "$cred" ] || broken=1
+fi
+said=$(answer "$cred" "$model")
+init() { echo "{\"type\":\"system\",\"subtype\":\"init\",\"model\":\"claude-$model\",\"tools\":[],\"apiKeySource\":\"$from\"}"; }
+# a request that ended on a 401 of the API: Claude Code's words ($1) and its word for the kind of error ($2)
+ends() {
+  init
+  echo "{\"type\":\"assistant\",\"message\":{\"model\":\"<synthetic>\",\"id\":\"msg_x\",\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"$1\"}],\"usage\":{\"input_tokens\":0,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":0}},\"error\":\"$2\",\"is_api_error_message\":true,\"api_error_status\":401}"
+  echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":true,\"num_turns\":1,\"total_cost_usd\":0,\"result\":\"$1\",\"terminal_reason\":\"api_error\",\"api_error_status\":401,\"usage\":{\"input_tokens\":0,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":0}}"
+  exit 1
+}
 signed_out() {
-  echo "{\"type\":\"system\",\"subtype\":\"init\",\"model\":\"claude-$model\",\"tools\":[],\"apiKeySource\":\"none\"}"
+  init
   echo '{"type":"assistant","message":{"model":"<synthetic>","id":"msg_x","role":"assistant","content":[{"type":"text","text":"Not logged in · Please run /login"}],"usage":{"input_tokens":0,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":0}},"error":"authentication_failed","is_api_error_message":true,"api_error":"no_credential"}'
   echo '{"type":"result","subtype":"success","is_error":true,"num_turns":1,"total_cost_usd":0,"result":"Not logged in · Please run /login","terminal_reason":"api_error","api_error_status":null,"api_error":"no_credential","usage":{"input_tokens":0,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":0}}'
 }
+# (what a key ends on it ends on whatever the call is: the small one, or an agent's)
+case "$from $* " in none*) ;; *" -p "*)
+  [ -z "$broken" ] || ends "Your apiKeyHelper script is failing · This usually means you need to re-authenticate with your provider · Run /status to see the script's error output" invalid_request
+  [ "${said%% *}" != refused ] || ends "Invalid API key · Fix external API key" authentication_failed ;;
+esac
 case " $* " in *" --no-session-persistence "*)
   read -r word week own <<< "$said"
   at=$(( $(date +%s) + 3 * 86400 )); later=$(( $(date +%s) + 5 * 86400 ))
@@ -36,7 +59,7 @@ case " $* " in *" --no-session-persistence "*)
   case "$word" in
     room)
       if [ "$model" = fable ]; then own=",\"seven_day_overage_included\":{\"utilization\":$(frac "${own:-5}"),\"resetsAt\":$at,\"status\":\"allowed\"}"; else own=; fi
-      echo "{\"type\":\"system\",\"subtype\":\"init\",\"model\":\"claude-$model\",\"tools\":[],\"apiKeySource\":\"none\"}"
+      init
       echo "{\"type\":\"assistant\",\"message\":{\"model\":\"claude-$model\",\"id\":\"msg_x\",\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"OK\"}],\"usage\":{\"input_tokens\":398,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":4}}}"
       echo "{\"type\":\"rate_limit_event\",\"rate_limit_info\":{\"status\":\"allowed\",\"resetsAt\":$at,\"rateLimitType\":\"seven_day\",\"overageStatus\":\"rejected\",\"overageDisabledReason\":\"org_level_disabled\",\"isUsingOverage\":false,\"unifiedWindows\":{\"seven_day\":{\"utilization\":$(frac "${week:-20}"),\"resetsAt\":$at,\"status\":\"allowed\"}$own}}}"
       echo '{"type":"result","subtype":"success","is_error":false,"num_turns":1,"total_cost_usd":0.003344,"result":"OK","usage":{"input_tokens":398,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":4}}'
@@ -49,7 +72,7 @@ case " $* " in *" --no-session-persistence "*)
         wins="\"seven_day\":{\"utilization\":1,\"resetsAt\":$later,\"status\":\"rejected\",\"surpassedThreshold\":1}"
         kind=seven_day; text="You've hit your weekly limit · resets Dec 7 at 4pm (Asia/Tokyo)"
       fi
-      echo "{\"type\":\"system\",\"subtype\":\"init\",\"model\":\"claude-$model\",\"tools\":[],\"apiKeySource\":\"none\"}"
+      init
       echo "{\"type\":\"rate_limit_event\",\"rate_limit_info\":{\"status\":\"rejected\",\"resetsAt\":$later,\"rateLimitType\":\"$kind\",\"overageStatus\":\"rejected\",\"overageDisabledReason\":\"org_level_disabled\",\"isUsingOverage\":false,\"unifiedWindows\":{$wins}}}"
       echo "{\"type\":\"assistant\",\"message\":{\"model\":\"<synthetic>\",\"id\":\"msg_x\",\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"$text\"}],\"usage\":{\"input_tokens\":0,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":0}},\"error\":\"rate_limit\"}"
       echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":true,\"num_turns\":1,\"total_cost_usd\":0,\"result\":\"$text\",\"usage\":{\"input_tokens\":0,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":0},\"api_error_status\":429}"
@@ -75,6 +98,7 @@ case " $* " in
       if echo "$p" | grep -q FLAKY && ! echo "$p" | grep -q 'previous attempt'; then echo wrong > out.txt; else echo good > out.txt; fi
       git add -A >/dev/null 2>&1; git -c user.email=t@t -c user.name=t commit -qm agent >/dev/null 2>&1
     fi
+    init
     echo '{"type":"assistant","timestamp":"2026-11-22T10:00:00.000Z","message":{"id":"m1","usage":{"input_tokens":1,"output_tokens":1}}}'
     echo '{"type":"rate_limit_event","rate_limit_info":{"status":"allowed","rateLimitType":"seven_day","utilization":0.2,"resetsAt":1999999999}}'
     echo '{"type":"result","is_error":false,"num_turns":2,"total_cost_usd":0.01,"result":"did it","usage":{"input_tokens":10,"cache_creation_input_tokens":100,"cache_read_input_tokens":1000,"output_tokens":50}}' ;;

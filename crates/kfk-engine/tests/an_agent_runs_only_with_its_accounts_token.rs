@@ -197,9 +197,16 @@ fn a_runner_looks_at_the_store_again_after_a_minute_at_the_most() {
 #[test]
 fn an_account_without_a_token_is_named_beside_those_that_are_full() {
     let _g = env_lock();
+    named_beside_the_full(None);
+    named_beside_the_full(Some(format!("{}{}", kfk_token::KEY_PREFIX, "k".repeat(95)))); // (an API key is no token)
+}
+
+/// `kept`: what is kept for the account without a token
+fn named_beside_the_full(kept: Option<String>) {
     let s = Store::temp();
     pool(&s, &[0, 1]);
     vault(&s).put(1, "tok1", "a@b").unwrap();
+    kept.iter().for_each(|secret| vault(&s).put(0, secret, "a@b").unwrap());
     // (what is on record of slot 0 ends sooner, which frees nothing)
     let free = now() + 50_000.0;
     for (slot, util, reset) in [(0, 30.0, now() + 5000.0), (1, 100.0, free)] {
@@ -253,4 +260,31 @@ echo '{"type":"result","is_error":false,"result":"ok","usage":{}}'"#;
     vault(&s).put(0, "second", "a@b").unwrap();
     done(runner);
     assert_eq!((s.task(id).unwrap().status.as_str(), s.task(id).unwrap().attempts, runs().len()), ("done", 2, 4));
+}
+
+/// An API key where a token belongs is no token: no agent is started with it, and the account is left for another as
+/// one without a token is. A runner that waits does not take the account for one that was signed in; nor does one of an
+/// earlier kfk, which would for the words of an account without a token, so the attempt says it in others.
+#[test]
+fn an_account_whose_entry_is_an_api_key_is_one_without_a_token() {
+    let _g = env_lock();
+    let s = Store::temp();
+    pool(&s, &[0]);
+    vault(&s).put(0, &format!("{}{}", kfk_token::KEY_PREFIX, "k".repeat(95)), "a@b").unwrap();
+    s.set_cfg("capacity_wait_s", "600").unwrap();
+    let id = task(&s, "x", "x", "grep -q good out.txt", "").id;
+    assert!(s.claim(id, me()).unwrap());
+    let store = Store::open(&s.kh).unwrap();
+    let runner = std::thread::spawn(move || run_task(&store, id).unwrap());
+    let runs = || s.runs_of(id).unwrap();
+    until("the first attempt has ended", || runs().iter().any(|r| r.status == "limit"));
+    std::thread::sleep(std::time::Duration::from_millis(2500)); // (longer than its runner waits between two looks)
+    let all = runs();
+    assert_eq!(all.iter().map(|r| (r.status.as_str(), r.note.as_str())).collect::<Vec<_>>(), [("limit", "auth rejected on this account (it holds an API key, not a token); moved to another")]);
+    assert_eq!((s.task(id).unwrap().attempts, started(&s).as_str()), (0, ""));
+    assert!(s.task(id).unwrap().result.contains("slot 0 refused its last attempt at sign-in (it holds an API key, not a token); its owner signs it in again; earliest retry "), "{}", s.task(id).unwrap().result);
+    assert!(s.account(0).unwrap().unwrap().wins.is_empty());
+    vault(&s).put(0, "tok0", "a@b").unwrap();
+    done(runner);
+    assert_eq!((s.task(id).unwrap().status.as_str(), started(&s).as_str()), ("done", "tok0: \n"));
 }

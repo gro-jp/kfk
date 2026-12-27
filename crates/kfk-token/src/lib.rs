@@ -4,6 +4,8 @@ use regex::Regex;
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::process::{Command, Stdio};
+mod secret;
+pub use secret::*;
 
 pub const PREFIX: &str = "sk-ant-oat01-";
 pub const LEN: usize = 108;
@@ -36,8 +38,13 @@ pub fn from_log(raw: &str) -> Option<String> {
     cands.iter().find(|c| c.len() == LEN).or(cands.first()).cloned()
 }
 
+/// whether a secret is whole: its prefix, and as many of the characters it is made of as there have to be
+fn whole(secret: &str, prefix: &str) -> bool {
+    secret.starts_with(prefix) && secret.len() >= 90 && secret.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+}
+
 pub fn shape_ok(tok: &str) -> bool {
-    tok.starts_with(PREFIX) && tok.len() >= 90 && tok.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+    whole(tok, PREFIX)
 }
 
 pub fn label_ok(label: &str) -> bool {
@@ -80,11 +87,11 @@ pub trait Vault {
 }
 
 /// Why the token store cannot be read, by the first of these slots that says something of it: a slot for which no token
-/// is kept says nothing (a Keychain that is locked answers for an entry that is not there as ever). `None` where a token
-/// was read, and where none of them has one. No slot is asked after the first that says something: on a Mac each
+/// is kept says nothing (a Keychain that is locked answers for an entry that is not there as ever), nor does one that
+/// holds an API key. `None` where a token was read, and where none of them has one. No slot is asked after the first that says something: on a Mac each
 /// question may put up a dialog.
 pub fn unread(vault: &dyn Vault, slots: &[i64]) -> Option<anyhow::Error> {
-    slots.iter().find_map(|slot| vault.read(*slot).transpose()).and_then(Result::err)
+    slots.iter().find_map(|slot| token_of(vault, *slot).transpose()).and_then(Result::err)
 }
 
 /// tests only (KFK_TOKEN_FILE): a JSON file in place of the Keychain. The labels are in a file of their own beside

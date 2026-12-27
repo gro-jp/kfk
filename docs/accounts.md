@@ -100,7 +100,7 @@ slot  account          minted      state  usage           resets     seen  seats
 
 | Column | Meaning |
 | --- | --- |
-| `state` | `ok`; `off` (you took it out of the choice); `NO TOKEN` (the Keychain entry is gone: `kfk auth <slot>`). |
+| `state` | `ok`; `off` (you took it out of the choice); `NO TOKEN` (the Keychain entry is gone, or holds an API key, which kfk hands to no session: `kfk auth <slot>`). |
 | `usage` | Each live usage window: `5h` is the five-hour window, `wk` the weekly one; a window of one model family has the family beside it (`wk fable`). `FULL` means the server rejected a request. |
 | `resets` | When the fullest window resets. |
 | `seen` | How long ago kfk last learned anything about this account (from a session, or an answer when it asked). |
@@ -250,7 +250,7 @@ then either, and says so in its log. A node whose window starts just as the stor
 says why, and starts once the store can be read. With every account off, no token is read to place or start a node,
 and nodes start on the saved login as before.
 
-An account that holds no token (its entry in the Keychain is gone) gets no node. While none of the accounts that are on
+An account that holds no token (its entry in the Keychain is gone, or is an API key) gets no node. While none of the accounts that are on
 holds one, no node is started at all, as while the store cannot be read: `kfk up` says `no account that is on holds a
 token (kfk auth <slot>: 0, 1)`, and leaves the hold on. A node that is up goes on with the token it was started with;
 its session is not replaced until a new one can start. Sign one in, or turn them all off (`kfk off`) to run on the saved login.

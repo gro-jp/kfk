@@ -2,7 +2,7 @@
 use crate::ctx::Ctx;
 use anyhow::{anyhow, bail, Result};
 use kfk_engine::claude_bin;
-use kfk_token::{from_log, label_answer, label_held, label_ok, shape_ok, LEN};
+use kfk_token::{from_log, label_answer, label_held, label_ok, shape_ok, Token, LEN};
 use kfk_util::{next_free, now, parse_slots, stamp};
 use std::io::{BufRead, Write};
 use std::process::Command;
@@ -69,10 +69,10 @@ pub fn auth(c: &Ctx, slots: Option<String>, paste: bool, log: Option<String>, la
         }
     };
     let retry = kept.as_ref().map(|p| format!(" The transcript is kept: {again} --from-log {p}")).unwrap_or_default();
-    if !shape_ok(&tok) {
+    let Some(given) = Token::of(&tok).filter(|_| shape_ok(&tok)) else {
         bail!("that is not a whole setup-token ({} characters, expected {LEN}); nothing stored.{retry}", tok.len());
-    }
-    let (rc, o) = kfk_engine::ping(Some(&tok));
+    };
+    let (rc, o) = kfk_engine::ping(Some(&given));
     if rc == 1 {
         let why = Some(o.refusal()).filter(|what| what.starts_with(kfk_usage::NOT_ALLOWED)).map(|what| format!(" ({what})")).unwrap_or_default();
         bail!("the server rejected this token{why}; nothing stored.{retry}");

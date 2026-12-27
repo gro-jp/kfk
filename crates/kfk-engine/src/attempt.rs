@@ -65,6 +65,10 @@ pub const UNUSABLE: i64 = kfk_store::SET_ASIDE;
 pub(crate) const UNREAD: &str = "the token store cannot be read";
 /// What is said of an account of the pool for which no token is kept, where a refused sign-in has Claude Code's words.
 pub(crate) const NO_TOKEN: &str = "it holds no token";
+/// What is said of an account whose entry holds an API key. In words of its own: a runner of an earlier kfk looks
+/// whether an account that "holds no token" holds something by now, takes the key for a token, and would begin one
+/// attempt after another there. Of these words it knows nothing, and leaves the account alone for a while.
+pub(crate) const A_KEY: &str = "it holds an API key, not a token";
 
 /// How the note of an attempt begins whose account's credential was refused, before Claude Code's own words for it
 const REJECTED: &str = "auth rejected on this account";
@@ -103,16 +107,18 @@ pub fn attempt(s: &Store, vault: &dyn Vault, rid: i64) -> Result<()> {
     // No agent of an account of the pool is started without its token: it would run on the login Claude Code has,
     // outside the choice of accounts. An account that holds none is left for another, as after a refused sign-in,
     // which its owner mends as well. (With no mark on it: a node that runs there has the token it was started with.)
-    let tok = match vault.read(slot) {
+    let tok = match vault.read(slot).map(|entry| entry.map(|secret| Token::of(&secret))) {
         _ if slot == LOGIN => None,
         Ok(None) => return s.run_end(rid, "limit", None, &rejected(NO_TOKEN)),
-        read => read.map_err(|e| anyhow!("{UNREAD} ({e})"))?,
+        Ok(Some(None)) => return s.run_end(rid, "limit", None, &rejected(A_KEY)),
+        Ok(Some(tok)) => tok,
+        Err(e) => return Err(anyhow!("{UNREAD} ({e})")),
     };
     // (what the settings give it: its flags, and with what its session starts)
     let (flags, set) = agent_start(s);
     let mut extra = vec![("KFK_TASK", t.env_id().to_string()), ("KFK_SLOT", slot.to_string()), (MARK, mark.clone())];
     extra.extend(set);
-    let env = clean_env(tok.as_deref(), &extra);
+    let env = clean_env(tok.as_ref(), &extra);
     let out = File::create(format!("{rdir}/stream.jsonl"))?;
     // ended from outside (a pause that stops), or asked to stop: nothing more is started, and no verdict is given
     if over(s, rid) {

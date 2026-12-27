@@ -1,5 +1,6 @@
 //! the environment an agent or node gets
 use kfk_store::Store;
+use kfk_token::Token;
 
 pub fn claude_bin() -> String {
     std::env::var("KFK_CLAUDE").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| "claude".into())
@@ -17,11 +18,11 @@ pub fn of_the_caller(name: &str) -> bool {
 }
 
 /// the environment a claude child gets: nothing inherited from the calling session, the token if there is one
-pub fn clean_env(tok: Option<&str>, extra: &[(&str, String)]) -> Vec<(String, String)> {
+pub fn clean_env(tok: Option<&Token>, extra: &[(&str, String)]) -> Vec<(String, String)> {
     let drop = ["CLAUDECODE", "KFK_SEAT", "KFK_SLOT", "KFK_MODEL", "KFK_ROLE", "KFK_ACCOUNT", "KFK_TASK", "KFK_ATTEMPT", "KFK_ATTEMPT_HOME", "KFK_ATTEMPT_CMD", crate::STARTED_AS];
     let mut e: Vec<(String, String)> = std::env::vars().filter(|(k, _)| !(of_the_caller(k) || drop.contains(&k.as_str()) || GIT_ELSEWHERE.contains(&k.as_str()))).collect();
     if let Some(t) = tok {
-        e.push(("CLAUDE_CODE_OAUTH_TOKEN".into(), t.into()));
+        e.push(("CLAUDE_CODE_OAUTH_TOKEN".into(), t.secret().into()));
     }
     e.extend(extra.iter().map(|(k, v)| (k.to_string(), v.clone())));
     e

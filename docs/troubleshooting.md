@@ -546,7 +546,8 @@ account's plan or organization does not allow this sign-in, a new one changes no
 The server refused the credential of the agent's session: a token that has run out or was taken back, or an
 account whose plan or organization does not allow its sign-in (another sign-in to the same one does not mend
 that: `kfk off <slot>`, and another account). `(it holds no token)`: the Keychain has no entry for the account, and
-no agent was started; `kfk auth <slot>`. (Such an account is not kept out: the next task finds out by itself.) On the saved login, which kfk gives no token, it is also what a
+no agent was started; `kfk auth <slot>`. `(it holds an API key, not a token)`: the same, where the entry is a key of the
+Claude Console. (Such an account is not kept out: the next task finds out by itself.) On the saved login, which kfk gives no token, it is also what a
 Claude Code that is not signed in ends as. kfk knows this by the kind of error that Claude Code reports; what it
 said is in the brackets. A 403 from a firewall, a proxy or a network that is not served is no such refusal, though
 Claude Code gives it the same kind: that attempt is judged like any other, and no account is kept out for it. (One
@@ -599,7 +600,8 @@ take the label", the Keychain is locked (over SSH it usually is) and nothing was
 wanted.
 
 **`NO TOKEN` in `kfk accounts`**
-The Keychain entry is gone. `kfk auth <slot>`.
+The Keychain entry is gone, or it holds an API key of the Claude Console where the token of a subscription belongs: kfk
+hands a key to no session. `kfk auth <slot>`.
 
 **Usage shows `?` or looks old**
 kfk learns usage when an account is used, and when it asks the account before a node is placed or while nodes
@@ -656,7 +658,7 @@ and `kfk off <slot>` lets the task go on on another. Unlock the login keychain (
 they start on the saved login, locked Keychain or not.
 
 **`no account that is on holds a token (kfk auth <slot>: 0, 1)`**
-The accounts are on record, and their entries are gone from the Keychain. kfk starts no node then: it would run on the
+The accounts are on record, and their entries are gone from the Keychain, or hold an API key. kfk starts no node then: it would run on the
 saved login, on record as an account's. `kfk up` leaves the fleet held, `kfk orch start` is refused, and diwan restarts
 no node that is gone. A node that is up goes on, and keeps its session until a new one can start (diwan's log says so).
 `kfk auth <slot>` signs one in, each account with a command of its own; then `kfk up` again. To run on the saved login instead, turn

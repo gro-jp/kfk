@@ -42,7 +42,7 @@ mod prelude {
     pub use crate::*;
     pub use kfk_store::{Gate, Store, Task};
     pub use kfk_stream::Parsed;
-    pub use kfk_token::Vault;
+    pub use kfk_token::{token_of, Token, Vault};
     pub use kfk_usage::{Win, Wins};
     pub use kfk_util::{alive, now, tail_lines, until};
     pub use anyhow::{anyhow, Result};

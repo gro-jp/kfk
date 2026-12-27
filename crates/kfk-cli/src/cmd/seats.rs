@@ -60,10 +60,10 @@ pub fn run_as(c: &Ctx, who: &str, argv: &[String]) -> Result<i32> {
     if slot != LOGIN && c.s.account(slot)?.is_none() {
         bail!("slot {slot} holds no account (kfk accounts)");
     }
-    let tok = c.v.get(slot);
+    let tok = kfk_token::token_of(c.v.as_ref(), slot).ok().flatten();
     if slot != LOGIN && tok.is_none() {
         bail!("slot {slot} has no token (kfk auth {slot})");
     }
-    let e = std::process::Command::new(&argv[0]).args(&argv[1..]).env_clear().envs(clean_env(tok.as_deref(), &[("KFK_SLOT", slot.to_string())])).exec();
+    let e = std::process::Command::new(&argv[0]).args(&argv[1..]).env_clear().envs(clean_env(tok.as_ref(), &[("KFK_SLOT", slot.to_string())])).exec();
     bail!("cannot run {}: {e}", argv[0])
 }

@@ -10,7 +10,7 @@ fn env_is_scrubbed() {
     let _w = with(&[("ANTHROPIC_API_KEY", "a key of the caller"), ("ANTHROPIC_AUTH_TOKEN", "a token of the caller"), ("CLAUDE_CODE_ENTRYPOINT", "cli")]);
     // (what a kfk in the background was told about its own binary is that kfk's, and no agent's)
     std::env::set_var(STARTED_AS, "1:2:3:4:5");
-    let e = clean_env(Some("tok"), &[("X", "1".into())]);
+    let e = clean_env(Some(&given("tok")), &[("X", "1".into())]);
     std::env::remove_var(STARTED_AS);
     assert_eq!(e.iter().filter(|(k, _)| k == "CLAUDE_CODE_OAUTH_TOKEN").map(|(_, v)| v.as_str()).collect::<Vec<_>>(), ["tok"]);
     assert!(!e.iter().any(|(k, _)| k == "KFK_SEAT" || k == STARTED_AS) && e.iter().any(|(k, v)| k == "X" && v == "1"));

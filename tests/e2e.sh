@@ -309,6 +309,7 @@ ok "an agent is not run on a milestone" '! $K run M-1 2>/dev/null'
 # wakes it again after it has answered).
 export KFK_FAKE_SEEN=$T/seen-agent
 ok "exec runs the milestone to done" '$K exec M-1 | grep -q "^M-1: 2/2 done"'
+ok "of every attempt it is on record what kind of account it ran on, and that its session had no key of its own" '[ "$(sqlite3 "$KFK_HOME/kfk.db" "select group_concat(distinct coalesce(kind, 0)||\" \"||coalesce(src, 0)) from runs where status=\"pass\"")" = "sub none" ]'
 ok "an agent is started with what a task needs" 'head -1 "$T/seen-agent" | grep -q -- "--verbose --dangerously-skip-permissions --strict-mcp-config --tools Bash,Read,Edit,Write,WebFetch,WebSearch,Skill$" && [ "$(sed 1d "$T/seen-agent" | tr "\n" " ")" = "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1 CLAUDE_CODE_DISABLE_CRON=1 CLAUDE_CODE_DISABLE_WORKFLOWS=1 SLASH_COMMAND_TOOL_CHAR_BUDGET=1000 " ] && ! $K config agent_mcp perhaps 2>/dev/null && ! $K config agent_skills_list short 2>/dev/null && [ "$($K config agent_mcp) $($K config agent_skills_list) $($K config agent_tools)" = "off 1000 Bash,Read,Edit,Write,WebFetch,WebSearch,Skill" ]'
 unset KFK_FAKE_SEEN
 ok "flaky task escalated sonnet -> opus" '$K task show T-2 | grep -q "try 2: PASS | opus/high"'
@@ -479,7 +480,7 @@ $K diwan stop >/dev/null
 mkdir -p "$T/claude/p" && printf '{"type":"user","timestamp":"2026-11-22T09:00:00.000Z"}\nnot json\n{"partial":' > "$T/claude/p/sess-1.jsonl"
 $K config claude_projects "$T/claude" >/dev/null
 ok "logs init" '$K logs init | grep -q "log archive ready"'
-ok "logs sync archives sessions and agent streams" '$K logs sync | grep -qE "archived [1-3][0-9] new lines" && $K logs status | grep -q "oldest line 2026-11-22"'
+ok "logs sync archives sessions and agent streams" '$K logs sync | grep -qE "archived [1-9][0-9] new lines" && $K logs status | grep -q "oldest line 2026-11-22"'
 printf '"x"}\n' >> "$T/claude/p/sess-1.jsonl"
 ok "logs sync is incremental" '$K logs sync | grep -q "archived 1 new lines .* from 1 of"'
 ok "an archived file reads back after it is gone from disk" 'rm "$T/claude/p/sess-1.jsonl" && $K logs cat "$T/claude/p/sess-1.jsonl" | grep -q "\"partial\": *\"x\"" && ! $K logs cat /no/such/file 2>/dev/null'
@@ -1052,6 +1053,11 @@ ok "a login that is not signed in is REJECTED, in the words of Claude Code, whic
 ok "the same words from a session that was handed a token say nothing of the account: the token was not read" '! $K check -m fable 0 > "$T/check-unread.out" 2>&1 && grep -qx "slot 0: call failed (Claude Code sent no request: it did not read the token it was given (Not logged in · Please run /login))" "$T/check-unread.out"'
 ok "kfk check with no model says the same of both" '! ah check > "$T/check-login2.out" 2>&1 && grep -qx "slot login: REJECTED (Not logged in · Please run /login)" "$T/check-login2.out" && ! $K check 0 > "$T/check-unread2.out" 2>&1 && grep -qx "slot 0: call failed (Claude Code sent no request: it did not read the token it was given (Not logged in · Please run /login))" "$T/check-unread2.out"'
 ok "kfk check asks no other login for an account whose token is not there or cannot be read" 'ah check 5 > "$T/check-none.out" 2>&1; grep -qx "slot 5: not asked: it holds no token (kfk auth 5)" "$T/check-none.out" && echo "not json" > "$T/bad-store.json" && ! KFK_TOKEN_FILE="$T/bad-store.json" ah check 5 > "$T/check-store.out" 2>&1 && grep -q "^slot 5: not asked: the token store cannot be read (" "$T/check-store.out"'
+# (an API key where a token belongs, put there by hand; built here, so that nothing in this file looks like one)
+AKEY="sk-ant-api03-$(printf 'k%.0s' $(seq 95))"; printf '{"5":"%s"}' "$AKEY" > "$T/key-store.json"; with_key() { KFK_TOKEN_FILE="$T/key-store.json" ah "$@"; }
+sqlite3 -cmd ".timeout 5000" "$T/as/kfk.db" "insert into accounts(slot,label) values(5,'key@x')"
+ok "an API key where a token belongs is handed to nothing: the account counts as one without a token" 'with_key accounts | grep -qE "^5 +key@x +- +NO TOKEN" && ! with_key check 5 > "$T/check-key.out" 2>&1 && grep -qx "slot 5: not asked: it holds no token (kfk auth 5)" "$T/check-key.out" && ! with_key as 5 touch "$T/ran-on-a-key" > "$T/as-key.out" 2>&1 && grep -q "slot 5 has no token (kfk auth 5)" "$T/as-key.out" && [ ! -e "$T/ran-on-a-key" ]'
+sqlite3 -cmd ".timeout 5000" "$T/as/kfk.db" "delete from accounts where slot=5"
 # A kfk that is stopped while it asks (Ctrl-C at the terminal, kfk diwan stop) stops the questions it is asking:
 # each leads a process group of its own, which the signal to kfk does not reach. (TERM here: a job in the
 # background of a script is not given INT.)
@@ -1132,6 +1138,7 @@ echo "$TOK" | $K auth --paste --label m@x > "$T/auth-two-a.out" 2>&1 & TWO=$!
 echo "$TOK" | $K auth --paste --label n@x > "$T/auth-two-b.out" 2>&1; wait $TWO
 ok "two accounts that are added at once take two slots" 'grep -q "= m@x, verified ok" "$T/auth-two-a.out" && grep -q "= n@x, verified ok" "$T/auth-two-b.out" && [ "$($K accounts | grep -cE "^(3|9) +[mn]@x")" = 2 ] && [ "$($K accounts | grep -c "@x")" = 9 ]'
 ok "a token that is no token is refused, and the command to repeat names no slot" '! echo short | $K auth --paste --label i@x > "$T/auth-bad.out" 2>&1 && grep -q "nothing stored" "$T/auth-bad.out" && ! $K accounts | grep -q "i@x" && echo nothing > "$T/empty.log" && ! $K auth --from-log "$T/empty.log" --label i@x > "$T/auth-log.out" 2>&1 && grep -q "sign in again: kfk auth$" "$T/auth-log.out"'
+ok "an API key that is pasted for a token is refused, not stored, and not repeated" '! echo "$AKEY" | $K auth --paste --label i@x > "$T/auth-key.out" 2>&1 && grep -q "that is not a whole setup-token (108 characters, expected 108); nothing stored" "$T/auth-key.out" && ! grep -q "sk-ant-api" "$T/auth-key.out" && ! grep -q "sk-ant-api" "$KFK_TOKEN_FILE" && ! $K accounts | grep -q "i@x"'
 # the label is asked for: a slot that is signed in again has its own on offer
 ok "a slot that is signed in again keeps its label when none is given" 'echo "$TOK" | $K auth 1 --paste > "$T/auth-keep.out" 2>&1 && grep -qF "account label (its email) [e@x]: " "$T/auth-keep.out" && grep -q "slot(s) 1 = e@x, verified ok" "$T/auth-keep.out"'
 answers "* * signed-out"

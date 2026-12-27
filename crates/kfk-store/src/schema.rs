@@ -132,6 +132,14 @@ pub const ADDED: &[&str] = &[
     "alter table hold add column marks integer",
     // The ticket whose work a task reviews: by it the rounds of review of one piece of work are counted.
     "alter table tasks add column reviews integer",
+    // Which kind of account a slot holds: `sub`, a subscription's token, or `key`, an API key. Of an attempt and of a
+    // node's session: the kind of the account it began on. Of an attempt also where its session said it had its key
+    // from (`apiKeySource` of Claude Code's first line). Null: not known, as a kfk from before wrote the row, no
+    // process ever ran, or Claude Code did not say.
+    "alter table accounts add column kind text default 'sub'",
+    "alter table runs add column kind text",
+    "alter table runs add column src text",
+    "alter table sessions add column kind text",
 ];
 
 /// Settings renamed after the first release, each as (the name before, the name now). It is one list, written out
