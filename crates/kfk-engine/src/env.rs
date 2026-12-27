@@ -19,7 +19,7 @@ pub fn of_the_caller(name: &str) -> bool {
 
 /// the environment a claude child gets: nothing inherited from the calling session, the token if there is one
 pub fn clean_env(tok: Option<&Token>, extra: &[(&str, String)]) -> Vec<(String, String)> {
-    let drop = ["CLAUDECODE", "KFK_SEAT", "KFK_SLOT", "KFK_MODEL", "KFK_ROLE", "KFK_ACCOUNT", "KFK_TASK", "KFK_ATTEMPT", "KFK_ATTEMPT_HOME", "KFK_ATTEMPT_CMD", crate::STARTED_AS];
+    let drop = ["CLAUDECODE", "KFK_SEAT", "KFK_SLOT", "KFK_MODEL", "KFK_ROLE", "KFK_ACCOUNT", "KFK_TASK", "KFK_ATTEMPT", "KFK_ATTEMPT_HOME", "KFK_ATTEMPT_CMD", kfk_token::IN_SESSION, crate::STARTED_AS];
     let mut e: Vec<(String, String)> = std::env::vars().filter(|(k, _)| !(of_the_caller(k) || drop.contains(&k.as_str()) || GIT_ELSEWHERE.contains(&k.as_str()))).collect();
     if let Some(t) = tok {
         e.push(("CLAUDE_CODE_OAUTH_TOKEN".into(), t.secret().into()));

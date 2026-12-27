@@ -7,7 +7,8 @@ Examples:
   kfk auth                       # a browser sign-in, into the next free slot
   kfk auth 2                     # sign in again, or replace, what slot 2 holds
   kfk auth -l you@example.com    # the label is given: kfk does not ask
-  kfk auth 3 -p                  # into slot 3, a token from standard input";
+  kfk auth 3 -p                  # into slot 3, a token from standard input
+  kfk auth -K                    # an API key, billed by use; kfk asks for it";
 
 /// sign in an account and store its token
 ///
@@ -25,6 +26,8 @@ pub struct AuthArgs {
     /// Slots are numbered from 0 to 99. The next free one is the lowest
     /// that holds no account and no token. Every slot that is named gets
     /// the account, whatever it holds; only an API key is not written over.
+    /// With --api-key: one slot, that is empty or holds an API key, which
+    /// the new one then replaces.
     #[arg(verbatim_doc_comment)]
     pub slots: Option<String>,
     /// take a token from standard input; no browser sign-in
@@ -44,6 +47,14 @@ pub struct AuthArgs {
     /// named and holds an account, the label it has is on offer when
     /// kfk asks, and Enter keeps it.
     #[arg(short, long, value_name = "EMAIL", verbatim_doc_comment)] pub label: Option<String>,
+    /// take an API key of the Claude Console, billed by use
+    ///
+    /// kfk asks for the key and does not show it (or reads one line of
+    /// standard input), tries it with one small call, and keeps it in the
+    /// Keychain, for one slot. This kfk starts nothing on it yet. For its
+    /// owner alone: refused in a node, an agent or a Claude Code session.
+    /// Without --label a slot keeps the label it has; a new one is `api-key`.
+    #[arg(short = 'K', long, conflicts_with_all = ["paste", "from_log"], verbatim_doc_comment)] pub api_key: bool,
 }
 
 /// one small call per slot: does its token still work
@@ -51,8 +62,9 @@ pub struct AuthArgs {
 /// Says ok, REJECTED or `call failed` for each, and takes in what the answer
 /// says of the usage windows; or `not asked`, where the slot holds no token or
 /// the token store cannot be read. Exit status 1 when one of them is not ok.
-/// An account on an API key is not asked, which is not ok only where its slot
-/// is named.
+/// An API key is asked only where its slot is the one that is named, without
+/// --model, and by its owner: each call on it is paid for. In a list, a range
+/// or the pool it is left out, which is not ok only where its slot is named.
 #[cfg_attr(test, derive(Debug, PartialEq))]
 #[derive(Args)]
 #[command(verbatim_doc_comment)]
@@ -119,7 +131,8 @@ pub struct LabelArgs {
 /// remove an account from the pool
 ///
 /// Its token is deleted from the Keychain; the token itself stays valid
-/// until it expires. Seats on the account are pinned no longer, and are
+/// until it expires, and an API key until it is revoked in the Claude
+/// Console. Seats on the account are pinned no longer, and are
 /// moved to the account that suits them best among the others, after the
 /// accounts are asked about their models (to the saved login when no other
 /// account is on); a node that is running is restarted there with its

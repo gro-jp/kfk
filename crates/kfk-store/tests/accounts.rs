@@ -55,7 +55,7 @@ fn an_account_that_is_added_takes_the_slot_that_is_picked_for_it() {
     let s = temp();
     s.put_account(0, "a@b", "").unwrap();
     let stored = std::cell::RefCell::new(vec![]);
-    let slot = s.add_account("c@d", "2026-12-05", &lowest, &|n| {
+    let slot = s.add_account("sub", "c@d", "2026-12-05", &lowest, &|n| {
         stored.borrow_mut().push(n);
         Ok(())
     });
@@ -64,7 +64,7 @@ fn an_account_that_is_added_takes_the_slot_that_is_picked_for_it() {
     assert_eq!((a.label.as_str(), a.minted.as_str()), ("c@d", "2026-12-05"));
     // through another handle on the same data home, the next one finds that slot taken
     let other = Store::open(&s.kh).unwrap();
-    assert_eq!(other.add_account("e@f", "", &lowest, &|_| Ok(())).unwrap(), 2);
+    assert_eq!(other.add_account("sub", "e@f", "", &lowest, &|_| Ok(())).unwrap(), 2);
 }
 
 #[test]
@@ -73,17 +73,17 @@ fn an_account_that_cannot_be_added_is_not_left_behind_and_none_is_written_over()
     s.put_account(0, "a@b", "2026-11-22").unwrap();
     let slots = |s: &Store| s.pool().unwrap().iter().map(|a| a.slot).collect::<Vec<_>>();
     // no slot for it
-    assert!(s.add_account("c@d", "", &|_| anyhow::bail!("none is free"), &|_| Ok(())).is_err());
+    assert!(s.add_account("sub", "c@d", "", &|_| anyhow::bail!("none is free"), &|_| Ok(())).is_err());
     // its token cannot be stored: the account that was written for it is taken back
-    let e = s.add_account("c@d", "", &lowest, &|n| anyhow::bail!("slot {n} did not read back")).unwrap_err();
+    let e = s.add_account("sub", "c@d", "", &lowest, &|n| anyhow::bail!("slot {n} did not read back")).unwrap_err();
     assert_eq!((e.to_string().as_str(), slots(&s)), ("slot 1 did not read back", vec![0]));
     // a slot that holds an account is not one to add into, and its token is not asked for
-    let e = s.add_account("c@d", "", &|_| Ok(0), &|_| panic!("the token of an account that is not added")).unwrap_err();
+    let e = s.add_account("sub", "c@d", "", &|_| Ok(0), &|_| panic!("the token of an account that is not added")).unwrap_err();
     assert_eq!(e.to_string(), "slot 0 holds an account");
     let a = s.account(0).unwrap().unwrap();
     assert_eq!((a.label.as_str(), a.minted.as_str(), slots(&s)), ("a@b", "2026-11-22", vec![0]));
     // and the store is written to again afterwards
-    assert_eq!(s.add_account("c@d", "", &lowest, &|_| Ok(())).unwrap(), 1);
+    assert_eq!(s.add_account("sub", "c@d", "", &lowest, &|_| Ok(())).unwrap(), 1);
 }
 
 #[test]
@@ -94,7 +94,7 @@ fn of_two_accounts_that_are_added_at_once_the_second_waits_and_takes_another_slo
     let (go_on, may_go_on) = std::sync::mpsc::channel::<()>();
     // the first is held while its token is stored
     let first = std::thread::spawn(move || {
-        Store::open(&kh).unwrap().add_account("a@b", "", &lowest, &|_| {
+        Store::open(&kh).unwrap().add_account("sub", "a@b", "", &lowest, &|_| {
             in_store.send(()).unwrap();
             may_go_on.recv().unwrap();
             Ok(())
@@ -103,7 +103,7 @@ fn of_two_accounts_that_are_added_at_once_the_second_waits_and_takes_another_slo
     is_in_store.recv().unwrap();
     let (done, is_done) = std::sync::mpsc::channel();
     let second = std::thread::spawn(move || {
-        let slot = Store::open(&kh2).unwrap().add_account("c@d", "", &lowest, &|_| Ok(()));
+        let slot = Store::open(&kh2).unwrap().add_account("sub", "c@d", "", &lowest, &|_| Ok(()));
         done.send(()).unwrap();
         slot
     });
@@ -204,7 +204,9 @@ fn an_account_on_an_api_key_is_off_and_no_choice_and_its_slot_takes_no_sign_in()
     s.put_account(1, "the key", "2026-12-28").unwrap();
     let is = |slot: i64| s.account(slot).unwrap().map(|a| (a.kind.clone(), a.is_key(), a.off)).unwrap();
     assert_eq!((is(0), is(1)), (("sub".into(), false, false), ("sub".into(), false, false)));
-    s.c.execute("update accounts set kind='key' where slot=1", []).unwrap();
+    s.del_account(1).unwrap();
+    assert_eq!(s.add_account("key", "the key", "2026-12-28", &lowest, &|_| Ok(())).unwrap(), 1);
+    assert_eq!(s.c.query_row("select off from accounts where slot=1", [], |r| r.get::<_, i64>(0)).unwrap(), 1);
     assert_eq!((is(1), s.pool().unwrap()[1].off), (("key".into(), true, true), true));
     // turned on, it is off all the same; it is not chosen beside a full account, and with that one off nothing is on
     assert!(s.set_off(1, false).unwrap());
@@ -214,6 +216,11 @@ fn an_account_on_an_api_key_is_off_and_no_choice_and_its_slot_takes_no_sign_in()
     s.set_off(0, true).unwrap();
     assert_eq!(pick(), Some(LOGIN));
     assert_eq!(s.put_account(1, "c@d", "").unwrap_err().to_string(), "slot 1 holds an API key, and a slot does not change its kind");
+    assert_eq!(s.put_key(0, "a key", "").unwrap_err().to_string(), "slot 0 holds an account that was signed in, and a slot does not change its kind");
+    // another key in its place: off by its column too, where a kfk from before the kinds had changed that
+    s.put_key(1, "the other key", "2026-12-29").unwrap();
+    assert_eq!(s.c.query_row("select off from accounts where slot=1", [], |r| r.get::<_, i64>(0)).unwrap(), 1);
+    assert_eq!((is(1), s.account(1).unwrap().unwrap().label.as_str(), is(0).0.as_str()), (("key".into(), true, true), "the other key", "sub"));
     // (the statement of v0.0.44)
     s.c.execute("insert into accounts(slot,label,minted) values(1,'c@d','') on conflict(slot) do update set label=excluded.label, minted=excluded.minted, windows='{}', probed='{}'", []).unwrap();
     assert_eq!(is(1), ("key".into(), true, true));

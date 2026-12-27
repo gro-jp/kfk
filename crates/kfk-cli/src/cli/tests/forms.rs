@@ -12,7 +12,7 @@ const AGREED: &[(&str, &str)] = &[
     ("kfk down", "s:stop F:finish a:all n:nodes"),
     ("kfk status", "j:json"),
     ("kfk report", "d:days"),
-    ("kfk auth", "p:paste f:from-log l:label"),
+    ("kfk auth", "p:paste f:from-log l:label K:api-key"),
     ("kfk check", "m:model"),
     ("kfk rm", "y:yes"),
     ("kfk swap", "n:no-restart"),
@@ -87,7 +87,10 @@ fn what_kfk_starts_for_itself_has_no_short_form() {
         }
     }
     // (they are there, and are still parsed as before: what follows the log of `_launch` is handed on as it is)
-    assert!(commands().iter().filter(|c| !c.1).count() >= 9);
+    assert!(commands().iter().filter(|c| !c.1).count() >= 10);
+    assert_eq!(parse("kfk _key 3").unwrap(), Cli { cmd: Cmd::Key { slot: 3, asked: None } });
+    assert_eq!(parse("kfk _key 3 /tmp/asked").unwrap(), Cli { cmd: Cmd::Key { slot: 3, asked: Some("/tmp/asked".into()) } });
+    assert!(parse("kfk _key").is_err() && parse("kfk _key 3 4 5").is_err());
     assert_eq!(parse("kfk task ls --streams").unwrap(), Cli { cmd: Cmd::Task { cmd: Some(TaskCmd::Ls(LsArgs { streams: true, limit: 60, ..Default::default() })) } });
     assert_eq!(parse("kfk _node o1 --resume 'kfk up'").unwrap(), Cli { cmd: Cmd::Node { seat: "o1".into(), resume: Some("kfk up".into()) } });
     assert_eq!(parse("kfk _node o1").unwrap(), Cli { cmd: Cmd::Node { seat: "o1".into(), resume: None } });

@@ -80,10 +80,48 @@ letter too: `-p` is `--paste`, `-l` is `--label`, `-f` is `--from-log` (`kfk aut
 
 A slot is free only if it holds nothing at all. One that has no account here and a token in the Keychain all the
 same (another data home's, or what a data home you deleted left there) is passed over, and kfk says which; name it
-to use it. And if another `kfk auth` fills the chosen slot while you sign in, the account goes into the next free
-one: two accounts that are added at the same time never end up in one slot.
+to use it (an [API key](#an-api-key) that is kept there is not written over, also when you name it). And if another
+`kfk auth` fills the chosen slot while you sign in, the account goes into the next free one: two accounts that are
+added at the same time never end up in one slot.
 
 Never run `/login` inside a fleet window: it would replace the login of that one session and confuse the accounting.
+
+## An API key
+
+kfk can also keep an account on an API key of the [Claude Console](https://platform.claude.com), which is billed by
+use. **It starts no agent and no node on one yet**: this version takes the key, keeps it, and can ask whether it
+works.
+
+```sh
+kfk auth --api-key        # or -K: into the next free slot
+kfk auth --api-key 3      # into slot 3: a new one there, or another key in place of the one it holds
+```
+
+```
+kfk: slot 3 is the next free one
+kfk: an API key is billed by use, to the organization in the Claude Console that it belongs to. The limit that is set there bounds what is spent on it: kfk sets none.
+kfk: this kfk starts no agent and no node on it. It asks the key one small question now, and one at each kfk check 3.
+the API key (it is not shown):
+slot 3 = api-key, an API key, verified ok. Nothing runs on it
+```
+
+- **Give the key a limit first.** In the Console, make a workspace with a spend limit and a key in it. That limit is
+  the only one there is.
+- kfk asks for the key and does not show it, or reads one line of standard input. A key is never a word of a command:
+  it would stay in your shell's history, so kfk refuses it there.
+- The key is tried with one small call on haiku. One that is refused, or that could not be tried, is not stored.
+- One key goes into one slot, and a slot does not change its kind: a key does not take the place of an account that
+  was signed in, nor the other way round.
+- A key goes into a slot that is empty: not where something is kept that no account here uses, nor where a node or an
+  agent still runs. kfk says which slots it passed over.
+- The label of a new one is `api-key` unless `--label` gives another; a key that replaces one keeps the label of its
+  slot. `kfk label` changes it.
+- `kfk check 3` asks it again, for the price of one small call: `ok`, `REJECTED (...)` or `call failed (...)`. An
+  organization without credit, or at the limit it has set, is a failed call: that says nothing of the key.
+- Both are for you, in a terminal of your own. A node, an agent or a session of Claude Code is refused: what you enter
+  there would be in its transcript, and what it asks would be paid by you.
+- `kfk rm 3` takes the account out and deletes the entry in the Keychain. It does not revoke the key: do that in the
+  Console.
 
 ## The pool
 
@@ -102,7 +140,7 @@ slot  account          minted      state  kind  usage           resets     seen 
 | Column | Meaning |
 | --- | --- |
 | `state` | `ok`; `off` (you took it out of the choice); `NO TOKEN` (the Keychain entry is gone, or holds an API key, which kfk hands to no session: `kfk auth <slot>`). |
-| `kind` | `sub`: a subscription's token. (`key`, an account on an API key of the Claude Console, is one that no command makes yet. kfk knows it and leaves it alone: it is `off`, `kfk on` refuses it, and it is asked nothing.) |
+| `kind` | `sub`: a subscription's token. `key`: [an API key](#an-api-key) of the Claude Console, on which kfk starts nothing yet: it is always `off`. |
 | `usage` | Each live usage window: `5h` is the five-hour window, `wk` the weekly one; a window of one model family has the family beside it (`wk fable`). `FULL` means the server rejected a request. |
 | `resets` | When the fullest window resets. |
 | `seen` | How long ago kfk last learned anything about this account (from a session, or an answer when it asked). |
@@ -192,7 +230,8 @@ slot 4: not asked: it holds no token (kfk auth 4)
 
 `not asked` also stands for a token store that cannot be read, and for a slot whose turn did not come in the 60
 seconds that all the questions have together. Both exit 1 if any slot is not ok; with `-m`, a slot that is full or
-was not asked is not ok. An account on an API key is never asked; that counts as not ok only where you name its slot.
+was not asked is not ok. An account on [an API key](#an-api-key) is asked only by `kfk check <its slot>` alone, as each
+question to it is paid for. Everywhere else it is left out, which counts as not ok only where you name its slot.
 
 ## How an account is chosen
 
@@ -406,7 +445,8 @@ the comment. Both are changed, the entry first: if the Keychain is locked, kfk s
 that is running was given the label when it started (as `KFK_ACCOUNT`) and has the new one from its next start;
 kfk names such nodes. To put another account into a slot, sign in instead: `kfk auth <slot>`.
 
-Removing an account does not revoke its token; that token stays valid until it expires. Nodes that were on the
+Removing an account does not revoke its token; that token stays valid until it expires (an API key, until you revoke
+it in the Claude Console). Nodes that were on the
 removed slot are moved to another account, and are pinned no longer.
 
 ## Running something as an account
@@ -420,7 +460,8 @@ kfk as 0 claude --version
 The first argument is the slot number of an account in the pool (`kfk accounts`) or a seat name; any other number
 is refused. The command gets the account's token (`CLAUDE_CODE_OAUTH_TOKEN`)
 and its slot (`KFK_SLOT`) in its environment and nothing else from kfk, so treat anything you run this way as
-holding that account. The Claude Code settings and keys of the shell you call it from (`CLAUDE_CODE_*`,
+holding that account. (Run from a node, an agent or a session of Claude Code, it also gets `KFK_IN_SESSION=1`, by which
+kfk knows not to give it [an API key](#an-api-key).) The Claude Code settings and keys of the shell you call it from (`CLAUDE_CODE_*`,
 `ANTHROPIC_API_KEY`) are not passed on. A seat on the saved login gives the command no token: it runs on that login.
 Everything after the name of the command is the command's own, options included, and its exit status is that of
 `kfk as`.

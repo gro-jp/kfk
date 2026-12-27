@@ -15,34 +15,42 @@ impl Store {
     }
     /// A new sign-in for a slot. What was known of the account that was there (its windows, what it last said when
     /// it was asked, what each model takes on it, and what a node that is placed there said its model takes) is
-    /// not known of this one. A node that found no place at its limit looks again (`seat_stuck`). A slot does not
-    /// change its kind: one that holds an API key takes no sign-in.
+    /// not known of this one. A node that found no place at its limit looks again (`seat_stuck`).
     pub fn put_account(&self, slot: i64, label: &str, minted: &str) -> Result<()> {
-        if self.account(slot)?.is_some_and(|a| a.is_key()) {
-            bail!("slot {slot} holds an API key, and a slot does not change its kind");
+        self.put("sub", slot, label, minted)
+    }
+    /// An API key for a slot: one that is new there, or another in place of the one it holds. The column `off` is 1
+    /// for it, for a kfk from before the kinds, which goes by that column alone (`rows::account`).
+    pub fn put_key(&self, slot: i64, label: &str, minted: &str) -> Result<()> {
+        self.put("key", slot, label, minted)
+    }
+    /// (A slot does not change its kind.)
+    fn put(&self, kind: &str, slot: i64, label: &str, minted: &str) -> Result<()> {
+        if let Some(a) = self.account(slot)?.filter(|a| a.kind != kind) {
+            bail!("slot {slot} holds {}, and a slot does not change its kind", if a.is_key() { "an API key" } else { "an account that was signed in" });
         }
         self.c.execute(
-            "insert into accounts(slot,label,minted) values(?1,?2,?3) on conflict(slot) do update set label=excluded.label, minted=excluded.minted, windows='{}', probed='{}'",
-            params![slot, label, minted],
+            "insert into accounts(slot,label,minted,kind,off) values(?1,?2,?3,?4,?4='key') on conflict(slot) do update set label=excluded.label, minted=excluded.minted, off=max(off, excluded.off), windows='{}', probed='{}'",
+            params![slot, label, minted, kind],
         )?;
         self.c.execute("delete from model_windows where slot=?1", [slot])?;
         self.c.execute("update seats set window=null where slot=?1", [slot])?;
         self.c.execute("update seats set stuck=null", [])?;
         Ok(())
     }
-    /// An account for a slot that is chosen now. `pick` is given the slots that hold accounts and says which one
-    /// this account takes; `store` then puts its token there. All of it is one write transaction: of two accounts
-    /// that are added at once, the second waits and finds the first one's slot taken; and when `pick` or `store`
-    /// fails, no account is left behind. An account that is there is never written over this way. (`&dyn`: one
+    /// An account of `kind` (`sub` or `key`) for a slot that is chosen now. `pick` is given the slots that hold accounts
+    /// and says which one this account takes; `store` then puts its secret there. All of it is one write transaction: of
+    /// two accounts that are added at once, the second waits and finds the first one's slot taken; and when `pick` or
+    /// `store` fails, no account is left behind. An account that is there is never written over this way. (`&dyn`: one
     /// function whoever calls, so that the coverage gate counts its lines together.)
-    pub fn add_account(&self, label: &str, minted: &str, pick: &dyn Fn(&[i64]) -> Result<i64>, store: &dyn Fn(i64) -> Result<()>) -> Result<i64> {
+    pub fn add_account(&self, kind: &str, label: &str, minted: &str, pick: &dyn Fn(&[i64]) -> Result<i64>, store: &dyn Fn(i64) -> Result<()>) -> Result<i64> {
         self.tx(|| {
             let taken: Vec<i64> = self.pool()?.iter().map(|a| a.slot).collect();
             let slot = pick(&taken)?;
             if taken.contains(&slot) {
                 bail!("slot {slot} holds an account");
             }
-            self.put_account(slot, label, minted)?;
+            self.put(kind, slot, label, minted)?;
             store(slot)?;
             Ok(slot)
         })
