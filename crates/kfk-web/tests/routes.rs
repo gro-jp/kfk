@@ -216,7 +216,7 @@ async fn a_node_page_holds_a_live_terminal_and_the_assets_it_needs() {
     assert!(st == StatusCode::OK && alone.contains("data-term=\"o1\"") && alone.contains("term-max") && alone.contains("Back to o1"));
     assert!(get(&app, "/shell/o2").await.1.contains("data-auto=\"0\"")); // stopped: it does not try to connect
     assert_eq!(get(&app, "/shell/o9").await.0, StatusCode::NOT_FOUND);
-    for (path, needle) in [("/assets/xterm.js", "Terminal"), ("/assets/xterm-addon-fit.js", "FitAddon"), ("/assets/xterm.css", ".xterm"), ("/assets/term.js", "data-term")] {
+    for (path, needle) in [("/assets/xterm.js", "Terminal"), ("/assets/xterm.css", ".xterm"), ("/assets/term.js", "data-term")] {
         let (st, body) = get(&app, path).await;
         assert!(st == StatusCode::OK && body.contains(needle), "{path}");
     }

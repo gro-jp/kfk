@@ -121,7 +121,7 @@ The board puts every goal, milestone and task in its lane. A click on a card ope
 and its test cases](docs/images/goals-drawer.png)
 
 The terminals of the nodes you tick, live and side by side. You can type into each, and give one of them, or all of
-them together, the whole screen.
+them together, the whole window.
 
 ![The terminals page: four nodes ticked in the list on the left, and the terminal of each on the right, with example
 text](docs/images/terminals.png)
@@ -385,8 +385,8 @@ Unless you explicitly state otherwise, any contribution intentionally submitted 
 defined in the Apache-2.0 license, shall be dual licensed as above, without any additional terms or conditions.
 
 kfk bundles two libraries in `crates/kfk-web/src/assets/`, each distributed under its own license:
-[htmx](https://htmx.org) (`htmx.min.js`, Zero-Clause BSD) and [xterm.js](https://xtermjs.org) 6.0.0 with its fit
-addon 0.11.0 (`xterm.js`, `xterm.css`, `xterm-addon-fit.js`; MIT, see `XTERM-LICENSE`).
+[htmx](https://htmx.org) (`htmx.min.js`, Zero-Clause BSD) and [xterm.js](https://xtermjs.org) 6.0.0 (`xterm.js`,
+`xterm.css`; MIT, see `XTERM-LICENSE`).
 
 kfk is an independent project. It is not made or endorsed by Anthropic. Claude and Claude Code are products of
 Anthropic.

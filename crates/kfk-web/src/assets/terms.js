@@ -43,16 +43,19 @@
     });
   }
   function hide(seats) {
+    var leaving = null;
     seats.forEach(function (seat) {
       var gone = open.get(seat);
       if (!gone) return;
       open.delete(seat);
       heard.delete(seat);
-      gone.term.stop();
+      leaving = gone.term.stop() || leaving;
       gone.tile.remove();
     });
     mark();
-    layAll();
+    // (one that had the browser's own full screen: the window comes back first, so that the others get one new size)
+    if (leaving) leaving.then(layAll, layAll);
+    else layAll();
   }
 
   // What became of the connections, in one sentence a second after the last of them: with eight terminals a screen
@@ -87,8 +90,9 @@
     function edges(a, b) { return ['padding' + a, 'padding' + b, 'border' + a + 'Width', 'border' + b + 'Width'].reduce(function (sum, name) { return sum + parseFloat(css[name]); }, 0); }
     // the frame of a tile (its bar, and the edges of its box, without the scroll bars that it may have just now), what
     // the least terminal takes, and both together
-    var frame = { w: tile.offsetWidth - screen.offsetWidth + edges('Left', 'Right'), h: tile.offsetHeight - screen.offsetHeight + edges('Top', 'Bottom') };
-    var text = { w: size.cols * kfk.cell(kfk.smallest).w, h: size.rows * kfk.cell(kfk.smallest).h };
+    var outer = tile.getBoundingClientRect(), inner = screen.getBoundingClientRect();
+    var frame = { w: outer.width - inner.width + edges('Left', 'Right'), h: outer.height - inner.height + edges('Top', 'Bottom') };
+    var text = kfk.needs(size, kfk.smallest);
     var least = { w: Math.ceil(text.w + frame.w), h: Math.ceil(text.h + frame.h) };
     var gap = parseFloat(getComputedStyle(grid).columnGap), across = 1, best = 0, n = open.size;
     if (together()) {
@@ -100,7 +104,7 @@
       if (!best) {
         across = Math.max(1, Math.min(n, Math.floor((grid.clientWidth + gap) / (least.w + gap))));
         var fits = kfk.textFor(size, (grid.clientWidth - (across - 1) * gap) / across - frame.w, grid.clientHeight - frame.h);
-        least.h = Math.ceil(size.rows * kfk.cell(fits).h + frame.h);
+        least.h = Math.ceil(kfk.needs(size, fits).h + frame.h);
       }
     }
     grid.style.setProperty('--across', across);

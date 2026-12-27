@@ -37,7 +37,6 @@ pub fn terms_page(v: &TermsView) -> Markup {
             link rel="stylesheet" href="/assets/xterm.css";
             link rel="stylesheet" href="/assets/terms.css";
             script src="/assets/xterm.js" {}
-            script src="/assets/xterm-addon-fit.js" {}
             script src="/assets/term.js" {}
             // (after app.js, which can still change what is on the page: a node is given one size, the one it keeps)
             script src="/assets/terms.js" defer {}
@@ -70,7 +69,7 @@ fn tile(seat: &str, up: bool) -> Markup {
     let of = |key: &str| msg(key, &[("seat", seat)]);
     let (typing, full, alone, close) = (of("Type in the terminal of {seat}"), of("Full screen: {seat}"), of("Open {seat} alone in a new tab"), of("Close {seat}"));
     html! {
-        section.term.tile data-term=(seat) data-auto=(if up { "1" } else { "0" }) aria-labelledby=(format!("h-term-{seat}"))
+        section.term.tile.term-why[!up] data-term=(seat) data-auto=(if up { "1" } else { "0" }) aria-labelledby=(format!("h-term-{seat}"))
             data-connecting=(tr("Connecting…")) data-connected=(tr("Connected.")) data-disconnected=(tr("Disconnected.")) data-refused=(tr("Not connected. {reason}"))
             data-unreachable=(tr("The web view is not answering.")) data-full=(full) data-exit-full=(of("Exit full screen: {seat}"))
             data-input=(of("Terminal input for {seat}")) data-too-fast=(tr("Output is too fast to announce. Review the rows above."))

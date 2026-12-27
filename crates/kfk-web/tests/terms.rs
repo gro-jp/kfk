@@ -4,6 +4,8 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use common::*;
 use http_body_util::BodyExt;
+use kfk_web::page::terms_part;
+use kfk_web::shell::{TermRow, TermsView};
 use kfk_web::{router, App};
 use std::sync::Arc;
 use tower::ServiceExt;
@@ -34,7 +36,7 @@ async fn the_page_has_a_box_for_every_node_and_a_tile_for_the_script_to_show() {
         assert!(page.contains(needle), "the page lacks {needle:?}");
     }
     // what the page script needs, after the scripts that it uses
-    let scripts: Vec<usize> = ["/assets/app.js\" defer", "/assets/xterm.js\"", "/assets/xterm-addon-fit.js\"", "/assets/term.js\"", "/assets/terms.js\" defer"].iter().map(|s| page.find(&format!("<script src=\"{s}>")).unwrap_or_else(|| panic!("{s}"))).collect();
+    let scripts: Vec<usize> = ["/assets/app.js\" defer", "/assets/xterm.js\"", "/assets/term.js\"", "/assets/terms.js\" defer"].iter().map(|s| page.find(&format!("<script src=\"{s}>")).unwrap_or_else(|| panic!("{s}"))).collect();
     assert!(scripts.windows(2).all(|p| p[0] < p[1]), "{scripts:?}");
     for needle in ["href=\"/assets/terms.css\"", "href=\"/assets/xterm.css\"", "data-pick=\"up\"", "data-pick=\"none\"", "class=\"terms-grid\"", "Select a node to see its terminal here.",
         "<div class=\"terms\" data-full=\"Full screen\" data-exit-full=\"Exit full screen\">", "data-terms-full aria-pressed=\"false\""] {
@@ -57,17 +59,19 @@ async fn the_page_has_a_box_for_every_node_and_a_tile_for_the_script_to_show() {
         assert!(tile.starts_with(&format!("data-tile=\"{seat}\">")) && tile.contains(&format!("data-term=\"{seat}\" data-auto=\"{}\"", i32::from(up))), "{tile}");
         assert_eq!((tile.contains(">Connecting…</span>"), tile.contains(">The node is not up.</span>"), tile.contains("data-term-connect hidden")), (up, !up, up), "{tile}");
     }
-    // a node whose claude has ended still has its window, so a terminal can show it; but it is not up, and the button
-    // that takes all that are up does not take it
-    w.s.seat_state("o1", "dead").unwrap();
-    let list = get(&app, "/part/terminals", "en").await.1;
-    let (seen, tile) = row(&list, "o1");
-    assert!(seen.contains("</svg> dead</span>") && !seen.contains("data-up") && tile.contains("data-term=\"o1\" data-auto=\"1\""), "{seen}{tile}");
-    w.s.seat_state("o1", "up").unwrap();
     // the part that refreshes itself is that list alone
     let (st, part) = get(&app, "/part/terminals", "en").await;
     assert!(st == StatusCode::OK && part.starts_with("<ul class=\"picks\">") && page.contains(&part));
     assert!(page.contains("id=\"live\" hx-get=\"/part/terminals\" hx-trigger=\"every 4s"));
+}
+
+#[test]
+fn a_node_whose_claude_has_ended_can_be_shown_but_is_not_one_of_those_that_are_up() {
+    let list = terms_part(&TermsView { usable: Ok(()), nodes: vec![TermRow { seat: "o1".into(), state: "dead".into(), on: String::new() }] }).into_string();
+    let (seen, tile) = row(&list, "o1");
+    assert!(seen.contains("</svg> dead</span>") && !seen.contains("data-up"), "{seen}");
+    // (its window is still there)
+    assert!(tile.contains("data-term=\"o1\" data-auto=\"1\""), "{tile}");
 }
 
 #[tokio::test]

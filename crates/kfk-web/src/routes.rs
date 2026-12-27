@@ -239,9 +239,6 @@ pub(crate) const JS: &str = "text/javascript; charset=utf-8";
 async fn xterm() -> Response {
     asset(JS, true, include_str!("assets/xterm.js"))
 }
-async fn xterm_fit() -> Response {
-    asset(JS, true, include_str!("assets/xterm-addon-fit.js"))
-}
 async fn term_js() -> Response {
     asset(JS, false, include_str!("assets/term.js"))
 }
@@ -290,7 +287,6 @@ pub fn router(app: App) -> Router {
         .route("/assets/app.css", get(css))
         .route("/assets/htmx.min.js", get(htmx))
         .route("/assets/xterm.js", get(xterm))
-        .route("/assets/xterm-addon-fit.js", get(xterm_fit))
         .route("/assets/xterm.css", get(xterm_css))
         .route("/assets/term.js", get(term_js))
         .route("/assets/terms.js", get(crate::terms::js))

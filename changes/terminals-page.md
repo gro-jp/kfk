@@ -5,3 +5,5 @@
   one terminal, and so does the mouse wheel; over the others it scrolls the page. The tab remembers which nodes you
   picked.
 - In every terminal, the last line stays in sight when the window moves to a display with another pixel density.
+- A terminal in a box of the same size always asks its node for the same size. In windows of some widths it asked for
+  one column more when it looked again, and the node was drawn anew for that.

@@ -60,7 +60,8 @@ async fn bridge(mut sock: WebSocket, args: Vec<String>, cols: u16, rows: u16, un
         Ok(x) => x,
         Err(e) => {
             eprintln!("kfk web: terminal {seat:?}: {e:#}");
-            let _ = sock.send(Message::Text(format!("kfk: {unavailable}\r\n").into())).await;
+            // (a text, where all that the node prints is bytes: the page says it beside the terminal)
+            let _ = sock.send(Message::Text(unavailable.into())).await;
             return;
         }
     };

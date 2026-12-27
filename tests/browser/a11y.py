@@ -180,7 +180,7 @@ COVERED = r"""(() => {
 
 # What the Tab key should reach. What is inside a closed <details> has a size when it is asked for one, but is not
 # rendered and cannot take the focus: `checkVisibility` says so.
-FOCUSABLE = "[...document.querySelectorAll('a[href], button, summary, input:not([type=hidden]), select, textarea, [tabindex]:not([tabindex=\"-1\"])')].filter(e => { const r = e.getBoundingClientRect(), s = getComputedStyle(e); return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && e.checkVisibility() && !e.closest('[hidden]') && !e.disabled && e.tabIndex >= 0; })"
+FOCUSABLE = "[...document.querySelectorAll('a[href], button, summary, input:not([type=hidden]), select, textarea, [tabindex]:not([tabindex=\"-1\"])')].filter(e => { const r = e.getBoundingClientRect(), s = getComputedStyle(e); return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && e.checkVisibility() && !e.closest('[hidden], [inert]') && !e.disabled && e.tabIndex >= 0; })"
 
 def key(name, code, vk, shift=False, ctrl=False):
     modifiers = (8 if shift else 0) | (2 if ctrl else 0)
@@ -616,6 +616,16 @@ def check_page(path, name, language, scheme):
     key("Enter", "Enter", 13)
     if js("document.activeElement.id") != "main":
         flag(name, "activating the skip link did not focus main")
+    if path == "/terminals":
+        # the list and the terminals with the whole window: another layout, and nothing else on the page to reach
+        js("document.querySelector('[data-terms-full]').click(); 1")
+        wait("the terminals have the window", "document.querySelector('.terms').classList.contains('term-max')")
+        for finding in js(STRUCTURE) + js(CONTRAST):
+            flag(name + " full screen", finding)
+        ax(name + " full screen")
+        js("document.getElementById('main').focus(); 1")   # (the walk begins where the keyboard is)
+        keyboard(name + " full screen")
+        js("document.querySelector('[data-terms-full]').click(); 1")
     reflow(name, wide)
 
 

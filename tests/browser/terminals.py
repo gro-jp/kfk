@@ -45,7 +45,7 @@ OVER = "!!document.querySelector('.term-screen.term-over')"
 
 def fits(f):
     """no part of the terminal is cut off, and there is no room for one more column or row"""
-    return all(-0.6 <= spare < cell + 1 for spare, cell in zip(f["spare"], f["cell"])) and f["scrolls"] == [False, False]
+    return all(-0.1 < spare < cell + 1 for spare, cell in zip(f["spare"], f["cell"])) and f["scrolls"] == [False, False]
 
 def at_the_prompt(f):
     return f["at"][0] == 0 and abs(f["at"][1] - f["end"]) <= 1
@@ -91,11 +91,21 @@ try:
         const box = document.querySelector('.term-screen'), wide = box.clientWidth;
         for (let step = 1; step <= 12; step++) { box.style.width = (wide - 30 * step) + 'px'; await new Promise(requestAnimationFrame); }
     })()""")
-    wait("the terminal is as wide as the box that is left", f"(f => window.__sock.sizes.length > {before} && f.spare[0] >= -0.6 && f.spare[0] < f.cell[0] + 1)({FIT})")
+    wait("the terminal is as wide as the box that is left", f"(f => window.__sock.sizes.length > {before} && f.spare[0] > -0.1 && f.spare[0] < f.cell[0] + 1)({FIT})")
     given = js("window.__sock.sizes")[before:]
     print("   dragged through twelve sizes, the node was given", json.dumps(given))
     # (one; a machine that stalls between two frames may make it a few)
     check("a box that is dragged through twelve sizes gives the node the one it stays at", len(given) <= 6 and 80 < given[-1]["cols"])
+    # (eight widths, as many as a character has pixels, each come to from a narrower box and from a wider one: from these
+    # two, 900 pixels of Menlo once had room for 114 columns and for 115)
+    found = js("""(async () => {
+        const box = document.querySelector('.term-screen'), found = {};
+        const at = async wide => { box.style.width = wide + 'px'; await new Promise(done => setTimeout(done, 200)); return window.__sock.sizes.at(-1).cols; };
+        for (const from of [790, 1070]) for (let wide = 900; wide < 908; wide++) { await at(from); (found[wide] = found[wide] || []).push(await at(wide)); }
+        return found;
+    })()""")
+    print("   columns by the width of the box, come to from a narrower and from a wider one", json.dumps(found))
+    check("a box of the same width gives the node the same size, whatever size it had before", all(a == b > 80 for a, b in found.values()) and len({a for a, _ in found.values()}) == 2)
     js("document.querySelector('.term-screen').style.width = ''; 1")
     check("what the node printed is still shown after it", js("document.querySelector('.xterm-rows').textContent.includes('printed-by-the-node')"))
 

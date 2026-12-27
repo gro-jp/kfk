@@ -16,16 +16,19 @@
     }
     return cells[key];
   }
-  // the largest text in which so many columns and rows fit into a width and a height, and never less than the smallest
+  // the whole pixels that so many columns and rows of a text size take
+  function needs(least, size) { return { w: Math.ceil(least.cols * cell(size).w), h: Math.ceil(least.rows * cell(size).h) }; }
+  // the largest text in which they fit into a width and a height, and never less than the smallest
   function textFor(least, width, height) {
     var size = LARGEST;
-    while (size > SMALLEST && (cell(size).w * least.cols > width || cell(size).h * least.rows > height)) size -= 0.5;
+    while (size > SMALLEST && (needs(least, size).w > width || needs(least, size).h > height)) size -= 0.5;
     return size;
   }
 
   // `told`, where a page gives one, hears what becomes of the connection (connected, disconnected or refused), and when
   // a terminal that filled the window does so no more (uncovered). What comes back ends the terminal, with nothing of
-  // it left behind (stop), and looks at its size again in a moment (refit).
+  // it left behind (stop: a promise if the browser has to leave its full screen for that), and looks at its size again
+  // in a moment (refit).
   function start(box, told) {
     var seat = box.dataset.term, tile = box.classList.contains('tile');
     var path = '/ws/node/' + encodeURIComponent(seat) + '?lang=' + encodeURIComponent(document.documentElement.lang);
@@ -48,10 +51,8 @@
       macOptionClickForcesSelection: true,
       theme: { background: '#13201d', foreground: '#e6f2e9', cursor: '#e6f2e9' }
     });
-    var fit = new FitAddon.FitAddon();
     var enc = new TextEncoder();
     var ws = null, dialled = null, stopped = false;
-    term.loadAddon(fit);
     term.open(screen);
     var live = screen.querySelector('.xterm-accessibility .live-region');
     live.setAttribute('aria-live', tile ? 'off' : 'polite');
@@ -82,14 +83,28 @@
       return false;
     });
 
-    function say(text, offerRetry) { status.textContent = text; again.hidden = !offerRetry; }
+    // (a reason is longer than the bar of a tile, and so is a word in a small window: it stands over the screen then,
+    // see terms.css)
+    function say(text, offerRetry, reason) {
+      status.textContent = reason ? text.replace('{reason}', function () { return reason; }) : text;
+      again.hidden = !offerRetry;
+      if (!tile) return;
+      box.classList.toggle('term-why', !!reason);
+      if (status.scrollWidth > status.clientWidth) box.classList.add('term-why');
+    }
+    // the keyboard is on nothing in particular: neither in another terminal by now, nor on another control
+    function free() { var at = document.activeElement; return !at || at.contains(box); }
     // As many columns and rows as the box has room for, and never fewer than the least: a node has one screen, at the
     // size of whoever was active on it last, and keeps it. A box with less room than that scrolls.
     var over = false, height = 0;
+    // The same box has room for the same size every time. (Not so with xterm's own addon for it, which divides by the
+    // width of a character as it is rounded for the columns of the moment: there was room for 91 at one look and for 92
+    // at the next, and the node was drawn anew for it.)
     function room() {
-      var fits = null;
-      try { fits = fit.proposeDimensions(); } catch (e) { /* not laid out yet */ }
-      return fits && !isNaN(fits.cols) && !isNaN(fits.rows) ? fits : null;
+      var css = getComputedStyle(screen), one = term._core._renderService.dimensions.device.cell;
+      function fit(side, length) { return Math.floor(Math.floor(parseFloat(side)) * devicePixelRatio / length); }
+      var fits = { cols: fit(css.width, one.width), rows: fit(css.height, one.height) };
+      return isFinite(fits.cols) && isFinite(fits.rows) ? fits : null;   // (null: it is not laid out)
     }
     function short(fits) { return fits.cols < least.cols || fits.rows < least.rows; }
     // In a tile the text is as large as the least columns and rows allow, down to the smallest. (On a page with one
@@ -144,11 +159,12 @@
     function sendSize() { send(JSON.stringify({ cols: term.cols, rows: term.rows })); }
 
     function connect(requested) {
+      if (document.activeElement === again) again.blur();   // (it goes away while it connects)
       refit();
       say(words.connecting, false);
       var scheme = location.protocol === 'https:' ? 'wss://' : 'ws://';
       var sock = new WebSocket(scheme + location.host + path + '&cols=' + term.cols + '&rows=' + term.rows);
-      var opened = false;
+      var opened = false, why = '';
       dialled = sock;
       sock.binaryType = 'arraybuffer';
       sock.onopen = function () {
@@ -158,25 +174,29 @@
         say(words.connected, false);
         if (told) told('connected');
         sendSize();
-        if (requested) enter();
+        if (requested && free()) enter();
       };
-      sock.onmessage = function (e) { term.write(typeof e.data === 'string' ? e.data : new Uint8Array(e.data)); };
+      // what the node prints comes as bytes. A text is the web view's own: why it could not open the terminal after all
+      sock.onmessage = function (e) {
+        if (typeof e.data === 'string') why = e.data;
+        else term.write(new Uint8Array(e.data));
+      };
       sock.onclose = function () {
-        // (the button that has the keyboard goes away: the one that takes its place gets it)
+        // (the button that has the keyboard goes away: the one that takes its place gets it, wherever the page is by now)
         var had = document.activeElement === type;
         ws = null;
         type.disabled = true;
-        if (told) told(opened ? 'disconnected' : 'refused');
+        if (told) told(opened && !why ? 'disconnected' : 'refused');
         if (opened) {
-          say(words.disconnected, true);
-          if (had) again.focus();
+          say(why ? words.refused : words.disconnected, true, why);
+          if (had) again.focus({ preventScroll: true });
           return;
         }
         // the server says why in plain text when asked without a WebSocket
         function refused(reason) {
           if (stopped) return;
-          say(words.refused.replace('{reason}', function () { return reason; }), true);
-          if (requested && document.activeElement === document.body) again.focus();
+          say(words.refused, true, reason);
+          if (requested && free()) again.focus({ preventScroll: true });
         }
         fetch(path).then(function (r) { return r.text(); }).then(refused, function () { refused(words.unreachable); });
       };
@@ -205,12 +225,13 @@
     if (box.dataset.auto === '1') connect(false);
     function stop() {
       stopped = true;
-      if (leave) leave();
+      var left = leave ? leave() : null;
       clearTimeout(settling);
       watch.disconnect();
       // (also one that has not opened yet: it would, and stay)
       if (dialled) { dialled.onopen = dialled.onmessage = dialled.onclose = null; dialled.close(); }
       term.dispose();
+      return left;
     }
     return { stop: stop, refit: settle };
   }
@@ -218,7 +239,8 @@
   // Full screen: `box` fills the window, and only what is in it can take the keyboard until the reader leaves it. Where
   // the browser can leave Escape to the page (keyboard lock) it is the browser's own full screen; elsewhere Escape would
   // leave that instead of reaching the node. A box inside one that has the screen only fills it. `changed` hears each
-  // way, once the box has its new size. What comes back takes it all back, for a box that leaves the page.
+  // way, once the box has its new size. What comes back takes it all back, for a box that leaves the page; it gives a
+  // promise if the browser has to leave its own full screen for that.
   function fullScreen(box, button, words, changed) {
     var native = !!(navigator.keyboard && navigator.keyboard.lock && box.requestFullscreen);
     var outside = [];
@@ -247,7 +269,10 @@
       button.querySelector('span').textContent = on ? words.exitFull : words.full;
       if (button.title) button.title = on ? words.exitFull : words.full;
       changed(on);
-      button.focus();
+      // (left while the reader types in a terminal, the keyboard stays there, and the terminal in sight)
+      var at = document.activeElement;
+      if (on || !box.contains(at)) button.focus();
+      else (at.closest('.term') || at).scrollIntoView({ block: 'nearest' });
     }
     // (with the browser's own full screen the box follows it, so that a node is given one new size and not two)
     function moved() {
@@ -260,15 +285,16 @@
       else {
         box.requestFullscreen().then(function () {
           moved();
-          return navigator.keyboard.lock(['Escape']);
-        }).catch(function () { if (!filled()) set(true); });
+          navigator.keyboard.lock(['Escape']).catch(function () { /* Escape leaves it, then */ });
+        }, function () { if (!filled()) set(true); });
       }
     });
     document.addEventListener('fullscreenchange', moved);
     return function () {
       document.removeEventListener('fullscreenchange', moved);
-      if (mine()) document.exitFullscreen();
+      var left = mine() ? document.exitFullscreen() : null;
       if (filled()) cover(false);
+      return left;
     };
   }
 
@@ -277,6 +303,6 @@
     window.matchMedia('(resolution: ' + devicePixelRatio + 'dppx)').addEventListener('change', function () { ratio(changed); changed(); }, { once: true });
   }
 
-  window.kfkTerm = { start: start, fullScreen: fullScreen, ratio: ratio, cell: cell, textFor: textFor, smallest: SMALLEST };
+  window.kfkTerm = { start: start, fullScreen: fullScreen, ratio: ratio, needs: needs, textFor: textFor, smallest: SMALLEST };
   document.querySelectorAll('[data-term]').forEach(function (box) { ratio(start(box).refit); });
 })();

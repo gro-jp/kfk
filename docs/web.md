@@ -181,9 +181,9 @@ are up** ticks every node that is up, and **Clear the selection** closes them al
 - **Each terminal has its controls:** type in it, give it the whole window and take that back, open it alone in a
   new tab, and close it. Clearing its box in the list closes it too.
 - **Full screen**, above the terminals, gives all of them the whole window together. The list becomes a row on top, so
-  you can go on picking there. A terminal's own full screen button gives the window to that one alone, and then back
-  to all of them. The others keep their size meanwhile. What full screen is in your browser is said
-  [below](#terminals).
+  you can go on picking there. The same button, now **Exit full screen**, brings the page back; Escape goes to the
+  node. A terminal's own full screen button gives the window to that one alone, and then back to all of them. The
+  others keep their size meanwhile. What full screen is in your browser is said [below](#terminals).
 - The tab remembers which nodes you picked, also when you load the page again. A new tab begins with none.
 - When a node is stopped, its terminal says so and stays; **Connect** opens it again once the node is up.
 

@@ -31,7 +31,6 @@ pub fn term_part(seat: &str, up: bool, alone: bool) -> Markup {
             noscript { p.empty { (tr("The terminal needs JavaScript.")) } }
             link rel="stylesheet" href="/assets/xterm.css";
             script src="/assets/xterm.js" {}
-            script src="/assets/xterm-addon-fit.js" {}
             script src="/assets/term.js" {}
         }
     }
