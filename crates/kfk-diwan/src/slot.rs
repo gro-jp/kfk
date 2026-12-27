@@ -102,6 +102,9 @@ pub fn move_seat(s: &Store, vault: &dyn Vault, name: &str, slot: Option<i64>, re
             if x != LOGIN && account.is_none() {
                 bail!("slot {x} holds no account (kfk accounts)");
             }
+            if account.as_ref().is_some_and(|a| a.is_key()) {
+                bail!("slot {x} holds an API key, and kfk runs no node on one");
+            }
             if x != LOGIN && token_of(vault, x).map_err(|e| anyhow!("the token store cannot be read ({e}); nothing was changed"))?.is_none() {
                 bail!("slot {x} has no token (kfk auth {x})");
             }

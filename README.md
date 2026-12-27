@@ -175,8 +175,8 @@ starts, kfk asks every account how it stands for the session's model, with one s
 tokens; a request on fable reports a window of fable's own, which nothing else shows), and puts the session on the
 account that suits it. A session keeps the account it is on while that has room, and is moved to another before
 that one reaches a usage limit. A slot you name (`kfk swap cos 4`) pins the session there while the account has
-room. The login `claude` already has counts only while the pool is empty: once you add an account, a session on that
-login is put on an account of the pool at its next start, unless every account there is off.
+room. The login `claude` already has counts only while no account in the pool is on: once you add one, a session on that
+login is put on an account of the pool at its next start.
 
 `kfk auth` with no slot finds the next free one itself. Name a slot to sign its account in again or to put another
 one there, and give an account another label without a new sign-in:

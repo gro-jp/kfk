@@ -4,11 +4,16 @@ use kfk_usage as usage;
 use rusqlite::Row;
 
 pub(crate) fn account(r: &Row) -> rusqlite::Result<Account> {
+    let kind = r.get::<_, Option<String>>("kind")?.unwrap_or_else(|| "sub".into());
     Ok(Account {
         slot: r.get("slot")?,
         label: r.get::<_, Option<String>>("label")?.unwrap_or_default(),
         minted: r.get::<_, Option<String>>("minted")?.unwrap_or_default(),
-        off: r.get::<_, i64>("off")? != 0,
+        // (The one place where an API key is kept from all work: whoever chooses an account, or asks one, asks whether
+        // it is off. The column is 1 for such an account as well, for an earlier kfk that knows no kinds; this holds
+        // where that was changed.)
+        off: r.get::<_, i64>("off")? != 0 || kind == "key",
+        kind,
         wins: usage::parse(&r.get::<_, Option<String>>("windows")?.unwrap_or_default()),
         asof: r.get("asof")?,
         probed: usage::probes(&r.get::<_, Option<String>>("probed")?.unwrap_or_default()),

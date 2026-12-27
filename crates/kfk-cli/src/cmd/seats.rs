@@ -60,6 +60,9 @@ pub fn run_as(c: &Ctx, who: &str, argv: &[String]) -> Result<i32> {
     if slot != LOGIN && c.s.account(slot)?.is_none() {
         bail!("slot {slot} holds no account (kfk accounts)");
     }
+    if c.s.account(slot)?.is_some_and(|a| a.is_key()) {
+        bail!("slot {slot} holds an API key, which kfk hands to no command");
+    }
     let tok = kfk_token::token_of(c.v.as_ref(), slot).ok().flatten();
     if slot != LOGIN && tok.is_none() {
         bail!("slot {slot} has no token (kfk auth {slot})");

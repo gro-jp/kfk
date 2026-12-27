@@ -30,6 +30,16 @@ fn say_passed(passed: &[i64]) {
     }
 }
 
+/// No sign-in goes into a slot that holds an API key: the key would be written over, and the Console shows it only once.
+fn no_key_in(c: &Ctx, slots: &[i64]) -> Result<()> {
+    for slot in slots {
+        if c.s.account(*slot)?.is_some_and(|a| a.is_key()) {
+            bail!("slot {slot} holds an API key, and a slot does not change its kind: name another slot, or none for the next free one (kfk auth)");
+        }
+    }
+    Ok(())
+}
+
 /// With slots named, the account goes into each of them, whatever they hold. With none, into the next free one.
 pub fn auth(c: &Ctx, slots: Option<String>, paste: bool, log: Option<String>, label: Option<String>) -> Result<i32> {
     let free = slots.is_none();
@@ -42,6 +52,7 @@ pub fn auth(c: &Ctx, slots: Option<String>, paste: bool, log: Option<String>, la
             (vec![slot], passed)
         }
     };
+    no_key_in(c, &list)?;
     // the command that does this again: it names a slot only where the user did, so that it never writes over one
     let again = slots.as_ref().map(|s| format!("kfk auth {s}")).unwrap_or_else(|| "kfk auth".into());
     let mut slots = slots.unwrap_or_else(|| list[0].to_string());
@@ -123,6 +134,9 @@ pub fn auth(c: &Ctx, slots: Option<String>, paste: bool, log: Option<String>, la
         let slot = c.s.add_account(&label, &minted, &pick, &|slot| c.v.put(slot, &tok, &label)).map_err(|e| anyhow!("{e}; nothing stored.{retry}"))?;
         (list, slots) = (vec![slot], slot.to_string());
     } else {
+        // (once more, and for all of them before any is written: the sign-in took a while)
+        let elsewhere = kept.as_ref().map(|p| format!(" The transcript is kept: kfk auth --from-log {p}")).unwrap_or_default();
+        no_key_in(c, &list).map_err(|e| anyhow!("{e}; nothing stored.{elsewhere}"))?;
         for slot in &list {
             c.v.put(*slot, &tok, &label).and_then(|_| c.s.put_account(*slot, &label, &minted)).map_err(|e| anyhow!("{e}.{retry}"))?;
         }
@@ -135,5 +149,11 @@ pub fn auth(c: &Ctx, slots: Option<String>, paste: bool, log: Option<String>, la
         let _ = std::fs::remove_file(p);
     }
     println!("slot(s) {slots} = {label}, {}", if rc == 0 { "verified ok" } else { "NOT verified" });
+    // (a new sign-in leaves an account as far out of the choice as it was)
+    for slot in &list {
+        if c.s.account(*slot)?.is_some_and(|a| a.off) {
+            println!("kfk: note - slot {slot} is still off: nothing new goes to it (kfk on {slot} puts it back)");
+        }
+    }
     Ok(0)
 }

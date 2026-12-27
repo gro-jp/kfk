@@ -6,6 +6,10 @@ pub struct Account {
     pub slot: i64,
     pub label: String,
     pub minted: String,
+    /// `sub`, a subscription's token, or `key`, an API key
+    pub kind: String,
+    /// Nothing new goes to it: its owner turned it off, or it is on an API key, on which kfk starts nothing yet
+    /// (whatever the column `off` says of that one).
     pub off: bool,
     pub wins: Wins,
     pub asof: Option<f64>,
@@ -14,6 +18,10 @@ pub struct Account {
 }
 
 impl Account {
+    /// whether it is on an API key
+    pub fn is_key(&self) -> bool {
+        self.kind == "key"
+    }
     /// what it said when it was last asked for the family of `model`, and when; `None`: it was never asked
     pub fn probed_for(&self, model: &str) -> Option<Probed> {
         self.probed.get(kfk_usage::fam(model)).copied()

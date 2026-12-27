@@ -53,7 +53,8 @@ Slots are numbers from 0 to 99. Run `kfk auth` once for each account you have; e
 and a slot that `kfk rm` emptied is filled again before the pool grows.
 
 To sign in again an account that is already in the pool (its token was rejected, or its Keychain entry is gone), or
-to put another account in its place, name the slot. A slot that is named is written whatever it holds:
+to put another account in its place, name the slot. A slot that is named is written whatever it holds
+(only an API key is not written over):
 
 ```sh
 kfk auth 2
@@ -91,16 +92,17 @@ kfk accounts        # or: kfk ls
 ```
 
 ```
-slot  account          minted      state  usage           resets     seen  seats  agents
-0     a@example.com    2026-11-22  ok     5h 12%, wk 33%  Sun 21:00  2m    cos    1
-1     b@example.com    2026-11-22  ok     wk 98%          Sat 23:00  31m   -      -
-2     c@example.com    2026-11-22  ok     wk FULL         Wed 00:00  23m   -      -
-3     d@example.com    2026-11-22  off    wk 4%           Mon 04:00  1h    -      -
+slot  account          minted      state  kind  usage           resets     seen  seats  agents
+0     a@example.com    2026-11-22  ok     sub   5h 12%, wk 33%  Sun 21:00  2m    cos    1
+1     b@example.com    2026-11-22  ok     sub   wk 98%          Sat 23:00  31m   -      -
+2     c@example.com    2026-11-22  ok     sub   wk FULL         Wed 00:00  23m   -      -
+3     d@example.com    2026-11-22  off    sub   wk 4%           Mon 04:00  1h    -      -
 ```
 
 | Column | Meaning |
 | --- | --- |
 | `state` | `ok`; `off` (you took it out of the choice); `NO TOKEN` (the Keychain entry is gone, or holds an API key, which kfk hands to no session: `kfk auth <slot>`). |
+| `kind` | `sub`: a subscription's token. (`key`, an account on an API key of the Claude Console, is one that no command makes yet. kfk knows it and leaves it alone: it is `off`, `kfk on` refuses it, and it is asked nothing.) |
 | `usage` | Each live usage window: `5h` is the five-hour window, `wk` the weekly one; a window of one model family has the family beside it (`wk fable`). `FULL` means the server rejected a request. |
 | `resets` | When the fullest window resets. |
 | `seen` | How long ago kfk last learned anything about this account (from a session, or an answer when it asked). |
@@ -190,7 +192,7 @@ slot 4: not asked: it holds no token (kfk auth 4)
 
 `not asked` also stands for a token store that cannot be read, and for a slot whose turn did not come in the 60
 seconds that all the questions have together. Both exit 1 if any slot is not ok; with `-m`, a slot that is full or
-was not asked is not ok.
+was not asked is not ok. An account on an API key is never asked; that counts as not ok only where you name its slot.
 
 ## How an account is chosen
 
@@ -272,8 +274,9 @@ kfk: no account answered about fable (error: unknown option '--tools'); cos stay
 kfk: every account is full for fable; cos stays on slot 1, the first to reset (Sat 18:00)
 ```
 
-The saved login counts only while the pool is empty: a node on it is put on an account of the pool at its next
-start once there is one, and stays on the saved login only while every account in the pool is off.
+The saved login counts only while no account in the pool is on: a node on it is put on an account of the pool at its
+next start once there is one that is on. `kfk off` and `kfk rm` say so when they take the last one, and `kfk accounts`
+while it lasts: `no account in the pool is on: new work runs on the login that Claude Code has saved`.
 
 ## Limits in mid-flight
 

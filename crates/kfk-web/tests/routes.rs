@@ -98,6 +98,13 @@ async fn every_page_renders_and_drills_down() {
 
     let (st, acc) = get(&app, "/accounts").await;
     assert!(st == StatusCode::OK && acc.contains("two@x") && acc.contains("97%") && acc.contains("limit") && acc.contains("1 agent"));
+    // what kind each is; and with none that is on, where the work goes instead
+    const NONE_ON: &str = "No account in the pool is on. All new work uses the saved login.";
+    assert_eq!((acc.matches("<td class=\"nowrap\">subscription</td>").count(), acc.contains("<td class=\"nowrap\">API key</td>"), acc.contains(NONE_ON)), (2, false, false));
+    w.s.c.execute("update accounts set kind='key' where slot=1", []).unwrap();
+    let (_, acc) = get(&app, "/accounts").await;
+    assert_eq!((acc.matches("<td class=\"nowrap\">subscription</td>").count(), acc.contains("<td class=\"nowrap\">API key</td>"), acc.contains(NONE_ON)), (1, true, true));
+    w.s.c.execute("update accounts set kind='sub' where slot=1", []).unwrap();
     let (st, h) = get(&app, "/history?days=7").await;
     assert!(st == StatusCode::OK && h.contains("Events, newest first") && h.contains("Agent runs by class and model") && h.contains("Node spend") && h.contains("Milestones touched") && h.contains("href=\"/task/M-1\""));
     assert_eq!(get(&app, "/history?days=junk").await.0, StatusCode::OK);
@@ -694,6 +701,10 @@ async fn japanese_and_turkish_pages_have_no_english_left_in_them() {
         for path in pages {
             look(path, &get_with(&app, path, &with).await.1);
         }
+        // the accounts with one on an API key, and none that is on
+        w.s.c.execute("update accounts set kind='key' where slot=1", []).unwrap();
+        look("/accounts, none on", &get_with(&app, "/accounts", &with).await.1);
+        w.s.c.execute("update accounts set kind='sub' where slot=1", []).unwrap();
         look("GET /item/M-3/pause", &get_with(&app, "/item/M-3/pause", &with).await.1);
         let mut ours = OURS.to_vec();
         ours.push(("cookie", cookie.as_str()));

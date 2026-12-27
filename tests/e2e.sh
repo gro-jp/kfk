@@ -1057,7 +1057,26 @@ ok "kfk check asks no other login for an account whose token is not there or can
 AKEY="sk-ant-api03-$(printf 'k%.0s' $(seq 95))"; printf '{"5":"%s"}' "$AKEY" > "$T/key-store.json"; with_key() { KFK_TOKEN_FILE="$T/key-store.json" ah "$@"; }
 sqlite3 -cmd ".timeout 5000" "$T/as/kfk.db" "insert into accounts(slot,label) values(5,'key@x')"
 ok "an API key where a token belongs is handed to nothing: the account counts as one without a token" 'with_key accounts | grep -qE "^5 +key@x +- +NO TOKEN" && ! with_key check 5 > "$T/check-key.out" 2>&1 && grep -qx "slot 5: not asked: it holds no token (kfk auth 5)" "$T/check-key.out" && ! with_key as 5 touch "$T/ran-on-a-key" > "$T/as-key.out" 2>&1 && grep -q "slot 5 has no token (kfk auth 5)" "$T/as-key.out" && [ ! -e "$T/ran-on-a-key" ]'
-sqlite3 -cmd ".timeout 5000" "$T/as/kfk.db" "delete from accounts where slot=5"
+# An account on an API key, which no command makes yet: kfk starts nothing on it, asks it nothing, and hands the key
+# to nothing. (In the data home without a pool: with that account alone, all work runs on the saved login.)
+sqlite3 -cmd ".timeout 5000" "$T/as/kfk.db" "update accounts set kind='key', off=1 where slot=5; update seats set slot=-1"
+ok "an account on an API key is off, and kfk accounts says that nothing is started on it, and where work runs instead" 'with_key accounts > "$T/key-ls.out" && grep -qE "^5 +key@x +- +off +key " "$T/key-ls.out" && grep -qE "^login +saved-login +- +ok +- " "$T/key-ls.out" && grep -qx "slot 5 holds an API key: this kfk starts nothing on one" "$T/key-ls.out" && grep -qx "no account in the pool is on: new work runs on the login that Claude Code has saved" "$T/key-ls.out"'
+keyed() { "$@" > "$T/keyed.out" 2>&1; }
+ok "it is not turned on, handed to a command, given a seat or signed in to" '! keyed with_key on 5 && grep -qx "kfk: slot 5 holds an API key, and this kfk starts nothing on one: it stays off" "$T/keyed.out" && ! keyed with_key as 5 touch "$T/ran-on-a-key" && grep -qx "kfk: slot 5 holds an API key, which kfk hands to no command" "$T/keyed.out" && [ ! -e "$T/ran-on-a-key" ] && ! keyed with_key seat set o1 5 && grep -qx "kfk: slot 5 holds an API key, and kfk runs no node on one" "$T/keyed.out" && ! keyed with_key swap o1 5 -n && grep -qx "kfk: slot 5 holds an API key, and kfk runs no node on one" "$T/keyed.out" && ! keyed with_key auth 5 --paste -l x@x && grep -qx "kfk: slot 5 holds an API key, and a slot does not change its kind: name another slot, or none for the next free one (kfk auth)" "$T/keyed.out" && [ "$(sqlite3 "$T/as/kfk.db" "select off, kind, label from accounts where slot=5")" = "1|key|key@x" ]'
+ok "kfk check does not ask it, and asks no other login in its place" '! keyed with_key check 5 && [ "$(cat "$T/keyed.out")" = "slot 5: not asked: it holds an API key, and this kfk asks nothing of one" ] && ! keyed with_key check 5 -m fable && [ "$(cat "$T/keyed.out")" = "slot 5: not asked: it holds an API key, and this kfk asks nothing of one" ]'
+KEYSAYS="slot 5: not asked: it holds an API key, and this kfk asks nothing of one"
+ok "kfk check of the pool leaves it out and says so; with nothing else in the pool the saved login is asked" 'KFK_FAKE_ANSWERS= keyed with_key check && [ "$(sed -n 1p "$T/keyed.out")" = "$KEYSAYS" ] && [ "$(sed -n 2p "$T/keyed.out")" = "slot login: ok" ] && [ "$(wc -l < "$T/keyed.out")" -eq 2 ]'
+# (a store that does not let the entry go: the file can be read and not written, and then not even read)
+for mode in 400 000; do
+  chmod $mode "$T/key-store.json"
+  ok "a key that may still be kept after kfk rm keeps its account, and kfk says so ($mode)" '! keyed with_key rm 5 -y && grep -q "The key itself stays valid until it is revoked in the Claude Console" "$T/keyed.out" && grep -q "^kfk: the key of slot 5 is still kept, or the token store cannot be asked" "$T/keyed.out" && [ "$(sqlite3 "$T/as/kfk.db" "select count(*) from accounts where slot=5")" = 1 ]'
+done
+chmod 600 "$T/key-store.json"
+sqlite3 -cmd ".timeout 5000" "$T/as/kfk.db" "insert into accounts(slot,label) values(6,'last@x')"
+python3 -c 'import json, sys; m = json.load(open(sys.argv[1])); m["6"] = "tok-last"; json.dump(m, open(sys.argv[1], "w"))' "$T/key-store.json"
+ok "beside an account that answers, it does not make kfk check a failure" 'KFK_FAKE_ANSWERS= keyed with_key check && [ "$(cat "$T/keyed.out")" = "$(printf "%s\n" "$KEYSAYS" "slot 6: ok")" ] && KFK_FAKE_ANSWERS= keyed with_key check all'
+ok "kfk off of the last account that is on, and kfk rm of it, say that new work runs on the saved login" 'keyed with_key off 6 && grep -qx "kfk: note - no account in the pool is on: new work runs on the login that Claude Code has saved" "$T/keyed.out" && with_key on 6 > /dev/null && keyed with_key rm 6 -y && grep -qx "kfk: note - no account in the pool is on: new work runs on the login that Claude Code has saved" "$T/keyed.out"'
+ok "a key that is let go goes with its account" 'mv "$T/key-store.json" "$T/key-store.aside" && echo "{}" > "$T/key-store.json" && with_key label 5 key2@x | grep -qx "kfk: note - no key is kept for slot 5, so only the pool has the label (kfk rm 5 takes the account out)" && mv "$T/key-store.aside" "$T/key-store.json" && keyed with_key rm 5 -y && grep -qx "slot 5 removed" "$T/keyed.out" && ! grep -q api03 "$T/key-store.json" && [ "$(sqlite3 "$T/as/kfk.db" "select count(*) from accounts where slot>=0")" = 0 ]'
 # A kfk that is stopped while it asks (Ctrl-C at the terminal, kfk diwan stop) stops the questions it is asking:
 # each leads a process group of its own, which the signal to kfk does not reach. (TERM here: a job in the
 # background of a script is not given INT.)
@@ -1120,6 +1139,7 @@ rm "$KFK_FAKE_ANSWERS"; $K down >/dev/null
 # a slot that is named is written whatever it holds
 TOK="sk-ant-oat01-$(printf 'a%.0s' $(seq 95))"
 ok "auth without a slot takes the next free one" 'echo "$TOK" | $K auth --paste --label d@x | grep -q "slot(s) 3 = d@x, verified ok" && $K accounts | grep -qE "^3 +d@x +[0-9-]+ +ok"'
+ok "with others on, kfk off, kfk on and kfk accounts do not say that none is, and a sign-in says that its account is still off" '$K accounts > "$T/some-on.out" && ! grep -qE "no account in the pool is on|^login " "$T/some-on.out" && $K off 3 > "$T/off3.out" && grep -q "^slot 3 is OFF" "$T/off3.out" && echo "$TOK" | $K auth 3 --paste --label d@x > "$T/auth-off.out" && grep -qx "kfk: note - slot 3 is still off: nothing new goes to it (kfk on 3 puts it back)" "$T/auth-off.out" && $K on 3 > "$T/on3.out" && grep -q "^slot 3 is ON" "$T/on3.out" && ! grep -q "no account in the pool is on" "$T/off3.out" "$T/on3.out" && ! echo "$TOK" | $K auth 3 --paste --label d@x | grep -q "still off"'
 ok "auth with a slot replaces the account there, and adds none" 'echo "$TOK" | $K auth 1 --paste --label e@x | grep -q "slot(s) 1 = e@x, verified ok" && $K accounts | grep -qE "^1 +e@x" && [ "$($K accounts | grep -c "@x")" = 4 ]'
 # slot 4 holds a token and no account: another data home's, or what a removed one left behind
 python3 -c 'import json, sys; m = json.load(open(sys.argv[1])); m["4"] = "kept"; json.dump(m, open(sys.argv[1], "w"))' "$KFK_TOKEN_FILE"
@@ -1131,8 +1151,21 @@ ok "a slot that holds a token without an account is passed over, not written ove
 ok "a slot filled during the sign-in is not written over" 'grep -q "slot 6 was filled meanwhile" "$T/auth-race.out" && grep -q "slot(s) 7 = h@x, verified ok" "$T/auth-race.out" && $K accounts | grep -qE "^6 +g@x" && $K accounts | grep -qE "^7 +h@x"'
 # and the slot that was said is kept while it is free, whatever else became free meanwhile: here slot 3 is emptied
 { for i in $(seq 200); do grep -q "slot 8 is the next free one" "$T/auth-kept-slot.out" 2>/dev/null && break; sleep 0.1; done
-  $K rm 3 --yes >/dev/null; echo "$TOK"; } | $K auth --paste --label k@x > "$T/auth-kept-slot.out" 2>&1
-ok "the slot that was said is the one that is taken when it is still free" 'grep -q "slot(s) 8 = k@x, verified ok" "$T/auth-kept-slot.out" && ! grep -q "meanwhile" "$T/auth-kept-slot.out" && ! $K accounts | grep -qE "^3 "'
+  $K rm 3 --yes > "$T/rm3.out"; echo "$TOK"; } | $K auth --paste --label k@x > "$T/auth-kept-slot.out" 2>&1
+ok "the slot that was said is the one that is taken when it is still free" 'grep -q "slot(s) 8 = k@x, verified ok" "$T/auth-kept-slot.out" && ! grep -q "meanwhile" "$T/auth-kept-slot.out" && ! $K accounts | grep -qE "^3 " && grep -qx "slot 3 removed" "$T/rm3.out" && ! grep -q "no account in the pool is on" "$T/rm3.out"'
+# a slot that is named, and is given an API key while kfk waits for the token: the key is not written over, and of
+# the slots that were named with it none is written either
+sqlite3 -cmd ".timeout 5000" "$KFK_HOME/kfk.db" "insert into accounts(slot,label) values(20,'q@x'),(21,'r@x')"
+python3 -c 'import json, sys; m = json.load(open(sys.argv[1])); m["20"] = "old"; m["21"] = "the key"; json.dump(m, open(sys.argv[1], "w"))' "$KFK_TOKEN_FILE"
+{ for i in $(seq 200); do grep -q "paste the token" "$T/auth-key-race.out" 2>/dev/null && break; sleep 0.1; done
+  sqlite3 -cmd ".timeout 5000" "$KFK_HOME/kfk.db" "update accounts set kind='key' where slot=21"; echo "$TOK"; } | $K auth 20,21 --paste --label s@x > "$T/auth-key-race.out" 2>&1; RACED=$?
+ok "an API key that came into a named slot during the sign-in is not written over" '[ $RACED = 1 ] && grep -q "slot 21 holds an API key, .*; nothing stored" "$T/auth-key-race.out" && [ "$(python3 -c "import json, sys; m = json.load(open(sys.argv[1])); print(m[\"20\"], m[\"21\"])" "$KFK_TOKEN_FILE")" = "old the key" ] && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select group_concat(label) from accounts where slot in (20,21)")" = "q@x,r@x" ]'
+# (and where the token is in a transcript, that one is kept, and kfk names a command that no slot refuses)
+sqlite3 -cmd ".timeout 5000" "$KFK_HOME/kfk.db" "update accounts set kind='sub' where slot=21"; echo "$TOK" > "$T/kept-mint.log"
+{ for i in $(seq 200); do grep -q "account label" "$T/auth-key-race2.out" 2>/dev/null && break; sleep 0.1; done
+  sqlite3 -cmd ".timeout 5000" "$KFK_HOME/kfk.db" "update accounts set kind='key' where slot=21"; echo s@x; } | $K auth 21 --from-log "$T/kept-mint.log" > "$T/auth-key-race2.out" 2>&1; RACED=$?
+ok "and the transcript of that sign-in is kept for another slot" '[ $RACED = 1 ] && grep -qF "; nothing stored. The transcript is kept: kfk auth --from-log $T/kept-mint.log" "$T/auth-key-race2.out" && [ -s "$T/kept-mint.log" ] && grep -q "the key" "$KFK_TOKEN_FILE"'
+$K rm 20 -y > /dev/null; $K rm 21 -y > /dev/null
 # two accounts that are added at once: each takes a slot of its own (3, which was emptied, and 9)
 echo "$TOK" | $K auth --paste --label m@x > "$T/auth-two-a.out" 2>&1 & TWO=$!
 echo "$TOK" | $K auth --paste --label n@x > "$T/auth-two-b.out" 2>&1; wait $TWO

@@ -5,6 +5,9 @@ Running for	経過時間	Geçen süre
 Parent	親チケット	Üst kayıt
 Usage comes from reports by agents and nodes. When an account reaches its limit, kfk skips it until its window resets.	使用量はエージェントとノードの報告に基づきます。上限に達したアカウントは、利用枠がリセットされるまで使われません。	Kullanım verileri ajanlardan ve düğümlerden gelir. Bir hesap sınırına ulaştığında kfk, kullanım dönemi yenilenene kadar o hesabı kullanmaz.
 The pool is empty. All work uses the saved login. Add accounts with kfk auth.	プールにアカウントがありません。すべての処理に保存済みのログインを使います。kfk auth でアカウントを追加できます。	Havuz boş. Tüm işler kayıtlı oturumu kullanıyor. kfk auth ile hesap ekleyebilirsiniz.
+No account in the pool is on. All new work uses the saved login.	有効なアカウントがプールにありません。新しい処理には保存済みのログインを使います。	Havuzda açık hesap yok. Tüm yeni işler kayıtlı oturumu kullanır.
+subscription	サブスクリプション	abonelik
+API key	API キー	API anahtarı
 Slot	スロット	Yuva
 In the pool	プールでの利用	Havuzda kullanım
 Usage windows	期間別の使用量	Kullanım dönemleri

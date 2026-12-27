@@ -270,7 +270,8 @@ The full transcript of one node session.
 
 ### Accounts `/accounts`
 
-The pool: each account's usage windows as bars, when they reset, and who is on it.
+The pool: each account with its kind, its usage windows as bars, when they reset, and who is on it. With no account on,
+the page says that new work uses the saved login.
 
 ### History `/history`
 

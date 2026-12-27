@@ -330,3 +330,39 @@ fn a_node_is_never_started_on_an_api_key() {
     assert_eq!(ensure_slot(&s, &v, &seat()).unwrap_err().to_string(), "no account that is on holds a token (kfk auth 1); cos is not started");
     assert_eq!(seat().slot, Some(1));
 }
+
+/// An account on an API key is none that a node could be on, whatever is kept for it. As the only one that is not off
+/// by its owner's hand it bars nothing: a node starts on the saved login. Beside a subscription without a token all is
+/// barred, and what is said names that one alone. No seat is put on it by name, and its entry is not looked at.
+#[test]
+fn a_node_goes_to_no_account_on_an_api_key() {
+    struct Others(FileVault);
+    impl Vault for Others {
+        fn read(&self, slot: i64) -> anyhow::Result<Option<String>> {
+            assert_ne!(slot, 1, "the entry of the key was looked at");
+            self.0.read(slot)
+        }
+        fn put(&self, slot: i64, tok: &str, label: &str) -> anyhow::Result<()> {
+            self.0.put(slot, tok, label)
+        }
+        fn relabel(&self, _: i64, _: &str) -> anyhow::Result<bool> {
+            unreachable!()
+        }
+        fn del(&self, _: i64) {}
+    }
+    let s = Store::temp();
+    let v = Others(FileVault(format!("{}/tok.json", s.kh)));
+    s.put_account(1, "the key", "").unwrap();
+    s.c.execute("update accounts set kind='key' where slot=1", []).unwrap();
+    s.put_seat("cos", "cos", "fable", "high").unwrap();
+    s.seat_slot("cos", 1).unwrap();
+    let cos = || s.seat("cos").unwrap().unwrap();
+    assert!(!usable(&s, &v, Some(1)) && barred(&v, &s.pool().unwrap()).is_none());
+    assert_eq!(move_seat(&s, &v, "cos", Some(1), true, "test").unwrap_err().to_string(), "slot 1 holds an API key, and kfk runs no node on one");
+    assert_eq!((ensure_slot(&s, &v, &cos()).unwrap(), cos().slot), (LOGIN, Some(LOGIN)));
+    s.put_account(2, "a@b", "").unwrap();
+    s.seat_slot("cos", 1).unwrap();
+    assert_eq!(ensure_slot(&s, &v, &cos()).unwrap_err().to_string(), "no account that is on holds a token (kfk auth 2); cos is not started");
+    v.put(2, "tok", "a@b").unwrap();
+    assert_eq!(ensure_slot(&s, &v, &cos()).unwrap(), 2);
+}

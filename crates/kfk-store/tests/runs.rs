@@ -114,10 +114,15 @@ fn an_attempt_keeps_the_kind_of_account_it_began_on_and_where_its_key_came_from(
         s.run_usage(run, &kfk_stream::Parsed { key_source: says.into(), ..Default::default() }).unwrap();
         assert_eq!(of(run), (Some("sub".into()), kept.map(String::from)));
     }
-    // an account of the other kind; and one that was removed before the process came: it runs all the same
+    // an account of the other kind (on which nothing begins by itself: it is made one afterwards); and one that was
+    // removed before the process came: it runs all the same
+    let kind = |k: &str| s.c.execute("update accounts set kind=?1 where slot=1", [k]).unwrap();
+    kind("sub");
     let run = begin("y");
+    kind("key");
     assert!(s.admit(run, 55).unwrap());
     assert_eq!(of(run), (Some("key".into()), None));
+    kind("sub");
     let run = begin("z");
     s.del_account(1).unwrap();
     assert!(s.admit(run, 55).unwrap());
