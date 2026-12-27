@@ -46,7 +46,10 @@ fn a_key_that_is_kept_nowhere_yet_is_handed_over_in_the_environment_of_one_call(
     let _through = with(&[("ANTHROPIC_BASE_URL", "https://gate.example.com")]);
     assert_eq!(ask_key(&key(), None, LONG).0, Said::Ok);
     let env = read(&s, "env");
-    assert!(env.contains("ANTHROPIC_DEFAULT_HAIKU_MODEL=elsewhere.haiku\n") && env.contains("ANTHROPIC_SMALL_FAST_MODEL=elsewhere.small\n") && !env.contains("another"));
+    for line in ["ANTHROPIC_DEFAULT_HAIKU_MODEL=elsewhere.haiku", "ANTHROPIC_SMALL_FAST_MODEL=elsewhere.small", "ANTHROPIC_CUSTOM_HEADERS=X-Team: one"] {
+        assert!(env.lines().any(|l| l == line), "{line}");
+    }
+    assert!(!env.to_lowercase().contains("x-api-key"));
 }
 
 /// A key that is kept is asked for by Claude Code itself, through the helper: it is in no argument and no variable. An

@@ -3,6 +3,16 @@
 Versions are `v<0-99>.<0-99>.<0-99>`, counting up by one with every release. Newest first. The release job writes
 this file, from what the pull requests say under [`changes/`](changes/README.md).
 
+## v0.0.47 (2026-12-27)
+
+- **kfk says when no account of the pool is on.** All new work then runs on the login that Claude Code has saved, which
+  is easy to miss and may be another account. `kfk off` and `kfk rm` say so when they take the last account out of the
+  choice, `kfk accounts` and the Accounts page while it lasts, and `kfk accounts` then lists that login as well.
+- **`kfk accounts` and the Accounts page show the kind of each account** (`sub`: a subscription). In `kfk accounts` it
+  is a new column after `state`: a script that counts columns has one more. kfk also knows accounts on an API key of
+  the Claude Console, which no command adds yet. It starts nothing on one, asks it nothing, and hands its key to no
+  command, and a slot does not change its kind.
+
 ## v0.0.46 (2026-12-27)
 
 - **An API key is never handed to a session as an account's token.** A key of the Claude Console that was put by hand
