@@ -612,6 +612,19 @@ wanted.
 The Keychain entry is gone, or it holds an API key of the Claude Console where the token of a subscription belongs: kfk
 hands a key to no session. `kfk auth <slot>`.
 
+**"The API key in slot N was turned off (...), which its owner mends"**
+kfk took back your yes to paying for agents on that key, for the reason in brackets, and `kfk accounts` and `kfk status`
+say it too. "The $20 of its owner's yes are spent": the amount is used up. "Invalid API key": the key was revoked or has
+run out (`kfk auth --api-key N` takes another). "Credit balance too low": its organization in the Claude Console has no
+credit. "agent_flags name --settings" and "Claude Code did not use it": another setting goes before kfk's. With that
+seen to, `kfk on N --usd 20` turns it on again, in a terminal of your own, and `kfk run <task>` starts a task that was
+blocked meanwhile.
+
+**An API key is on, and no agent runs on it**
+Agents go there only when no subscription has room for them, and the saved login goes first where no subscription is on.
+A runner that was started by a kfk from before v0.0.51 does not know of it. After a model or a server refused, the key is
+left alone for 15 minutes, which the attempt's note says (`kfk task show <task>`).
+
 **`kfk check`: "slot N: not asked: an API key is paid by use, and is asked only by itself"**
 A key is asked by `kfk check N`, without another slot and without `--model`. Where that says "is for its owner to
 ask", the command was run by a node, an agent or a session of Claude Code (or in a shell that one of them started, which

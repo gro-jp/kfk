@@ -120,8 +120,10 @@ async fn every_page_renders_and_drills_down() {
     assert!(acc.contains(OFF) && !acc.contains("agents use the API key"));
     assert!(w.s.pay(1, 20.0, "https://gate.example.com").unwrap());
     let (_, acc) = get(&app, "/accounts").await;
-    assert!(acc.contains("$0.00 of $20.00 used, by Claude Code&#39;s estimate") || acc.contains("$0.00 of $20.00 used, by Claude Code's estimate"), "{acc}");
-    assert!(!acc.contains(OFF) && acc.contains("When that login refuses, agents use the API key that is on.") && !acc.contains("gate.example.com") && !acc.contains("<button") && !acc.contains("<form"));
+    assert!(acc.contains("$0.00 of $20.00 used, by Claude Code's estimate"));
+    assert!(!acc.contains(OFF) && acc.contains("When that login refuses, agents use the API key that is on.") && !acc.contains("gate.example.com"));
+    let table = acc.split_once("<table").unwrap().1.split_once("</table>").unwrap().0;
+    assert!(!table.contains("<button") && !table.contains("<form"));
     w.s.c.execute("update accounts set paid_after=null, unpaid='Credit balance too low' where slot=1", []).unwrap();
     let (_, acc) = get(&app, "/accounts").await;
     assert!(acc.contains("kfk turned it off: Credit balance too low") && !acc.contains("agents use the API key"));

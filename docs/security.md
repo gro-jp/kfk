@@ -97,9 +97,12 @@ costs money when it leaks. On top of what holds for a token:
 - An agent works in a repository, whose own `.claude/settings.json` can name another address for Claude Code's requests,
   or a credential to send beside the key. For an agent on a key kfk names the address and empties those credentials on
   the command line, which goes before a repository's settings. Settings that an organization manages go before those of
-  the command line: they can name another address, and kfk does not see it. (No agent is given a key yet.)
+  the command line: they can name another address, and kfk does not see it.
+- **It is paid for only after your yes** (`kfk on <slot> --usd <dollars>`), which a node, an agent or a session of Claude
+  Code cannot give. This too stops the careless case only: an agent that runs as you without permission prompts could
+  write to the database of kfk, or leave out what marks it as a session. Within your yes, any task can use it up.
 - `kfk rm <slot>` deletes the entry and does not revoke the key: that is done in the Claude Console. The spend limit
-  there is the only bound on what a key that leaked can cost.
+  there is the only bound on what a key that leaked can cost, and the one bound that nothing on this machine can move.
 
 Using several accounts is your responsibility: make sure it is allowed by the terms that apply to them.
 

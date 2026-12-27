@@ -89,24 +89,26 @@ Never run `/login` inside a fleet window: it would replace the login of that one
 ## An API key
 
 kfk can also keep an account on an API key of the [Claude Console](https://platform.claude.com), which is billed by
-use. **It starts no agent and no node on one yet**: this version takes the key, keeps it, and can ask whether it
-works.
+use. Once you turn it on, with an amount, agents go to it **when no subscription has room**. No node ever runs on one,
+and until you turn it on nothing does.
 
 ```sh
 kfk auth --api-key        # or -K: into the next free slot
 kfk auth --api-key 3      # into slot 3: a new one there, or another key in place of the one it holds
+kfk on 3 --usd 20         # agents may run on it, up to about 20 US dollars
+kfk off 3                 # no new agent runs on it
 ```
 
 ```
 kfk: slot 3 is the next free one
-kfk: an API key is billed by use, to the organization in the Claude Console that it belongs to. The limit that is set there bounds what is spent on it: kfk sets none.
-kfk: this kfk starts no agent and no node on it. It asks the key one small question now, and one at each kfk check 3.
+kfk: an API key is billed by use, to the organization in the Claude Console that it belongs to. The spend limit that is set there is the one that holds.
+kfk: no agent runs on it until you turn it on with an amount, and no node ever does. It is asked one small question now, and one at each kfk check 3 and kfk on 3, which are paid for.
 the API key (it is not shown):
-slot 3 = api-key, an API key, verified ok. Nothing runs on it
+slot 3 = api-key, an API key, verified ok. It is off: no agent runs on it until you turn it on (kfk on 3 --usd 20)
 ```
 
 - **Give the key a limit first.** In the Console, make a workspace with a spend limit and a key in it. That limit is
-  the only one there is.
+  the one that holds: kfk's own amount is counted by an estimate.
 - kfk asks for the key and does not show it, or reads one line of standard input. A key is never a word of a command:
   it would stay in your shell's history, so kfk refuses it there.
 - The key is tried with one small call on haiku. One that is refused, or that could not be tried, is not stored.
@@ -118,10 +120,36 @@ slot 3 = api-key, an API key, verified ok. Nothing runs on it
   slot. `kfk label` changes it.
 - `kfk check 3` asks it again, for the price of one small call: `ok`, `REJECTED (...)` or `call failed (...)`. An
   organization without credit, or at the limit it has set, is a failed call: that says nothing of the key.
-- Both are for you, in a terminal of your own. A node, an agent or a session of Claude Code is refused: what you enter
-  there would be in its transcript, and what it asks would be paid by you.
+- Entering a key, asking it and turning it on are for you, in a terminal of your own. A node, an agent or a session of
+  Claude Code is refused: what you enter there would be in its transcript, and what it asks or allows would be paid by
+  you. Turning a key off is refused to nobody.
 - `kfk rm 3` takes the account out and deletes the entry in the Keychain. It does not revoke the key: do that in the
   Console.
+
+### What agents may spend on it
+
+`kfk on 3 --usd 20` is your yes to paying for agents on that key. It asks the key once, and leaves things as they were
+if that fails. From then on:
+
+- **An agent goes to the key only where no subscription will do**: each that is on is at `agent_max_util` or above for
+  the agent's model, or has just refused this task. Once a subscription has room again, new agents go back to it. With
+  no subscription on, the login that Claude Code has saved goes first, and the key takes what that login refuses.
+- **kfk counts what agents cost since your yes, and turns the key off at the amount.** It takes the cost that Claude
+  Code gives at the end of a session, which is its own estimate at list price. An agent at work counts as one dollar
+  until it has ended, so no more begin at once than the amount has dollars left; the next task waits for a place. One
+  that was cut off before it gave a cost is counted by its tokens, on the high side.
+- **It can come to more than the amount.** Agents that are at work when it is reached go on to their end, and an
+  estimate is not a bill. The bill stands in the Console, and only the spend limit there holds.
+- Given again, the amount begins anew. What is at work at that moment is not counted in the new one.
+- A key that is refused, has no credit or is at a limit of its organization is turned off by kfk, with the reason. The
+  task is not failed for it. After too many requests at once, or a server that is busy or cannot be reached, the key is
+  left alone for 15 minutes.
+- Another key in the slot (`kfk auth --api-key 3`) starts without a yes.
+- `kfk accounts` and `kfk status` say how it stands, for example: `on for agents when no subscription has room; $4.10
+  of $20 used by Claude Code's estimate`. `kfk task show` and `kfk report` say which attempts ran on a key.
+
+The key is sent to the address that was in force when you said yes: the API of Anthropic, or the one that
+`ANTHROPIC_BASE_URL` named in that terminal. Your `ANTHROPIC_CUSTOM_HEADERS` are not sent with it.
 
 ## The pool
 
@@ -139,8 +167,8 @@ slot  account          minted      state  kind  usage           resets     seen 
 
 | Column | Meaning |
 | --- | --- |
-| `state` | `ok`; `off` (you took it out of the choice); `NO TOKEN` (the Keychain entry is gone, or holds an API key, which kfk hands to no session: `kfk auth <slot>`). |
-| `kind` | `sub`: a subscription's token. `key`: [an API key](#an-api-key) of the Claude Console, on which kfk starts nothing yet: it is always `off`. |
+| `state` | `ok`; `off` (you took it out of the choice); `NO TOKEN` (the Keychain entry is gone, or holds an API key where a token belongs: `kfk auth <slot>`). An account on an API key is `on` for agents, `off`, or `NO KEY` (it is on, and its Keychain entry is gone: `kfk auth --api-key <slot>`). |
+| `kind` | `sub`: a subscription's token. `key`: [an API key](#an-api-key) of the Claude Console. |
 | `usage` | Each live usage window: `5h` is the five-hour window, `wk` the weekly one; a window of one model family has the family beside it (`wk fable`). `FULL` means the server rejected a request. |
 | `resets` | When the fullest window resets. |
 | `seen` | How long ago kfk last learned anything about this account (from a session, or an answer when it asked). |
@@ -253,6 +281,9 @@ family (for example the window of fable) count only for requests on that family.
 
 The choice and the concurrency gate happen in one database transaction, so parallel runners never over-commit an
 account.
+
+Where no account that is on will do, an [API key](#what-agents-may-spend-on-it) that you turned on takes the agent, the
+lowest slot first. It has no usage windows and no score.
 
 ### For a node
 

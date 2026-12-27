@@ -42,6 +42,9 @@ pub fn on(c: &Ctx, slot: i64, usd: Option<f64>) -> Result<i32> {
     if let Some(was) = c.s.account(slot)?.filter(|a| a.paid.is_some()) {
         println!("kfk: slot {slot} was on, with {}: the amount begins anew", used(&c.s, &was)?);
     }
+    if let n @ 1.. = at_work(c, slot)? {
+        println!("kfk: {n} at work there began before this: what they cost is not counted in the new amount");
+    }
     if !c.s.pay(slot, usd, &to)? {
         bail!("slot {slot} holds no API key any more");
     }
@@ -79,10 +82,14 @@ pub fn state(vault: &dyn Vault, a: &Account) -> &'static str {
     }
 }
 
+/// how many agents are at work there (an attempt whose agent has gone, and that waits for its check, costs no more)
+fn at_work(c: &Ctx, slot: i64) -> Result<usize> {
+    Ok(c.s.running()?.iter().filter(|r| r.slot == slot && r.pending_since.is_none()).count())
+}
+
 /// what `kfk off` of a key says: what is at work there is paid for all the same
 pub fn none_starts(c: &Ctx, slot: i64) -> Result<String> {
-    let n = c.s.running()?.iter().filter(|r| r.slot == slot && r.pending_since.is_none()).count();
-    Ok(match n {
+    Ok(match at_work(c, slot)? {
         0 => "no agent is started on its API key".to_string(),
         n => format!("no agent is started on its API key; {n} at work there go on to their end, and are paid for (kfk task pause <id> --stop ends one)"),
     })
