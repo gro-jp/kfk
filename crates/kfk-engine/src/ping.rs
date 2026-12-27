@@ -59,11 +59,11 @@ pub struct Answer {
 /// is not the token's (`Parsed::refused`: it was never sent, or the session had a key of its own) is `failed`, and
 /// says so.
 pub fn answer(rc: i32, text: &str, now: f64, given: bool) -> Answer {
-    let p = stream::parse(text);
+    let mut p = stream::parse(text);
     let refused = p.wins.values().any(|w| w.status.as_deref() == Some("rejected"));
     let full = refused || ((p.error || !p.result) && says_a_usage_limit(&p.text));
     let state = if rc == 0 && p.result && !p.error { Said::Ok } else if p.refused(given) { Said::Auth } else if full { Said::Full } else { Said::Failed };
-    let mut wins = p.wins;
+    let mut wins = std::mem::take(&mut p.wins);
     if state == Said::Full && !wins.values().any(|w| w.status.as_deref() == Some("rejected")) {
         wins.insert("blocked".to_string(), Win { util: Some(100.0), status: Some("rejected".into()), reset: Some(now + KEPT_OUT_S) });
     }

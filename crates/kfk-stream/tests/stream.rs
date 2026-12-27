@@ -200,6 +200,10 @@ fn a_refused_credential_is_known_by_what_claude_code_reports() {
     // a Claude Code that names no status and does not say `no_credential` either: no request was answered
     let older = include_str!("recorded/not-signed-in.jsonl").replace(r#","api_error":"no_credential""#, "");
     assert!(!older.contains("no_credential") && parse(&older).unsent);
+    // and one that names no status, but whose words do: that request was answered, and the token refused
+    let worded = include_str!("recorded/token-refused.jsonl").lines().filter(|l| !l.contains("api_retry")).collect::<Vec<_>>().join("\n").replace(r#""api_error_status":401,"#, "");
+    let o = parse(&worded);
+    assert_eq!((o.api_error.as_str(), o.api_status, o.unsent, o.refused(true)), ("authentication_failed", 0, false, true));
     // one that says it on the result alone
     let on_the_result = r#"{"type":"assistant","message":{"id":"m","usage":{}},"error":"authentication_failed","api_error_status":401}
 {"type":"result","is_error":true,"result":"Not logged in","api_error":"no_credential"}"#;

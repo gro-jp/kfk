@@ -7,10 +7,11 @@ use axum::extract::{Path, Query, State};
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use kfk_store::Store;
-use kfk_term::{resize, size, Pty};
+use kfk_term::{resize, size, Pty, Shown};
 use std::collections::HashMap;
 use std::io::{Read, Write};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::Arc;
 
 static NEXT: AtomicU64 = AtomicU64::new(1);
 
@@ -53,19 +54,29 @@ pub async fn ws_node(State(a): State<App>, Path(seat): Path<String>, Query(q): Q
 }
 
 async fn bridge(mut sock: WebSocket, args: Vec<String>, cols: u16, rows: u16, unavailable: &str, seat: String) {
-    let opened = Pty::spawn("tmux", &args, cols, rows).and_then(|p| Ok((p.reader()?, p.writer()?, p)));
+    let open = move || Pty::spawn("tmux", &args, cols, rows).and_then(|p| Ok((p.reader()?, p.writer()?, p)));
+    let opened = tokio::task::spawn_blocking(open).await.unwrap_or_else(|e| Err(e.into()));
     let (mut from, mut to, pty) = match opened {
         Ok(x) => x,
         Err(e) => {
             eprintln!("kfk web: terminal {seat:?}: {e:#}");
-            let _ = sock.send(Message::Text(format!("kfk: {unavailable}\r\n").into())).await;
+            // (a text, where all that the node prints is bytes: the page says it beside the terminal)
+            let _ = sock.send(Message::Text(unavailable.into())).await;
             return;
         }
     };
     let (tx, mut rx) = tokio::sync::mpsc::channel::<Vec<u8>>(64);
+    // The name of the window is looked at as it is read: from then on nothing that is typed goes to that window.
+    let elsewhere = Arc::new(AtomicBool::new(false));
+    let seen = elsewhere.clone();
     std::thread::spawn(move || {
-        let mut b = [0u8; 16384];
+        let (mut shown, mut b) = (Shown::new(&seat), [0u8; 16384]);
         while let Ok(n) = from.read(&mut b) {
+            if !shown.its_node(&b[..n]) {
+                seen.store(true, Ordering::SeqCst);
+                eprintln!("kfk web: terminal {seat:?}: tmux showed another window in it (two of the fleet's windows were swapped, or this one was renamed); it was ended");
+                break;
+            }
             if n == 0 || tx.blocking_send(b[..n].to_vec()).is_err() {
                 break;
             }
@@ -78,7 +89,7 @@ async fn bridge(mut sock: WebSocket, args: Vec<String>, cols: u16, rows: u16, un
                 None => break,
             },
             msg = sock.recv() => match msg {
-                Some(Ok(Message::Binary(b))) => if to.write_all(&b).is_err() { break },
+                Some(Ok(Message::Binary(b))) => if elsewhere.load(Ordering::SeqCst) || to.write_all(&b).is_err() { break },
                 Some(Ok(Message::Text(t))) => if let Some((c, r)) = resize(&t) { pty.resize(c, r) },
                 Some(Ok(Message::Close(_))) | Some(Err(_)) | None => break,
                 Some(Ok(_)) => {}

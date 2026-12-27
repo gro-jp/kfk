@@ -30,7 +30,8 @@ pub struct Parsed {
     /// the HTTP status of that error, where one was given (a request that was never sent has none); 0: none
     pub api_status: i64,
     /// The run ended on `authentication_failed`, and no request was sent: Claude Code found nothing that it could
-    /// sign in with. It says so (`no_credential`), and it names no status, which a request that was answered has.
+    /// sign in with. It says so (`no_credential`); one that does not say it names no status, as a field or in its
+    /// words, which a request that was answered has.
     pub unsent: bool,
     /// Where the session's API key came from, as Claude Code says on its first line (`apiKeySource`): `none` when it
     /// has no key, and signs in with a token or with its login; else what gave it one (`apiKeyHelper`,
@@ -173,8 +174,9 @@ pub fn parse(text: &str) -> Parsed {
         // A refused credential is known by what Claude Code reports of it, whatever words it puts on it ("Invalid
         // API key", "Not logged in", "OAuth access token is invalid"); the words are still read, for a Claude Code
         // that reports no such field and for a run that was cut off before it said anything.
-        o.auth = o.api_error == "authentication_failed" || auth.is_match(&o.text);
-        o.unsent = o.api_error == "authentication_failed" && (no_credential || o.api_status == 0);
+        let (reported, worded) = (o.api_error == "authentication_failed", auth.is_match(&o.text));
+        o.auth = reported || worded;
+        o.unsent = reported && (no_credential || o.api_status == 0 && !worded);
         o.limited = o.limited || lim.is_match(&o.text);
     }
     o

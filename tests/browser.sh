@@ -1,12 +1,16 @@
 #!/bin/bash
-# kfk's web pages in a real browser, used as a person uses them: the page script (crates/kfk-web/src/assets/app.js)
-# has no other test. Three passes in headless Chrome, each on a throwaway data home and a spare port:
-#   a11y   an accessibility pass over the pages the demo data shows (names, headings, tables, contrast, keyboard)
-#   pages  the goals tree, the drawer, pause and resume, the board, the grid, a ticket's page (small data home)
-#   scale  the tree and the grid with 5,000 tickets
-#   tests/browser.sh [a11y|pages|scale ...]        (all three when none is named)
-# Needs a built kfk (target/debug/kfk, or KFK_BIN), python3, sqlite3, curl, git and Chrome (KFK_CHROME, or where
-# macOS has it). Without Chrome it says so and passes; with KFK_BROWSER_REQUIRED=1 (CI) that is a failure.
+# kfk's web pages in a real browser, used as a person uses them: the page scripts (app.js, term.js and terms.js in
+# crates/kfk-web/src/assets) have no other test. Four passes in headless Chrome, each on a throwaway data home and a
+# spare port:
+#   a11y       an accessibility pass over the pages the demo data shows (names, headings, tables, contrast, keyboard)
+#   pages      the goals tree, the drawer, pause and resume, the board, the grid, a ticket's page, the fields of the
+#              Settings page (small data home)
+#   terminals  the size a node's terminal asks for, and what its box does where it has no room for it; then the page
+#              of several terminals, on windows of a tmux server of this run's own
+#   scale      the tree and the grid with 5,000 tickets
+#   tests/browser.sh [a11y|pages|terminals|scale ...]        (all four when none is named)
+# Needs a built kfk (target/debug/kfk, or KFK_BIN), python3, sqlite3, curl, git, tmux and Chrome (KFK_CHROME, or
+# where macOS has it). Without Chrome it says so and passes; with KFK_BROWSER_REQUIRED=1 (CI) that is a failure.
 # KFK_BROWSER_TIMED=1 also fails the run on what takes too long, which says as much about the machine as about kfk.
 # KEEP=1 keeps the scratch directory (each pass's output; screenshots of the pages pass, and of a failed wait).
 set -u
@@ -24,7 +28,7 @@ if [ -z "$K" ]; then
   [ -z "$newer" ] || { echo "browser.sh: $K is older than ${newer#"$ROOT/"}: cargo build first (or name the binary to check with KFK_BIN)" >&2; exit 2; }
 fi
 [ -x "$K" ] || { echo "browser.sh: no kfk at $K" >&2; exit 2; }
-for tool in sqlite3 curl git; do command -v $tool >/dev/null || { echo "browser.sh: needs $tool" >&2; exit 2; }; done
+for tool in sqlite3 curl git tmux; do command -v $tool >/dev/null || { echo "browser.sh: needs $tool" >&2; exit 2; }; done
 CHROME=${KFK_CHROME:-}
 for c in "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" "/Applications/Chromium.app/Contents/MacOS/Chromium"; do
   [ -n "$CHROME" ] || { [ -x "$c" ] && CHROME=$c; }
@@ -33,7 +37,7 @@ if [ -z "$CHROME" ] || ! command -v python3 >/dev/null; then
   [ "${KFK_BROWSER_REQUIRED:-}" = 1 ] && { echo "browser.sh: Chrome and python3 are required here, and one is missing" >&2; exit 1; }
   echo "skip the browser checks: no Chrome (set KFK_CHROME) or no python3"; exit 0
 fi
-PASSES=${*:-a11y pages scale}
+PASSES=${*:-a11y pages terminals scale}
 T=$(mktemp -d "${KFK_E2E_TMP:-/tmp}/kfk-browser.XXXXXX") || { echo "browser.sh: no scratch directory" >&2; exit 2; }   # a short path: a unix socket lives under it
 export KFK_BIN=$K KFK_CHROME=$CHROME KFK_BROWSER_TMP=$T KFK_TOKEN_FILE=$T/tok.json KFK_CLAUDE=$ROOT/tests/fake-claude KFK_TMUX_SOCKET=kfk-browser-$$ KFK_DEMO_RUNNER=$$
 echo '{}' > "$KFK_TOKEN_FILE"
@@ -43,7 +47,7 @@ stop() {
   case "${KFK_HOME:-}" in "$T"/?*) [ -d "$KFK_HOME" ] && { "$K" web stop >/dev/null 2>&1; [ -s "$KFK_HOME/agent.pid" ] && kill "$(cat "$KFK_HOME/agent.pid")" 2>/dev/null; } ;; esac
   return 0
 }
-cleanup() { stop; tmux -L "$KFK_TMUX_SOCKET" kill-server 2>/dev/null; [ "${KEEP:-}" = 1 ] && echo "kept: $T" || rm -rf "$T"; }
+cleanup() { stop; tmux -L "$KFK_TMUX_SOCKET" kill-server 2>/dev/null; rm -f "${TMUX_TMPDIR:-/tmp}/tmux-$(id -u)/$KFK_TMUX_SOCKET"; [ "${KEEP:-}" = 1 ] && echo "kept: $T" || rm -rf "$T"; }
 trap cleanup EXIT
 up() { for i in $(seq 150); do curl -sf -o /dev/null "$1/" && return 0; sleep 0.2; done; echo "browser.sh: the web view did not come up at $1" >&2; return 1; }
 fails=0
@@ -70,8 +74,9 @@ for p in $PASSES; do
   case $p in
     a11y) demo && pass a11y a11y.py ;;
     pages) demo && pass pages pages.py ;;   # on fresh data: it pauses, resumes and renames
+    terminals) demo && { pass terminals terminals.py; pass several several.py; } ;;
     scale) big && pass scale scale.py ;;
-    *) echo "browser.sh: no such pass: $p (a11y, pages, scale)" >&2; exit 2 ;;
+    *) echo "browser.sh: no such pass: $p (a11y, pages, terminals, scale)" >&2; exit 2 ;;
   esac
 done
 [ $fails = 0 ] && echo "BROWSER CHECKS PASSED" || { echo "$fails BROWSER PASS(ES) FAILED"; exit 1; }

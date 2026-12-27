@@ -1,7 +1,9 @@
 # Configuration
 
-Settings live in one file, `settings.json` in the data home: `~/.kfk/settings.json`, unless the installer was given
-another `--home` or `KFK_HOME` names another. `kfk config` reads and writes it, and it can be edited by hand.
+Settings live in one file. The installer keeps it in your config directory, `~/.config/kfk/settings.json`
+(`$XDG_CONFIG_HOME/kfk/settings.json` where that is set), and leaves a link to it in the data home: `settings.json`
+there, which is where every kfk looks ([Where the file is](#where-the-file-is)). `kfk config` reads and writes the
+file, and it can be edited by hand.
 
 The file names only what you set. Every key it does not name is at the default that is built into kfk, so a default
 that a later release improves reaches an install that never set that key. With nothing set the file is `{}`.
@@ -27,8 +29,16 @@ $ kfk config max_agents --unset
 max_agents = 8 (the default)
 ```
 
+The web view has a page of the sizes, limits, waits and intervals (every setting that is a number but `pg_port`),
+with what each does, when a change of it applies and what it is at ([Settings](web.md#settings-settings)). As kfk
+is installed it shows them, and changing one is done here. After `kfk config web_settings on` the page sets them
+too, each within limits of its own ([Changing a number from the page](web.md#changing-a-number-from-the-page)).
+Such a change is an event of the kind `config`, which the [History](web.md#history-history) page lists;
+`kfk config` and a change in the file leave none. (The kind `settings` is another thing: a settings file that
+could not be read, or a setting of an earlier version that was not carried over.)
+
 The list of `kfk config` says the default beside each key you changed, in words where the default is no text at
-all, and ends with the path of the file:
+all, marks a key that the file names at its default, and ends with the path of the file:
 
 ```
 key                value
@@ -37,18 +47,76 @@ project_dir        /Users/you/code/app                 (empty by default)
 ...
 max_agents         4                                   (default 8)
 ...
+timeout_s          1200                                (set; the default too)
+...
 
-settings file: /Users/you/.kfk/settings.json (it names what was set; everything else is at its default)
+settings file: /Users/you/.config/kfk/settings.json, through the link /Users/you/.kfk/settings.json (it names what was set; everything else is at its default)
 ```
 
-There is one settings file per data home and none anywhere else. Several settings are facts of one data home (the
-default directory, the tmux session, the web address), and a file under `~/.config` would be read and written by
-every data home on the machine, the throwaway ones included.
+### Where the file is
+
+Each data home has one settings file, and a kfk reads no other: `settings.json` in its data home, which is the file
+itself or a link to it. Several settings are facts of one data home (the default directory, the tmux session, the
+web address), so a file that every data home on the machine read, the throwaway ones included, would be wrong for
+all but one of them.
+
+The installer keeps the file of the data home it installs for in the config directory, beside the record of where
+that data home is. `kfk config --move-to` does the same for any file you name:
+
+```sh
+kfk config --move-to ~/.config/kfk/settings.json    # what the installer does
+kfk config --move-to ~/.kfk/settings.json           # back into the data home: the link goes
+kfk config --move-to ~/dotfiles/kfk/settings.json   # or where you keep such files, from the data home
+```
+
+The file is written at the new place, and a link then takes its place in the data home in one step, so the kfk
+processes that are running go on reading it, and what is set from then on is written where the file now is. A
+file that is at the new place when kfk looks is not written over. A data home that has set nothing takes it as
+its settings, which is how a new data home gets what you had set before; one whose settings are the same takes
+it too; one that has set something else is told, and nothing is moved.
+
+A link that is in the data home already, to another file, is left as it is, the installer's too: kfk cannot tell
+who made it. `kfk config --move-to` then moves nothing, says where the file is, and exits with status 1. To move
+a file that is kept elsewhere, bring it home first (the second command above), then move it (the third). What
+you name is the file: a directory is refused, and so is a link that leads back to the data home's own file,
+because the file would become a link to itself. A link that leads nowhere is refused as well, and so is a second
+name of the data home's own file beside it (a hard link), which kfk cannot tell from the file itself.
+
+A data home that the installer did not make (one that `KFK_HOME` alone names, a throwaway one) has its file in
+itself until you move it. A copy of a data home is another matter: it holds the link and not the file, so the
+copy reads and writes the settings of the data home it was copied from. Give a copy its own file before anything
+else: `KFK_HOME=<copy> kfk config --move-to <copy>/settings.json`.
+
+Do not lead two data homes to one file: both fleets would start in the same directory and tmux session, and
+nothing makes two that write the file at the same moment take turns. The installer keeps to that, at every run:
+
+- It moves the file of the data home it installs for into the config directory, when nothing is there.
+- It takes a file that is in the config directory already only at a first install: no data home is on record,
+  and no kfk has used the data home it installs for. That is how a new machine comes by what you had set before.
+- Everywhere else it leaves a file there that this data home does not go by, and says so: the record does not
+  say which data home goes by the file. That holds for a second data home, for one that is installed for again
+  after it was removed, for a data home whose link you moved away to start from the defaults, and for one whose
+  file you brought back into the data home. `kfk config --move-to ~/.config/kfk/settings.json` takes the file
+  when that is what you want, for a data home that has set nothing or the same. Where the installer names that
+  command and has set the PostgreSQL directory (`pg_bin`) in the data home, it says so, and that
+  `kfk config pg_bin --unset` comes first where nothing else is set there.
+- It leaves a link in the data home that leads to another file, and a link in the config directory that leads to
+  the data home's own file.
+
+So to keep the file in the data home across upgrades, bring it home (the second command above) and leave the
+file that stays behind in the config directory where it is. It is no longer read, and while something is there
+the installer moves nothing. With nothing there, the next install moves the file into the config directory
+again.
+
+A link there to the data home's own file serves as well, and shows the settings where you would look for them.
+Put one in the place of the file only when no data home goes by that file any more: the last line of
+`kfk config`, asked in each data home, names the file it goes by. A link that is written over a file which a
+data home still goes by takes away the only copy of its settings.
 
 ## When a change applies
 
 Most settings are read when they are used, so a change applies to the next agent, the next diwan round or the next
-node start, whether it was made with `kfk config` or in the file. Two settings ask for more:
+node start, whether it was made with `kfk config`, in the file or on the Settings page. Two settings ask for more:
 
 - `web_addr` is read when the web view starts, so the web view is restarted: `kfk web stop && kfk web start`.
 - `tmux_session` is changed while the fleet is down:
@@ -75,7 +143,7 @@ What a setting takes is told from its default: a number, `on` or `off`, or text.
 | Kind | Which settings | With `kfk config` | In the file |
 | --- | --- | --- | --- |
 | A number | Those whose default is a number: `max_agents`, `timeout_s`, `pg_port`, ... | `4` | `4`, or `"4"` |
-| On or off | `agent_background`, `agent_mcp`, `notify`, `orch_workflows`, `tidy`, `web_shell`, `web_actions` | `on`, `off` | `"on"`, `"off"`, or `true`, `false` |
+| On or off | `agent_background`, `agent_mcp`, `notify`, `orch_workflows`, `tidy`, `web_shell`, `web_actions`, `web_settings` | `on`, `off` | `"on"`, `"off"`, or `true`, `false` |
 | Text | All others: models, ladders, flags, paths, `web_addr`, `tmux_session` | any text | text in quotes |
 
 A value of another kind is refused, and the file stays as it was:
@@ -97,7 +165,9 @@ A setting that came with a later kfk is a key that an earlier one does not have.
 what is still running as the earlier kfk: restart the keeper and the web view, as the upgrade asks anyway. A loop
 of `kfk exec` goes on as the installed kfk by itself (from v0.0.28); one that an earlier kfk started cannot read a
 file with such a key, and starts nothing until it is ended and started again
-([Troubleshooting](troubleshooting.md#tasks)).
+([Troubleshooting](troubleshooting.md#tasks)). A task that was at work at the upgrade is run by the earlier kfk
+until it has its verdict: where it has an attempt still to begin, it waits for the file, and keeps its loop from
+going on as the installed kfk, until its runner is ended (the same entry says how).
 
 A number has one spelling, however it is given: `kfk config timeout_s 1e3` answers `timeout_s = 1000`, `92.50` is
 kept as `92.5` and `-0` as `0`, never with an exponent, and every later read gives that same text. Whole numbers
@@ -114,9 +184,9 @@ Any editor will do. The file is one JSON object: every key in double quotes, a c
 after the last, no comments. kfk looks at the file each time it reads a setting, so there is nothing to reload, and
 a fleet that is running sees the change as described [above](#when-a-change-applies).
 
-`kfk config <key> <value>` and `kfk config <key> --unset` write the file whole: one key per line, in the order
-`kfk config` lists them, a number as a number (the rare long one in quotes, as above) and on or off as `"on"` or
-`"off"`. The layout you gave the file is not kept.
+`kfk config <key> <value>`, `kfk config <key> --unset` and a press on the Settings page of the web view write the
+file whole: one key per line, in the order `kfk config` lists them, a number as a number (the rare long one in
+quotes, as above) and on or off as `"on"` or `"off"`. The layout you gave the file is not kept.
 
 An editor that writes the file in place, and a `>` in a shell, leave it empty or half written for a moment. An
 editor that saves by renaming (vim and nvim do, as they come) takes the file away and writes a new one, so for a
@@ -131,12 +201,13 @@ does that beside the file the link leads to, and so should you: a copy moved ont
 and what you write into the file it led to no longer reaches kfk.
 
 The file may be a link, to a copy you keep with your other dotfiles for example. kfk reads the file the link leads
-to, and writes into that file (`kfk config`, and `kfk up` when it saves the directory it starts in): the link stays
-as it is, so an edit made through either name reaches the other. kfk writes that file as it writes its own, by
-making a new one in the same directory, so the directory must be one kfk may write in. Where it is not (a
-directory that is read only), what is set is read as usual, and `kfk config` fails. So does the first open of a
-data home that an earlier version of kfk used and in which something was set, which writes that into the file once.
-The error names the file the link leads to and its directory:
+to, and writes into that file (`kfk config`, `kfk up` when it saves the directory it starts in, and a number set on
+the Settings page): the link stays as it is, so an edit made through either name reaches the other. kfk writes that
+file as it writes its own, by making a new one in the same directory, so the directory must be one kfk may write in.
+Where it is not (a directory that is read only), what is set is read as usual, and `kfk config` fails, as does a
+press on the Settings page. So does the first open of a data home that an earlier version of kfk used and in which
+something was set, which writes that into the file once. The error names the file the link leads to and its
+directory:
 
 ```
 kfk: /Users/you/.kfk/settings.json cannot be written: it is a link to /Users/you/dotfiles/kfk/settings.json, which is written by making a new file in /Users/you/dotfiles/kfk: Permission denied (os error 13)
@@ -161,7 +232,13 @@ kfk: /Users/you/.kfk/settings.json: it is not JSON (trailing comma at line 3 col
 kfk: /Users/you/.kfk/settings.json: unknown setting "max_agent" (kfk config lists them). Put it right, or move it away to start from the defaults
 kfk: /Users/you/.kfk/settings.json: max_agents must be a number, and "four" is not. Put it right, or move it away to start from the defaults
 kfk: /Users/you/.kfk/settings.json: it has nothing in it (a file that sets nothing is {}). Put it right, or move it away to start from the defaults
+kfk: /Users/you/.kfk/settings.json (a link to /Users/you/.config/kfk/settings.json): unknown setting "max_agent" (kfk config lists them). Put it right, or move it away to start from the defaults
 ```
+
+The last of these is what the error looks like after an install, where the file is kept in the config directory:
+it names the file you wrote, and the link by which kfk reads it. To start from the defaults there, move the link
+away; the file alone moved away leaves a link that leads nowhere, which is an error too. The file then stays in
+the config directory, unread, and a later install leaves it there ([Where the file is](#where-the-file-is)).
 
 A file that sets nothing is `{}`, and no file at all sets nothing either. A file that is empty, or holds only
 blank lines, is neither: it is what a write that was cut short leaves behind.
@@ -195,8 +272,9 @@ rights you had taken away.
   that start from then on run with `--dangerously-skip-permissions` again until you set them. The name of the tmux
   session is at its default as well: if you had set `tmux_session` and the fleet is up, set it again before
   anything else. Until then kfk looks for the fleet in a session named `kfk`, reports it as down, and a `kfk up`
-  would start a second cos ([When a change applies](#when-a-change-applies)). Deleting the file under a running
-  fleet does the same, and is no error.
+  would start a second cos ([When a change applies](#when-a-change-applies)). Deleting `settings.json` of the
+  data home under a running fleet does the same, and is no error; after an install that is the link, and deleting
+  the file it leads to is an error instead.
 
 ## Coming from an earlier version
 
@@ -229,7 +307,7 @@ to restart a diwan or a web view that was running, as the last point says.
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `project_dir` | *(empty: `kfk up` asks)* | The default directory: where `kfk up` starts the fleet when it is given no `--dir` (`-d`), where nodes are started, and the default `repo` of new tasks. `kfk up` saves the directory it starts in here ([Getting started](getting-started.md#3-start-the-fleet)). `kfk config project_dir <path>` stores the path made absolute (`.` and `./app` count from where you are; `..` and a `/` at the end are taken out) and does not follow links: a link stays a link, and `kfk up` leaves it as written while it leads to the directory the fleet starts in. One written into the file by hand as `~/...` or as a path from here is written out in full by the next `kfk up`. A path that is not a directory is stored as well, with a note: `kfk: note - <path> is not a directory now; kfk up will ask where to start until it is`. A node that is up stays in the directory it was started in until it is next started, by you or by diwan; the next `kfk up` says so ([Troubleshooting](troubleshooting.md#starting)). `kfk status` shows it as `project:`. |
-| `max_orchestrators` | `7` | How many orchestrators may be up at once. |
+| `max_orchestrators` | `7` | How many orchestrators may be up at once: kfk starts them under the names `o1` up to this number. Lowering it stops none, and `kfk orch start` does not count one that is up under a higher name; `kfk status` counts every one that is up. |
 | `max_agents` | `8` | How many agents may run at once, across all streams. |
 | `tmux_session` | `kfk` | The name of the tmux session that holds the nodes. Change it only while the fleet is down ([When a change applies](#when-a-change-applies)). |
 
@@ -256,10 +334,10 @@ kfk config ladder_impl "sonnet:medium sonnet:high opus:high"
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `max_attempts` | `3` | Attempts before a task is `failed`. A task can override it. |
-| `timeout_s` | `1200` | Seconds an agent may run per attempt. It is then stopped, and the check still runs on what it left. |
-| `check_timeout_s` | `900` | Seconds a check may run. Past that it counts as exit 124. |
-| `check_retry_s` | `120` | A check that says "not yet" (exit 75) is run again after this many seconds, without an agent. |
-| `check_wait_s` | `3600` | How long a check may keep saying "not yet" after it first did; then the task is set `blocked`, uncounted. |
+| `timeout_s` | `1200` | Seconds an agent may run per attempt. It is then stopped, and the check still runs on what it left. Less than 1 counts as 1. |
+| `check_timeout_s` | `900` | Seconds a check may run. Past that it counts as exit 124. Less than 1 counts as 1. |
+| `check_retry_s` | `120` | A check that says "not yet" (exit 75) is run again after this many seconds, without an agent. Less than 1 counts as 1. |
+| `check_wait_s` | `3600` | How long a check may keep saying "not yet" after it first did; then the task is set `blocked`, uncounted. `0`: the check is not run again; less than 0 counts as 0. |
 
 ### Context size
 
@@ -267,7 +345,7 @@ A node's session is replaced by a new one before it grows old ([Sessions](sessio
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `node_fresh` | `350000` | The session of cos or an orchestrator is replaced once its context has reached this many tokens, or it was compacted in the middle of a turn: the node writes a hand-off (`kfk handoff`), and a new session picks the work up from `kfk brief`. kfk takes less where the session compacts sooner: at most the size at which it compacts less three tenths of that, and less 80000 at least, so that a node has room to hand over (120000 for a model that takes 200000). `0`: no session is replaced for what it has grown to. |
+| `node_fresh` | `450000` | The session of cos or an orchestrator is replaced once its context has reached this many tokens, or it was compacted in the middle of a turn: the node writes a hand-off (`kfk handoff`), and a new session picks the work up from `kfk brief`. kfk takes less where the session compacts sooner: at most the size at which it compacts less three tenths of that, and less 80000 at least, so that a node has room to hand over (120000 for a model that takes 200000). So the two are changed together: a later replacement needs `cos_compact` and `orch_compact` raised with it, and 450000 needs them at 643000 or more. `0`: no session is replaced for what it has grown to. |
 | `node_age_h` | `24` | The session of cos or an orchestrator is replaced once it has run for this many hours, as a turn ends, however small it is. `0`: a session is kept for any time. |
 | `node_compactions` | `3` | A session that was compacted this many times in one turn is replaced in the middle of that turn, without a hand-off. Compactions of earlier turns do not count. `0`: never for that; and with `node_fresh` at `0` no session is replaced for its compactions at all. |
 
@@ -280,18 +358,19 @@ the compactions of the nodes and of the agents ([Sessions](sessions.md#what-the-
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `cos_compact` | `500000` | cos. |
-| `orch_compact` | `500000` | Orchestrators. |
+| `cos_compact` | `650000` | cos. |
+| `orch_compact` | `650000` | Orchestrators. |
 | `agent_compact` | `500000` | Agents. |
 
-Up to v0.0.19 these were 200000, 200000 and 150000, and `node_fresh` 120000. A fleet that set none of them moves
-to the new numbers with the upgrade; a value in `settings.json` stays as it is.
+Up to v0.0.19 these were 200000, 200000 and 150000, and `node_fresh` 120000; up to v0.0.33 `cos_compact` and
+`orch_compact` were 500000 and `node_fresh` 350000. A fleet that set none of them moves to the new numbers with
+the upgrade; a value in `settings.json` stays as it is.
 
 ### Accounts and limits
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `agent_max_util` | `97` | An account at or above this percentage of any usage window gets no new agent. The saved login, where it is the only account, is not held back by it ([No pool](accounts.md#no-pool)). |
+| `agent_max_util` | `97` | An account at or above this percentage of a usage window that counts for the agent's model gets no new agent. The saved login, where it is the only account, is not held back by it ([No pool](accounts.md#no-pool)). |
 | `node_max_util` | `95` | A node whose account reaches this, for the node's model, is moved to another account. An account within 15 points of it is chosen for a node only when none has more room. |
 | `probe_fresh_s` | `600` | An account's answer younger than this is used as it is, and the account is not asked again; the account a running node runs on is asked again once its answer is older. For a node at its limit: its account is asked at once when a limit first shows on its screen, whatever it answered before; after that, an answer that was served while the limit was on the screen, or served at `node_max_util` or above, counts until it is this old, and any other (a refusal, no answer) for a minute. ([How kfk asks](accounts.md#how-usage-is-learned).) |
 | `probe_every_s` | `1800` | While a node is up, diwan asks every other account again after this many seconds; and for a node at its limit that found no place to go when every account had said how it stands, it asks every account again, and places the node again, after this many seconds (an account that was not asked in time, or gave no answer, is asked again sooner, as any is). `0`: never by itself (a question to an idle account starts its new window when the old one has reset); a node that starts or moves still has every account asked whose answer is older than `probe_fresh_s`, and so does a node at its limit, once, when a limit first shows on its screen, and every `probe_fresh_s` while an account has not said how it stands for it (it was not asked in time, or gave no answer). |
@@ -307,7 +386,7 @@ to the new numbers with the upgrade; a value in `settings.json` stays as it is.
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `diwan_every` | `30` | Seconds between rounds. After a round that failed, diwan waits a minute whatever this says. |
+| `diwan_every` | `30` | Seconds between rounds; less than 1 counts as 1. After a round that failed, diwan waits a minute whatever this says. |
 | `orch_idle_s` | `1800` | An orchestrator with no open task for this long is stopped. |
 | `notify` | `off` | `on`: diwan says to your Slack webhook when the fleet as a whole is in trouble ([Notices](diwan.md#notices)). Set it with `kfk notify slack`, which also keeps the webhook, and `kfk notify off`, which forgets it: `on` without a webhook says nothing. |
 | `notice_after_s` | `180` | How long a trouble of the fleet has to last, in seconds, before diwan says it. |
@@ -320,12 +399,12 @@ to the new numbers with the upgrade; a value in `settings.json` stays as it is.
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `node_flags` | `--dangerously-skip-permissions` | Extra flags for cos and orchestrators. |
-| `orch_skills_list` | `1000` | How many characters the list of skills that an orchestrator is shown may take (`SLASH_COMMAND_TOOL_CHAR_BUDGET`). In a short list every skill is still named, and an orchestrator can call it; the descriptions are cut. `0`: the list as Claude Code makes it. cos is not affected. |
+| `orch_skills_list` | `1000` | The room, in characters, that Claude Code is given for the list of skills an orchestrator is shown (`SLASH_COMMAND_TOOL_CHAR_BUDGET`). The descriptions are cut to fit; every skill is still named, and an orchestrator can call it. Skills of the user and of the project may keep their descriptions, so the list can be longer than the number ([measured](#what-an-orchestrator-starts-with)). `0`: the list as Claude Code makes it. cos is not affected. |
 | `orch_workflows` | `off` | `on` lets orchestrators start workflows. Off (`CLAUDE_CODE_DISABLE_WORKFLOWS=1`), an orchestrator starts no agents that kfk neither places nor counts. cos is not affected. |
 | `agent_flags` | `--dangerously-skip-permissions` | Extra flags for agents. |
 | `agent_background` | `off` | `on` lets agents run commands and subagents in the background, schedule tasks and start workflows. Off (`CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1`, `CLAUDE_CODE_DISABLE_CRON=1`, `CLAUDE_CODE_DISABLE_WORKFLOWS=1`), an agent is not woken again after it has answered, and starts no agents that kfk neither places nor counts; a command that outlives Bash's time limit is stopped instead of moved to the background. Nodes are not affected. |
 | `agent_mcp` | `off` | `on` gives agents the MCP servers your Claude Code is set up with. Off (`--strict-mcp-config`), an agent starts with none, or with those that `agent_flags` names (`--mcp-config <file>`). Nodes are not affected. |
-| `agent_skills_list` | `1000` | How many characters the list of skills that an agent is shown may take (`SLASH_COMMAND_TOOL_CHAR_BUDGET`). In a short list every skill is still named, and an agent can call it; the descriptions are cut. `0`: the list as Claude Code makes it. Nodes are not affected. |
+| `agent_skills_list` | `1000` | The room, in characters, that Claude Code is given for the list of skills an agent is shown (`SLASH_COMMAND_TOOL_CHAR_BUDGET`). The descriptions are cut to fit; every skill is still named, and an agent can call it. Skills of the user and of the project may keep their descriptions, so the list can be longer than the number. `0`: the list as Claude Code makes it. Nodes are not affected. |
 | `agent_tools` | `Bash,Read,Edit,Write,WebFetch,WebSearch,Skill` | The built-in tools an agent starts with (`--tools`), with commas between them. `default`: every tool your Claude Code has. With `agent_background` `on` it is every tool too, since the work in the background has tools of its own; and where `agent_flags` says `--tools`, those are the ones. A name your Claude Code does not know is passed over by it. Nodes are not affected. |
 
 #### What an agent starts with
@@ -346,9 +425,13 @@ word, and 33,000 without MCP servers, the long list of skills and the work in th
 agents had called no MCP tool, and a skill five times. Each built-in tool is described to the model at every step
 too: over 200 runs there, 95 of 100 tool calls were Bash, and ten of the twenty-one built-in tools were not called
 once (those that message other sessions, schedule a wake-up, move to another worktree, edit notebooks). In an empty
-directory a step started at 17,500 tokens with every built-in tool and at 12,200 with the seven above. To see what
-your agents start with, look at the first line of a run's `stream.jsonl` (`"subtype":"init"`: its tools, MCP
-servers and skills) and at the `usage` of its first answer.
+directory a step started at 17,500 tokens with every built-in tool and at 12,200 with the seven above. On the
+fleet, in the first 21 hours with all of the above (to 12:20 UTC on 2026-12-26, 434 runs), the first answer of a
+run counted 15,900 tokens at the median, its task's own prompt included, and three runs of four counted less than
+18,300; in the 24 hours before (498 runs), while these settings came one after the other, the median was 31,600.
+Of the runs that ended, 86% passed, where 83% had in the hours before. To see what your agents start with, look
+at the first line of a run's `stream.jsonl` (`"subtype":"init"`: its tools, MCP servers and skills) and at the
+`usage` of its first answer.
 
 To take the skills away altogether, leave `Skill` out of `agent_tools` (3,600 tokens less a step there; a task
 whose spec asks for a skill can then not call it). WebFetch and WebSearch together are 1,000.
@@ -364,10 +447,13 @@ from it only what the orchestrators of the fleet above did not use:
 | No workflows | `orch_workflows` `off` | `kfk config orch_workflows on` |
 
 In an empty directory there, a step of a node started at 29,000 tokens, and at 21,500 so (the list of skills is
-5,400 of the difference, workflows 2,100). In a month, in 61,000 tool calls, the orchestrators had called a skill
-nine times and no workflow. Its MCP servers, its work in the background and its scheduled tasks are left to an
-orchestrator: it uses them. An orchestrator reads these settings as it starts: after a change, `kfk fresh <seat>`
-gives it a session that has them.
+5,400 of the difference, workflows 2,100). On the fleet itself the difference was smaller: the 34 sessions of
+orchestrators that began in the first 21 hours with these settings started at 46,600 tokens at the median, where
+the 24 of the 24 hours before had started at 50,400. Its list of skills came to 8,700 characters where it had
+16,700, not to 1,000: the skills of its user and of its project kept their descriptions. In a month, in 61,000
+tool calls, the orchestrators had called a skill nine times and no workflow. Its MCP servers, its work in the
+background and its scheduled tasks are left to an orchestrator: it uses them. An orchestrator reads these settings
+as it starts: after a change, `kfk fresh <seat>` gives it a session that has them.
 
 cos is started with all that your Claude Code is set up with: you talk to it, and what you ask of it is not
 kfk's to foresee.
@@ -394,6 +480,7 @@ if you had narrowed them.
 | `web_addr` | `127.0.0.1:7878` | Where the web view listens. |
 | `web_shell` | `on` | `off` turns off the live terminals in the web view. They are also off whenever `web_addr` is not a loopback address. |
 | `web_actions` | `on` | `off` removes the pause and resume buttons from the web view. They are also absent whenever `web_addr` is not a loopback address. |
+| `web_settings` | `off` | `on` gives each number on the Settings page of the web view a field (every number setting but `pg_port`), which sets it within the page's limits ([Web](web.md#changing-a-number-from-the-page)). The fields are absent whenever `web_addr` is not a loopback address. It came with a later kfk than the other two: restart the keeper and the web view, and let the tasks that were running at the upgrade finish, before you turn it on ([why](#what-a-value-may-be)). |
 | `pg_bin` | *(empty: use `PATH`)* | The directory with `initdb`, `pg_ctl` and `postgres`. |
 | `pg_port` | `54329` | Names the archive's Unix socket; no TCP port is opened. |
 | `claude_projects` | *(empty: `~/.claude/projects`)* | Where Claude Code keeps session transcripts. |
@@ -404,7 +491,7 @@ if you had narrowed them.
 | --- | --- |
 | `KFK_HOME` | The data home, for this command or shell. Overrides what the installer recorded. |
 | `KFK_CLAUDE` | The Claude Code binary to run. Default `claude` on `PATH`. |
-| `XDG_CONFIG_HOME` | Where the data-home pointer lives: `$XDG_CONFIG_HOME/kfk/home`. Default `~/.config`. |
+| `XDG_CONFIG_HOME` | Where the installer records the data home (`$XDG_CONFIG_HOME/kfk/home`) and keeps the settings file (`$XDG_CONFIG_HOME/kfk/settings.json`). Default `~/.config`. kfk itself reads only the first of the two there: it finds the settings through the link in the data home. |
 | `KFK_TOKEN_FILE` | **Tests only.** Keeps tokens in this JSON file, in clear text, instead of the Keychain. |
 | `KFK_TMUX_SOCKET` | **Tests only.** Uses a separate tmux server with this socket name. |
 
@@ -440,7 +527,8 @@ kfk up --dir ~/code/work-repo
 ```
 
 Each data home has its own `settings.json`: the session name, the address and the directory above land in
-`~/kfk-work/settings.json`, and the other fleet does not see them. The session is named before the first `kfk up`
+`~/kfk-work/settings.json`, and the other fleet does not see them (the file in the config directory is that of
+the data home the installer was run for, and of no other). The session is named before the first `kfk up`
 of that data home, as here: under a fleet that is running the name is not changed
 ([When a change applies](#when-a-change-applies)). Tokens in the Keychain are shared between the fleets (service
 `kfk`, account `slot<N>`); the account pools and usage figures are per data home. Running two fleets at once is

@@ -1,5 +1,5 @@
 //! settings (the file `settings.json` of the data home) and the event log
-use crate::{defaults::DEFAULTS, settings, Store};
+use crate::{defaults::DEFAULTS, kept, settings, Store};
 use anyhow::Result;
 use kfk_util::now;
 use rusqlite::params;
@@ -38,6 +38,17 @@ impl Store {
     pub fn cfgi(&self, k: &str) -> i64 {
         self.cfg(k).parse::<f64>().unwrap_or(0.0) as i64
     }
+    /// The whole number kfk goes by for a setting: what `cfgi` gives, and no less than the least that
+    /// `tunable::LEAST` names for it. Whatever reads such a setting asks here, and so does the Settings page.
+    pub fn goes_by(&self, k: &str) -> i64 {
+        crate::tunable::goes_by(k, self.cfgi(k))
+    }
+    /// Does the file name the setting? What `cfg` gives is then what the file says, also where that is the
+    /// default of this kfk: a later kfk with another default does not move it.
+    pub fn is_set(&self, k: &str) -> bool {
+        let _ = self.cfg(k);
+        self.set.borrow().vals.contains_key(k)
+    }
     /// Set a value: the file then names the setting. The value must fit the setting (`settings::value_of`), so
     /// that kfk never writes a file it would refuse to read.
     pub fn set_cfg(&self, k: &str, v: &str) -> Result<()> {
@@ -60,6 +71,16 @@ impl Store {
             settings::write(&self.kh, &vals)?;
             self.set.replace(Read { stamp: settings::stamp(&self.kh), vals });
             Ok(())
+        })
+    }
+    /// Keep the settings file in the file `to`, with a link to it in the data home (`kept::keep_at`). One write
+    /// transaction of the store around it, as around every change of the file, so that no other kfk of this data
+    /// home writes the file meanwhile.
+    pub fn keep_settings_at(&self, to: &str) -> Result<kept::Moved> {
+        self.tx(|| {
+            let did = kept::keep_at(&self.kh, to)?;
+            self.set.replace(Read { stamp: settings::stamp(&self.kh), vals: settings::read(&self.kh)? });
+            Ok(did)
         })
     }
     /// Settings were rows of the `config` table before they were a file. What was set there is carried into
@@ -99,9 +120,14 @@ impl Store {
         })
     }
     pub fn event(&self, task: Option<i64>, kind: &str, data: &str) {
+        let _ = self.record(task, kind, data);
+    }
+    /// `event`, for what must not happen unrecorded: the error of an event that could not be written
+    pub(crate) fn record(&self, task: Option<i64>, kind: &str, data: &str) -> Result<()> {
         let actor = std::env::var("KFK_SEAT").unwrap_or_else(|_| "owner".into());
         let data: String = data.chars().take(2000).collect();
-        let _ = self.c.execute("insert into events(ts,task,actor,kind,data) values(?1,?2,?3,?4,?5)", params![now(), task, actor, kind, data]);
+        self.c.execute("insert into events(ts,task,actor,kind,data) values(?1,?2,?3,?4,?5)", params![now(), task, actor, kind, data])?;
+        Ok(())
     }
     pub fn events(&self, task: Option<i64>, kinds: &[&str], limit: i64) -> Result<Vec<(f64, String, String, String)>> {
         let kinds = kinds.iter().map(|k| format!("'{}'", k.replace('\'', ""))).collect::<Vec<_>>().join(",");

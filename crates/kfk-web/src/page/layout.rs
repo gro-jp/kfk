@@ -3,7 +3,10 @@ use super::{icon, icons::symbols, MARK, MARK_AT};
 use crate::i18n::{lang, msg, switch_url, tr};
 use maud::{html, Markup, PreEscaped, DOCTYPE};
 
-pub const NAV: [(&str, &str); 8] = [("/", "Overview"), ("/goals", "Goals"), ("/board", "Board"), ("/grid", "Grid"), ("/agents", "Agents"), ("/nodes", "Nodes"), ("/accounts", "Accounts"), ("/history", "History")];
+pub const NAV: [(&str, &str); 10] = [
+    ("/", "Overview"), ("/goals", "Goals"), ("/board", "Board"), ("/grid", "Grid"), ("/agents", "Agents"), ("/nodes", "Nodes"), ("/terminals", "Terminals"), ("/accounts", "Accounts"),
+    ("/history", "History"), ("/settings", "Settings"),
+];
 
 fn languages() -> Markup {
     let current = lang().code();

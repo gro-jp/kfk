@@ -27,7 +27,7 @@ pub fn up(c: &Ctx, dir: Option<String>, fresh: bool) -> Result<i32> {
     let set = c.s.cfg("project_dir");
     if !set.starts_with('/') || real(&set).as_deref() != Some(dir.as_str()) {
         c.s.set_cfg("project_dir", &dir)?;
-        println!("kfk: {dir} is the default directory from now on ({})", kfk_store::settings::settings_path(&c.s.kh));
+        println!("kfk: {dir} is the default directory from now on ({})", kfk_store::kept::file_of(&c.s.kh));
     }
     // A node that is up is not moved: it stays where it was started. Said of every node that stands somewhere else
     // than this start is in, whether the default was changed just now or by `kfk config` before; asked before
@@ -217,7 +217,7 @@ pub fn diwan(c: &Ctx, action: &str) -> Result<i32> {
         }
         "status" => {
             println!("diwan: {}", dw::diwan_pid(&c.s.kh).map(|p| format!("running, pid {p}")).unwrap_or_else(|| "not running".into()));
-            for (ts, _, kind, data) in c.s.events(None, &["rotate", "renew", "compact", "requeued", "node-start", "node-stop", "swap", "settings", "notice", "tidy"], 10)? {
+            for (ts, _, kind, data) in c.s.events(None, &["rotate", "renew", "compact", "requeued", "node-start", "node-stop", "swap", "settings", "config", "notice", "tidy"], 10)? {
                 println!("  {} {kind} {data}", kfk_util::stamp(ts, "%m-%d %H:%M"));
             }
         }

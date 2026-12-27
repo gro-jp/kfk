@@ -1,8 +1,9 @@
 # Web interface
 
 A view of the fleet: what needs you, every goal with what is under it, what is running, what is stuck, what was
-done, and every transcript. From the pages you can also [pause and resume](#pausing-and-resuming) a ticket and
-type into a node's [live terminal](#terminals).
+done, and every transcript. From the pages you can also [pause and resume](#pausing-and-resuming) a ticket, type
+into a node's [live terminal](#terminals) and, once you have turned that on, set the
+[number settings](#changing-a-number-from-the-page).
 It is one process inside the `kfk` binary (Axum, Maud and HTMX); there is nothing else to install and no build
 step. The pages are checked in Chrome on every change ([`tests/browser.sh`](development.md#four-layers)); other
 browsers are not part of the checks.
@@ -38,7 +39,7 @@ it too, before a restart of the machine.
 ## Pages
 
 The navigation sits on the left on wide screens and above the content on smaller ones. It links to Overview,
-Goals, Board, Grid, Agents, Nodes, Accounts and History. **Pause updates** holds automatic refreshes while you
+Goals, Board, Grid, Agents, Nodes, Terminals, Accounts, History and Settings. **Pause updates** holds automatic refreshes while you
 read. While they are held, the button reads **Resume updates** in amber, and a notice above the page's title says
 so, with its own **Resume updates** button. The setting lasts for the tab, not for a new one. Ticket actions still
 work.
@@ -163,6 +164,37 @@ compacts, its queue, a link to its terminal, and what it has spent since it firs
 For one node: its **terminal**, the open work it owns, its tokens by hour over the last day, and every session it
 has had.
 
+### Terminals `/terminals`
+
+The terminals of several nodes on one page. The list on the left has every node, with its state and its open
+milestones. Tick the nodes you want: the terminal of each opens on the right, in the order of the list. **All that
+are up** ticks every node that is up, and **Clear the selection** closes them all.
+
+- **Size:** the terminals share the window. As many stand beside each other as gives the largest text, from 13
+  pixels down to 8, and they are laid out anew when you pick another node or change the window. Where even the
+  smallest text leaves no room for 80 columns and 24 rows in each, the right side scrolls, and each terminal has the
+  largest text in which it is whole in sight. In a small window (under 960 by 544 pixels) the terminals stand below
+  each other, under the list. For larger text, pick fewer nodes, give the terminals the whole window, or zoom in with
+  the browser.
+- **One at a time:** what you type goes to one terminal, the one with the frame around its screen. The mouse wheel
+  goes to it as well; over the others it scrolls the page. Ctrl+Shift+Enter leaves a terminal for its controls.
+- **Each terminal has its controls:** type in it, give it the whole window and take that back, open it alone in a
+  new tab, and close it. Clearing its box in the list closes it too.
+- **Full screen**, above the terminals, gives all of them the whole window together. The list becomes a row on top, so
+  you can go on picking there. The same button, now **Exit full screen**, brings the page back; Escape goes to the
+  node. A terminal's own full screen button gives the window to that one alone, and then back to all of them. The
+  others keep their size meanwhile. What full screen is in your browser is said [below](#terminals).
+- The tab remembers which nodes you picked, also when you load the page again. A new tab begins with none.
+- When a terminal's connection ends (its node was stopped, say, or the web view was started again), it says so and
+  stays. It connects again by itself within seconds of the list saying that the node is up. After three tries, or when
+  it ended within five seconds of being connected, it leaves that to **Connect**, until the node has been stopped and
+  started. While updates are paused, or the tab is in the background, nothing connects again by itself. If you typed
+  into a terminal that was not connected, that is lost, and the terminal gives up the keyboard when it connects again
+  by itself: click into it to go on.
+
+What holds for [every terminal](#terminals) holds here: a node takes the size of the terminal that is opened on it,
+and keeps it.
+
 ## Pausing and resuming
 
 The drawer, and a ticket's own page, have a **Pause** button on any ticket that is not finished. Pausing holds the
@@ -189,23 +221,35 @@ a request that does not say where it comes from is refused). `kfk config web_act
 
 ## Terminals
 
-Every node has a live terminal: on its page (`/node/<seat>`), and alone on a page of its own (`/shell/<seat>`,
-linked as **Open** wherever nodes are listed). It is the node's real session, the same one `kfk attach` shows: what
-you type goes to it, and what it prints comes back.
+Every node has a live terminal: on its page (`/node/<seat>`), beside those of other nodes
+([`/terminals`](#terminals-terminals)), and alone on a page of its own (`/shell/<seat>`, linked as **Open** wherever
+nodes are listed). It is the node's real session, the same one `kfk attach` shows: what you type goes to it, and
+what it prints comes back.
 
 - **Full screen** fills the window with the terminal. In Chrome and Edge it also goes to real full screen with
   Escape still reaching the node. In Safari and Firefox it fills the window only, because there Escape would leave
   full screen instead of interrupting Claude.
 - **Keyboard:** Choose **Type in terminal** to send keystrokes to the node. Ctrl+Shift+Enter returns to its controls.
-- **Scrolling:** the mouse wheel scrolls back through the node's history. Scroll back down to the bottom, or press
-  `q`, to type again.
+- **Scrolling:** the mouse wheel scrolls back through the node's history; in a box that scrolls up and down itself
+  (see Size), while you are typing in the terminal. Scroll back down to the bottom, or press `q`, to type again.
 - **Selecting text:** hold Option (macOS) or Shift while dragging. Paste works as usual.
 - **Several viewers** can have the same node open, in browsers and in `kfk attach`; they see the same screen, at
-  the size of whichever viewer was active last. A web terminal does not change which window `kfk attach` shows,
-  nor its mouse or status-line settings.
-- **One terminal, one node.** If diwan restarts or moves the node, its terminal disconnects instead of showing
-  another node; **Connect** opens the new one.
-- Closing the page or losing the connection leaves the node running. **Connect** opens the terminal again.
+  the size of whichever viewer was active last. The node keeps that size when its last viewer leaves. A web terminal
+  does not change which window `kfk attach` shows, nor its mouse or status-line settings.
+- **Size:** a terminal has as many columns and rows as its box has room for, and never fewer than 80 by 24. A
+  smaller viewer would make the node itself that small: Claude Code would have no room, and diwan, which reads a
+  node's screen for what it waits for, could miss it. In a window too small for 80 by 24 the box scrolls instead:
+  sideways with the trackpad, or with the mouse wheel while you hold Shift; up and down with either while you are not
+  typing in the terminal; and with the arrow keys once Tab has reached the box.
+- **One terminal, one node.** A terminal shows the node it was opened for, and no other. When diwan starts the
+  node again where it is (a new session, a move to another account), the terminal stays and shows what runs there
+  now. When the node is stopped, its terminal disconnects; **Connect** opens it again once the node is up. A
+  terminal that cannot show its node, because the node was stopped in the moment the terminal opened, ends at once.
+  So does one whose node's place in the fleet's tmux session is taken by another window (tmux's window menu can swap
+  two); **Connect** opens it on its node again. Only the tmux keys that change the session (the prefix, then `(` or
+  `)`) take a terminal away from its node, as in any tmux client: reload the page to come back.
+- Closing the page or losing the connection leaves the node running. **Connect** opens the terminal again. On the
+  page of [several terminals](#terminals-terminals) it opens again by itself.
 
 Who may type:
 
@@ -231,10 +275,119 @@ The pool: each account's usage windows as bars, when they reset, and who is on i
 ### History `/history`
 
 Numbers for the last 1, 7, 30 or 365 days (`/history?days=7`): node spend, agent runs by class and model with
-pass rates, the milestones touched, and the event log (starts, stops, rotations, swaps, notes, results).
+pass rates, the milestones touched, and the event log (starts, stops, rotations, swaps, notes, results, and the
+number settings that were changed on the Settings page).
 
 The event log covers everything ever recorded, newest first, 50 events to a page (`/history?days=7&page=2`). The
 period applies to the numbers above it, not to the event log.
+
+### Settings `/settings`
+
+The sizes, limits, waits and intervals kfk goes by, 26 of them: every setting that is a number but `pg_port`, which
+names a socket. They stand under the headings and in the order of the [configuration guide](configuration.md#keys)
+(fleet shape; attempts and time; context size; accounts and limits; worktrees; diwan; and, under the guide's heading
+for the flags passed to Claude Code, the room for the two lists of skills). Each row gives the key, the value with
+what it counts, whether the settings file names it or it is at its default, what the setting does, and when a change
+of it applies: some at once, some only when a node next starts, and those that reach a task that is waiting or a node
+that is up say so. A key that the file names is marked as set also where its value is the default: a later kfk with
+another default does not move it. The defaults are those of the kfk that serves the page, so start the web view again
+after an upgrade (`kfk web stop`, `kfk web start`).
+
+A value is shown as it is written. Where kfk goes by another number, the row says which: the whole part of a
+number that is not whole; 1 where less is written for an agent's time limit, for a check's time limit, for the
+pause between two runs of a check or for diwan's wait between two rounds; and 0 where less is written for the
+time a check may go on saying "not yet". The code that reads such a setting and the page ask the same function
+for it. Where a size at which a session compacts, or the room for a list of skills, is not whole, the row says
+instead that Claude Code is given the number as it is written; a room below 1 is not handed over, and its row
+says the whole part that kfk goes by: 0 for a room of 0.5.
+
+Under `node_fresh` the page works out what the numbers come to, which can be sooner than the setting says
+([Configuration](configuration.md#context-size)): by the settings alone for cos and for an orchestrator that start
+from now on, and, for each node that is up and goes by other numbers, where its session is in fact replaced,
+since a node keeps the size it was started with and no model compacts later than where it ends. A node that is
+not up has no line: where its model takes fewer tokens than the size set, the page says so once the node is up.
+
+As kfk is installed the page shows, and changes nothing. A setting is changed with `kfk config <key> <value>` or in
+the file, whose path the page gives ([Configuration](configuration.md)). The extra flags that nodes and agents are
+started with (`node_flags`, `agent_flags`), tools, models, paths, addresses, ports and the settings that are on or
+off are not on the page; `kfk config` lists every setting. The page does not refresh by itself: load it again after
+a change that was made elsewhere.
+
+#### Changing a number from the page
+
+`kfk config web_settings on` gives each row a field with its buttons; `off`, the default, takes them away again,
+and the page then names the command that brings them. It is a switch of its own, apart from `web_actions`, and it
+is not on the page: no page turns it on.
+
+- **Set** writes the number in the field to the settings file at once, and so does Enter in the field. The number
+  is whole and in plain digits (no sign, no point, no separators), within the limits that stand under the field
+  and in the table below. A number that is in force already is not written. So a default typed into the field of
+  a setting that the file does not name stays out of the file, and a later kfk with another default still moves
+  that setting. Where the file names the setting at another number, the default is written like any number and
+  the file then holds the setting there: **Default (N)** is what takes it out of the file. To hold a setting that
+  the file does not name at its default, use `kfk config <key> <value>`.
+- **Default (N)** stands where the file names the setting, and takes it out of the file: the setting is then at the
+  default of the kfk that runs.
+- The answer is the whole list again, so that no other row goes on showing what no longer holds (what `node_fresh`
+  comes to, say, after `cos_compact` was set), with one line in the row of the setting: what it is now and what it
+  was, that nothing was changed, or why the number was not taken. A number that was typed into another row and not
+  set is gone: every field is drawn again, with the number in force where a page may set it and empty where not.
+- One press at a time. While the answer to a press is on its way its button is dimmed and no other press on the
+  page is sent, and the second click of a double click presses nothing: the first has made the change.
+- When the change applies is what the row says, as for a change made with `kfk config`.
+- Each change is on record as an event of the kind `config` ("max_agents 12, set in the web view (it was 8)"),
+  which [History](#history-history) lists, and `kfk diwan status` among its last ten events. `kfk config` and a
+  change in the file leave no event.
+
+Who may press: the rule of the [pause and resume buttons](#pausing-and-resuming), under this switch. The web view
+must listen on this machine, and the request must name this machine and come from the page's own script, so the
+fields need JavaScript. Otherwise the page has no fields and says why, or the press is refused and says why
+([Security](security.md#the-web-view)). The switch is asked again as the change is made: once
+`kfk config web_settings off` has answered, a press that was still on its way is refused. A press that gets no
+answer, because the web view was stopped, says so in its row; load the page again, once the web view runs, to see
+what holds.
+
+The limits bind the page alone. `kfk config` and the file take any number, and a number in the file that a page
+could not set (one that is not whole, a 0 that turns a rule off, a size from an earlier kfk) is shown as it is,
+over an empty field. Each lower end is on the side where a number does harm by itself. An agent's time limit under
+20 minutes, its default, stops agents in the middle of tasks of the size that orchestrators are told to cut, and a
+check's limit under 15 minutes, its default, fails checks that take that long. A share of an account under 80%
+blocks tasks or moves nodes while a fifth of the account is unused. A `node_fresh` under 250000 replaces a session
+soon after it has picked its work up, and the two sizes at which a node compacts start at 360000, where a
+`node_fresh` of 250000 still holds beneath them. A 0 that turns a rule off is taken where that does no harm by
+itself: for the room of the two lists of skills, where the list is then as Claude Code makes it. The 0 of
+`probe_every_s` is not taken: it stops the asking of the other accounts by the clock (the account a node runs on is
+still asked), and with it the placing again of a node at its limit that found no place, so it is typed with
+`kfk config probe_every_s 0`.
+
+| Setting | A page sets |
+| --- | --- |
+| `max_orchestrators` | 1 to 32 |
+| `max_agents` | 1 to 64 |
+| `max_attempts` | 2 to 10 |
+| `timeout_s` | 1200 to 7200 seconds |
+| `check_timeout_s` | 900 to 7200 seconds |
+| `check_retry_s` | 10 to 3600 seconds |
+| `check_wait_s` | 600 to 604800 seconds |
+| `node_fresh` | 250000 to 1000000 tokens |
+| `node_age_h` | 6 to 720 hours |
+| `node_compactions` | 2 to 20 |
+| `cos_compact` | 360000 to 1000000 tokens |
+| `orch_compact` | 360000 to 1000000 tokens |
+| `agent_compact` | 200000 to 1000000 tokens |
+| `agent_max_util` | 80 to 100% |
+| `node_max_util` | 80 to 100% |
+| `probe_fresh_s` | 60 to 3600 seconds |
+| `probe_every_s` | 600 to 86400 seconds |
+| `capacity_wait_s` | 0 to 604800 seconds |
+| `worktree_wait_s` | 60 to 86400 seconds |
+| `diwan_every` | 5 to 120 seconds |
+| `orch_idle_s` | 900 to 86400 seconds |
+| `notice_after_s` | 60 to 3600 seconds |
+| `tidy_after_days` | 3 to 365 days |
+| `down_wait_s` | 30 to 3600 seconds |
+| `orch_skills_list` | 100 to 100000 characters, or 0 |
+| `agent_skills_list` | 100 to 100000 characters, or 0 |
 
 ## Transcripts
 

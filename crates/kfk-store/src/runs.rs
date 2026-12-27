@@ -93,12 +93,14 @@ impl Store {
         self.c.execute("update runs set status=?1, check_rc=?2, ended=?3, note=?4 where id=?5 and status='running'", params![status, rc, now(), note, id])?;
         Ok(())
     }
-    /// The attempts of the task that ended at their account's limit, or were refused there, and that began after
-    /// run `after`: for each slot the last of them, as (the slot, when it ended, its note), the one that ended first
-    /// before the others. (Which attempts are meant goes by the order of the runs and not by the clock: one that is
+    /// The slots where the last attempt of the task ended at the account's limit, or was refused there, of the
+    /// attempts that began after run `after`: as (the slot, when that attempt ended, its note), the one that ended
+    /// first before the others. A slot that has served an attempt of the task since is not among them. (Which
+    /// attempts are meant, and which is the last, goes by the order of the runs and not by the clock: one that is
     /// set back makes no attempt older than the moment it is compared with.)
     pub fn limited_after(&self, tid: i64, after: i64) -> Result<Vec<(i64, f64, String)>> {
-        let last = "select slot, max(ended), note from runs where task=?1 and status='limit' and id>?2 group by slot order by 2, 1";
+        let last = "select slot, ended, note from runs r where task=?1 and status='limit' and id>?2 \
+                    and not exists (select 1 from runs where task=r.task and slot=r.slot and id>r.id) order by 2, 1";
         self.list(last, params![tid, after], |r| Ok((r.get(0)?, r.get(1)?, r.get::<_, Option<String>>(2)?.unwrap_or_default())))
     }
     /// the run that was begun last, of any task; 0 where there is none yet

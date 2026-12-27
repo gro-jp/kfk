@@ -3,6 +3,164 @@
 Versions are `v<0-99>.<0-99>.<0-99>`, counting up by one with every release. Newest first. The release job writes
 this file, from what the pull requests say under [`changes/`](changes/README.md).
 
+## v0.0.41 (2026-12-27)
+
+- **Terminals, a page with the terminals of several nodes** (`/terminals`). Tick nodes in the list on the left, and
+  the live terminal of each opens on the right. The terminals share the window, as many beside each other as gives
+  the largest text, and are laid out anew when you pick another node or change the window. One of them, or all of
+  them together, can have the whole window; each can be opened alone in a new tab, or closed. What you type goes to
+  one terminal, and so does the mouse wheel; over the others it scrolls the page. The tab remembers which nodes you
+  picked.
+- In every terminal, the last line stays in sight when the window moves to a display with another pixel density.
+- A terminal in a box of the same size always asks its node for the same size. In windows of some widths it asked for
+  one column more when it looked again, and the node was drawn anew for that.
+
+## v0.0.40 (2026-12-27)
+
+- **A node that is stopped takes its own web terminals with it, and no other.** With terminals of several nodes
+  open, in tabs or windows, stopping one of the nodes could end the terminal of another one, while its own stayed
+  and went on with a node that was still running, cos as a rule: what was typed there went to that node. The tmux
+  command that ends a terminal did not say whose, and tmux then takes the session that was used last. It names the
+  terminal's own session now.
+- **A web terminal has at least 80 columns and 24 rows.** A node has one screen, at the size of whoever was active
+  on it last, and keeps that size when they leave. So a terminal in a small window made the node itself small, down
+  to 20 by 5, where Claude Code has no room and diwan can miss what it reads the screen for. Where a window has no
+  room for 80 by 24, the terminal's box scrolls. A terminal page that was open before this update asks for the old
+  sizes: load it again.
+- **The edges of a web terminal are in sight.** Every terminal had two columns and most of a row more than its
+  box: the right edge and the last line, where Claude Code writes its status, were cut off. A terminal now takes
+  what its box has room for.
+- While a window is being dragged, its terminals no longer resize their nodes at every step, only when the window
+  stays at one size.
+
+## v0.0.39 (2026-12-27)
+
+- **A terminal in the web view shows its node or ends.** Three rare cases let a terminal type into another node, cos
+  as a rule. Where a node was stopped in the moment its terminal opened, the terminal stayed, on the window that the
+  fleet's session showed. Where your tmux configuration says `detach-on-destroy off`, a terminal whose node was
+  stopped was moved to the fleet's own session instead of ending. And where two windows of the fleet were swapped by
+  hand (tmux's window menu offers it), a terminal went on with the window that had come to its node's place. The
+  terminal's tmux session is now given the node's window before the browser is attached to it, ends with its node
+  whatever that option says, and is ended by the web view as soon as tmux says that it shows another window. A
+  terminal that cannot show its node ends at once and leaves nothing behind.
+- The web view opens terminals one at a time. Where several are opened in one moment macOS can refuse one, or leave
+  the process that asked for it hanging.
+- The web guide said that a terminal disconnects when diwan starts its node again. It does not: it stays and
+  shows the new session, and disconnects when the node is stopped. The guide says so now.
+
+## v0.0.38 (2026-12-27)
+
+- **The Settings page of the web view can set the numbers it shows.** `kfk config web_settings on` gives each of
+  the 26 number settings a field with a **Set** button, and a **Default (N)** button where the settings file names
+  the setting. A number is whole, in plain digits and within limits of its own, which stand under the field and in
+  the web guide; `kfk config` and the file go on taking any number. A number that is in force already is not
+  written, so a default typed into the field of a setting that the file does not name does not hold that setting
+  against the default of a later kfk. The answer to a press is the whole list again, with one line in the row of
+  the setting: what it is now and what it was, that nothing was changed, or why the number was not taken.
+- **The switch is off unless you turn it on**, and it is apart from `web_actions`, so an upgrade brings no new
+  button by itself. With the switch off the page only shows, and names the command. Turning it off holds from the
+  moment `kfk config web_settings off` answers: a press that was still on its way is refused. The rule is that of
+  the pause and resume buttons: the web view listens on this machine, and the request names this machine and comes
+  from the page's own script. No page can turn the switch on, and none can set a flag, a tool, a model, a path, an
+  address or another switch.
+- **Each change from the page is on record**: an event of the kind `config`, which the History page lists, and
+  `kfk diwan status` among its last ten events ("max_agents 12, set in the web view (it was 8)"). `kfk config` and
+  a change in the file leave no event, as before.
+- **Before you turn the switch on after the upgrade**, start the keeper and the web view again (`kfk diwan stop`,
+  `kfk diwan start`, `kfk web stop`, `kfk web start`). Then wait until every task that was running at the upgrade
+  has its verdict; or, in place of the waiting, run `kfk down --finish` and `kfk up`. A kfk from before this
+  version cannot read a settings file that names `web_settings`, and the runner of a task is the kfk it was
+  started as. A task that such a runner still holds says `waiting: ... unknown setting "web_settings"`, and the
+  work under its ticket stands still until that runner is ended ([Troubleshooting](docs/troubleshooting.md#tasks)).
+  The file is right: leave it where it is.
+
+## v0.0.37 (2026-12-26)
+
+- **The web view has a Settings page** (`/settings`): the 26 sizes, limits, waits and intervals kfk goes by
+  (every setting that is a number but `pg_port`, which names a socket), under the headings of the configuration
+  guide, each with its value and what it counts, whether the settings file names it or it is at its default, what
+  it does, and when a change of it applies. A setting whose change reaches a task that is waiting or a node that
+  is up says so, and a row says which number kfk goes by where that is not the one that is written (the whole
+  part of a number that is not whole; 1 where less is written for a time limit, for the pause between two runs of
+  a check or for diwan's wait between rounds; 0 where less is written for the time a check may go on saying "not
+  yet"). Under `node_fresh` the page works out what the numbers come to: by
+  the settings alone for cos and for an orchestrator that start from now on, and, for each node that is up and
+  goes by other numbers, where its session is in fact replaced, since a node keeps the size it was started with
+  and no model compacts later than where it ends.
+  The page shows, and changes nothing: a setting is changed with `kfk config <key> <value>`. The extra flags that
+  nodes and agents are started with, tools, models, paths, addresses, ports and the settings that are on or off
+  are not on it. In English, Japanese and Turkish.
+- **A task whose check says "not yet" names the pause that is taken.** With `check_retry_s` below 1 its ticket
+  said "kfk runs it again every 0s" while kfk waited a second between two runs; it now says the second, and a task
+  set aside after a `check_wait_s` below 0 says "after 0s". The least kfk goes by for such a setting is kept in
+  one place, which the Settings page asks too.
+- **`kfk config` marks a key that the file names at its default** (`(set; the default too)`). Such a key stays
+  where it is when a later kfk has another default, which the list did not show.
+
+## v0.0.36 (2026-12-26)
+
+- **The installer keeps the settings file in your config directory**, `~/.config/kfk/settings.json`
+  (`$XDG_CONFIG_HOME/kfk/settings.json` where that is set), beside the record of where the data home is, and
+  leaves a link to it in the data home. Every kfk goes on reading `settings.json` of its data home and finds the
+  file through that link, a kfk that is running too, so nothing is started again for it; `kfk config` and an
+  editor change the file where it now is. An upgrade moves the file of an install that is there: it is written
+  at the new place first, and the link then takes the old file's place in one step.
+  - A file that is in the config directory already is not written over. A first install takes it as its
+    settings: no data home on record, and a data home that no kfk has used. Everywhere else the installer leaves
+    a file that this data home does not go by, at every run, and says so: a second data home does not take the
+    first one's file, nor does one that is installed for again after it was removed, and a file that you brought
+    back into the data home, or left behind when you started from the defaults, stays as it is.
+  - A link is left as it is: one in the data home that leads to another file, and one in the config directory
+    that leads to the data home's own file.
+  - An `XDG_CONFIG_HOME` that is no full path is refused by the installer: the file would go under the checkout.
+- **`kfk config --move-to <file>`** (`-m`) does the same for any file, one among your dotfiles for example. With
+  the data home's own `settings.json` for the file, the settings come back there. Where a link in the data home
+  already leads to another file, nothing is moved, and kfk says so with exit status 1: bring the file home
+  first. A directory is refused, and so are a link that leads nowhere and a file that leads back to the data
+  home's own, which would become a link to itself. `kfk config` now says where the file is, and through which link.
+- A data home that the installer did not make (one that `KFK_HOME` alone names, a throwaway one) keeps its file
+  in itself and reads no other, as before. A copy of an installed data home holds the link, so it goes by the
+  original's file until it is given its own: `KFK_HOME=<copy> kfk config --move-to <copy>/settings.json`.
+
+## v0.0.35 (2026-12-26)
+
+- **The README and the configuration guide give figures from a day on one fleet.** The Status section of the
+  README says what `kfk report` showed in the 24 hours to 12:17 UTC on 2026-12-26 on the fleet kfk is developed
+  on, with a pool of its owner's own accounts: 403 tasks passed in 499 agent runs, a third of the tokens went to
+  coordination, and no session of cos or of an orchestrator was compacted in the middle of a turn. The guide
+  gives what an agent and an orchestrator started with there once the settings of v0.0.25 were in, beside the
+  figures from an empty directory: the first answer of a run counted 15,900 tokens at the median where it had
+  counted 31,600 the day before, and a session of an orchestrator started at 46,600 where it had started at
+  50,400. Nothing in kfk itself changes.
+
+## v0.0.34 (2026-12-26)
+
+- **A node's session is replaced at 450000 tokens and compacts at 650000** (`node_fresh`, `cos_compact`,
+  `orch_compact`; they were 350000 and 500000). The two move together because of kfk's own rule: a session is
+  replaced no later than three tenths of its size below where it compacts, so that the node has room to hand
+  over. With `node_fresh` at 450000 beside 500000, sessions would still have been replaced at 350000. Agents are
+  as they were (`agent_compact`, 500000).
+  - What it buys and what it costs: fewer hand-overs, and a node that keeps what it worked out for longer; and
+    each call near the end of a session reads more, since a node reads its whole context with every call.
+    Which weighs more depends on the fleet: `kfk report` shows what the nodes cost and how their sessions
+    went, and `kfk config node_fresh 350000` brings the earlier point back.
+  - The room is still ample. On one fleet, in two and a half days, the 62 sessions that reached the earlier
+    point grew by 10000 tokens more at the median before they ended, and by 29000 at the most; there are
+    195000 below where a session compacts now.
+  - A fleet that set none of the three moves with the upgrade, each node as its next session starts: a node
+    is told where it compacts as it starts, and a session that runs is replaced by what it was started with.
+    `kfk fresh <seat>` does it at once. A value in `settings.json` stays as it is (`kfk config orch_compact
+    --unset` takes it out); where the earlier 500000 is set there, sessions go on being replaced at 350000.
+
+## v0.0.33 (2026-12-26)
+
+- **A seat can only be put on a number that holds an account.** `kfk seat set <seat> <n>` and `kfk swap <seat>
+  <n>` took any number under which something was kept beside the tokens of this pool: another data home's token,
+  or one that a data home you deleted left behind, and the number under which `kfk notify slack` keeps its
+  webhook. The seat was pinned there and shown on account `?`. No node was started there: a start gave the seat
+  another account and took the pin off. Such a number is now refused, in the words of `kfk as`:
+  `slot 50 holds no account (kfk accounts)`.
+
 ## v0.0.32 (2026-12-26)
 
 - **A task's check no longer inherits an API key from your shell.** The docs said that `ANTHROPIC_API_KEY`,

@@ -232,3 +232,19 @@ fn what_a_model_takes_on_an_account_is_kept_as_a_node_that_ran_there_said_it() {
     assert_eq!((s.window_of("opus", 3).unwrap(), s.window_of("haiku", 3).unwrap(), s.window_of("opus", 4).unwrap()), (None, None, Some(1_000_000)));
     assert_eq!((s.seat("o1").unwrap().unwrap().window, s.seat("o2").unwrap().unwrap().window), (None, Some(1_000_000)));
 }
+
+/// The limit is kept by name: kfk looks at o1 up to the number and no further. An orchestrator that is up under a
+/// higher name, from before the number was lowered, is not stopped and does not keep another from starting.
+#[test]
+fn a_lowered_limit_leaves_out_an_orchestrator_that_is_up_under_a_higher_name() {
+    let s = temp();
+    for (name, pid) in [("o1", 4301), ("o2", 4302), ("o3", 4303)] {
+        s.put_seat(name, "orch", "opus", "high").unwrap();
+        s.seat_started(name, &format!("sid-{name}"), pid).unwrap();
+    }
+    assert_eq!((s.free_orch(3).unwrap(), s.free_orch(2).unwrap()), (None, None));
+    // o1 stops: lowered to 2, or to 1, its name is free, though o2 and o3 are up
+    s.seat_state("o1", "stopped").unwrap();
+    assert_eq!((s.free_orch(2).unwrap().as_deref(), s.free_orch(1).unwrap().as_deref()), (Some("o1"), Some("o1")));
+    assert_eq!(s.seats().unwrap().iter().filter(|x| x.role == "orch" && x.state == "up").count(), 2);
+}

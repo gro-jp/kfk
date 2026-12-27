@@ -1,0 +1,30 @@
+#!/bin/bash
+# An example of what a node's terminal shows, for the picture of the terminals page (tests/screenshots.sh): a few
+# lines of text for the node $1, and a prompt at the bottom, drawn anew when the window changes its size.
+case "$1" in
+  cos) on="cos"
+       text=("> What needs me?" "" "* One question: which test account may the login test use?" "  The rest of the sign-up goes on without it." "" \
+             "* The container did not build in three attempts. o3 reads" "  the log before anything else is tried.") ;;
+  o1)  on="M-1 Landing page live"
+       text=("* The hero section has passed its check." "" "* An agent is at work on the pricing table. Its check is a" \
+             "  test, so I look at the result, and at nothing before" "  that.") ;;
+  o2)  on="M-2 Sign-up works"
+       text=("* The login test waits for an answer from the owner." "" "* An agent writes the template of the confirmation email." \
+             "  The verification of the token comes after it.") ;;
+  *)   on="M-3 GCP deployed"
+       text=("* kfk task show T-6" "  failed, 3 attempts" "" "* The build asks for a file that is not in the repository. I" \
+             "  write that into the task and set it going again.") ;;
+esac
+draw() {
+  local wide tall line; wide=$(tput cols); tall=$(tput lines); line=$(printf '%*s' "$wide" '')
+  clear
+  printf '%s\n' "${text[@]}"
+  printf '\033[%d;1H%s' $((tall - 3)) "${line// /-}"
+  printf '\033[%d;1H>' $((tall - 2))
+  printf '\033[%d;1H%s' $((tall - 1)) "${line// /-}"
+  printf '\033[%d;1H  %s' "$tall" "$on"
+  printf '\033[%d;3H' $((tall - 2))
+}
+trap draw WINCH
+draw
+for _ in $(seq 4500); do sleep 0.2; done

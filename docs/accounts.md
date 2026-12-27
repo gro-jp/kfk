@@ -282,20 +282,24 @@ start once there is one, and stays on the saved login only while no account in t
   `kfk config capacity_wait_s 14400` and the runner instead waits up to that many seconds for a window to reset,
   which is what you want for runs that last days. A runner that waits goes back to an account that refused its
   task when that refusal is over: at the reset the server named, or 15 minutes after the attempt where it named
-  none or the account says meanwhile that it has room. The time is for the whole wait: an attempt that is refused
-  again before it did anything does not start it over; one that worked before it met a limit does. There is one
-  account a runner does not go back to: where its attempt had worked and was then refused with no window named.
-  kfk cannot tell that from an agent whose output only reads like a refusal, and such attempts are not counted,
-  so each account gets one. Where no other account is left, the task becomes `blocked` at once.
+  none (an hour after a refused sign-in) or the account says meanwhile that it has room. The time is for the
+  whole wait: an attempt that is refused again before it did anything does not start it over; one that worked
+  before it met a limit does. To an account where its attempt had worked and was then refused with no window
+  named, a runner goes back once and no more. kfk cannot tell that from an agent whose output only reads like a
+  refusal, and such attempts are not counted, so each account gets two. Where that leaves no account to go back
+  to, the task becomes `blocked` at once.
 - **The saved login refuses.** With [no pool](#no-pool) there is no other account to go to, and the login's
   windows keep no agent from it: only the task that was refused leaves it alone. That task becomes `blocked`, or
   waits, as above, and says so:
   `the saved login refused its last attempt for a limit; run it again from Sat 14:07`, or
   `waiting: ...; earliest retry Sat 14:07` while its runner waits for that time. Where the server named no window
-  the time is 15 minutes on, so a `capacity_wait_s` below 900 ends before it. `kfk run` on the task tries at
-  once, whatever that time; other tasks are given the login all along, and find out by an agent of their own. (A
-  task says the same of an account of the pool, `slot 3 refused its last attempt`, when that account has room
-  again and only the task's own refusal keeps its runner away.)
+  the time is 15 minutes on, so a `capacity_wait_s` below 900 ends before it. After a refused sign-in a task that
+  is set aside names no time, which would mend nothing, but what does: `... at sign-in; its owner signs in
+  (claude, then /login), then run it again`. `kfk run` on the task tries at once, whatever that time; other tasks are given the login all along, and
+  find out by an agent of their own. (A task says the same of an account of the pool, `slot 3 refused its last
+  attempt`, when that account has room again and only the task's own refusal keeps its runner away: a task that
+  is set aside whatever the time, and without one when it is over; a task that waits while its runner goes back
+  to that account at the time it names.)
 - **A node's account reaches `node_max_util` (95%), or its screen shows a limit** ("You've hit your Fable limit"
   and the question after it). Its account is the one it runs on: that of its session, which is not the slot set
   for its next start (`kfk seat set`, `kfk swap -n`) until it starts there. diwan asks that account about the
@@ -368,10 +372,11 @@ its account while that account has room for it or has not answered, and moves it
 node's model or its token is refused; then the pin is off. `kfk seat ls` and `kfk status` show a pinned seat's slot
 as `4 pinned`. `kfk seat auto <seat>` takes the pin off, and so do `kfk swap <seat>` without a slot (when it moves
 the node; when no other account will do, nothing changes) and `kfk rm` of the account. A slot that you name must
-hold a token and be on. A seat whose slot is turned off later or loses its token is put on another account as its
-node starts, and is pinned no longer. A node that runs is not moved when its pin is taken off; kfk chooses again
-at its next start. A node that runs on another account than the slot you set for it (`kfk seat set`,
-`kfk swap -n`) goes there at its next start, and also when diwan finds it at a limit where it runs.
+hold an account that is on, with its token. A seat whose slot is turned off later or loses its token is put on
+another account as its node starts, and is pinned no longer. A node that runs is not moved when its pin is taken
+off; kfk chooses again at its next start. A node that runs on another account than the slot you set for it
+(`kfk seat set`, `kfk swap -n`) goes there at its next start, and also when diwan finds it at a limit where it
+runs.
 
 `kfk label` changes the label and nothing else. The token is not written again, the usage windows and the day of
 the sign-in stay, and nodes on the account go on working:

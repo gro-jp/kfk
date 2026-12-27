@@ -4,6 +4,7 @@ mod claim;
 mod config;
 mod fleet;
 mod hold;
+pub mod kept;
 mod loops;
 pub mod defaults;
 pub mod model;
@@ -18,6 +19,8 @@ mod sessions;
 pub mod settings;
 mod tasks;
 pub mod ticket;
+pub mod tunable;
+pub mod tune;
 
 pub use defaults::DEFAULTS;
 pub use fleet::{Hold, SETTLE_S};
