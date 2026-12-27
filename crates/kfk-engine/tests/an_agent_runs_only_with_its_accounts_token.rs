@@ -35,6 +35,9 @@ fn holds(s: &Store, tokens: &str) {
     fs::rename(format!("{}/tok.new", s.kh), format!("{}/tok.json", s.kh)).unwrap();
 }
 
+/// what a task says while it waits for the token store
+const WAITS: &str = "waiting: the token store cannot be read (";
+
 fn done(runner: JoinHandle<()>) {
     until("the runner is done", || runner.is_finished());
     runner.join().unwrap();
@@ -52,7 +55,7 @@ fn while_the_token_store_cannot_be_read_a_runner_waits_and_then_goes_on_by_itsel
     // (still so at the next look, two seconds later; the task is corrected meanwhile)
     s.set_field(t.id, "spec", "corrected while it waited").unwrap();
     std::thread::sleep(std::time::Duration::from_millis(3000));
-    assert!(s.task(t.id).unwrap().result.starts_with("waiting: the token store cannot be read ("));
+    assert!(s.task(t.id).unwrap().result.starts_with(WAITS));
     holds(&s, r#"{"0":"tok0"}"#);
     done(runner);
     let (x, runs) = (s.task(t.id).unwrap(), s.runs_of(t.id).unwrap());
@@ -84,8 +87,7 @@ fn a_runner_that_waits_for_the_store_leaves_a_task_that_was_taken_away() {
     pool(&s, &[0]);
     let (t, runner) = waits_for_the_store(&s);
     s.set_status(t.id, "cancelled", Some("not needed any more")).unwrap();
-    holds(&s, r#"{"0":"tok0"}"#);
-    done(runner);
+    done(runner); // (the store stays as it is: the runner does not go on asking it)
     let x = s.task(t.id).unwrap();
     assert_eq!((x.status.as_str(), x.result.as_str(), started(&s).as_str(), s.runs_of(t.id).unwrap().len()), ("cancelled", "not needed any more", "", 1));
 }
@@ -116,4 +118,79 @@ fn an_account_that_holds_no_token_is_left_for_another() {
     assert_eq!((runs.len(), aside.status.as_str(), aside.attempts), (1, "blocked", 0));
     assert_eq!(aside.result, "slot 0 refused its last attempt at sign-in (it holds no token); its owner signs it in again, then run it again");
     assert_eq!(started(&s), "tok1: \n", "no agent was started without a token");
+}
+
+/// A Keychain that is locked, in which slot 0 has no entry: it says so of slot 0 all the same, and cannot be asked for
+/// the token of slot 1.
+struct Locked;
+impl Vault for Locked {
+    fn read(&self, slot: i64) -> anyhow::Result<Option<String>> {
+        anyhow::ensure!(slot == 0, "locked");
+        Ok(None)
+    }
+    fn put(&self, _: i64, _: &str, _: &str) -> anyhow::Result<()> {
+        unreachable!()
+    }
+    fn relabel(&self, _: i64, _: &str) -> anyhow::Result<bool> {
+        unreachable!()
+    }
+    fn del(&self, _: i64) {}
+}
+
+/// That an account holds no token does not make the store one that can be read: the runner goes by the account whose
+/// token it could not read. (By the other, it would start one attempt after another, each to fail at once.)
+#[test]
+fn a_runner_that_waits_for_the_store_is_not_misled_by_an_account_without_a_token() {
+    let _g = env_lock();
+    let s = Store::temp();
+    pool(&s, &[0, 1]);
+    fs::write(format!("{}/tok.json", s.kh), "not json").unwrap();
+    let w: Wins = [("seven_day".to_string(), Win { util: Some(50.0), ..Default::default() })].into_iter().collect();
+    s.record_windows(0, &w, "sonnet").unwrap(); // slot 1 looks emptier, so it is tried first
+    let t = task(&s, "x", "x", "grep -q good out.txt", "");
+    assert!(s.claim(t.id, me()).unwrap());
+    let (store, id) = (Store::open(&s.kh).unwrap(), t.id);
+    let runner = std::thread::spawn(move || kfk_engine::run_task(&store, &Locked, id).unwrap());
+    until("the task says what it waits for", || s.task(id).unwrap().result.starts_with(WAITS));
+    until("the runner has looked at the store", || s.task(id).unwrap().result == format!("{WAITS}locked)"));
+    std::thread::sleep(std::time::Duration::from_millis(1500));
+    assert_eq!((s.runs_of(id).unwrap().len(), s.task(id).unwrap().result), (1, format!("{WAITS}locked)")));
+    [0, 1].iter().for_each(|slot| assert!(s.set_off(*slot, true).unwrap()));
+    done(runner);
+    assert_eq!(s.runs_of(id).unwrap().iter().map(|r| (r.slot, r.status.as_str())).collect::<Vec<_>>(), [(1, "error"), (LOGIN, "pass")]);
+}
+
+/// "Within a minute of the store being readable again": the pauses between two looks grow, and no further than that.
+#[test]
+fn a_runner_looks_at_the_store_again_after_a_minute_at_the_most() {
+    let pauses: Vec<u64> = std::iter::successors(Some(LOOK), |p| Some(next_look(*p))).take(7).map(|p| p.as_secs()).collect();
+    assert_eq!(pauses, [2, 4, 8, 16, 32, 60, 60]);
+}
+
+/// Beside an account without a token there may be one that is only full, and takes the task sooner than an owner signs
+/// anything in: the task says when, and names the other beside it. A runner that waits goes on as soon as the account
+/// holds a token.
+#[test]
+fn an_account_without_a_token_is_named_beside_those_that_are_full() {
+    let _g = env_lock();
+    let s = Store::temp();
+    pool(&s, &[0, 1]);
+    vault(&s).put(1, "tok1", "a@b").unwrap();
+    let w: Wins = [("five_hour".to_string(), Win { util: Some(100.0), reset: Some(now() + 5000.0), ..Default::default() })].into_iter().collect();
+    s.record_windows(1, &w, "sonnet").unwrap();
+    let says = |x: &Task| x.result.contains("no account has headroom for sonnet; earliest reset ") && !x.result.contains("earliest reset unknown") && x.result.ends_with("; slot 0 holds no token, which its owner mends");
+    let t = task(&s, "x", "x", "grep -q good out.txt", "");
+    s.claim(t.id, me()).unwrap();
+    run_task(&s, t.id).unwrap();
+    let x = s.task(t.id).unwrap();
+    assert!(x.status == "blocked" && says(&x), "{} {}", x.status, x.result);
+    s.set_cfg("capacity_wait_s", "600").unwrap();
+    let t = task(&s, "y", "x", "grep -q good out.txt", "");
+    assert!(s.claim(t.id, me()).unwrap());
+    let (store, id) = (Store::open(&s.kh).unwrap(), t.id);
+    let runner = std::thread::spawn(move || run_task(&store, id).unwrap());
+    until("the task says what it waits for", || says(&s.task(id).unwrap()));
+    vault(&s).put(0, "tok0", "a@b").unwrap();
+    done(runner);
+    assert_eq!((s.task(id).unwrap().status.as_str(), started(&s).as_str()), ("done", "tok0: \n"));
 }

@@ -66,9 +66,9 @@ pub fn up(c: &Ctx, dir: Option<String>, fresh: bool) -> Result<i32> {
         println!("kfk: {line}");
     }
     // The token store is looked at once more for the loops, whose agents take their tokens from it: while it cannot
-    // be read (a Keychain that is still locked after a restart) every agent would only wait for its token. One
-    // account that is on says it.
-    let mut unread = c.s.pool()?.iter().find(|a| !a.off && a.slot != kfk_usage::LOGIN).and_then(|a| c.v.read(a.slot).err()).is_some();
+    // be read (a Keychain that is still locked after a restart) every agent would only wait for its token.
+    let on: Vec<i64> = c.s.pool()?.iter().filter(|a| !a.off).map(|a| a.slot).collect();
+    let mut unread = kfk_token::unread(c.v.as_ref(), &on).is_some();
     // whether a node has its place, and can start: not where the token of its account cannot be read
     let placed = |seat: &kfk_store::Seat| -> Result<bool> {
         let p = dw::place_asked(&c.s, c.v.as_ref(), &seat.seat, None, &asked)?;

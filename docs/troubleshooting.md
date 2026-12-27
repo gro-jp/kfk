@@ -642,16 +642,18 @@ Nothing is lost by it: kfk places nodes as it did before it asked, and asks agai
 answers on record are older than `probe_fresh_s`. `kfk check -m <model>` asks again at once.
 
 **`the token store cannot be read`**
-The Keychain is locked (over SSH it usually is). kfk asked no account, moved no seat and took no pin off, because
-a Keychain it cannot read is not one without tokens. It also starts no node: a node started now would have no
-token, and would run on the saved login. `kfk up` says `cos is not started without its token`, `kfk orch start`
-is refused, and diwan restarts no node that is gone (its log says so each round). A node whose window started
-just as the Keychain locked waits in it, says `the token store cannot be read (...)`, and starts by itself once
-the store can be read. No agent starts without its token either: a task whose turn has come says `waiting: the
-token store cannot be read (...)`, holds no agent's place, and goes on by itself within a minute of the store being
-readable again. (Where macOS asks for the password in a dialog, kfk hears nothing before that is answered.) Unlock the login keychain (`security unlock-keychain`) and run `kfk up` again. With every
-account off (`kfk off`), kfk reads no token to place or start a node or an agent, and they start on the saved
-login, locked Keychain or not.
+The Keychain is locked (over SSH it usually is). kfk asked no account, moved no seat and took no pin off, because a
+Keychain it cannot read is not one without tokens. It also starts no node: a node started now would have no token,
+and would run on the saved login. `kfk up` says `cos is not started without its token`, `kfk orch start` is refused,
+and diwan restarts no node that is gone (its log says so each round). A node whose window started just as the
+Keychain locked waits in it, says `the token store cannot be read (...)`, and starts by itself once the store can be
+read. No agent starts without its token either: a task whose turn has come says `waiting: the token store cannot be
+read (...)`, holds no agent's place, and goes on by itself within a minute of the store being readable again. Where
+macOS puts up its password dialog, kfk hears nothing before that is answered: until then the attempt keeps its
+place, and its task says nothing. Where macOS refuses the entry of one account alone, the message names its slot,
+and `kfk off <slot>` lets the task go on on another. Unlock the login keychain (`security unlock-keychain`) and run
+`kfk up` again. With every account off (`kfk off`), kfk reads no token to place or start a node or an agent, and
+they start on the saved login, locked Keychain or not.
 
 **A node stays on an account that another has more room on**
 That is on purpose. A node that runs is moved only when its account is at `node_max_util` (95%) for its model:
