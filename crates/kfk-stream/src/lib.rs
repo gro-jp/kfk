@@ -40,6 +40,9 @@ pub struct Parsed {
     /// has no key, and signs in with a token or with its login; else what gave it one (`apiKeyHelper`,
     /// `ANTHROPIC_API_KEY`, ...). Empty: a Claude Code that does not say.
     pub key_source: String,
+    /// What came after the last result, in a run that was cut short after it had given one: its input-token equivalents,
+    /// and in how many messages. `cost` does not cover it (the token counts do).
+    pub tail: (i64, i64),
 }
 
 impl Parsed {
@@ -210,6 +213,9 @@ pub fn parse(text: &str) -> Parsed {
     let after: Vec<Tok> = seen.iter().filter(|(id, _)| !upto.contains(*id)).map(|(_, u)| *u).collect();
     let [input, cw, cr, out] = after.iter().fold(if o.result { so_far.unwrap_or(each) } else { [0; 4] }, |a, u| plus(a, *u));
     (o.input, o.cw, o.cr, o.out, o.turns) = (input, cw, cr, out, o.turns + after.len() as i64);
+    if o.result {
+        o.tail = (after.iter().map(|u| kfk_util::weighted(u[0], u[1], u[2], u[3])).sum(), after.len() as i64);
+    }
     if !o.result {
         o.text = kfk_util::tail_lines(text, 30, 1500);
     }

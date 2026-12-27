@@ -61,6 +61,11 @@ pub fn recover_within(s: &Store, grace: u64) -> Result<i64> {
     for l in left.iter().filter(|l| !there(l)) {
         let more = if still.contains(&l.pid) { format!("; process group {} was asked to stop and is still there", l.pid) } else { String::new() };
         s.run_end(l.run, "lost", None, &format!("its runner died{more}"))?;
+        // (what an attempt on an API key used counts against its owner's amount, so it is read here, where nobody else
+        // will; a file that cannot be read or written keeps none of the others from being ended)
+        if let Some(run) = s.run(l.run).ok().filter(|r| r.on_key()) {
+            let _ = account_late(s, &run);
+        }
     }
     recovered
 }

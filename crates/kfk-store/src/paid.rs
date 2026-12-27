@@ -13,8 +13,12 @@ use rusqlite::params;
 /// output token costs five times its model's, and a cache write 1.25 times, as `weighted` has it).
 const TOKEN_USD: f64 = 10.0 / 1_000_000.0;
 
-/// What an attempt counts for of which nothing is known yet, in US dollars: one that is at work, and one that was cut off
-/// with its runner. So as many begin at once on a key as its amount has dollars left, and no more.
+/// The output tokens that are counted for each message besides, there: a message is on record as it begins, with next to
+/// nothing of its output. (An agent's step has some hundreds.)
+const UNSEEN_OUT: i64 = 1000;
+
+/// What an attempt counts for of which nothing is known, in US dollars: one that is at work, and one that was cut off
+/// before it said anything. So as many begin at once on a key as its amount has dollars left, and no more.
 const AT_WORK_USD: f64 = 1.0;
 
 /// Where an attempt goes that no subscription has room for (`Store::pick_key`).
@@ -27,10 +31,20 @@ pub(crate) enum Key {
     None,
 }
 
+/// The price of what Claude Code gave no cost for: so many input-token equivalents, in so many messages.
+pub fn priced(weighted: i64, messages: i64) -> f64 {
+    (weighted + kfk_util::weighted(0, 0, 0, messages * UNSEEN_OUT)) as f64 * TOKEN_USD
+}
+
+/// Whether an address is one that kfk may keep and show: http(s), with no user, password or query in it.
+pub fn is_plain(to: &str) -> bool {
+    (to.starts_with("https://") || to.starts_with("http://")) && !to.contains(['@', '?', '#']) && !to.contains(char::is_whitespace)
+}
+
 impl Store {
-    /// The owner's yes to paying for what agents do on the API key in a slot, up to `usd` dollars from now on; `to` is
-    /// the address that the key may be sent to. One that was given before is replaced: the amount begins anew. `false`:
-    /// the slot holds no API key. (An address with a password or a query in it is refused: it is shown, and stands in the
+    /// The owner's yes to paying for what agents do on the API key in a slot, up to `usd` dollars for the attempts that
+    /// begin from now on; `to` is the address that the key may be sent to. One that was given before is replaced: the
+    /// amount begins anew, and attempts at work belong to the yes that they began under. `false`: the slot holds no API key. (An address with a password or a query in it is refused: it is shown, and stands in the
     /// argument list of every agent.)
     pub fn pay(&self, slot: i64, usd: f64, to: &str) -> Result<bool> {
         if !(usd.is_finite() && usd > 0.0) {
@@ -64,9 +78,9 @@ impl Store {
     /// What agents have cost on the API key in a slot since its owner's yes, in US dollars; 0 where there is none.
     ///
     /// Of each attempt what Claude Code gave as its cost (its own estimate at list price). One that was cut off before
-    /// it gave any is counted by its tokens, at the price of the dearest model. One of which nothing is known counts a
-    /// dollar: it is at work, or was stopped with whoever would have read what it said. (One that ended on its own and
-    /// used no token cost nothing: it was refused, or started no agent.)
+    /// it gave any is counted by its tokens, on the high side (`priced`). One of which nothing is known counts a dollar:
+    /// it is at work, or was cut off before it said anything. One that was refused before it did anything, or that
+    /// started no agent, cost nothing.
     pub fn spent(&self, slot: i64) -> Result<f64> {
         let Some(paid) = self.account(slot)?.and_then(|a| a.paid) else { return Ok(0.0) };
         self.used(slot, &paid).map(|(over, at_work)| over + at_work)
@@ -101,11 +115,6 @@ impl Store {
     }
 }
 
-/// Whether an address is one that kfk may keep and show: http(s), with no user, password or query in it.
-pub fn is_plain(to: &str) -> bool {
-    (to.starts_with("https://") || to.starts_with("http://")) && !to.contains(['@', '?', '#']) && !to.contains(char::is_whitespace)
-}
-
 /// The accounts of the pool that agents may run on: the subscriptions that are on, and the API keys that their owner said
 /// yes to. (A node runs on none of the latter: `Account::off` holds for them.)
 pub fn for_agents(pool: Vec<Account>) -> Vec<Account> {
@@ -114,11 +123,11 @@ pub fn for_agents(pool: Vec<Account>) -> Vec<Account> {
 
 /// what one attempt on an API key counts for (`Store::spent`)
 fn cost(run: &Run) -> f64 {
-    let begun = run.status == "running" || run.work.is_some();
-    match run.status.as_str() {
+    let begun = run.status == "running" || run.work.is_some() && run.status != "limit";
+    match run.weighted() {
         _ if run.cost > 0.0 => run.cost,
-        _ if run.weighted() > 0 => run.weighted() as f64 * TOKEN_USD,
-        "running" | "lost" | "paused" | "error" if begun => AT_WORK_USD,
+        used if used > 0 => priced(used, run.turns),
+        _ if begun => AT_WORK_USD,
         _ => 0.0,
     }
 }

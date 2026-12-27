@@ -148,7 +148,11 @@ pub fn keep_key(c: &Ctx, to: &To, key: &str, label: &str) -> Result<i64> {
     let slot = to.slots[0];
     // (in place of another: where an account was there at first, and still is)
     if !to.free && to.held && c.s.account(slot)?.is_some() {
+        // (The yes to paying goes before the key that it was for, and what is at work is looked at once more after that: an
+        // attempt that began under the yes is seen there, and one that begins later finds none.)
         all_take(c, KEY, &[slot]).map_err(|e| anyhow!("{e}; nothing stored"))?;
+        c.s.unpay(slot)?;
+        all_take(c, KEY, &[slot]).map_err(|e| anyhow!("{e}; nothing stored, and the key that is there is off now"))?;
         c.v.put(slot, key, label).and_then(|_| c.s.put_key(slot, label, &stamp(now(), "%Y-%m-%d")))?;
         return Ok(slot);
     }

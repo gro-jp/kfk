@@ -26,6 +26,19 @@ impl std::fmt::Debug for Key {
     }
 }
 
+/// Where API keys stand in a text, whichever they are.
+pub fn keys_in(text: &str) -> Vec<std::ops::Range<usize>> {
+    let ends = |at: usize| text[at..].find(|c: char| !c.is_ascii_alphanumeric() && c != '-' && c != '_').map_or(text.len(), |n| at + n);
+    text.match_indices(KEY_PREFIX).map(|(at, _)| at..ends(at)).filter(|key| key.len() >= KEY_PREFIX.len() + 20).collect()
+}
+
+/// A text without any API key in it.
+pub fn without_keys(text: &str) -> String {
+    let mut out = text.to_string();
+    keys_in(text).into_iter().rev().for_each(|key| out.replace_range(key, "(the key)"));
+    out
+}
+
 /// Whether a word has a key or a token of Anthropic's in it. Such a word is not repeated, is no label, and is taken by
 /// no command.
 pub fn holds_secret(word: &str) -> bool {
