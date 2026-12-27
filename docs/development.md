@@ -272,7 +272,11 @@ for on every turn of every node. After a change, rebuild, install, and start nod
   at every call: how the small call that asks an account how full it is (`-p ... --no-session-persistence`) is
   answered (`room [<week> [<own>]]`, `full`, `refused`, `signed-out`, `unknown`, `slow`), and `screen-limit` for a node that
   shows that its account hit fable's limit. The first line that fits counts; with none, or without the file, it
-  answers as above. The end-to-end test names the file from the start and writes it where it needs it.
+  answers as above. The end-to-end test names the file from the start and writes it where it needs it;
+- it runs on what Claude Code would: a key in `ANTHROPIC_API_KEY`; else the key that the `apiKeyHelper` of its
+  `--settings` prints (JSON, or a file of it), a command that it runs with `/bin/sh`; else the token it was given. Its
+  first line says which (`apiKeySource`), and for `<token>` in the file of answers a key stands as a token does. A key
+  that is `refused` there, and a helper that fails or prints nothing, end it as they end Claude Code.
 
 Use it to try kfk without spending anything:
 
