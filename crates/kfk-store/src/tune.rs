@@ -1,5 +1,6 @@
 //! A change to a number setting that a page asks for: checked against what a page may set (`tunable`), then made
-//! and recorded in one write transaction of the store.
+//! and recorded in one write transaction of the store, where the switch for such changes (`web_settings`) is on
+//! in the file as that transaction finds it.
 //!
 //! `kfk config` does not come this way: it takes every setting and any number, and records nothing.
 use crate::config::Read;
@@ -16,6 +17,8 @@ pub enum Refused {
     NotDigits,
     /// the number is outside what a page may set for the key (`Tunable`: `from`, `to`, and whether 0)
     Outside,
+    /// the switch `web_settings` is not on in the file as the change found it
+    Off,
 }
 
 /// A change that a page may make. There is no way to one but `set` and `unset`, so what `Store::tune` is given
@@ -66,24 +69,31 @@ pub fn unset(key: &str) -> Result<Change, Refused> {
 impl Store {
     /// Make a change that a page asked for, and record it (an event of the kind `config`, on no ticket). One
     /// write transaction of the store, in which the file is read as it is now: another kfk, or a hand, may have
-    /// written it since the page was drawn. The event is written before the file, so that a file that cannot be
-    /// written takes the event back with it, and an event that cannot be written leaves the file as it was. (A
-    /// transaction that cannot be committed after the file was written leaves the change in force and
-    /// unrecorded; the caller gets the error.)
+    /// written it since the page was drawn. The switch is judged on that reading, whatever the caller saw
+    /// before: a press that waited for the store while `kfk config web_settings off` was being made is refused
+    /// (`Refused::Off`), and changes nothing.
+    ///
+    /// The event is written before the file, so that a file that cannot be written takes the event back with
+    /// it, and an event that cannot be written leaves the file as it was. (A transaction that cannot be
+    /// committed after the file was written leaves the change in force and unrecorded; the caller gets the
+    /// error.)
     ///
     /// What is in force already is not written and not recorded. A page is drawn with each number in its field,
     /// and a default written into the file would hold the setting against the default of a later kfk
     /// (`kfk config <key> <number>` does that, for whoever wants it). Text is compared, not numbers: a file
     /// that says 90.5 is not at 90.
-    pub fn tune(&self, c: &Change) -> Result<Tuned> {
+    pub fn tune(&self, c: &Change) -> Result<Result<Tuned, Refused>> {
         self.tx(|| {
             let (key, default) = (c.t.key, default_of(c.t));
             let mut vals = settings::read(&self.kh)?;
+            if vals.get("web_settings").is_none_or(|v| v != "on") {
+                return Ok(Err(Refused::Off));
+            }
             let named = vals.get(key).cloned();
             let was = named.clone().unwrap_or_else(|| default.to_string());
             let (did, said) = match &c.number {
-                Some(to) if *to == was => return Ok(Tuned::Same { now: was }),
-                None if named.is_none() => return Ok(Tuned::Same { now: was }),
+                Some(to) if *to == was => return Ok(Ok(Tuned::Same { now: was })),
+                None if named.is_none() => return Ok(Ok(Tuned::Same { now: was })),
                 Some(to) => {
                     vals.insert(key.to_string(), to.clone());
                     (Tuned::Set { now: to.clone(), was: was.clone() }, format!("{key} {to}, set in the web view (it was {was})"))
@@ -96,7 +106,7 @@ impl Store {
             self.record(None, "config", &said)?;
             settings::write(&self.kh, &vals)?;
             self.set.replace(Read { stamp: settings::stamp(&self.kh), vals });
-            Ok(did)
+            Ok(Ok(did))
         })
     }
 }

@@ -364,8 +364,8 @@
   document.body.addEventListener('htmx:beforeRequest', function (e) {
     if (e.detail.target && e.detail.target.id === 'settings') document.getElementById('live-status').textContent = '';
   });
-  // a press on the Settings page that never reached the web view (it was stopped, or the machine was asleep) says
-  // so in the row of its setting: nothing else on that page shows that the web view is gone
+  // a press on the Settings page that got no answer (the web view was stopped, or the machine was asleep) says so
+  // in the row of its setting: nothing else on that page shows that the web view is gone
   document.body.addEventListener('htmx:sendError', function (e) {
     var row = e.detail.elt && e.detail.elt.closest ? e.detail.elt.closest('#settings tr') : null;
     if (!row) return;

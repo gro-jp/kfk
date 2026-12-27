@@ -160,7 +160,7 @@ fn row(r: &SettingRow, v: &SettingsView) -> Markup {
 /// place of the one that is shown. A press while the answer to another is on its way is not sent: the web view
 /// makes a change whether its answer is waited for or not, so two on their way could be made in either order,
 /// and the page would show the answer to one of them. The page script is handed what to say of a press that
-/// never reached the web view.
+/// got no answer.
 pub fn settings_page(v: &SettingsView) -> Markup {
     let on = v.change.is_ok();
     html! {

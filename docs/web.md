@@ -299,8 +299,10 @@ is not on the page: no page turns it on.
 Who may press: the rule of the [pause and resume buttons](#pausing-and-resuming), under this switch. The web view
 must listen on this machine, and the request must name this machine and come from the page's own script, so the
 fields need JavaScript. Otherwise the page has no fields and says why, or the press is refused and says why
-([Security](security.md#the-web-view)). A press that never reaches the web view, because it was stopped, says so in
-its row.
+([Security](security.md#the-web-view)). The switch is asked again as the change is made: once
+`kfk config web_settings off` has answered, a press that was still on its way is refused. A press that gets no
+answer, because the web view was stopped, says so in its row; load the page again, once the web view runs, to see
+what holds.
 
 The limits bind the page alone. `kfk config` and the file take any number, and a number in the file that a page
 could not set (one that is not whole, a 0 that turns a rule off, a size from an earlier kfk) is shown as it is,
@@ -311,8 +313,9 @@ blocks tasks or moves nodes while a fifth of the account is unused. A `node_fres
 soon after it has picked its work up, and the two sizes at which a node compacts start at 360000, where a
 `node_fresh` of 250000 still holds beneath them. A 0 that turns a rule off is taken where that does no harm by
 itself: for the room of the two lists of skills, where the list is then as Claude Code makes it. The 0 of
-`probe_every_s` is not taken: it stops the asking of the accounts by the clock, and with it the placing again of a
-node at its limit that found no place, so it is typed with `kfk config probe_every_s 0`.
+`probe_every_s` is not taken: it stops the asking of the other accounts by the clock (the account a node runs on is
+still asked), and with it the placing again of a node at its limit that found no place, so it is typed with
+`kfk config probe_every_s 0`.
 
 | Setting | A page sets |
 | --- | --- |

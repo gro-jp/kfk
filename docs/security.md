@@ -97,18 +97,20 @@ Using several accounts is your responsibility: make sure it is allowed by the te
   is not unless you turned it on, and the rule for a ticket: a loopback listener, a `Host` that names this machine,
   an `Origin` that is exactly that address, and the page's own script. Where the request comes from is judged on
   its headers, before its body is read; a body of more than 64 bytes is not taken at all (its value counts as
-  none). A press from elsewhere is refused without a word on how the switch stands. A press changes one of the
-  numbers of that page and nothing else, to a whole number within
+  none). A press from elsewhere is refused without a word on how the switch stands. The switch is asked first,
+  and again as the change is made, in the store's turn to write: once `kfk config web_settings off` has answered,
+  no press is made. A press changes one of the numbers of that page and nothing else, to a whole number within
   [limits](web.md#changing-a-number-from-the-page) that kfk keeps, not the page; the switch itself is not among
   them, so no page turns it on.
 - Within those limits a press can still slow the fleet down, set work aside, or make it do more at once. It can
-  slow it down or set work aside: one agent at a time, tasks failed after two attempts, tasks that wait for an
-  account blocked, nodes made to hand over or moved to another account, idle orchestrators stopped, a node at its
-  limit placed again only a day later, more worktrees of closed tasks due for tidying, the keeper's notices an hour
+  slow it down or set work aside: one agent at a time, tasks failed after two attempts, tasks that wait set
+  aside sooner (for an account at once, for a worktree after a minute, for a check that says "not yet" after ten
+  minutes), nodes made to hand over or moved to another account, idle orchestrators stopped, a node at its limit
+  placed again only a day later, more worktrees of closed tasks due for tidying, the keeper's notices an hour
   late. It can make the fleet spend more and sooner: up to 64 agents at once and 32 orchestrators allowed, ten
-  attempts for a task, two hours for an agent, accounts used up to their limit. A number that is set back stops
-  nothing that has started. A press cannot change what a session may do: no flags, no tools, no models, no paths,
-  no addresses.
+  attempts for a task, two hours for an agent or for a check, sessions that compact only at a million tokens,
+  accounts used up to their limit. A number that is set back stops nothing that has started. A press cannot
+  change what a session may do: no flags, no tools, no models, no paths, no addresses.
 - Each change is an event of the kind `config` in the store, which [History](web.md#history-history) lists. The
   event says that the change came from the web view. It cannot say who pressed (the web view has no login);
   History puts it down to `owner`, as it does every press on a page.

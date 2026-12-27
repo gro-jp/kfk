@@ -65,7 +65,11 @@ fn not_taken(t: &Tunable, typed: &str, r: Refused) -> String {
 /// that was judged (made, nothing to do, or a value that is not taken) is answered with the whole part again, so
 /// that no row is stale, and its notice in the row of its setting; a request that is not judged, with the reason
 /// alone and the way back to the page.
-fn answer(s: &Store, pr: &dyn Probe, key: &str, verb: &str, typed: &str) -> Result<(StatusCode, Markup)> {
+///
+/// The switch is asked first, so that with it off nothing of the request is looked at. The store judges it once
+/// more as it makes the change: a press that was past this line and then waited for the store, while the switch
+/// was turned off, is refused like any press with the switch off.
+pub fn answer(s: &Store, pr: &dyn Probe, key: &str, verb: &str, typed: &str) -> Result<(StatusCode, Markup)> {
     let no = |code, why: &str| Ok((code, p::setting_refused(why)));
     if s.cfg("web_settings") != "on" {
         return no(StatusCode::FORBIDDEN, why(Refuse::Off));
@@ -76,12 +80,17 @@ fn answer(s: &Store, pr: &dyn Probe, key: &str, verb: &str, typed: &str) -> Resu
         "unset" => tune::unset(key),
         _ => return no(StatusCode::NOT_FOUND, &msg("no such action {id}", &[("id", &format!("{verb:?}"))])),
     };
-    let (code, words, bad) = match change {
-        Ok(c) => (StatusCode::OK, done(key, &s.tune(&c)?), false),
+    let did = match change {
+        Ok(c) => s.tune(&c)?,
+        Err(r) => Err(r),
+    };
+    let (code, words, bad) = match did {
+        Ok(did) => (StatusCode::OK, done(key, &did), false),
+        Err(Refused::Off) => return no(StatusCode::FORBIDDEN, why(Refuse::Off)),
         Err(r) => (StatusCode::UNPROCESSABLE_ENTITY, not_taken(t, typed, r), true),
     };
     let notice = Notice { key: key.to_string(), words, bad, focus: verb == "unset" };
-    // (the guard has seen that the web view listens on this machine, and the switch is on)
+    // (the guard has seen that the web view listens on this machine; how the switch stands is read anew)
     Ok((code, p::settings_part(&m::SettingsView { notice: Some(notice), ..m::settings(s, pr, true)? })))
 }
 

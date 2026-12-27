@@ -180,12 +180,16 @@ value is checked against the kind of its setting before it is written, by the sa
 number is brought to its one spelling (`settings::value_of`).
 
 A change that the Settings page asks for goes through `tune` in the store, which says what a page may change: one
-of the number settings of that page, to a whole number within the limits of that setting (`tunable`). It writes an
+of the number settings of that page, to a whole number within the limits of that setting (`tunable`), and only
+where the switch `web_settings` is on in the file as that transaction reads it (the web view asks the switch
+first; a press that then waited for the store while the switch was turned off is refused here). It writes an
 event of the kind `config` in that same transaction, before the file: an event that cannot be written leaves the
-file as it was, and a file that cannot be written takes the event back with it. (A commit that fails after the file
-was written, or a kfk that is ended between the two, leaves the number in force and unrecorded; the page then says
-that an error stopped the change, and to look.) A number that is in force already is neither written nor recorded.
-`kfk config` does not come this way: it takes every setting and any number, and records nothing.
+file as it was, and a file that cannot be written takes the event back with it. (A commit that fails after the
+file was written leaves the number in force and unrecorded, and the page then says that an error stopped the
+change, and to look. A web view that is ended after it has written the file and before the commit leaves the same;
+it has no answer to give, and the row says that the web view is not answering.) A number that is in force already
+is neither written nor recorded. `kfk config` does not come this way: it takes every setting and any number, and
+records nothing.
 
 Before there was a file, settings were rows of the table `config`. The first open of such a data home carries
 them into the file, in a write transaction, and puts a mark in the table (the row `_carried_to_settings_json`).

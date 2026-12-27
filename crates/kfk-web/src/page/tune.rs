@@ -9,6 +9,16 @@ use maud::{html, Markup};
 /// what is 0 as not there: so it is "not more than one", and not "less than two", which would stop the keyboard.)
 const ONCE: &str = "click[!(detail>1)]";
 
+/// What presses Set: a click, and Enter in the field. The count of a click is the system's, kept by time and
+/// place alone: where the time for a double click is set long, a press of its own on the same spot counts as a
+/// second click, whatever was typed in between. So a click that counts more than one still presses where the
+/// field holds something else than the row was drawn with. The second click of a double click does not: the
+/// answer to the first has drawn the field again by then, and before that answer the press is not sent anyway.
+fn pressed(field: &str) -> String {
+    let typed = format!("document.getElementById('{field}').value!=document.getElementById('{field}').defaultValue");
+    format!("click[!(detail>1)||{typed}], keydown[key=='Enter'&&!repeat&&!isComposing&&keyCode!=229] from:#{field}")
+}
+
 /// said once above the tables, where a setting may be changed from the page
 pub fn setting_how() -> Markup {
     html! {
@@ -24,9 +34,11 @@ pub fn setting_how() -> Markup {
 /// sends the field alone, and Enter in the field presses it: not a key that is held down, and not the Enter that
 /// ends the composition of an input method (which Chrome and Firefox mark as composing, and Safari sends after
 /// the composition has ended, with the key code 229). The second click of a double click presses nothing: the
-/// first has made the change, and the second would only be told that nothing was changed. Default is there
-/// where the file names the setting. Neither button has a `name`, which the page script would add to what is
-/// sent. The numbers are written as they are typed, with no separators.
+/// first has made the change, and the second would only be told that nothing was changed (`pressed`). Default is
+/// there where the file names the setting. Neither button has a `name`, which the page script would add to what
+/// is sent. The numbers are written as they are typed, with no separators. The field takes no more characters
+/// than a number of 64 bits has digits, so that digits and nothing else are always read: a body of more than 64
+/// bytes is not read at all, and its answer would tell someone who typed only digits to type digits.
 ///
 /// The field is named by its setting's key, and each button by its word and the key. A notice that the value was
 /// not taken is an alert; one of a change that was made is said by the page script, in a place that stays.
@@ -37,8 +49,8 @@ pub fn setting_control(r: &SettingRow, notice: Option<&Notice>) -> Markup {
     let within = if r.t.zero { "From {from} to {to}, or 0." } else { "From {from} to {to}." };
     html! {
         div.tune {
-            input id=(field) type="text" inputmode="numeric" autocomplete="off" name="value" value=(holds) aria-label=(key) aria-describedby=(limits) autofocus[notice.is_some_and(|n| n.focus)];
-            button.btn id=(format!("set-{key}")) type="button" hx-post=(format!("/setting/{key}/set")) hx-include=(format!("#{field}")) hx-trigger=(format!("{ONCE}, keydown[key=='Enter'&&!repeat&&!isComposing&&keyCode!=229] from:#{field}"))
+            input id=(field) type="text" inputmode="numeric" autocomplete="off" maxlength="20" name="value" value=(holds) aria-label=(key) aria-describedby=(limits) autofocus[notice.is_some_and(|n| n.focus)];
+            button.btn id=(format!("set-{key}")) type="button" hx-post=(format!("/setting/{key}/set")) hx-include=(format!("#{field}")) hx-trigger=(pressed(&field))
                 aria-label=(msg("Set {key}", &[("key", key)])) { (tr("Set")) }
             @if r.set {
                 button.btn id=(format!("unset-{key}")) type="button" hx-post=(format!("/setting/{key}/unset")) hx-trigger=(ONCE) aria-label=(msg("Default ({default}) for {key}", &[("default", r.default), ("key", key)])) { (msg("Default ({default})", &[("default", r.default)])) }

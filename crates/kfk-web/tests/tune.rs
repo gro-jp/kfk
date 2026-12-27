@@ -79,12 +79,15 @@ async fn the_page_offers_its_fields_only_where_a_setting_may_be_changed_from_it(
     for t in TUNABLES.iter() {
         let (key, r, stored) = (t.key, row(&page, t.key), w.s.cfg(t.key));
         // the field holds the number in force where a page may set that number, and nothing where it may not; it
-        // is named by its key and described by the line that says what it takes
+        // is named by its key and described by the line that says what it takes, and takes no more characters
+        // than a number has digits (so that digits and nothing else are always short enough to be read)
         let holds = if ["timeout_s", "node_fresh"].contains(&key) { "" } else { stored.as_str() };
-        let field = format!("<input id=\"v-{key}\" type=\"text\" inputmode=\"numeric\" autocomplete=\"off\" name=\"value\" value=\"{holds}\" aria-label=\"{key}\" aria-describedby=\"b-{key}\">");
-        // Set sends the field alone, by a click (not the second of a double click) and by Enter in the field (not
-        // one that ends a composition, as Chrome and Firefox mark it or as Safari sends it, nor a key held down)
-        let set = format!("<button class=\"btn\" id=\"set-{key}\" type=\"button\" hx-post=\"/setting/{key}/set\" hx-include=\"#v-{key}\" hx-trigger=\"click[!(detail&gt;1)], keydown[key=='Enter'&amp;&amp;!repeat&amp;&amp;!isComposing&amp;&amp;keyCode!=229] from:#v-{key}\" aria-label=\"Set {key}\">Set</button>");
+        let field = format!("<input id=\"v-{key}\" type=\"text\" inputmode=\"numeric\" autocomplete=\"off\" maxlength=\"20\" name=\"value\" value=\"{holds}\" aria-label=\"{key}\" aria-describedby=\"b-{key}\">");
+        // Set sends the field alone, by a click (one that the system counts as a second or later click only where
+        // the field holds something else than it was drawn with) and by Enter in the field (not one that ends a
+        // composition, as Chrome and Firefox mark it or as Safari sends it, nor a key held down)
+        let typed = format!("document.getElementById('v-{key}').value!=document.getElementById('v-{key}').defaultValue");
+        let set = format!("<button class=\"btn\" id=\"set-{key}\" type=\"button\" hx-post=\"/setting/{key}/set\" hx-include=\"#v-{key}\" hx-trigger=\"click[!(detail&gt;1)||{typed}], keydown[key=='Enter'&amp;&amp;!repeat&amp;&amp;!isComposing&amp;&amp;keyCode!=229] from:#v-{key}\" aria-label=\"Set {key}\">Set</button>");
         let limits = format!("<p class=\"hint\" id=\"b-{key}\">From {} to {}{}.</p>", t.from, t.to, if t.zero { ", or 0" } else { "" });
         for needle in [&field, &set, &limits] {
             assert!(r.contains(needle.as_str()), "{key}: {needle}\n{r}");
@@ -103,6 +106,9 @@ async fn the_page_offers_its_fields_only_where_a_setting_may_be_changed_from_it(
     assert_eq!((page.matches("id=\"unset-").count(), page.matches("hx-post=").count(), page.matches("hx-include=").count()), (3, 29, 26));
     // in Japanese the field is still named by its key, and the buttons begin with the word they show
     let ja = router(app.clone()).oneshot(Request::builder().uri("/settings?lang=ja").body(Body::empty()).unwrap()).await.unwrap();
+    // (the page keeps the language that was asked for, as every page does: its address begins like that of a
+    // press, which is no page and keeps none)
+    assert!(ja.headers()["set-cookie"].to_str().unwrap().starts_with("kfk_lang=ja; Path=/;"));
     let ja = String::from_utf8(ja.into_body().collect().await.unwrap().to_bytes().to_vec()).unwrap();
     assert!(row(&ja, "max_agents").contains("aria-label=\"設定する：max_agents\">設定する</button>") && row(&ja, "max_agents").contains("aria-label=\"既定値（8）：max_agents\">既定値（8）</button>") && row(&ja, "max_agents").contains("aria-label=\"max_agents\""));
 }
@@ -148,6 +154,8 @@ async fn a_press_sets_a_number_gives_it_its_default_again_and_says_so_in_its_row
     let written = trace(&w);
     let (st, _, body) = press(&app, "/setting/max_agents/unset", &PAGE, "value=99").await;
     assert!(st == StatusCode::OK && row(&body, "max_agents").contains("<p class=\"notice\">max_agents is 8 already: nothing was changed.</p>") && trace(&w) == written);
+    // (the button that was pressed is not in the answer, so the row's field takes the keyboard here too)
+    assert!(row(&body, "max_agents").contains(" autofocus>") && body.matches("autofocus").count() == 1);
     // a setting that the file names at its default is still held by the file: Default lets it go, and that is a change
     w.s.set_cfg("max_agents", "8").unwrap();
     let (st, _, body) = press(&app, "/setting/max_agents/unset", &PAGE, "").await;
@@ -193,6 +201,9 @@ async fn a_value_that_is_not_taken_is_said_in_its_row_and_changes_nothing() {
     // and a body that is longer than that is not read as a number at all
     let (st, _, body) = press(&app, "/setting/max_agents/set", &PAGE, &format!("value={more}")).await;
     assert_eq!((st, said(&body, "max_agents").as_str()), (StatusCode::UNPROCESSABLE_ENTITY, "Not taken: type a whole number in the digits 0 to 9 and nothing else, for example 8."));
+    // nor is a body that is no text
+    let (st, _, body) = press_body(&app, "/setting/max_agents/set", &PAGE, Body::from(b"value=\xff".to_vec())).await;
+    assert_eq!((st, said(&body, "max_agents").as_str()), (StatusCode::UNPROCESSABLE_ENTITY, "Not taken: type a whole number in the digits 0 to 9 and nothing else, for example 8."));
     // in Turkish, and nothing of all this was written or recorded
     let mut tr = PAGE.to_vec();
     tr.push(("x-kfk-language", "tr"));
@@ -209,7 +220,8 @@ async fn a_press_is_judged_only_from_kfks_own_page_on_this_machine_with_the_swit
     // a name that is not this machine, a web view on a network address
     type Case<'a> = (&'a [(&'a str, &'a str)], bool, &'a str); // the headers, whether the server is local, the reason given
     let own = "Settings are changed only from kfk's own pages.";
-    let refused: [Case; 6] = [
+    let refused: [Case; 7] = [
+        (&[("host", "127.0.0.1:7878"), ("origin", "http://127.0.0.1:7878"), ("hx-request", "false")], true, own),
         (&[("host", "127.0.0.1:7878"), ("origin", "https://evil.example"), ("hx-request", "true")], true, own),
         (&[("host", "127.0.0.1:7878"), ("hx-request", "true")], true, own),
         (&[("host", "127.0.0.1:7878"), ("origin", "null"), ("hx-request", "true")], true, own),
@@ -291,8 +303,10 @@ async fn a_press_for_what_there_is_not_or_one_that_fails_says_so_and_shows_the_w
     let read = router(app.clone()).oneshot(Request::builder().uri("/setting/max_agents/set").body(Body::empty()).unwrap()).await.unwrap();
     assert_eq!((read.status(), read.headers()["x-frame-options"].to_str().unwrap()), (StatusCode::METHOD_NOT_ALLOWED, "DENY"));
     assert_eq!(String::from_utf8(read.into_body().collect().await.unwrap().to_bytes().to_vec()).unwrap(), refusal("This request method is unavailable here."));
-    // the page itself, whose address begins alike, is still a page
+    // the page itself, whose address begins alike, is still a page, and what the router says of it is one
     assert!(get(&app, "/settings").await.1.contains("<html"));
+    let (st, _, body) = press(&app, "/settings", &PAGE, "").await;
+    assert!(st == StatusCode::METHOD_NOT_ALLOWED && body.contains("<html") && !body.contains(BACK), "{body}");
     // an error says itself, and says to look. (The event is written before the file: one that cannot be written
     // leaves the file as it was.)
     w.s.c.execute_batch("create trigger full before insert on events begin select raise(fail, 'the disk is full'); end").unwrap();
@@ -338,4 +352,37 @@ fn the_web_guide_lists_what_a_page_may_set_of_each_setting() {
     // 0 is taken, beside the range, for the two that the guide names, and it says where the 0 of a third is typed
     assert_eq!(TUNABLES.iter().filter(|t| t.zero).map(|t| t.key).collect::<Vec<_>>(), ["orch_skills_list", "agent_skills_list"]);
     assert!(words.contains("A 0 that turns a rule off is taken where that does no harm by itself: for the room of the two lists of skills") && words.contains("`kfk config probe_every_s 0`"));
+}
+
+/// The store judges the switch once more as it makes the change. A press that is past the switch and then waits
+/// for the store, while `kfk config web_settings off` is being made, is refused like any press with the switch
+/// off, and changes nothing.
+#[test]
+fn a_press_that_waited_for_the_store_while_the_switch_was_turned_off_is_refused() {
+    use std::time::{Duration, Instant};
+    static WAITS: AtomicBool = AtomicBool::new(false);
+    // (what the store that serves the press does when it finds the store taken: it says so, and asks again)
+    fn waits(_: i32) -> bool {
+        WAITS.store(true, Ordering::SeqCst);
+        std::thread::sleep(Duration::from_millis(2));
+        true
+    }
+    let (w, _) = on();
+    // The store that serves the press is open before the other hand takes the store: opening one writes to it,
+    // and would wait there, before the switch is asked. What waits below is the change itself.
+    let web = kfk_store::Store::open(&w.s.kh).unwrap();
+    web.c.busy_handler(Some(waits)).unwrap();
+    w.s.c.execute_batch("begin immediate").unwrap();
+    let press = std::thread::spawn(move || kfk_web::tune::answer(&web, &Fake::default(), "max_agents", "set", "12").map(|(code, part)| (code, part.into_string())).map_err(|e| e.to_string()));
+    // the press has found the store taken, so it is past the switch, which was on
+    let began = Instant::now();
+    while !WAITS.load(Ordering::SeqCst) {
+        assert!(began.elapsed() < Duration::from_secs(60), "the press never waited for the store");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    let off = r#"{"web_settings": "off"}"#;
+    std::fs::write(kfk_store::kept::file_of(&w.s.kh), off).unwrap();
+    w.s.c.execute_batch("commit").unwrap();
+    assert_eq!(press.join().unwrap(), Ok((StatusCode::FORBIDDEN, refusal("Changing settings from the web view is turned off (kfk config web_settings on)."))));
+    assert_eq!(trace(&w), (vec![], off.to_string()));
 }

@@ -1,6 +1,6 @@
-//! What the router answers by itself: an address that matches no route, and a request that is turned away before
-//! a view is called. Each in the shape of what was asked for: a page, a part of one, or the place of the Settings
-//! page's tables.
+//! What the router answers by itself. An address that matches no route gets a page, whatever was asked for. A
+//! request that is turned away before a view is called is answered in the shape of what was asked for: a page, a
+//! part of one, or the place of the Settings page's tables.
 use crate::i18n::tr;
 use crate::page as p;
 use crate::routes::NO_FRAME;

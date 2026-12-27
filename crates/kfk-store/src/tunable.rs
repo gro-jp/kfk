@@ -16,7 +16,8 @@
 //!
 //! A 0 that turns a rule off is taken, beside the range, where that does no harm by itself: for the room of the two
 //! lists of skills, where the list is then as Claude Code makes it. Not for `probe_every_s`: its 0 stops the asking
-//! of the accounts by the clock, and with it the placing again of a node at its limit that found no place.
+//! of the other accounts by the clock (the account a node runs on is still asked), and with it the placing again
+//! of a node at its limit that found no place.
 use crate::defaults::DEFAULTS;
 
 /// the heading a setting is listed under: the headings of docs/configuration.md, in its order
