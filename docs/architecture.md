@@ -339,7 +339,7 @@ sqlite3 -readonly ~/.kfk/kfk.db \
    On an account that is on an API key, `--settings` comes last, with the helper that hands over the key (`kfk _key
    <slot>`) and the address that its owner said yes to. The same settings name as empty every other credential that
    the settings of a repository could put beside the key (`ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`,
-   `ANTHROPIC_CUSTOM_HEADERS`). No agent is started there without a yes that was given before its attempt began, nor
+   `ANTHROPIC_CUSTOM_HEADERS`), so an agent on a key sends no header of its owner's either. No agent is started there without a yes that was given before its attempt began, nor
    where `agent_flags` name `--settings` (Claude Code reads the last one only) or no key is kept: the run is marked
    `limit`, uncounted, and in the last two cases kfk takes the yes back.
 6. If it runs past the time limit, it is stopped, with everything it has started (an agent's tools run in
@@ -357,12 +357,15 @@ sqlite3 -readonly ~/.kfk/kfk.db \
    model of the same family), and only once to one where the attempt had worked before it was refused with no window named. The saved login is
    left out so too, where it is the only account: then the task has none, and is set aside or waits.
 
-   On an API key the end is read from what Claude Code reports of the error (its kind and its status), never from
-   words, and no error of the API is judged by the check, since the next attempt would run on a dearer model. Too many
-   requests, or a server that is busy or does not answer: the run is marked `limit` and the key is left alone for 15
-   minutes for models of that family. Anything else (a refused key, no credit, a limit of its organization, an error
-   that kfk does not know): the run is marked `limit`, and kfk takes the yes back and keeps why. What is the task's
-   own goes on to the check: an answer or a prompt that is too long. A key has no usage windows, and none are stored.
+   On an API key the end is read from what Claude Code reports of the error (its kind and its status), and not from
+   words, but for one: a prompt that is too long, which it reports as it does a limit of the organization. What is the
+   task's own goes on to the check: that one, an answer that is too long, a request that is too large. No other error of
+   the API does, since the next attempt would run on a dearer model: the run is marked `limit`. After too many requests,
+   a server that is busy or is not reached, a model that the key has not, or a helper that did not hand the key over, the
+   key is left alone for 15 minutes for models of that family. Anything else (a refused key, no credit, a limit of its
+   organization, an error that kfk does not know) turns it off: kfk takes the yes back and keeps why. A key has no usage
+   windows; the only one that is kept for it is that mark. A key that is repeated in what the attempt printed is
+   covered in its files, and what a run used is read from them also where its runner has died.
 9. Otherwise the check runs in the worktree, output to `check.log`. It can use what the agent left running.
 10. Exit 0: the run is `pass` and the task `done`, in one write, so that a process that dies at this point leaves
     either both or neither. Exit 75, "not yet": the run is marked as waiting (`runs.pending_since`), which frees its

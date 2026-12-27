@@ -14,14 +14,16 @@ pub const API: &str = "https://api.anthropic.com";
 /// Ask on an API key whether it works: one small request on haiku (about 400 input tokens), and what came back. Without
 /// `helper` the key is handed over in the environment, for one that is kept nowhere yet. With it (the path of kfk, and
 /// the slot of the key), Claude Code asks kfk for the key, as every session on it will (`key_settings`); the key given
-/// here is then only taken out of what is said.
+/// here is then only taken out of what is said. It is asked as an agent is, at the address that the caller's environment
+/// names and with no header of the caller's own; only an address that must not stand in an argument list is left out.
 ///
 /// The call has a configuration directory of its own, no tools, no MCP server and no commands of a session's to run. A
 /// refused key is not tried again (Claude Code would go on for minutes), and `limit` ends it at the latest.
 pub fn ask_key(key: &Key, helper: Option<(&str, i64)>, limit: Duration) -> (Said, String) {
     let d = own_dir();
     let asked = d.join("asked");
-    let settings = helper.map(|(kfk, slot)| key_settings(kfk, slot, Some(&asked.to_string_lossy()), None));
+    let to = std::env::var("ANTHROPIC_BASE_URL").ok().filter(|u| !u.is_empty()).unwrap_or_else(|| API.into());
+    let settings = helper.map(|(kfk, slot)| key_settings(kfk, slot, Some(&asked.to_string_lossy()), kfk_store::is_plain(&to).then_some(&to)));
     let mut args = small("haiku").to_vec();
     args.push("--strict-mcp-config");
     let mut extra = vec![("CLAUDE_CONFIG_DIR", d.to_string_lossy().into_owned()), ("CLAUDE_CODE_MAX_RETRIES", "0".to_string())];

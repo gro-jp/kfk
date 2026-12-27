@@ -1,5 +1,6 @@
 //! one attempt: a process of its own that launches the agent, accounts for it, has it judged and gives the verdict
 use crate::prelude::*;
+use std::os::unix::fs::FileExt;
 
 /// The command that runs kfk as one attempt: this binary with `_attempt`; or what `KFK_ATTEMPT_CMD` names, its
 /// words separated by the unit separator (the tests' way in: they have no `kfk` to start).
@@ -257,7 +258,15 @@ pub fn over(s: &Store, rid: i64) -> bool {
 /// words into `result.md`. The attempt's own process does this when the agent has gone.
 pub fn account(s: &Store, run: &kfk_store::Run) -> Result<Parsed> {
     let rdir = format!("{}/runs/{}", s.kh, run.id);
-    let o = stream::parse(&fs::read_to_string(format!("{rdir}/stream.jsonl")).unwrap_or_default());
+    let mut said = fs::read_to_string(format!("{rdir}/stream.jsonl")).unwrap_or_default();
+    if run.on_key() {
+        cover(&format!("{rdir}/stream.jsonl"), &said)?;
+        said = kfk_token::without_keys(&said);
+    }
+    let mut o = stream::parse(&said);
+    if run.on_key() && o.cost > 0.0 {
+        o.cost += kfk_store::priced(o.tail.0, o.tail.1); // (cut short after a result: the cost covers no more than that)
+    }
     fs::write(format!("{rdir}/result.md"), &o.text)?;
     // (an API key has no usage windows: what a stream says of any is not the account's)
     if !run.on_key() {
@@ -265,6 +274,16 @@ pub fn account(s: &Store, run: &kfk_store::Run) -> Result<Parsed> {
     }
     s.run_usage(run.id, &o)?;
     Ok(o)
+}
+
+/// Covers every API key in what an attempt on one printed (`said`, as read from `file`): the address that it was sent to
+/// may repeat it in its answer. Each is written over where it stands, so that the file stays as long as it was: the
+/// archive of the logs reads it by its length, and something that the agent left behind may still write to it.
+fn cover(file: &str, said: &str) -> Result<()> {
+    for key in kfk_token::keys_in(said) {
+        File::options().write(true).open(file)?.write_all_at("*".repeat(key.len()).as_bytes(), key.start as u64)?;
+    }
+    Ok(())
 }
 
 /// The same, by an attempt's runner once the attempt's process is gone, for an attempt that got no verdict: it was
