@@ -92,15 +92,19 @@ impl Store {
             let pick = |leave: &[i64]| self.pick_slot(model, leave, self.cfgi("agent_max_util") as f64, &HashMap::new());
             let (slot, allowed) = match pick(exclude)? {
                 Some(slot) => (slot, None),
-                None => match self.pick_key(tid, model, exclude)? {
-                    Key::None => return Ok(Gate::NoAccount),
-                    key => match (pick(&exclude.iter().copied().filter(|slot| !rested.contains(slot)).collect::<Vec<_>>())?, key) {
+                None => {
+                    let key = self.pick_key(tid, model, exclude)?;
+                    let back = match key {
+                        Key::None => None,
+                        _ => pick(&exclude.iter().copied().filter(|slot| !rested.contains(slot)).collect::<Vec<_>>())?,
+                    };
+                    match (back, key) {
                         (Some(slot), _) => (slot, None),
                         (None, Key::Slot(slot, usd)) => (slot, Some(usd)),
                         (None, Key::Later(slot)) => return Ok(Gate::Spoken(slot)),
                         (None, Key::None) => return Ok(Gate::NoAccount),
-                    },
-                },
+                    }
+                }
             };
             self.c.execute("insert into runs(task,attempt,slot,model,effort,status,started,runner,runner_start,mark,allowed) values(?1,?2,?3,?4,?5,'running',?6,?7,?8,lower(hex(randomblob(12))),?9)", params![tid, attempt, slot, model, effort, now(), runner, self.task(tid)?.runner_start, allowed])?;
             let run = self.c.last_insert_rowid();

@@ -251,16 +251,16 @@ sqlite3 -readonly ~/.kfk/kfk.db \
    its owner said yes to (`accounts.paid_after`), that this task's runner does not leave alone, and that has
    `key_run_usd` left of its amount that is not set aside. Less than that is given out only where nothing else is at
    work on that key: then it is the last of the amount. What the attempt may cost goes on its row (`runs.allowed`),
-   and stays when the setting changes. What is spent is the cost that Claude Code gave for each attempt since
-   the yes. For one that was cut off before it gave any, it is its tokens, as input-token equivalents at 10 dollars a
-   million and with 1000 output tokens added for each message; and a dollar where it had said nothing. For each
-   attempt at work what it may cost is set aside, which is where Claude Code ends it (step 5); for one that was
-   stopped, until a minute after that, by when what it used is read. The next key takes the task where the rest of the first
-   one's amount is set aside; where that holds for all of them, the task says `waiting: what is left of the amount
-   ...`, whatever `capacity_wait_s` is, and holds none of `kfk exec`'s places, up to `max_agents` such tasks. Where
-   the amount is used, the yes is over, and the store keeps why: at the end of the attempt that used it up, or here.
-   Before a task goes to a key, or waits for one, it goes back to an account that had refused it and has room again,
-   which a runner that does not wait would not do otherwise (step 8). `kfk on <slot> --usd <dollars>` gives the yes.
+   and stays when the setting changes. What is spent is the cost that Claude Code gave for each attempt since the yes.
+   For one that was cut off before it gave any, it is its tokens, as input-token equivalents at 10 dollars a million
+   and with 1000 output tokens added for each message; and a dollar where it had said nothing. For each attempt at
+   work what it may cost is set aside, which is where Claude Code ends it (step 5); for one that was stopped, until a
+   minute after that, by when what it used is read. The next key takes the task where too little is free of the first
+   one's amount; where that holds for all of them, the task says `waiting: what is left of the amount ...`, whatever
+   `capacity_wait_s` is, and holds none of `kfk exec`'s places, up to `max_agents` such tasks. Where the amount is
+   used, the yes is over, and the store keeps why: at the end of the attempt that used it up, or here. Before a task
+   goes to a key, or waits for one, it goes back to an account that had refused it and has room again, which a runner
+   that does not wait would not do otherwise (step 8). `kfk on <slot> --usd <dollars>` gives the yes.
 3. The runner decides where the attempt works, from the task as it is now, and puts that on record with the attempt:
    the task's worktree, which it creates if it is not there, or a plain directory. This comes before the attempt has a
    process, and the attempt's process makes no worktree itself: a stop reaches that process and all it has started,

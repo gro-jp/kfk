@@ -139,10 +139,10 @@ if that fails. From then on:
   login refuses.
 - **One agent costs up to 10 dollars at the most**, the setting [`key_run_usd`](configuration.md#accounts-and-limits):
   Claude Code ends its session there, and the attempt is judged by its check. As much of your amount is set aside for
-  each agent while it is at work. So with 20 dollars two run at once, and the next task waits until one has ended and
-  what it did not use is free again. The last of the amount, where it is less, goes to one agent alone; and an amount
-  below that limit is for one agent at a time. For many small tasks at once, set a smaller `key_run_usd`: it is for
-  agents that start from then on.
+  each agent while it is at work, and the next one starts once as much is free. So with 20 dollars two run at first,
+  and one at a time once some of it is used. To keep more at work, give a larger amount, or set a smaller
+  `key_run_usd`, which is for agents that start from then on. The last of the amount, where it is less, goes to one
+  agent alone; an amount below that limit is for one agent at a time.
 - **kfk turns the key off once your amount is used.** It counts what Claude Code gives as the cost at the end of a
   session, which is its own estimate at list price. An agent that was cut off before it gave one is counted by its
   tokens, at the price of the dearest model: mostly more than it cost, and less where its last steps were long.

@@ -581,7 +581,7 @@ fn a_task_goes_back_to_what_has_room_again_before_it_costs_money_on_another_key(
     assert_eq!(runs.iter().map(|r| (r.0, r.1.as_str())).collect::<Vec<_>>(), [(LOGIN, "limit"), (1, "limit"), (LOGIN, "pass")], "{}", t.result);
 }
 
-/// Where what is left of the amount is set aside for agents at work, a task waits for some of them to end and says so;
+/// Where too little is left of the amount beside what is set aside for agents at work, a task waits for them and says so;
 /// it is not set aside itself, whatever `capacity_wait_s` is. What refused it before and has room again takes it meanwhile.
 #[test]
 fn a_task_waits_for_its_place_on_a_key_and_goes_where_there_is_room_first() {

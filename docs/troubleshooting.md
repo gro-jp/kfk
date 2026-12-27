@@ -627,9 +627,11 @@ models of that family: `kfk accounts` shows it as `blocked@<family> FULL` and un
 (`kfk task show <task>`). A runner that was already at work when you upgraded from v0.0.49 or earlier does not know of
 it: that holds for the task it has, and the next task gets a runner that does.
 
-**A task says "waiting: what is left of the amount for the API key in slot N is set aside for the agents at work on it"**
+**A task says "waiting: what is left of the amount for the API key in slot N, beside what is set aside for the agents at
+work on it, is less than one may cost"**
 As much is set aside for each agent on the key as one may cost (`kfk config key_run_usd`), so your amount says how many
-run at once. The task goes on when one of them has ended, or a subscription has room again. To let more run at once, give
+run at once. The task goes on when as much is free again, when no other agent is at work on the key, or when a
+subscription has room. To let more run at once, give
 a larger amount (`kfk on N --usd 100`, in a terminal of your own; it begins anew), or let one agent cost less
 (`kfk config key_run_usd 5`: for those that start from then on, as one at work keeps the limit that it has).
 
