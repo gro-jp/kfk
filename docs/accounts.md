@@ -53,7 +53,8 @@ Slots are numbers from 0 to 99. Run `kfk auth` once for each account you have; e
 and a slot that `kfk rm` emptied is filled again before the pool grows.
 
 To sign in again an account that is already in the pool (its token was rejected, or its Keychain entry is gone), or
-to put another account in its place, name the slot. A slot that is named is written whatever it holds:
+to put another account in its place, name the slot. A slot that is named is written whatever it holds
+(only an API key is not written over):
 
 ```sh
 kfk auth 2

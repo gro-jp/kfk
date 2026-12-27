@@ -1160,6 +1160,11 @@ python3 -c 'import json, sys; m = json.load(open(sys.argv[1])); m["20"] = "old";
 { for i in $(seq 200); do grep -q "paste the token" "$T/auth-key-race.out" 2>/dev/null && break; sleep 0.1; done
   sqlite3 -cmd ".timeout 5000" "$KFK_HOME/kfk.db" "update accounts set kind='key' where slot=21"; echo "$TOK"; } | $K auth 20,21 --paste --label s@x > "$T/auth-key-race.out" 2>&1; RACED=$?
 ok "an API key that came into a named slot during the sign-in is not written over" '[ $RACED = 1 ] && grep -q "slot 21 holds an API key, .*; nothing stored" "$T/auth-key-race.out" && [ "$(python3 -c "import json, sys; m = json.load(open(sys.argv[1])); print(m[\"20\"], m[\"21\"])" "$KFK_TOKEN_FILE")" = "old the key" ] && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select group_concat(label) from accounts where slot in (20,21)")" = "q@x,r@x" ]'
+# (and where the token is in a transcript, that one is kept, and kfk names a command that no slot refuses)
+sqlite3 -cmd ".timeout 5000" "$KFK_HOME/kfk.db" "update accounts set kind='sub' where slot=21"; echo "$TOK" > "$T/kept-mint.log"
+{ for i in $(seq 200); do grep -q "account label" "$T/auth-key-race2.out" 2>/dev/null && break; sleep 0.1; done
+  sqlite3 -cmd ".timeout 5000" "$KFK_HOME/kfk.db" "update accounts set kind='key' where slot=21"; echo s@x; } | $K auth 21 --from-log "$T/kept-mint.log" > "$T/auth-key-race2.out" 2>&1; RACED=$?
+ok "and the transcript of that sign-in is kept for another slot" '[ $RACED = 1 ] && grep -qF "; nothing stored. The transcript is kept: kfk auth --from-log $T/kept-mint.log" "$T/auth-key-race2.out" && [ -s "$T/kept-mint.log" ] && grep -q "the key" "$KFK_TOKEN_FILE"'
 $K rm 20 -y > /dev/null; $K rm 21 -y > /dev/null
 # two accounts that are added at once: each takes a slot of its own (3, which was emptied, and 9)
 echo "$TOK" | $K auth --paste --label m@x > "$T/auth-two-a.out" 2>&1 & TWO=$!

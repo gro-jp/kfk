@@ -19,7 +19,7 @@ pub fn accounts_page(v: &[AccountRow]) -> Markup {
                         th scope="row" .num { (a.account.slot) }
                         td.acct { (a.account.label) }
                         td { (state_badge(if a.account.off { "off" } else { "on" })) }
-                        td { (tr(if a.account.is_key() { "API key" } else { "subscription" })) }
+                        td.nowrap { (tr(if a.account.is_key() { "API key" } else { "subscription" })) }
                         td { @if a.windows.is_empty() { span.muted { (tr("not seen yet")) } } @else { ul.plain { @for w in &a.windows { li.win {
                             span.wname { (w.name) } " " span.wfill { @if w.full { (state_badge("limit")) } @else { (meter(w.util, &w.name)) } }
                             " " span.muted.wreset { @if let Some(at) = w.reset { (msg("Resets at {when}", &[("when", &date(at))])) } @else { (tr("Reset time unknown")) } }

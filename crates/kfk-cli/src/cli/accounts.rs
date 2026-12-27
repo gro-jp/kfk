@@ -24,7 +24,7 @@ pub struct AuthArgs {
     ///
     /// Slots are numbered from 0 to 99. The next free one is the lowest
     /// that holds no account and no token. Every slot that is named gets
-    /// the account, whatever it holds.
+    /// the account, whatever it holds; only an API key is not written over.
     #[arg(verbatim_doc_comment)]
     pub slots: Option<String>,
     /// take a token from standard input; no browser sign-in
@@ -59,7 +59,7 @@ pub struct AuthArgs {
 pub struct CheckArgs {
     /// a slot, a list (3,12) or a range (10-20); none, or all: the pool
     ///
-    /// The saved login is checked where the pool has none to ask.
+    /// With none in it, or none but accounts on an API key: the saved login.
     pub slots: Option<String>,
     /// ask on this model, as kfk asks before it places a node
     ///
