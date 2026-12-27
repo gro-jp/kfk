@@ -7,7 +7,7 @@ use axum::extract::{Path, Query, State};
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use kfk_store::Store;
-use kfk_term::{resize, size, Pty};
+use kfk_term::{resize, size, Pty, Shown};
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -53,7 +53,8 @@ pub async fn ws_node(State(a): State<App>, Path(seat): Path<String>, Query(q): Q
 }
 
 async fn bridge(mut sock: WebSocket, args: Vec<String>, cols: u16, rows: u16, unavailable: &str, seat: String) {
-    let opened = Pty::spawn("tmux", &args, cols, rows).and_then(|p| Ok((p.reader()?, p.writer()?, p)));
+    let open = move || Pty::spawn("tmux", &args, cols, rows).and_then(|p| Ok((p.reader()?, p.writer()?, p)));
+    let opened = tokio::task::spawn_blocking(open).await.unwrap_or_else(|e| Err(e.into()));
     let (mut from, mut to, pty) = match opened {
         Ok(x) => x,
         Err(e) => {
@@ -71,9 +72,14 @@ async fn bridge(mut sock: WebSocket, args: Vec<String>, cols: u16, rows: u16, un
             }
         }
     });
+    let mut shown = Shown::new(&seat);
     loop {
         tokio::select! {
             out = rx.recv() => match out {
+                Some(b) if !shown.its_node(&b) => {
+                    eprintln!("kfk web: terminal {seat:?}: tmux showed another window in it (the fleet's windows changed places); it was ended");
+                    break;
+                }
                 Some(b) => if sock.send(Message::Binary(b.into())).await.is_err() { break },
                 None => break,
             },

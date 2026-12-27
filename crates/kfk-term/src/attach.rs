@@ -13,6 +13,10 @@ pub fn seat_ok(seat: &str) -> bool {
 /// and only then is the client attached to it: where the window is not there (the node was stopped in that
 /// moment) tmux gives up the rest of the list and the client ends, and the session, which nothing is attached to,
 /// goes with the list. A client attached first would stay, on another node's window, and type into it.
+///
+/// (A session that held the node's window alone, linked in, would have no other node to show. But tmux makes no
+/// session without a window of its own, so its server would open a terminal for every web terminal. Opening one is
+/// where macOS can hang the process that asks (`Pty::spawn`), and that process would be the fleet's tmux server.)
 pub fn attach_args(socket: Option<&str>, session: &str, seat: &str, id: &str) -> Vec<String> {
     let own = format!("{session}-web-{id}");
     // `=name:` is that session, and no other whose name begins alike
@@ -25,6 +29,9 @@ pub fn attach_args(socket: Option<&str>, session: &str, seat: &str, id: &str) ->
         vec!["set-option", "-t", &it, "detach-on-destroy", "on"],
         vec!["set-option", "-t", &it, "mouse", "on"],
         vec!["set-option", "-t", &it, "status", "off"],
+        // tmux names the window that the terminal shows, and the web view ends the terminal at another name (`Shown`)
+        vec!["set-option", "-t", &it, "set-titles", "on"],
+        vec!["set-option", "-t", &it, "set-titles-string", "#{window_name}"],
         vec!["select-window", "-t", &window],
         // from here on the session shows this node only: if its window goes (the node is stopped) or the viewer
         // switches windows, the terminal ends instead of quietly typing into another node
