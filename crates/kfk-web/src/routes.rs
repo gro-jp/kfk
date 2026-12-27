@@ -26,7 +26,7 @@ pub struct App {
 type Q = Query<HashMap<String, String>>;
 
 /// run `f` off the async threads (SQLite, files and tmux block); an error becomes a page, not a blank
-async fn render<F>(app: App, f: F) -> Response
+pub(crate) async fn render<F>(app: App, f: F) -> Response
 where
     F: FnOnce(&Store, &dyn Probe) -> Result<Markup> + Send + 'static,
 {
@@ -232,15 +232,12 @@ async fn htmx() -> Response {
     ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8"), (header::CACHE_CONTROL, "max-age=86400")], include_str!("assets/htmx.min.js")).into_response()
 }
 /// a bundled library is kept by the browser for a day; kfk's own script is always fetched fresh
-fn asset(kind: &'static str, keep: bool, body: &'static str) -> Response {
+pub(crate) fn asset(kind: &'static str, keep: bool, body: &'static str) -> Response {
     ([(header::CONTENT_TYPE, kind), (header::CACHE_CONTROL, if keep { "max-age=86400" } else { "no-cache" })], body).into_response()
 }
-const JS: &str = "text/javascript; charset=utf-8";
+pub(crate) const JS: &str = "text/javascript; charset=utf-8";
 async fn xterm() -> Response {
     asset(JS, true, include_str!("assets/xterm.js"))
-}
-async fn xterm_fit() -> Response {
-    asset(JS, true, include_str!("assets/xterm-addon-fit.js"))
 }
 async fn term_js() -> Response {
     asset(JS, false, include_str!("assets/term.js"))
@@ -279,6 +276,8 @@ pub fn router(app: App) -> Router {
         .route("/node/{seat}", get(node))
         .route("/part/node/{seat}", get(node_part))
         .route("/shell/{seat}", get(shell))
+        .route("/terminals", get(crate::terms::page))
+        .route("/part/terminals", get(crate::terms::part))
         .route("/ws/node/{seat}", get(crate::ws::ws_node))
         .route("/session/{sid}", get(session))
         .route("/accounts", get(accounts))
@@ -288,9 +287,10 @@ pub fn router(app: App) -> Router {
         .route("/assets/app.css", get(css))
         .route("/assets/htmx.min.js", get(htmx))
         .route("/assets/xterm.js", get(xterm))
-        .route("/assets/xterm-addon-fit.js", get(xterm_fit))
         .route("/assets/xterm.css", get(xterm_css))
         .route("/assets/term.js", get(term_js))
+        .route("/assets/terms.js", get(crate::terms::js))
+        .route("/assets/terms.css", get(crate::terms::css))
         .route("/assets/app.js", get(app_js))
         .route("/assets/kfk.svg", get(mark))
         .route("/healthz", get(|| async { "ok" }))

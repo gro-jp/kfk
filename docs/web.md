@@ -39,7 +39,7 @@ it too, before a restart of the machine.
 ## Pages
 
 The navigation sits on the left on wide screens and above the content on smaller ones. It links to Overview,
-Goals, Board, Grid, Agents, Nodes, Accounts, History and Settings. **Pause updates** holds automatic refreshes while you
+Goals, Board, Grid, Agents, Nodes, Terminals, Accounts, History and Settings. **Pause updates** holds automatic refreshes while you
 read. While they are held, the button reads **Resume updates** in amber, and a notice above the page's title says
 so, with its own **Resume updates** button. The setting lasts for the tab, not for a new one. Ticket actions still
 work.
@@ -164,6 +164,32 @@ compacts, its queue, a link to its terminal, and what it has spent since it firs
 For one node: its **terminal**, the open work it owns, its tokens by hour over the last day, and every session it
 has had.
 
+### Terminals `/terminals`
+
+The terminals of several nodes on one page. The list on the left has every node, with its state and its open
+milestones. Tick the nodes you want: the terminal of each opens on the right, in the order of the list. **All that
+are up** ticks every node that is up, and **Clear the selection** closes them all.
+
+- **Size:** the terminals share the window. As many stand beside each other as gives the largest text, from 13
+  pixels down to 8, and they are laid out anew when you pick another node or change the window. Where even the
+  smallest text leaves no room for 80 columns and 24 rows in each, the right side scrolls, and each terminal has the
+  largest text in which it is whole in sight. In a small window (under 960 by 544 pixels) the terminals stand below
+  each other, under the list. For larger text, pick fewer nodes, give the terminals the whole window, or zoom in with
+  the browser.
+- **One at a time:** what you type goes to one terminal, the one with the frame around its screen. The mouse wheel
+  goes to it as well; over the others it scrolls the page. Ctrl+Shift+Enter leaves a terminal for its controls.
+- **Each terminal has its controls:** type in it, give it the whole window and take that back, open it alone in a
+  new tab, and close it. Clearing its box in the list closes it too.
+- **Full screen**, above the terminals, gives all of them the whole window together. The list becomes a row on top, so
+  you can go on picking there. The same button, now **Exit full screen**, brings the page back; Escape goes to the
+  node. A terminal's own full screen button gives the window to that one alone, and then back to all of them. The
+  others keep their size meanwhile. What full screen is in your browser is said [below](#terminals).
+- The tab remembers which nodes you picked, also when you load the page again. A new tab begins with none.
+- When a node is stopped, its terminal says so and stays; **Connect** opens it again once the node is up.
+
+What holds for [every terminal](#terminals) holds here: a node takes the size of the terminal that is opened on it,
+and keeps it.
+
 ## Pausing and resuming
 
 The drawer, and a ticket's own page, have a **Pause** button on any ticket that is not finished. Pausing holds the
@@ -190,9 +216,10 @@ a request that does not say where it comes from is refused). `kfk config web_act
 
 ## Terminals
 
-Every node has a live terminal: on its page (`/node/<seat>`), and alone on a page of its own (`/shell/<seat>`,
-linked as **Open** wherever nodes are listed). It is the node's real session, the same one `kfk attach` shows: what
-you type goes to it, and what it prints comes back.
+Every node has a live terminal: on its page (`/node/<seat>`), beside those of other nodes
+([`/terminals`](#terminals-terminals)), and alone on a page of its own (`/shell/<seat>`, linked as **Open** wherever
+nodes are listed). It is the node's real session, the same one `kfk attach` shows: what you type goes to it, and
+what it prints comes back.
 
 - **Full screen** fills the window with the terminal. In Chrome and Edge it also goes to real full screen with
   Escape still reaching the node. In Safari and Firefox it fills the window only, because there Escape would leave

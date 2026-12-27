@@ -1,7 +1,7 @@
 #!/bin/bash
 # The pictures of the web view that the README shows (docs/images/*.png), taken in headless Chrome from the demo
 # data the browser checks use (tests/browser/seed-demo.sh), with three example accounts added and cos up (a tmux
-# window of this run's own that runs `sleep`, not Claude).
+# window of this run's own that shows example text, tests/browser/node-screen, not Claude).
 #   tests/screenshots.sh            writes docs/images/*.png
 # Needs a built kfk (target/debug/kfk, or KFK_BIN), python3, sqlite3, curl, git, tmux, Chrome (KFK_CHROME, or
 # where macOS has it) and sips (macOS) to make the files smaller.
@@ -44,11 +44,13 @@ trap cleanup EXIT
 PORT=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
 W=http://127.0.0.1:$PORT
 bash "$B/seed-demo.sh" "127.0.0.1:$PORT" > "$DEMO/seed.out" 2>&1 || { cat "$DEMO/seed.out"; echo "screenshots.sh: the demo data home could not be made" >&2; exit 1; }
-# A fleet that is up: cos in a window of its own on this run's tmux server, running a fixed command (no shell, whose
-# prompt would name the machine), in the data home.
-tmux -L "$KFK_TMUX_SOCKET" new-session -d -s kfk -n cos -c "$KFK_HOME" "sleep 900" \
+# A fleet that is up: cos in a window of its own on this run's tmux server, showing a fixed text (no shell, whose
+# prompt would name the machine), in the data home. Three orchestrators have a window each; kfk hears of them only for
+# the picture of their terminals (screenshots.py).
+tmux -L "$KFK_TMUX_SOCKET" -f /dev/null new-session -d -s kfk -n cos -c "$KFK_HOME" "exec '$B/node-screen' cos" \
   && COS=$(tmux -L "$KFK_TMUX_SOCKET" display-message -p -t "=kfk:=cos" "#{pane_pid}") \
   || { echo "screenshots.sh: no tmux session for cos" >&2; exit 1; }
+for o in o1 o2 o3; do tmux -L "$KFK_TMUX_SOCKET" new-window -d -t "=kfk:" -n $o -c "$KFK_HOME" "exec '$B/node-screen' $o"; done
 # Three example accounts with usage windows, one of them at its limit; the two agents at work on two of them. The
 # repository of the tickets is said as /tmp/..., the way the project is: kfk wrote it as the system resolves it, which
 # on macOS is /private/tmp/... .

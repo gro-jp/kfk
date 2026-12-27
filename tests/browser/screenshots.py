@@ -3,7 +3,7 @@
 tests/screenshots.sh makes and serves.   screenshots.py <base url> <out dir>
 Each picture is one window (1440x900, a phone at 390x844), still: reduced motion, and taken right after the page
 has settled, before a refresh could mark anything as changed."""
-import os, sys, time
+import os, sqlite3, subprocess, sys, time
 sys.argv = sys.argv[:3]
 exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "cdp.py")).read())
 
@@ -49,5 +49,19 @@ try:
     picture("board-tr-dark", "/board?levels=4&lang=tr", "dark")
     window(390, 844, phone=True)
     picture("overview-phone", "/?lang=en")
+    # the last one: three orchestrators come up beside cos, and the other pictures are of a fleet without them
+    with sqlite3.connect(os.path.join(os.environ["KFK_HOME"], "kfk.db"), timeout=20) as db:
+        for seat in ("o1", "o2", "o3"):
+            pid = subprocess.run(["tmux", "-L", os.environ["KFK_TMUX_SOCKET"], "display-message", "-p", "-t", f"=kfk:={seat}", "#{pane_pid}"], capture_output=True, text=True, check=True).stdout
+            db.execute("insert into seats(seat,role,slot,model,effort,state,pid,since) values(?,'orch',0,'opus','high','up',?,?)", (seat, int(pid), time.time() - 3600))
+    window(1440, 900)
+    scheme("light")
+    goto("/terminals?lang=en")
+    click("[data-pick=up]")
+    wait("the four terminals are connected", "document.querySelectorAll('.tile [data-term-type]:not(:disabled)').length === 4")
+    time.sleep(1.5)
+    settle()
+    shot("terminals")
+    print("  terminals: /terminals with four nodes (light)")
 finally:
     pass   # the browser and its profile are removed when this ends, however it ends (cdp.py)

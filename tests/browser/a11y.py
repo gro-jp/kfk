@@ -180,7 +180,7 @@ COVERED = r"""(() => {
 
 # What the Tab key should reach. What is inside a closed <details> has a size when it is asked for one, but is not
 # rendered and cannot take the focus: `checkVisibility` says so.
-FOCUSABLE = "[...document.querySelectorAll('a[href], button, summary, input:not([type=hidden]), select, textarea, [tabindex]:not([tabindex=\"-1\"])')].filter(e => { const r = e.getBoundingClientRect(), s = getComputedStyle(e); return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && e.checkVisibility() && !e.closest('[hidden]') && !e.disabled && e.tabIndex >= 0; })"
+FOCUSABLE = "[...document.querySelectorAll('a[href], button, summary, input:not([type=hidden]), select, textarea, [tabindex]:not([tabindex=\"-1\"])')].filter(e => { const r = e.getBoundingClientRect(), s = getComputedStyle(e); return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && e.checkVisibility() && !e.closest('[hidden], [inert]') && !e.disabled && e.tabIndex >= 0; })"
 
 def key(name, code, vk, shift=False, ctrl=False):
     modifiers = (8 if shift else 0) | (2 if ctrl else 0)
@@ -315,6 +315,12 @@ def terminal_keys(language):
         flag(name, "Ctrl+Shift+Enter did not return to the toolbar")
     if js("window.__terminalBytes") != [27, 27, 91, 90]:
         flag(name, "the terminal did not receive exactly Escape and Shift+Tab")
+    # while it connects no control can take the keyboard: the way out leads nowhere, and is no script error
+    goto("/shell/cos?lang=" + language)
+    js("window.WebSocket = class { send() {} close() {} }; document.querySelector('[data-term-connect]').click(); document.querySelector('.xterm-helper-textarea').focus(); 1")
+    key("Enter", "Enter", 13, shift=True, ctrl=True)
+    if not js("document.activeElement.matches('.xterm-helper-textarea') && document.querySelector('[data-term-connect]').hidden"):
+        flag(name, "Ctrl+Shift+Enter while it connects moved the keyboard")
 
 
 # The tables of the Settings page, which a narrow window lays out as blocks: each is blocks and fits its frame, and
@@ -610,6 +616,16 @@ def check_page(path, name, language, scheme):
     key("Enter", "Enter", 13)
     if js("document.activeElement.id") != "main":
         flag(name, "activating the skip link did not focus main")
+    if path == "/terminals":
+        # the list and the terminals with the whole window: another layout, and nothing else on the page to reach
+        js("document.querySelector('[data-terms-full]').click(); 1")
+        wait("the terminals have the window", "document.querySelector('.terms').classList.contains('term-max')")
+        for finding in js(STRUCTURE) + js(CONTRAST):
+            flag(name + " full screen", finding)
+        ax(name + " full screen")
+        js("document.getElementById('main').focus(); 1")   # (the walk begins where the keyboard is)
+        keyboard(name + " full screen")
+        js("document.querySelector('[data-terms-full]').click(); 1")
     reflow(name, wide)
 
 
@@ -625,8 +641,9 @@ try:
     assert any('control boundary "probe boundary"' in finding for finding in probes), probes
     assert any('meter fill against track: probe meter' in finding for finding in probes), probes
     js("document.getElementById('ui-probes').remove(); 1")
+    js("sessionStorage.setItem('kfk-terminals', JSON.stringify(['cos'])); 1")   # the page of several terminals shows this one
     paths = ["/", "/goals?open=G-1", "/board", "/board?levels=4", "/grid?n=40", "/grid?q=no-such-word-anywhere",
-             "/agents", "/nodes", "/node/cos", "/shell/cos", "/accounts", "/history", "/settings", f"/task/{TICKET}",
+             "/agents", "/nodes", "/node/cos", "/shell/cos", "/terminals", "/accounts", "/history", "/settings", f"/task/{TICKET}",
              "/run/3", "/session/demo", "/no-such-page"]
     for language in ("en", "ja", "tr"):
         for scheme in ("light", "dark"):

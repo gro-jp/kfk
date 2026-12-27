@@ -125,6 +125,21 @@ Type in terminal	ターミナルに入力	Terminale yaz
 Terminal controls	ターミナルの操作	Terminal kontrolleri
 Type directly into the node. Press Ctrl+Shift+Enter to return to the terminal controls.	入力はノードに直接送られます。Ctrl+Shift+Enter でターミナルの操作ボタンに戻れます。	Yazdıklarınız doğrudan düğüme gönderilir. Terminal kontrollerine dönmek için Ctrl+Shift+Enter tuşlarına basın.
 The mouse wheel scrolls through history. Scroll to the bottom or press q to resume typing. To select text, hold Option (macOS) or Shift while dragging.	マウスホイールで履歴をスクロールできます。一番下まで戻るか q を押すと入力を再開します。テキストの選択は Option（macOS）または Shift を押しながらドラッグしてください。	Geçmişi fare tekerleğiyle kaydırabilirsiniz. Yazmaya devam etmek için en alta dönün veya q tuşuna basın. Metin seçerken sürükleme sırasında Option (macOS) veya Shift tuşunu basılı tutun.
+While you type in a terminal, the mouse wheel scrolls through its history; otherwise it scrolls the page. Scroll to the bottom or press q to resume typing. To select text, hold Option (macOS) or Shift while dragging.	ターミナルに入力中はマウスホイールで履歴をスクロールでき、それ以外ではページがスクロールします。一番下まで戻るか q を押すと入力を再開します。テキストの選択は Option（macOS）または Shift を押しながらドラッグしてください。	Terminale yazarken fare tekerleği geçmişi, diğer zamanlarda sayfayı kaydırır. Yazmaya devam etmek için en alta dönün veya q tuşuna basın. Metin seçerken sürükleme sırasında Option (macOS) veya Shift tuşunu basılı tutun.
+Select a node to see its terminal here.	ノードを選ぶと、そのターミナルがここに表示されます。	Terminalini burada görmek için bir düğüm seçin.
+Selected terminals	選択したターミナル	Seçilen terminaller
+All that are up	稼働中をすべて選択	Çalışan düğümlerin tümü
+Clear the selection	選択を解除	Seçimi temizle
+Connected.	接続しました。	Bağlandı.
+Connect {seat}	{seat} に接続	{seat} düğümüne bağlan
+Type in the terminal of {seat}	{seat} のターミナルに入力	{seat} terminaline yaz
+Full screen: {seat}	全画面：{seat}	Tam ekran: {seat}
+Exit full screen: {seat}	全画面を終了：{seat}	Tam ekrandan çık: {seat}
+Open {seat} alone in a new tab	{seat} だけを新しいタブで開く	{seat} terminalini yeni sekmede aç
+Close {seat}	{seat} を閉じる	{seat} terminalini kapat
+Connected: {items}	接続しました：{items}	Bağlandı: {items}
+Disconnected: {items}	切断されました：{items}	Bağlantısı kesildi: {items}
+Not connected: {items}	接続できませんでした：{items}	Bağlanamadı: {items}
 The terminal needs JavaScript.	ターミナルを使うには JavaScript を有効にしてください。	Terminal için JavaScript gereklidir.
 Terminals are turned off (kfk config web_shell on).	ターミナルは無効です。kfk config web_shell on で有効にできます。	Terminaller kapalı. Açmak için kfk config web_shell on komutunu kullanın.
 Terminals work only when the web view listens on this machine (web_addr 127.0.0.1); it listens on a network address, so this view is read-only.	Web 画面がネットワークアドレスで待ち受けているため、ここでは閲覧のみ可能です。ターミナルを使うには web_addr を 127.0.0.1 に設定してください。	Web arayüzü bir ağ adresinde dinlediği için bu sayfa salt okunur. Terminali kullanmak için web_addr ayarını 127.0.0.1 yapın.

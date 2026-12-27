@@ -120,6 +120,12 @@ The board puts every goal, milestone and task in its lane. A click on a card ope
 ![The goals tree with a ticket open in the drawer: its state, the Pause button, its spec, its definition of done
 and its test cases](docs/images/goals-drawer.png)
 
+The terminals of the nodes you tick, live and side by side. You can type into each, and give one of them, or all of
+them together, the whole window.
+
+![The terminals page: four nodes ticked in the list on the left, and the terminal of each on the right, with example
+text](docs/images/terminals.png)
+
 The grid has every ticket in one table, filtered and sorted on the server. The accounts page shows each account's
 usage windows and who is on it.
 
@@ -354,9 +360,10 @@ That is one fleet on one day, on the versions up to v0.0.34, and no benchmark: t
 accounts decide such numbers, and `kfk report` gives yours. Known gaps:
 
 - **macOS only.** The token vault is the Keychain.
-- **The web interface acts little beyond its terminals.** Each node has a live terminal in the browser, a ticket
-  can be paused and resumed there, and the number settings can be set there once you turn that on; there are no
-  other buttons for tasks, and none for accounts, yet. Those go through cos or the CLI.
+- **The web interface acts little beyond its terminals.** Each node has a live terminal in the browser, alone or
+  beside those of other nodes, a ticket can be paused and resumed there, and the number settings can be set there
+  once you turn that on; there are no other buttons for tasks, and none for accounts, yet. Those go through cos or
+  the CLI.
 - **Nothing restarts kfk after a reboot.** Run `kfk up` again: cos and the orchestrators that own open work start
   again, and so do the loops of `kfk exec` that were running, and they go on from the store. `kfk down --stop`
   before the restart makes it a clean one ([Taking the fleet down](docs/shutdown.md)).
@@ -378,8 +385,8 @@ Unless you explicitly state otherwise, any contribution intentionally submitted 
 defined in the Apache-2.0 license, shall be dual licensed as above, without any additional terms or conditions.
 
 kfk bundles two libraries in `crates/kfk-web/src/assets/`, each distributed under its own license:
-[htmx](https://htmx.org) (`htmx.min.js`, Zero-Clause BSD) and [xterm.js](https://xtermjs.org) 6.0.0 with its fit
-addon 0.11.0 (`xterm.js`, `xterm.css`, `xterm-addon-fit.js`; MIT, see `XTERM-LICENSE`).
+[htmx](https://htmx.org) (`htmx.min.js`, Zero-Clause BSD) and [xterm.js](https://xtermjs.org) 6.0.0 (`xterm.js`,
+`xterm.css`; MIT, see `XTERM-LICENSE`).
 
 kfk is an independent project. It is not made or endorsed by Anthropic. Claude and Claude Code are products of
 Anthropic.
