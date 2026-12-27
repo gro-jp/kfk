@@ -38,7 +38,7 @@ fn dropping_the_pty_ends_the_program_and_a_missing_program_is_an_error() {
 
 #[test]
 fn terminals_that_are_asked_for_in_one_moment_are_all_opened() {
-    // as a page with eight terminals asks for them; each is told its size, and says it
+    // as eight pages that are opened together ask for them; each is told its size, and says it
     let sizes = std::thread::scope(|all| {
         let open = |cols: u16| {
             let p = Pty::spawn("sh", &["-c".into(), "stty size; echo said".into()], cols, 30).unwrap();

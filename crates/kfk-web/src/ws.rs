@@ -10,7 +10,8 @@ use kfk_store::Store;
 use kfk_term::{resize, size, Pty, Shown};
 use std::collections::HashMap;
 use std::io::{Read, Write};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::Arc;
 
 static NEXT: AtomicU64 = AtomicU64::new(1);
 
@@ -64,27 +65,30 @@ async fn bridge(mut sock: WebSocket, args: Vec<String>, cols: u16, rows: u16, un
         }
     };
     let (tx, mut rx) = tokio::sync::mpsc::channel::<Vec<u8>>(64);
+    // The name of the window is looked at as it is read: from then on nothing that is typed goes to that window.
+    let elsewhere = Arc::new(AtomicBool::new(false));
+    let seen = elsewhere.clone();
     std::thread::spawn(move || {
-        let mut b = [0u8; 16384];
+        let (mut shown, mut b) = (Shown::new(&seat), [0u8; 16384]);
         while let Ok(n) = from.read(&mut b) {
+            if !shown.its_node(&b[..n]) {
+                seen.store(true, Ordering::SeqCst);
+                eprintln!("kfk web: terminal {seat:?}: tmux showed another window in it (two of the fleet's windows were swapped, or this one was renamed); it was ended");
+                break;
+            }
             if n == 0 || tx.blocking_send(b[..n].to_vec()).is_err() {
                 break;
             }
         }
     });
-    let mut shown = Shown::new(&seat);
     loop {
         tokio::select! {
             out = rx.recv() => match out {
-                Some(b) if !shown.its_node(&b) => {
-                    eprintln!("kfk web: terminal {seat:?}: tmux showed another window in it (the fleet's windows changed places); it was ended");
-                    break;
-                }
                 Some(b) => if sock.send(Message::Binary(b.into())).await.is_err() { break },
                 None => break,
             },
             msg = sock.recv() => match msg {
-                Some(Ok(Message::Binary(b))) => if to.write_all(&b).is_err() { break },
+                Some(Ok(Message::Binary(b))) => if elsewhere.load(Ordering::SeqCst) || to.write_all(&b).is_err() { break },
                 Some(Ok(Message::Text(t))) => if let Some((c, r)) = resize(&t) { pty.resize(c, r) },
                 Some(Ok(Message::Close(_))) | Some(Err(_)) | None => break,
                 Some(Ok(_)) => {}

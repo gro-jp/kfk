@@ -209,7 +209,8 @@ you type goes to it, and what it prints comes back.
   now. When the node is stopped, its terminal disconnects; **Connect** opens it again once the node is up. A
   terminal that cannot show its node, because the node was stopped in the moment the terminal opened, ends at once.
   So does one whose node's place in the fleet's tmux session is taken by another window (tmux's window menu can swap
-  two); **Connect** opens it on its node again. A terminal never goes on with another node in front of it.
+  two); **Connect** opens it on its node again. Only the tmux keys that change the session (the prefix, then `(` or
+  `)`) take a terminal away from its node, as in any tmux client: reload the page to come back.
 - Closing the page or losing the connection leaves the node running. **Connect** opens the terminal again.
 
 Who may type:

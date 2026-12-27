@@ -19,9 +19,6 @@ const NEEDED: &str = "tmux is needed for this test: kfk runs its nodes in it";
 /// for `cos` and one for `o1`. Each runs `cat`, so that what is typed into a window stays on its screen.
 struct Fleet {
     socket: String,
-    /// the server's process, and its socket's file, which tmux leaves where it is when the server ends
-    pid: i32,
-    file: String,
     conf: std::path::PathBuf,
     _turn: MutexGuard<'static, ()>,
 }
@@ -31,16 +28,18 @@ impl Fleet {
     fn new(conf: &str) -> Fleet {
         let turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
         let name = format!("kfk-term-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed));
-        let mut f = Fleet { conf: std::env::temp_dir().join(format!("{name}.conf")), socket: name, pid: 0, file: String::new(), _turn: turn };
+        let f = Fleet { conf: std::env::temp_dir().join(format!("{name}.conf")), socket: name, _turn: turn };
         std::fs::write(&f.conf, conf).unwrap();
         let said = f.tmux(&["-f", f.conf.to_str().unwrap(), "new-session", "-d", "-s", "fleet", "-n", "cos", "-x", "200", "-y", "50", "cat"]);
         let said = said + &f.tmux(&["new-window", "-d", "-t", "=fleet:", "-n", "o1", "cat"]);
         assert_eq!((said.as_str(), f.sizes().as_str()), ("", "cos 200x50\no1 200x50"), "{NEEDED}");
-        let server = f.tmux(&["display-message", "-p", "#{pid} #{socket_path}"]);
-        let (pid, file) = server.split_once(' ').expect(&server);
-        assert!(file.ends_with(&format!("/{}", f.socket)), "{server}");
-        (f.pid, f.file) = (pid.parse().unwrap(), file.to_string());
+        assert!(f.file().exists(), "the server's socket is at {:?}", f.file());
         f
+    }
+    /// the server's socket, which tmux leaves where it is when the server ends
+    fn file(&self) -> std::path::PathBuf {
+        let tmp = std::env::var("TMUX_TMPDIR").unwrap_or_else(|_| "/tmp".into());
+        std::path::Path::new(&tmp).join(format!("tmux-{}/{}", unsafe { libc::getuid() }, self.socket))
     }
     /// what tmux answers, or nothing where it does not answer within ten seconds
     fn ask(&self, args: &[&str]) -> Option<String> {
@@ -84,10 +83,11 @@ impl Fleet {
 
 impl Drop for Fleet {
     fn drop(&mut self) {
-        if self.ask(&["kill-server"]).is_none() && self.pid > 0 {
-            unsafe { libc::kill(self.pid, libc::SIGKILL) };
+        if self.ask(&["kill-server"]).is_none() {
+            // (it hangs: its command line has the name of its socket, which no other has)
+            let _ = Command::new("pkill").args(["-KILL", "-f", &self.socket]).env("LC_ALL", "C").status();
         }
-        let _ = std::fs::remove_file(&self.file);
+        let _ = std::fs::remove_file(self.file());
         let _ = std::fs::remove_file(&self.conf);
     }
 }
@@ -185,6 +185,7 @@ fn a_terminal_whose_node_is_gone_as_it_opens_ends_and_leaves_nothing() {
 fn a_terminal_ends_where_another_window_comes_to_its_nodes_place_and_is_sent_nothing_of_it() {
     let f = Fleet::new("");
     f.tmux(&["send-keys", "-t", "=fleet:=cos", "-l", "only-on-cos"]);
+    until("cos shows its text", || f.screen("cos").contains("only-on-cos"));
     let v = Viewer::open(&f, "o1", "3");
     until("the terminal shows o1", || f.clients() == "fleet-web-3 o1");
     // what runs in the node gives itself a title, as Claude Code does: tmux does not pass it on

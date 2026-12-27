@@ -29,12 +29,14 @@ pub fn attach_args(socket: Option<&str>, session: &str, seat: &str, id: &str) ->
         vec!["set-option", "-t", &it, "detach-on-destroy", "on"],
         vec!["set-option", "-t", &it, "mouse", "on"],
         vec!["set-option", "-t", &it, "status", "off"],
-        // tmux names the window that the terminal shows, and the web view ends the terminal at another name (`Shown`)
+        // tmux names the window that the terminal shows, under a mark of kfk's own, and the web view ends the terminal
+        // at another name (`Shown`)
         vec!["set-option", "-t", &it, "set-titles", "on"],
-        vec!["set-option", "-t", &it, "set-titles-string", "#{window_name}"],
+        vec!["set-option", "-t", &it, "set-titles-string", "kfk:#{window_name}"],
         vec!["select-window", "-t", &window],
         // from here on the session shows this node only: if its window goes (the node is stopped) or the viewer
-        // switches windows, the terminal ends instead of quietly typing into another node
+        // switches windows, the terminal ends instead of quietly typing into another node. (A viewer who takes it to
+        // another session, with the tmux keys for that, takes it out of reach of this hook and of the titles.)
         vec!["set-hook", "-t", &it, "session-window-changed", "kill-session"],
         vec!["attach-session", "-t", &client],
     ];

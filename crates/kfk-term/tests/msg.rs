@@ -29,7 +29,7 @@ fn the_client_gets_its_own_session_in_the_fleets_group() {
     let a = attach_args(None, "kfk", "o1", "7");
     // made apart from any client, given the node's window, and attached last; every option and the hook name the
     // session itself
-    assert_eq!(a.join(" "), "new-session -d -t kfk -s kfk-web-7 ; set-option -t =kfk-web-7: destroy-unattached on ; set-option -t =kfk-web-7: detach-on-destroy on ; set-option -t =kfk-web-7: mouse on ; set-option -t =kfk-web-7: status off ; set-option -t =kfk-web-7: set-titles on ; set-option -t =kfk-web-7: set-titles-string #{window_name} ; select-window -t =kfk-web-7:=o1 ; set-hook -t =kfk-web-7: session-window-changed kill-session ; attach-session -t =kfk-web-7");
+    assert_eq!(a.join(" "), "new-session -d -t kfk -s kfk-web-7 ; set-option -t =kfk-web-7: destroy-unattached on ; set-option -t =kfk-web-7: detach-on-destroy on ; set-option -t =kfk-web-7: mouse on ; set-option -t =kfk-web-7: status off ; set-option -t =kfk-web-7: set-titles on ; set-option -t =kfk-web-7: set-titles-string kfk:#{window_name} ; select-window -t =kfk-web-7:=o1 ; set-hook -t =kfk-web-7: session-window-changed kill-session ; attach-session -t =kfk-web-7");
     let b = attach_args(Some("sock"), "fleet", "cos", "x");
     assert_eq!(b[..2], ["-L", "sock"]);
     assert!(b.join(" ").contains("new-session -d -t fleet -s fleet-web-x ;") && b.contains(&"=fleet-web-x:=cos".to_string()));

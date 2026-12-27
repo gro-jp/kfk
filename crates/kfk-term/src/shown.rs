@@ -1,14 +1,16 @@
 //! which window a terminal shows, as tmux says it
 
-/// how a title begins in what a terminal is sent; BEL or an escape ends it
-const BEGINS: &[u8] = b"\x1b]0;";
+/// how the title that `attach_args` has tmux give a terminal begins in what the terminal is sent; the name of the
+/// window follows, and BEL or an escape ends it
+const BEGINS: &[u8] = b"\x1b]0;kfk:";
 
 /// Follows what tmux sends one web terminal, and knows whether that is still its node.
 ///
 /// A terminal's session has all the windows of the fleet and keeps to a window by its place, so where the fleet's
 /// windows are swapped by hand it goes on with the one that came to its node's place, and no hook says so. But tmux
 /// gives the terminal the name of the window it shows for a title (`attach_args`), and it sends that name before it
-/// draws the window. What runs in a node cannot send one: tmux keeps a program's title to itself.
+/// draws the window. The titles of what runs in a node do not count: tmux keeps them to itself, and one that a
+/// tmux configuration lets past it (`allow-passthrough`) does not have kfk's mark.
 pub struct Shown {
     seat: String,
     /// how much of `BEGINS` has been read (what is sent comes in pieces of any length), and the title from there on

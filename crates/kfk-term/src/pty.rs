@@ -13,8 +13,8 @@ pub struct Pty {
 }
 
 /// Terminals are opened one at a time. Where several are opened at once, macOS can refuse one with an error that has
-/// no name, or leave the process that asks hanging in the kernel (both seen on macOS 26.7, between processes), and a
-/// page with several terminals asks for all of them in one moment.
+/// no name, or leave the process that asks hanging in the kernel (both seen on macOS 26.7, between processes), and
+/// pages that are opened together, as when a browser brings its tabs back, ask for theirs in one moment.
 static ONE: Mutex<()> = Mutex::new(());
 
 /// A turn that does not come within five seconds is not waited for: whoever has it hangs, and the others go on.
@@ -23,7 +23,10 @@ fn turn() -> Option<MutexGuard<'static, ()>> {
     loop {
         match ONE.try_lock() {
             Err(TryLockError::WouldBlock) if Instant::now() < by => std::thread::sleep(Duration::from_millis(2)),
-            Err(TryLockError::WouldBlock) => return None,
+            Err(TryLockError::WouldBlock) => {
+                eprintln!("kfk web: a terminal has been opening for over five seconds and may hang; the next one is opened without waiting for it. If terminals stay slow to open: kfk web stop, then kfk web start");
+                return None;
+            }
             Err(TryLockError::Poisoned(e)) => return Some(e.into_inner()),
             Ok(g) => return Some(g),
         }
