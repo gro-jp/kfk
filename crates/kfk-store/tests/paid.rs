@@ -205,6 +205,7 @@ fn an_amount_bounds_what_begins_at_once_and_ends_the_yes_once_it_is_spent() {
     let (s, _) = with_a_key();
     s.set_off(0, true).unwrap();
     s.pay(1, 3.0, API).unwrap();
+    assert_eq!(format!("{:.2}", s.spent(1).unwrap()), "0.00", "nothing yet, and no minus before it");
     let next = || goes(&s, &[LOGIN]);
     assert_eq!([next(), next(), next(), next()], [Ok(1), Ok(1), Ok(1), Err("full")]);
     assert_eq!((s.spent(1).unwrap(), paid(&s).is_some()), (3.0, true));
