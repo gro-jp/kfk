@@ -9,6 +9,7 @@ mod loops;
 pub mod defaults;
 pub mod model;
 mod notices;
+mod paid;
 pub mod renew;
 mod review;
 mod rows;

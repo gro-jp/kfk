@@ -1,0 +1,136 @@
+mod common;
+use common::*;
+use kfk_store::{Paid, Run, Store};
+
+/// A store with a subscription in slot 0, an API key in slot 1, and a task.
+fn with_a_key() -> (Store, i64) {
+    let s = temp();
+    s.put_account(0, "a@b", "").unwrap();
+    s.put_key(1, "the key", "").unwrap();
+    let id = s.add_task(&t("x", None)).unwrap();
+    (s, id)
+}
+
+/// an attempt as the store keeps it: on a slot, how it stands, what it cost, its input tokens, and what it had at work
+fn ran(s: &Store, task: i64, slot: i64, status: &str, cost: f64, tokens: i64, work: Option<&str>) -> Run {
+    s.c.execute("insert into runs(task,attempt,slot,model,effort,status,started,cost,in_tok,work) values(?1,1,?2,'m','e',?3,1,?4,?5,?6)", rusqlite::params![task, slot, status, cost, tokens, work]).unwrap();
+    s.run(s.c.last_insert_rowid()).unwrap()
+}
+
+fn paid(s: &Store) -> Option<Paid> {
+    s.account(1).unwrap().unwrap().paid
+}
+
+/// A yes is for one key, up to an amount, and what is spent counts from the run it was given at.
+#[test]
+fn a_yes_is_for_one_key_up_to_an_amount_and_counts_from_the_run_it_was_given_at() {
+    let (s, id) = with_a_key();
+    let before = ran(&s, id, 1, "pass", 9.0, 0, None);
+    assert_eq!((paid(&s), s.spent(1).unwrap()), (None, 0.0));
+    assert!(s.pay(1, 20.0, "https://api.anthropic.com").unwrap());
+    assert_eq!(paid(&s), Some(Paid { after: before.id, usd: 20.0, to: "https://api.anthropic.com".into() }));
+    ran(&s, id, 1, "pass", 1.5, 0, None);
+    ran(&s, id, 0, "pass", 4.0, 0, None);
+    assert_eq!(s.spent(1).unwrap(), 1.5);
+    // given again, the amount begins anew
+    assert!(s.pay(1, 5.0, "https://gate.example.com").unwrap());
+    assert_eq!((paid(&s).map(|p| (p.usd, p.to)), s.spent(1).unwrap()), (Some((5.0, "https://gate.example.com".to_string())), 0.0));
+    // taken back by its owner; a subscription, a slot without an account and the saved login take none
+    assert!(s.set_off(1, true).unwrap());
+    assert_eq!((paid(&s), s.spent(1).unwrap(), s.account(1).unwrap().unwrap().unpaid.as_str()), (None, 0.0, ""));
+    for slot in [0, 5, kfk_usage::LOGIN] {
+        assert!(!s.pay(slot, 5.0, "https://api.anthropic.com").unwrap() && !s.unpay(slot).unwrap(), "{slot}");
+    }
+    assert_eq!(s.account(0).unwrap().unwrap().paid, None);
+    for usd in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+        assert_eq!(s.pay(1, usd, "https://api.anthropic.com").unwrap_err().to_string(), "an amount in US dollars above 0 is needed");
+    }
+}
+
+/// An account on a key stays off for everything that is not an agent's, with a yes and without: by its row as this kfk
+/// reads it, and by the column that an earlier one goes by. It is not turned on as a subscription is.
+#[test]
+fn an_account_on_a_key_is_off_for_everything_else_with_and_without_a_yes() {
+    let (s, _) = with_a_key();
+    let off = || (s.account(1).unwrap().unwrap().off, s.c.query_row("select off from accounts where slot=1", [], |r| r.get::<_, i64>(0)).unwrap());
+    let choice = || s.pick_slot("opus", &[0], 97.0, &Default::default()).unwrap();
+    assert_eq!((off(), choice()), ((true, 1), None));
+    s.pay(1, 20.0, "https://api.anthropic.com").unwrap();
+    assert_eq!((off(), choice()), ((true, 1), None));
+    assert_eq!(s.set_off(1, false).unwrap_err().to_string(), "slot 1 holds an API key, which is turned on with the amount that it may cost");
+    assert!(paid(&s).is_some());
+    s.unpay(1).unwrap();
+    assert_eq!((off(), choice()), ((true, 1), None));
+}
+
+/// kfk takes a yes back at an attempt that found the key unfit, and keeps why. An attempt that began before its owner
+/// gave the yes, or gave it again, takes nothing back.
+#[test]
+fn an_attempt_from_before_the_yes_cannot_take_it_back() {
+    let (s, id) = with_a_key();
+    let old = ran(&s, id, 1, "limit", 0.0, 0, None);
+    assert!(!s.stop_paying(&old, "no yes was given").unwrap());
+    s.pay(1, 20.0, "https://api.anthropic.com").unwrap();
+    assert!(!s.stop_paying(&old, "it was refused").unwrap() && paid(&s).is_some());
+    let now = ran(&s, id, 1, "running", 0.0, 0, None);
+    assert!(s.stop_paying(&now, "it was refused").unwrap());
+    assert_eq!((paid(&s), s.account(1).unwrap().unwrap().unpaid.as_str()), (None, "it was refused"));
+    // said once, on the task whose attempt found it
+    assert!(!s.stop_paying(&now, "it was refused again").unwrap());
+    let said: Vec<String> = s.events(Some(id), &["off"], 9).unwrap().into_iter().map(|e| e.3).collect();
+    assert_eq!(said, ["slot 1, an API key, by kfk: it was refused"]);
+    // a yes that is given again takes the reason with it, and so does its owner's no
+    s.pay(1, 20.0, "https://api.anthropic.com").unwrap();
+    assert_eq!(s.account(1).unwrap().unwrap().unpaid, "");
+    let next = ran(&s, id, 1, "running", 0.0, 0, None);
+    s.stop_paying(&next, "no credit").unwrap();
+    s.unpay(1).unwrap();
+    assert_eq!(s.account(1).unwrap().unwrap().unpaid, "");
+}
+
+/// The yes was for the key that was there, and not for the next one in its slot.
+#[test]
+fn another_key_in_the_slot_starts_without_a_yes() {
+    let (s, id) = with_a_key();
+    s.pay(1, 20.0, "https://api.anthropic.com").unwrap();
+    s.put_key(1, "the next key", "").unwrap();
+    assert_eq!(paid(&s), None);
+    s.pay(1, 20.0, "https://api.anthropic.com").unwrap();
+    s.stop_paying(&ran(&s, id, 1, "running", 0.0, 0, None), "it was refused").unwrap();
+    s.put_key(1, "the one after", "").unwrap();
+    assert_eq!(s.account(1).unwrap().unwrap().unpaid, "");
+    s.pay(1, 20.0, "https://api.anthropic.com").unwrap();
+    s.del_account(1).unwrap();
+    s.put_key(1, "a new account", "").unwrap();
+    assert_eq!(paid(&s), None);
+    // (columns that are filled for a subscription, which kfk does not do, are no yes)
+    s.c.execute("update accounts set paid_after=0, paid_usd=5, paid_to='x' where slot=0", []).unwrap();
+    assert_eq!(s.account(0).unwrap().unwrap().paid, None);
+}
+
+/// What a yes has cost: what Claude Code gave as the cost of an attempt; else its tokens, at the price of the dearest
+/// model; and a dollar for one of which nothing is known, at work now or cut off with its runner. An attempt that was
+/// refused, or that started no agent, cost nothing.
+#[test]
+fn what_a_yes_has_cost_counts_results_cut_off_attempts_those_at_work_and_those_whose_runner_died() {
+    let (s, id) = with_a_key();
+    s.pay(1, 20.0, "https://api.anthropic.com").unwrap();
+    for (status, cost, tokens, work, counts) in [
+        ("pass", 0.25, 1000, Some("7:7"), 0.25),
+        ("fail", 0.0, 100_000, Some("7:7"), 1.0),
+        ("running", 0.0, 0, None, 1.0),
+        ("running", 0.0, 0, Some("7:7"), 1.0),
+        ("lost", 0.0, 0, Some("7:7"), 1.0),
+        ("paused", 0.0, 0, Some("7:7"), 1.0),
+        ("error", 0.0, 0, Some("7:7"), 1.0),
+        ("lost", 0.5, 0, Some("7:7"), 0.5),
+        ("error", 0.0, 0, None, 0.0),
+        ("lost", 0.0, 0, None, 0.0),
+        ("limit", 0.0, 0, Some("7:7"), 0.0),
+        ("fail", 0.0, 0, Some("7:7"), 0.0),
+    ] {
+        let had = s.spent(1).unwrap();
+        ran(&s, id, 1, status, cost, tokens, work);
+        assert!((s.spent(1).unwrap() - had - counts).abs() < 1e-9, "{status} {cost} {tokens} {work:?}: {}", s.spent(1).unwrap() - had);
+    }
+}
