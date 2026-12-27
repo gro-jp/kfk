@@ -129,7 +129,9 @@ pub fn label(c: &Ctx, slot: i64, label: &str) -> Result<i32> {
     }
     c.s.event(None, "label", &format!("slot {slot} {} -> {label}", a.label));
     println!("slot {slot} = {label}{}", if a.label == label { ", as before".to_string() } else { format!(", was {}", a.label) });
-    if !kept {
+    if !kept && a.is_key() {
+        println!("kfk: note - no key is kept for slot {slot}, so only the pool has the label (kfk rm {slot} takes the account out)");
+    } else if !kept {
         println!("kfk: note - no token is kept for slot {slot} (kfk auth {slot} signs it in again), so only the pool has the label");
     }
     let seats: Vec<String> = c.s.seats()?.into_iter().filter(|s| s.slot == Some(slot) && s.state == "up").map(|s| s.seat).collect();

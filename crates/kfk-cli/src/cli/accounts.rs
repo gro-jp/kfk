@@ -51,13 +51,15 @@ pub struct AuthArgs {
 /// Says ok, REJECTED or `call failed` for each, and takes in what the answer
 /// says of the usage windows; or `not asked`, where the slot holds no token or
 /// the token store cannot be read. Exit status 1 when one of them is not ok.
+/// An account on an API key is not asked, which is not ok only where its slot
+/// is named.
 #[cfg_attr(test, derive(Debug, PartialEq))]
 #[derive(Args)]
 #[command(verbatim_doc_comment)]
 pub struct CheckArgs {
     /// a slot, a list (3,12) or a range (10-20); none, or all: the pool
     ///
-    /// With no account in the pool, the saved login is checked.
+    /// The saved login is checked where the pool has none to ask.
     pub slots: Option<String>,
     /// ask on this model, as kfk asks before it places a node
     ///

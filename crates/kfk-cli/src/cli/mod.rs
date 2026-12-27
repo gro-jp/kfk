@@ -88,10 +88,11 @@ pub enum Cmd {
     /// the account pool
     ///
     /// Each slot with its account's label, the day it was signed in, its state
-    /// (ok, off, NO TOKEN), its usage windows and when the fullest resets, how
-    /// long ago that was learned, and the seats and agents on it now. The login
-    /// that Claude Code itself has saved (slot `login`) is listed while the pool
-    /// is empty or something runs on it.
+    /// (ok, off, NO TOKEN), its kind (sub: a subscription), its usage
+    /// windows and when the fullest resets, how long ago that was learned, and
+    /// the seats and agents on it now. The login that Claude Code itself has
+    /// saved (slot `login`) is listed while no account in the pool is on, as
+    /// all new work uses it then, or while something runs on it.
     #[command(visible_alias = "ls", verbatim_doc_comment)]
     Accounts,
     Check(accounts::CheckArgs),

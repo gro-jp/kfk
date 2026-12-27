@@ -701,6 +701,10 @@ async fn japanese_and_turkish_pages_have_no_english_left_in_them() {
         for path in pages {
             look(path, &get_with(&app, path, &with).await.1);
         }
+        // the accounts with one on an API key, and none that is on
+        w.s.c.execute("update accounts set kind='key' where slot=1", []).unwrap();
+        look("/accounts, none on", &get_with(&app, "/accounts", &with).await.1);
+        w.s.c.execute("update accounts set kind='sub' where slot=1", []).unwrap();
         look("GET /item/M-3/pause", &get_with(&app, "/item/M-3/pause", &with).await.1);
         let mut ours = OURS.to_vec();
         ours.push(("cookie", cookie.as_str()));

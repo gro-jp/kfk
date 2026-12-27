@@ -191,7 +191,7 @@ slot 4: not asked: it holds no token (kfk auth 4)
 
 `not asked` also stands for a token store that cannot be read, and for a slot whose turn did not come in the 60
 seconds that all the questions have together. Both exit 1 if any slot is not ok; with `-m`, a slot that is full or
-was not asked is not ok.
+was not asked is not ok. An account on an API key is never asked; that counts as not ok only where you name its slot.
 
 ## How an account is chosen
 
