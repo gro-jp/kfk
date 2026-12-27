@@ -27,8 +27,13 @@ fn only_plain_node_names_reach_tmux() {
 #[test]
 fn the_client_gets_its_own_session_in_the_fleets_group() {
     let a = attach_args(None, "kfk", "o1", "7");
-    assert_eq!(a.join(" "), "new-session -t kfk -s kfk-web-7 ; set-option destroy-unattached on ; set-option mouse on ; set-option status off ; select-window -t :=o1 ; set-hook session-window-changed kill-session");
+    // made apart from any client, given the node's window, and attached last; every option and the hook name the
+    // session itself
+    assert_eq!(a.join(" "), "new-session -d -t kfk -s kfk-web-7 ; set-option -t =kfk-web-7: destroy-unattached on ; set-option -t =kfk-web-7: detach-on-destroy on ; set-option -t =kfk-web-7: mouse on ; set-option -t =kfk-web-7: status off ; set-option -t =kfk-web-7: set-titles on ; set-option -t =kfk-web-7: set-titles-string kfk:#{window_name} ; select-window -t =kfk-web-7:=o1 ; set-hook -t =kfk-web-7: session-window-changed kill-session ; attach-session -t =kfk-web-7");
     let b = attach_args(Some("sock"), "fleet", "cos", "x");
     assert_eq!(b[..2], ["-L", "sock"]);
-    assert!(b.join(" ").contains("new-session -t fleet -s fleet-web-x ;") && b.contains(&":=cos".to_string()));
+    assert!(b.join(" ").contains("new-session -d -t fleet -s fleet-web-x ;") && b.contains(&"=fleet-web-x:=cos".to_string()));
+    assert_eq!(b[b.len() - 3..], ["attach-session", "-t", "=fleet-web-x"]);
+    // the socket's name is a name, whatever it is: the list begins after it
+    assert_eq!(attach_args(Some("new-session"), "kfk", "o1", "7")[..3], ["-L", "new-session", "new-session"]);
 }

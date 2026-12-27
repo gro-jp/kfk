@@ -35,3 +35,17 @@ fn dropping_the_pty_ends_the_program_and_a_missing_program_is_an_error() {
     let e = Pty::spawn("/no/such/program", &[], 80, 24).err().unwrap().to_string();
     assert!(e.contains("cannot run /no/such/program"), "{e}");
 }
+
+#[test]
+fn terminals_that_are_asked_for_in_one_moment_are_all_opened() {
+    // as eight pages that are opened together ask for them; each is told its size, and says it
+    let sizes = std::thread::scope(|all| {
+        let open = |cols: u16| {
+            let p = Pty::spawn("sh", &["-c".into(), "stty size; echo said".into()], cols, 30).unwrap();
+            read_until(&mut p.reader().unwrap(), "said").split_whitespace().take(2).collect::<Vec<_>>().join(" ")
+        };
+        let asked: Vec<_> = (81..89).map(|cols| all.spawn(move || open(cols))).collect();
+        asked.into_iter().map(|a| a.join().unwrap()).collect::<Vec<_>>()
+    });
+    assert_eq!(sizes, (81..89).map(|cols| format!("30 {cols}")).collect::<Vec<_>>());
+}

@@ -582,6 +582,12 @@ ok "kfk up starts the node again in the window it kept, and the keeper" '$K stat
 $K diwan once >/dev/null; $K status >/dev/null; $K status --json >/dev/null; $K report >/dev/null; $K seat ls >/dev/null; $K task ls >/dev/null; $K config >/dev/null
 ok "web starts and serves the overview" '$K web start | grep -qE "web (started|already running)" && sleep 1 && curl -sf http://127.0.0.1:$PORT/ | grep -q "Needs you" && curl -sf http://127.0.0.1:$PORT/goals | grep -q "ship it" && curl -sf "http://127.0.0.1:$PORT/goals?open=*" | grep -q "milestone one" && curl -sf http://127.0.0.1:$PORT/node/cos | grep -q "data-term=\"cos\""'
 ok "a web terminal types into the node, both ways" '[ "$("$(dirname "$KFK_CLAUDE")/ws-type" $PORT cos "cos.settings.json" typed-in-the-web)" = typed ] && tmux -L $KFK_TMUX_SOCKET capture-pane -p -t "=kfk:=cos" | grep -q typed-in-the-web'
+# Another window comes to cos's place in the fleet's session, as tmux's window menu can have it: a session keeps to a
+# window by its place, so tmux itself would go on, with the other window under the name of cos.
+SWAP="tmux -L $KFK_TMUX_SOCKET swap-window -d -s =kfk:=cos -t =kfk:=beside"
+tmux -L "$KFK_TMUX_SOCKET" new-window -d -t "=kfk:" -n beside "echo not-of-cos; exec sleep 60"
+ok "a web terminal ends when another window takes its node's place, and is sent nothing of it" '[ "$("$(dirname "$KFK_CLAUDE")/ws-type" $PORT cos typed-in-the-web typed-before-the-swap "$SWAP" not-of-cos)" = closed ] && tmux -L $KFK_TMUX_SOCKET capture-pane -p -t "=kfk:=beside" | grep -qx not-of-cos && grep -q "terminal \"cos\": tmux showed another window" "$KFK_HOME/log/web.log"'
+$SWAP; tmux -L "$KFK_TMUX_SOCKET" kill-window -t "=kfk:=beside"
 ok "the terminal leaves the fleet as it found it" 'sleep 1; [ "$(tmux -L $KFK_TMUX_SOCKET list-sessions -F "#{session_name}" | grep -c .)" = 1 ] && $K status | grep -qE "^cos +up" && [ "$(tmux -L $KFK_TMUX_SOCKET show-options -t "=kfk" -v mouse 2>/dev/null)" != on ]'
 ok "a terminal is refused to another site and when switched off" '[ "$(curl -s -o /dev/null -w "%{http_code}" -H "Origin: https://evil.example" http://127.0.0.1:$PORT/ws/node/cos)" = 403 ] && $K config web_shell off >/dev/null && curl -s http://127.0.0.1:$PORT/ws/node/cos | grep -q "turned off" && $K config web_shell on >/dev/null'
 ok "web serves a run with its transcript" 'curl -sf http://127.0.0.1:$PORT/run/1 | grep -q "did it"'
