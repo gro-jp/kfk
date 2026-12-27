@@ -81,6 +81,17 @@ async fn every_page_renders_and_drills_down() {
     assert!(!r.contains("rate_limit_event"));
     let (_, all) = get(&app, &format!("/run/{}?all=1&page=1", w.run)).await;
     assert!(all.contains("rate_limit_event") && all.contains("Hide bookkeeping lines"));
+    // An attempt that ran on an API key says so wherever its account stands; one on a subscription, or of a kfk that
+    // knew no kinds, shows its slot alone.
+    let task: String = w.s.c.query_row("select t.label from runs r join tasks t on t.id=r.task where r.id=?1", [w.run], |r| r.get(0)).unwrap();
+    let on = |kind: &str| w.s.c.execute(&format!("update runs set kind={kind}"), []).unwrap();
+    for (kind, says) in [("null", false), ("'sub'", false), ("'key'", true)] {
+        on(kind);
+        for path in [format!("/run/{}", w.run), format!("/task/{task}"), "/agents".to_string()] {
+            assert_eq!(get(&app, &path).await.1.contains(" · API key"), says, "{path} {kind}");
+        }
+    }
+    on("null");
 
     let (st, n) = get(&app, "/nodes").await;
     assert!(st == StatusCode::OK && n.contains("/node/o2") && n.contains("stopped"));

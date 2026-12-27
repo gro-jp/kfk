@@ -64,7 +64,11 @@ pub struct Summary {
     pub first_try: i64,
     pub agents: i64,
     pub nodes: i64,
+    /// what the agent runs cost by Claude Code's estimate, in dollars at list price; and the part of it on API keys
     pub cost: f64,
+    pub cost_key: f64,
+    /// how many of the runs were on an API key
+    pub on_key: i64,
     pub rungs: Vec<Rung>,
     pub spend: Vec<Spend>,
     pub milestones: Vec<MilestoneLine>,
@@ -170,6 +174,8 @@ pub fn summarise(s: &Store, since: f64, now: f64) -> Result<Summary> {
         agents: agg.values().map(|a| a.weighted).sum(),
         nodes: spend.iter().map(|x| x.weighted()).sum(),
         cost: runs.iter().map(|r| r.cost).sum(),
+        cost_key: runs.iter().filter(|r| r.on_key()).map(|r| r.cost).sum(),
+        on_key: runs.iter().filter(|r| r.on_key()).count() as i64,
         rungs: agg.into_values().collect(),
         spend,
         milestones,

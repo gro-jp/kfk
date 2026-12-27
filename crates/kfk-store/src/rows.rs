@@ -169,5 +169,7 @@ pub(crate) fn run(r: &Row) -> rusqlite::Result<Run> {
         turns: r.get("turns")?,
         compactions: r.get::<_, Option<i64>>("compactions")?.unwrap_or(0),
         note: r.get("note")?,
+        kind: r.get("kind")?,
+        src: r.get("src")?,
     })
 }

@@ -1095,6 +1095,14 @@ ok "a key that is refused, one that cannot be tried, and one that is not whole a
 ok "one key goes into one slot" '! gives "$AKEY" own auth -K && says "kfk: this key is in slot 0 already; nothing stored" && ! gives "$AKEY" own auth -K 7,8 && grep -q "^kfk: an API key goes into one slot" "$T/keyed.out"'
 answers "$BKEY * room" "* * signed-out"
 ok "another key takes the place of the one in its slot, with its label or a new one" 'gives "$BKEY" own auth -K 0 && says "kfk: slot 0 (api-key) is an account on an API key: this key takes its place once it has been tried, and until then nothing changes" && says "kfk: note - a key that was there before stays valid until it is revoked in the Claude Console" && says "slot 0 = api-key, an API key, verified ok. Nothing runs on it" && [ "$(kept_for 0)" = "$BKEY" ] && gives "$BKEY" own auth -K 0 -l work@x && says "slot 0 = work@x, an API key, verified ok. Nothing runs on it" && [ "$(sqlite3 "$T/as/kfk.db" "select kind, off, label from accounts where slot=0")" = "key|1|work@x" ]'
+# What an attempt on a key cost is said apart from the rest, and that it ran on one. (Put there by hand: no agent runs
+# on a key yet.)
+sqlite3 -cmd ".timeout 5000" "$T/as/kfk.db" "insert into tasks(id,title,kind,label,num,status,class,runner,created,updated) values(901,'on a key','task','T-901',901,'running','impl',$$,strftime('%s','now'),strftime('%s','now')); insert into runs(task,attempt,slot,model,effort,status,started,cost,runner,pid) values(901,1,0,'m','e','running',strftime('%s','now'),1.5,$$,$$),(901,1,1,'m','e','fail',strftime('%s','now'),2.5,null,null)"
+own status > "$T/ran-on.1"; own task show T-901 >> "$T/ran-on.1"; own report >> "$T/ran-on.1"
+sqlite3 -cmd ".timeout 5000" "$T/as/kfk.db" "update runs set kind='key' where slot=0 and task=901"
+own status > "$T/ran-on.2"; own task show T-901 >> "$T/ran-on.2"; own report >> "$T/ran-on.2"
+ok "kfk status, task show and report say which attempts ran on an API key, and what these cost" '! grep -q "API key)\|on an API key:" "$T/ran-on.1" && [ "$(grep -c "| m/e slot 0 (API key) |" "$T/ran-on.2")" = 2 ] && grep -q "| m/e slot 1 |" "$T/ran-on.2" && grep -qxF "on an API key: 1 of the agent runs, \$1.50 by Claude Code'"'"'s estimate at list price (what a run at work or cut short has used may be missing from it); what is billed for them stands in the Claude Console" "$T/ran-on.2" && grep -q "(API-equivalent) \$4.00" "$T/ran-on.2"'
+sqlite3 -cmd ".timeout 5000" "$T/as/kfk.db" "delete from runs where task=901; delete from tasks where id=901"
 # Slot 1 holds an account that was signed in; o1 still runs on slot 2 and an agent on slot 3; and slot 4 keeps a token
 # and slot 6 a key that no account here uses.
 answers "$AKEY * room" "$BKEY * room" "* * signed-out"

@@ -29,3 +29,8 @@ pub fn slot_name(slot: Option<i64>) -> String {
         Some(n) => n.to_string(),
     }
 }
+
+/// the account an attempt ran on: `3`, or `3 (API key)`
+pub fn ran_on(run: &kfk_store::Run) -> String {
+    format!("{}{}", slot_name(Some(run.slot)), if run.on_key() { " (API key)" } else { "" })
+}

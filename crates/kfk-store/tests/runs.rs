@@ -96,7 +96,7 @@ fn an_attempt_that_waits_holds_no_place() {
 fn an_attempt_keeps_the_kind_of_account_it_began_on_and_where_its_key_came_from() {
     let s = temp();
     s.put_account(1, "a@b", "").unwrap();
-    let of = |run: i64| s.c.query_row("select kind, src from runs where id=?1", [run], |r| Ok((r.get::<_, Option<String>>(0)?, r.get::<_, Option<String>>(1)?))).unwrap();
+    let of = |run: i64| s.run(run).map(|r| (r.kind, r.src)).unwrap();
     let begin = |title: &str| {
         let id = s.add_task(&t(title, None)).unwrap();
         assert!(s.claim(id, me()).unwrap());
@@ -120,9 +120,11 @@ fn an_attempt_keeps_the_kind_of_account_it_began_on_and_where_its_key_came_from(
     kind("sub");
     let run = begin("y");
     kind("key");
+    assert!(!s.run(run).unwrap().on_key());
     assert!(s.admit(run, 55).unwrap());
     assert_eq!(of(run), (Some("key".into()), None));
     kind("sub");
+    assert!(s.run(run).unwrap().on_key(), "whatever its slot holds now");
     let run = begin("z");
     s.del_account(1).unwrap();
     assert!(s.admit(run, 55).unwrap());

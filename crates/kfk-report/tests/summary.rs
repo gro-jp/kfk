@@ -68,6 +68,11 @@ fn runs_nodes_and_milestones_add_up() {
     assert_eq!(r.per_pass_agents(), Some(r.agents / 2));
     assert_eq!(r.coordination(), 100 * 1000 / r.total());
     assert!((r.cost - 3.0).abs() < 1e-9);
+    // of that, what the attempts on an API key cost, by the kind each began on
+    assert_eq!((r.on_key, r.cost_key), (0, 0.0));
+    s.c.execute("update runs set kind=case id when 1 then 'key' when 2 then 'key' when 3 then 'sub' end", []).unwrap();
+    let keyed = summarise(&s, now - 3600.0, now).unwrap();
+    assert_eq!((keyed.on_key, (keyed.cost_key * 100.0).round(), (keyed.cost * 100.0).round()), (2, 100.0, 300.0));
     let rung = r.rungs.iter().find(|x| x.class == "impl").unwrap();
     assert_eq!((rung.model.as_str(), rung.runs, rung.pass, rung.fail, rung.limit, rung.pass_rate()), ("sonnet/medium", 3, 1, 1, 1, 50));
     assert_eq!(r.rungs.len(), 4);
