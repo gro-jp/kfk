@@ -185,7 +185,12 @@ are up** ticks every node that is up, and **Clear the selection** closes them al
   node. A terminal's own full screen button gives the window to that one alone, and then back to all of them. The
   others keep their size meanwhile. What full screen is in your browser is said [below](#terminals).
 - The tab remembers which nodes you picked, also when you load the page again. A new tab begins with none.
-- When a node is stopped, its terminal says so and stays; **Connect** opens it again once the node is up.
+- When a terminal's connection ends (its node was stopped, say, or the web view was started again), it says so and
+  stays. It connects again by itself within seconds of the list saying that the node is up. After three tries, or when
+  it ended within five seconds of being connected, it leaves that to **Connect**, until the node has been stopped and
+  started. While updates are paused, or the tab is in the background, nothing connects again by itself. If you typed
+  into a terminal that was not connected, that is lost, and the terminal gives up the keyboard when it connects again
+  by itself: click into it to go on.
 
 What holds for [every terminal](#terminals) holds here: a node takes the size of the terminal that is opened on it,
 and keeps it.
@@ -243,7 +248,8 @@ what it prints comes back.
   So does one whose node's place in the fleet's tmux session is taken by another window (tmux's window menu can swap
   two); **Connect** opens it on its node again. Only the tmux keys that change the session (the prefix, then `(` or
   `)`) take a terminal away from its node, as in any tmux client: reload the page to come back.
-- Closing the page or losing the connection leaves the node running. **Connect** opens the terminal again.
+- Closing the page or losing the connection leaves the node running. **Connect** opens the terminal again. On the
+  page of [several terminals](#terminals-terminals) it opens again by itself.
 
 Who may type:
 
