@@ -223,3 +223,34 @@ fn an_account_without_a_token_is_named_beside_those_that_are_full() {
     done(runner);
     assert_eq!((s.task(id).unwrap().status.as_str(), started(&s).as_str()), ("done", "tok0: \n"));
 }
+
+/// An account that was signed in is free for the task again, until an attempt finds it without a token once more: then
+/// it is left alone as before, and not tried again and again because it held one in between.
+#[test]
+fn an_account_that_loses_its_token_again_is_left_alone_again() {
+    let _g = env_lock();
+    let s = Store::temp();
+    pool(&s, &[0, 1]);
+    vault(&s).put(1, "tok1", "a@b").unwrap();
+    let w: Wins = [("five_hour".to_string(), Win { util: Some(100.0), reset: Some(now() + 50_000.0), ..Default::default() })].into_iter().collect();
+    s.record_windows(1, &w, "sonnet").unwrap();
+    s.set_cfg("capacity_wait_s", "600").unwrap();
+    // (while the first agent runs, which does no work, the token it was started with is taken away)
+    let body = r#"if [ "$CLAUDE_CODE_OAUTH_TOKEN" = first ]; then echo '{"1":"tok1"}' > KH/tok.json; else echo good > out.txt; fi
+echo '{"type":"result","is_error":false,"result":"ok","usage":{}}'"#;
+    std::env::set_var("KFK_CLAUDE", fake(&s.kh, &body.replace("KH", &s.kh)));
+    let id = task(&s, "x", "x", "grep -q good out.txt", "").id;
+    assert!(s.claim(id, me()).unwrap());
+    let store = Store::open(&s.kh).unwrap();
+    let runner = std::thread::spawn(move || run_task(&store, id).unwrap());
+    let runs = || s.runs_of(id).unwrap().iter().map(|r| (r.slot, r.status.clone())).collect::<Vec<_>>();
+    let waits = || s.task(id).unwrap().result.ends_with("; slot 0 holds no token, which its owner mends");
+    until("the task waits for an account", waits);
+    vault(&s).put(0, "first", "a@b").unwrap();
+    until("and waits again, once the token is gone", || runs().len() == 3 && waits());
+    std::thread::sleep(std::time::Duration::from_millis(2500)); // (longer than its runner waits between two looks)
+    assert_eq!(runs(), [(0, "limit".to_string()), (0, "fail".to_string()), (0, "limit".to_string())]);
+    vault(&s).put(0, "second", "a@b").unwrap();
+    done(runner);
+    assert_eq!((s.task(id).unwrap().status.as_str(), s.task(id).unwrap().attempts, runs().len()), ("done", 2, 4));
+}
