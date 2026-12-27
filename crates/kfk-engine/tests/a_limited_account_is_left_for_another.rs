@@ -318,19 +318,60 @@ fn an_account_whose_refusal_is_over_is_used_again_after_an_attempt_was_judged() 
         s.claim(t.id, me()).unwrap();
         let kh = s.kh.clone();
         let time = std::thread::spawn(move || {
+            let _then = LetGo(format!("{kh}/over"));
             let s = Store::open(&kh).unwrap();
             until("the second account is tried", || starts(&s) == 2);
             if over {
                 pass_time(&s);
                 half(&s);
             }
-            fs::write(format!("{kh}/over"), "").unwrap();
         });
         run_task(&s, t.id).unwrap();
         time.join().unwrap();
         assert_eq!(runs(&s, t.id), ran.map(|(slot, status)| (slot, status.to_string())), "{over}");
         assert_eq!((s.task(t.id).unwrap().status.as_str(), s.task(t.id).unwrap().attempts), ("done", 2));
     }
+}
+
+/// A task that is set aside because its time to wait is over, at an attempt that was refused, names an account that has
+/// room again by then, also where an attempt was judged since that one refused: it does not say that there is none.
+#[test]
+fn a_wait_that_ends_at_a_refusal_names_the_account_that_has_room_again() {
+    let _g = env_lock();
+    let s = Store::temp();
+    // refused at every start but the second, which does the work wrong; the fourth once the file is there that says so
+    let body = format!("n=$(cat {0}/starts.txt 2>/dev/null | wc -l); echo started >> {0}/starts.txt\nif [ \"$n\" -eq 1 ]; then echo wrong > out.txt; echo '{{\"type\":\"result\",\"is_error\":false,\"result\":\"done\",\"usage\":{{}}}}'; exit 0; fi\nif [ \"$n\" -eq 3 ]; then while [ ! -e {0}/over ]; do sleep 0.05; done; fi\n{LIMIT}", s.kh);
+    std::env::set_var("KFK_CLAUDE", fake(&s.kh, &body));
+    let _let_go = LetGo(format!("{}/over", s.kh));
+    let v = vault(&s);
+    for (slot, tok) in [(0, "tok0"), (1, "tok1")] {
+        v.put(slot, tok, "a@b").unwrap();
+        s.put_account(slot, "a@b", "").unwrap();
+    }
+    s.record_windows(1, &[("seven_day".to_string(), Win { util: Some(50.0), ..Default::default() })].into_iter().collect(), "sonnet").unwrap(); // slot 0 looks emptier, so it is tried first
+    s.set_cfg("capacity_wait_s", "600").unwrap();
+    let t = task(&s, "refused, wrong, refused, refused", "x", "grep -q good out.txt", "");
+    s.claim(t.id, me()).unwrap();
+    let (kh, id) = (s.kh.clone(), t.id);
+    let time = std::thread::spawn(move || {
+        let _then = LetGo(format!("{kh}/over"));
+        let s = Store::open(&kh).unwrap();
+        let passes = |slot: i64| {
+            s.c.execute("update accounts set windows='{}' where slot=?1", [slot]).unwrap();
+            s.c.execute(&format!("update runs set ended=ended-{KEPT_OUT_S}-1 where status='limit' and slot={slot}"), []).unwrap();
+        };
+        until("the task waits for an account", || s.task(id).unwrap().result.starts_with("waiting: "));
+        passes(1);
+        until("the second account is tried again", || starts(&s) == 4);
+        // the time to wait is over, and the first account has room again
+        s.set_cfg("capacity_wait_s", "0").unwrap();
+        passes(0);
+    });
+    run_task(&s, t.id).unwrap();
+    time.join().unwrap();
+    assert_eq!(runs(&s, t.id), [(0, "limit"), (1, "fail"), (1, "limit"), (1, "limit")].map(|(slot, status)| (slot, status.to_string())));
+    let b = s.task(t.id).unwrap();
+    assert_eq!((b.status.as_str(), b.result.as_str()), ("blocked", "slot 0 refused its last attempt for a limit; run it again"));
 }
 
 /// `capacity_wait_s` ends the wait also where no look without an account comes again. Accounts that refuse in
@@ -538,7 +579,9 @@ fn an_account_that_refused_an_attempt_is_left_alone_for_a_while() {
     let judged = |slot: i64| s.c.execute(&format!("insert into runs(task,attempt,slot,model,effort,status,started,ended,note) values({},1,{slot},'sonnet','e','fail',0,{at},'')", t.id), []).unwrap();
     judged(5);
     assert_eq!((all(0, false, &[]), all(0, false, &[0]).len()), (vec![auth], 2));
-    s.c.execute("delete from runs where slot=5", []).unwrap();
+    refused(6, KEPT_OUT_S + 10.0, "usage limit");
+    assert_eq!(all(0, false, &[]), [(6, -10.0, "for a limit"), auth]);
+    s.c.execute("delete from runs where slot in (5,6)", []).unwrap();
     // (and each says whether its runner goes back to it)
     let again = |never: &[i64]| kept_from(&s, t.id, 0, "sonnet", false, never).unwrap().into_iter().map(|k| (k.slot, k.again)).collect::<Vec<_>>();
     assert_eq!((again(&[]), again(&[0])), (vec![(0, true), (LOGIN, true)], vec![(0, false), (LOGIN, true)]));

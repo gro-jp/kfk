@@ -293,7 +293,7 @@ while it lasts: `no account in the pool is on: new work runs on the login that C
   holds no token starts no agent: the attempt does not count, and the task goes to another account. Such an account
   is not kept out of the choice, so another task may be given it and find the same, until `kfk auth <slot>` signs it
   in or `kfk off <slot>` takes it out; the runner of a task that met it goes back to it as soon as it holds a token,
-  and otherwise after 15 minutes, where it waits.
+  and otherwise after 15 minutes, where it waits or another attempt of the task has failed its check since.
 - **Every account is full.** By default the task becomes `blocked` with the earliest reset time. Set
   `kfk config capacity_wait_s 14400` and the runner instead waits up to that many seconds for a window to reset,
   which is what you want for runs that last days. A runner that waits goes back to an account that refused its

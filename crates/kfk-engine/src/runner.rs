@@ -199,7 +199,10 @@ pub fn run_task(s: &Store, vault: &dyn Vault, tid: i64) -> Result<()> {
                     // after a while, the refusal of the one before is over by then: an account is free at every
                     // look, and the look without one, which ends the wait, would never come again.
                     if dry.is_some_and(|since| now() - since >= s.cfgi("capacity_wait_s") as f64) {
-                        return last("blocked", &no_account(s, &model, &still_kept(vault, kept_from(s, tid, seen, &model, false, &never)?, &mut signed_in), false)?);
+                        // (of all that refused, and not only those it would leave alone now: one whose refusal is
+                        // over has room, and the task says so)
+                        let refused = refusals(s, tid, seen, &model, &never)?.into_iter().map(|(k, _)| k).collect();
+                        return last("blocked", &no_account(s, &model, &still_kept(vault, refused, &mut signed_in), false)?);
                     }
                 } else if !named(s, &run)? {
                     spent.push(run.slot);
@@ -289,7 +292,8 @@ pub struct Kept {
     /// what is known of the refusal where it was one of the account's sign-in (it may be nothing); `None`: the account
     /// refused for a limit
     pub sign_in: Option<String>,
-    /// whether the runner goes back to it when the refusal is over, if it waits for an account
+    /// Whether the runner goes back to it when the refusal is over: if it waits for an account, or once another attempt
+    /// of the task has been judged since.
     pub again: bool,
 }
 
@@ -310,8 +314,21 @@ fn named(s: &Store, run: &kfk_store::Run) -> Result<bool> {
     Ok(named)
 }
 
-/// The accounts that refused an attempt of the task for a limit since its runner took it (the attempts that began
-/// after run `after`), and that the runner leaves alone.
+/// The accounts whose last word to the task was a refusal for a limit, since its runner took it (the attempts that began
+/// after run `after`), each with whether an attempt of the task has been judged since: also those that the runner may go
+/// back to by now (`kept_from`). An account that has served an attempt of the task since it refused one is not among
+/// them (`Store::limited_after`).
+fn refusals(s: &Store, tid: i64, after: i64, model: &str, never: &[i64]) -> Result<Vec<(Kept, bool)>> {
+    let mut all = vec![];
+    for (slot, ended, note, judged) in s.limited_after(tid, after)? {
+        let wins = s.account(slot)?.map(|a| a.wins).unwrap_or_default();
+        let until = refused(&wins, model, ended).map(|(_, end)| end).reduce(f64::max).unwrap_or(ended + KEPT_OUT_S);
+        all.push((Kept { slot, until, sign_in: was_rejected(&note).map(String::from), again: !never.contains(&slot) }, judged));
+    }
+    Ok(all)
+}
+
+/// Of the accounts that refused an attempt of the task (`refusals`), those that its runner leaves alone.
 ///
 /// Each until the refusal is over, as it is on record with its end: a window that binds `model` and stands refused
 /// on the account (the one the server named; or the `blocked` mark, which stands for a refusal that named none).
@@ -323,21 +340,11 @@ fn named(s: &Store, run: &kfk_store::Run) -> Result<bool> {
 /// attempt is refused only after a long time, the refusal of the account before is over by then: attempt would follow
 /// attempt, none of them counted, with no end.) And no runner goes back to an account in `never` (`given_up`).
 ///
-/// An account that has served an attempt of the task since it refused one is not among them: the refusal is not
-/// the last thing it said to this task (`Store::limited_after`).
-///
 /// That is all the record says to a runner about the login Claude Code has saved, which no reading of kfk's keeps
 /// work from (`kfk_usage::pick`): the server refused this task there, and said until when.
 pub fn kept_from(s: &Store, tid: i64, after: i64, model: &str, waits: bool, never: &[i64]) -> Result<Vec<Kept>> {
-    let mut kept = vec![];
-    for (slot, ended, note, judged) in s.limited_after(tid, after)? {
-        let wins = s.account(slot)?.map(|a| a.wins).unwrap_or_default();
-        let end = refused(&wins, model, ended).map(|(_, end)| end).reduce(f64::max).unwrap_or(ended + KEPT_OUT_S);
-        if end > now() || never.contains(&slot) || !(waits || judged) {
-            kept.push(Kept { slot, until: end, sign_in: was_rejected(&note).map(String::from), again: !never.contains(&slot) });
-        }
-    }
-    Ok(kept)
+    let all = refusals(s, tid, after, model, never)?;
+    Ok(all.into_iter().filter(|(k, judged)| k.until > now() || !k.again || !(waits || *judged)).map(|(k, _)| k).collect())
 }
 
 /// whether an attempt that was refused found no token on its account, by what it said of the refusal

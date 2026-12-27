@@ -164,6 +164,8 @@ fn where_a_task_was_refused_for_a_limit_after_a_run() {
     s.c.execute_batch(&format!("insert into runs(task,attempt,slot,model,effort,status,started,ended,note) values ({id},2,3,'m','e','fail',0,400,'served'), ({id},2,4,'m','e','limit',0,20,'again')")).unwrap();
     assert_eq!(of(id, 0), [run(4, 20.0, "again", false), run(8, 300.0, "", true)]);
     assert_eq!(of(id, 2), [run(4, 20.0, "again", false), run(8, 300.0, "", true)]);
+    // (what another task's attempts came to judges nothing here)
+    assert_eq!(of(other, 0), [run(7, 200.0, "another", false)]);
     // Only an attempt that failed its check was judged: not one that was lost, paused, or could not begin.
     s.c.execute_batch(&format!("insert into runs(task,attempt,slot,model,effort,status,started,ended) values ({id},3,5,'m','e','lost',0,500), ({id},3,5,'m','e','paused',0,500), ({id},3,5,'m','e','error',0,500)")).unwrap();
     assert_eq!(of(id, 0), [run(4, 20.0, "again", false), run(8, 300.0, "", true)]);
