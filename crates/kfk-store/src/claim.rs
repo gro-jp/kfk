@@ -1,5 +1,5 @@
 //! taking a task for running, the concurrency gate, and recovery of orphans
-use crate::{model::{Gate, Left, Task}, rows, Store};
+use crate::{model::{Gate, Left, Task}, paid::Key, rows, Store};
 use anyhow::{bail, Result};
 use kfk_util::now;
 use rusqlite::params;
@@ -82,7 +82,15 @@ impl Store {
             if n >= self.cfgi("max_agents") {
                 return Ok(Gate::Full);
             }
-            let Some(slot) = self.pick_slot(model, exclude, self.cfgi("agent_max_util") as f64, &HashMap::new())? else { return Ok(Gate::NoAccount) };
+            // (an API key costs money by use: it is looked at only where no subscription has room)
+            let slot = match self.pick_slot(model, exclude, self.cfgi("agent_max_util") as f64, &HashMap::new())? {
+                Some(slot) => slot,
+                None => match self.pick_key(tid, model, exclude)? {
+                    Key::Slot(slot) => slot,
+                    Key::Later => return Ok(Gate::Full),
+                    Key::None => return Ok(Gate::NoAccount),
+                },
+            };
             self.c.execute("insert into runs(task,attempt,slot,model,effort,status,started,runner,runner_start,mark) values(?1,?2,?3,?4,?5,'running',?6,?7,?8,lower(hex(randomblob(12))))", params![tid, attempt, slot, model, effort, now(), runner, self.task(tid)?.runner_start])?;
             let run = self.c.last_insert_rowid();
             self.c.execute("update tasks set attempts=?1, updated=?2 where id=?3", params![attempt, now(), tid])?;

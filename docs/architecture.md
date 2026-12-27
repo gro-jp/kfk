@@ -246,6 +246,14 @@ sqlite3 -readonly ~/.kfk/kfk.db \
 2. It asks the store for a slot: if fewer than `max_agents` runs are live and an account has headroom (the saved
    login, where it is the only account, is given as it is), a `runs` row is inserted and the slot returned, in one
    transaction. The row says which account, model and effort.
+
+   Only where no subscription has room, an account on an API key is looked at, in the same transaction: the first
+   that its owner said yes to (`accounts.paid_after`), that this task's runner does not leave alone, and that has
+   something left of its amount. What is spent is the cost that Claude Code gave for each attempt since the yes; for
+   one that was cut off before it gave any, its tokens at 10 dollars a million; and a dollar for one of which nothing
+   is known, because it is at work or was stopped with its runner. So no more begin at once than the amount has dollars
+   left, and the next waits as it does for a free place among `max_agents`. Where the amount is spent, the yes is
+   over, and the store keeps why. `capacity_wait_s` does not hold a task back from a key. No command gives a yes yet.
 3. The runner decides where the attempt works, from the task as it is now, and puts that on record with the
    attempt: the task's worktree, which it creates if it is not there, or a plain directory. This comes before the
    attempt has a process, and the attempt's process makes no worktree itself: a stop reaches that process and all

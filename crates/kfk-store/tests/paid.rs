@@ -138,3 +138,96 @@ fn what_a_yes_has_cost_counts_results_cut_off_attempts_those_at_work_and_those_w
         assert!((s.spent(1).unwrap() - had - counts).abs() < 1e-9, "{status} {cost} {tokens} {work:?}: {}", s.spent(1).unwrap() - had);
     }
 }
+
+const API: &str = "https://api.anthropic.com";
+/// where an attempt of a new task goes as things are: its slot, or the word for why it is not begun
+fn goes(s: &Store, exclude: &[i64]) -> Result<i64, &'static str> {
+    let id = s.add_task(&t("another", None)).unwrap();
+    s.claim(id, me()).unwrap();
+    match s.begin_run(id, me(), 1, "sonnet", "medium", exclude).unwrap() {
+        Gate::Started { slot, .. } => Ok(slot),
+        Gate::Full => Err("full"),
+        Gate::NoAccount => Err("no account"),
+        _ => panic!("the task is its runner's, and is not held"),
+    }
+}
+/// every attempt at work has ended, and cost this much
+fn all_end(s: &Store, cost: f64) {
+    s.c.execute("update runs set status='pass', ended=1, cost=?1 where status='running'", [cost]).unwrap();
+}
+
+/// A key takes work only where no subscription has room: one that is nearly full goes first, and once one has room again
+/// the work goes back to it. A key without a yes takes none at all.
+#[test]
+fn a_key_takes_work_only_where_no_subscription_has_room() {
+    let (s, _) = with_a_key();
+    s.set_cfg("agent_max_util", "95").unwrap();
+    s.record_windows(0, &win(96.0), "sonnet").unwrap();
+    assert_eq!(goes(&s, &[]), Err("no account"));
+    s.pay(1, 20.0, API).unwrap();
+    assert_eq!(goes(&s, &[]), Ok(1));
+    s.record_windows(0, &win(94.0), "sonnet").unwrap();
+    assert_eq!(goes(&s, &[]), Ok(0));
+    // (one that refused this task's last attempt has no room for it either)
+    assert_eq!((goes(&s, &[0]), goes(&s, &[0, 1])), (Ok(1), Err("no account")));
+    // a mark on the key keeps it out as it does any account, for the models it is for
+    let mark = [("blocked".to_string(), Win { util: Some(100.0), status: Some("rejected".into()), reset: Some(kfk_util::now() + 600.0) })].into_iter().collect();
+    s.record_windows(1, &mark, "opus").unwrap();
+    assert_eq!(goes(&s, &[0]), Ok(1));
+    s.record_windows(1, &mark, "sonnet").unwrap();
+    assert_eq!(goes(&s, &[0]), Err("no account"));
+    assert!(paid(&s).is_some());
+}
+
+/// With no subscription on, the login that Claude Code has saved goes first, as it does without a key; the key follows
+/// where that login refused the task.
+#[test]
+fn with_no_subscription_on_the_saved_login_goes_before_the_key() {
+    let (s, _) = with_a_key();
+    s.set_off(0, true).unwrap();
+    s.pay(1, 20.0, API).unwrap();
+    assert_eq!((goes(&s, &[]), goes(&s, &[LOGIN])), (Ok(LOGIN), Ok(1)));
+    let agents: Vec<i64> = for_agents(s.pool().unwrap()).iter().map(|a| a.slot).collect();
+    assert_eq!(agents, [1]);
+    s.set_off(0, false).unwrap();
+    s.unpay(1).unwrap();
+    assert_eq!(for_agents(s.pool().unwrap()).iter().map(|a| a.slot).collect::<Vec<_>>(), [0]);
+}
+
+/// No more begin at once on a key than its amount has dollars left. The next waits for a place: what is at work has
+/// spent nothing that is known yet, so the yes stands. Once the amount is spent, the yes is over, and says why.
+#[test]
+fn an_amount_bounds_what_begins_at_once_and_ends_the_yes_once_it_is_spent() {
+    let (s, _) = with_a_key();
+    s.set_off(0, true).unwrap();
+    s.pay(1, 3.0, API).unwrap();
+    let next = || goes(&s, &[LOGIN]);
+    assert_eq!([next(), next(), next(), next()], [Ok(1), Ok(1), Ok(1), Err("full")]);
+    assert_eq!((s.spent(1).unwrap(), paid(&s).is_some()), (3.0, true));
+    all_end(&s, 0.5);
+    assert_eq!((next(), next(), next()), (Ok(1), Ok(1), Err("full")), "1.50 are spent, and two more at a dollar");
+    all_end(&s, 1.0);
+    assert_eq!((next(), paid(&s)), (Err("no account"), None));
+    assert_eq!(s.account(1).unwrap().unwrap().unpaid, "the $3 of its owner's yes are spent");
+    let said: Vec<String> = s.events(None, &["off"], 9).unwrap().into_iter().map(|e| e.3).collect();
+    assert_eq!(said, ["slot 1, an API key, by kfk: the $3 of its owner's yes are spent"]);
+    // given again, it begins anew
+    s.pay(1, 0.5, API).unwrap();
+    assert_eq!((next(), next()), (Ok(1), Err("full")), "below a dollar, one at a time");
+}
+
+/// Of two keys the first is used up before the second is touched.
+#[test]
+fn a_second_key_follows_the_first() {
+    let (s, _) = with_a_key();
+    s.set_off(0, true).unwrap();
+    s.put_key(2, "the other key", "").unwrap();
+    s.pay(1, 1.0, API).unwrap();
+    s.pay(2, 1.5, API).unwrap();
+    let next = || goes(&s, &[LOGIN]);
+    assert_eq!([next(), next(), next()], [Ok(1), Ok(2), Ok(2)]);
+    assert_eq!(next(), Err("full"));
+    all_end(&s, 1.0);
+    assert_eq!(next(), Err("no account"));
+    assert!(s.pool().unwrap().iter().all(|a| a.paid.is_none()));
+}

@@ -1,5 +1,6 @@
 //! one task: attempts with escalation
 use crate::prelude::*;
+use kfk_store::for_agents;
 
 /// how long after an attempt that could not read the token store its runner looks at the store for the first time
 pub const LOOK: Duration = Duration::from_secs(2);
@@ -104,7 +105,7 @@ pub fn run_task(s: &Store, vault: &dyn Vault, tid: i64) -> Result<()> {
             if !s.mine(tid, me)? {
                 return Ok(());
             }
-            let mut on: Vec<i64> = s.pool()?.into_iter().filter(|a| !a.off).map(|a| a.slot).collect();
+            let mut on: Vec<i64> = for_agents(s.pool()?).iter().map(|a| a.slot).collect();
             on.sort_by_key(|slot| *slot != l.slot);
             if !on.is_empty() && Instant::now() < l.at {
                 s.waiting(tid, me, &l.says)?; // (again, where another wait above had its own word meanwhile)
@@ -371,14 +372,12 @@ fn given_up(spent: &[i64]) -> Vec<i64> {
     spent.iter().copied().filter(|slot| spent.iter().filter(|other| *other == slot).count() >= 2).collect()
 }
 
-/// Whether a wait for an account would be for nothing: this runner goes back to none of the accounts that are on,
-/// or not to the saved login where none is.
+/// Whether a wait for an account would be for nothing: this runner goes back to none of the accounts that agents run on
+/// (`for_agents`), nor to the saved login where no subscription is on.
 fn in_vain(s: &Store, never: &[i64]) -> Result<bool> {
-    let on: Vec<i64> = s.pool()?.into_iter().filter(|a| !a.off).map(|a| a.slot).collect();
-    Ok(match on.is_empty() {
-        true => never.contains(&LOGIN),
-        false => on.iter().all(|slot| never.contains(slot)),
-    })
+    let all = for_agents(s.pool()?);
+    let login = all.iter().all(|a| a.off);
+    Ok(all.iter().all(|a| never.contains(&a.slot)) && (!login || never.contains(&LOGIN)))
 }
 
 /// Why a task was given no account, as the task says it. Every account that is on is at its limit for the model,
@@ -400,13 +399,17 @@ fn in_vain(s: &Store, never: &[i64]) -> Result<bool> {
 /// An account that holds no token carries no mark, and only the task whose attempt found it so says it: of that
 /// account alone where no other is on, and else beside what the others say, as one of them may take the task sooner.
 ///
+/// An API key that kfk turned off is said beside all that, with why: it is where the task would have gone next.
+///
 /// It names no command of kfk's: an orchestrator runs a command that a blocked task names, at once.
 fn no_account(s: &Store, model: &str, kept: &[Kept], waits: bool) -> Result<String> {
-    let on: Vec<_> = s.pool()?.into_iter().filter(|a| !a.off).collect();
+    let pool = s.pool()?;
+    let unpaid: String = pool.iter().filter(|a| !a.unpaid.is_empty()).map(|a| format!("; the API key in slot {} was turned off ({}), which its owner mends", a.slot, a.unpaid)).collect();
+    let on = for_agents(pool);
     let limit = s.cfgi("agent_max_util") as f64;
-    let has_room = |slot: i64| match on.is_empty() {
-        true => slot == LOGIN,
-        false => on.iter().any(|a| a.slot == slot && kfk_usage::util(&a.wins, model, now()).0.is_none_or(|u| u < limit)),
+    let has_room = |slot: i64| match slot {
+        LOGIN => on.iter().all(|a| a.off),
+        _ => on.iter().any(|a| a.slot == slot && kfk_usage::util(&a.wins, model, now()).0.is_none_or(|u| u < limit)),
     };
     // The accounts that wait for their owner: the mark of a refusal stands on them, whichever family of models it was
     // for, and what refused last there, whichever task it was, was the sign-in. (A new sign-in takes the mark off.)
@@ -420,7 +423,7 @@ fn no_account(s: &Store, model: &str, kept: &[Kept], waits: bool) -> Result<Stri
     let tokenless = |slot: i64| kept.iter().any(|k| k.slot == slot && without_token(k.sign_in.as_deref()));
     // (one that this runner has given up takes the task no sooner)
     let others = on.iter().any(|a| !tokenless(a.slot) && !(waits && kept.iter().any(|k| k.slot == a.slot && !k.again)));
-    Ok(match kept.iter().filter(|k| has_room(k.slot) && (!waits || k.again) && !(others && tokenless(k.slot))).min_by(|a, b| a.until.total_cmp(&b.until)) {
+    let said = match kept.iter().filter(|k| has_room(k.slot) && (!waits || k.again) && !(others && tokenless(k.slot))).min_by(|a, b| a.until.total_cmp(&b.until)) {
         Some(k) => {
             let who = if k.slot == LOGIN { "the saved login".to_string() } else { format!("slot {}", k.slot) };
             // (the attempt's note says `usage limit` of every refusal that is no refused sign-in: of too many
@@ -454,7 +457,8 @@ fn no_account(s: &Store, model: &str, kept: &[Kept], waits: bool) -> Result<Stri
             out.extend(on.iter().filter(|a| tokenless(a.slot) && !unmended.contains(&a.slot)).map(|a| format!("; slot {} holds no token, which its owner mends", a.slot)));
             format!("no account has headroom for {model}; earliest reset {}{}", until(reset), out.concat())
         }
-    })
+    };
+    Ok(said + &unpaid)
 }
 
 /// what a task waits for whose earlier attempt is still at work

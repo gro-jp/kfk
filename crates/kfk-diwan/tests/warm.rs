@@ -859,18 +859,22 @@ fn an_account_that_holds_an_api_key_is_asked_nothing_and_is_no_place_for_a_node(
 }
 
 /// An account on an API key is asked nothing by the keeper, also where a token is kept for it: not before a node is
-/// placed, not in its rounds, and not for a node that is at its limit and has nowhere else to go.
+/// placed, not in its rounds, and not for a node that is at its limit and has nowhere else to go; with its owner's yes
+/// to paying for agents on it and without.
 #[test]
 fn an_account_on_an_api_key_is_asked_nothing_and_no_node_is_moved_to_it() {
-    let a = asking();
-    a.account(0, Some("fable-full"));
-    a.account(1, Some("ok"));
-    a.s.c.execute("update accounts set kind='key', off=0 where slot=1", []).unwrap();
-    running(&a, "cos", 0);
-    warm(&a.s, &a.v, &["fable"], 0.0).unwrap();
-    sweep(&a.s, &a.v).unwrap();
-    assert!(a.said(1, "fable").is_none() && a.said(0, "fable").is_some());
-    let cos = || a.s.seat("cos").unwrap().unwrap();
-    assert_eq!(off_limit(&a.s, &a.v, &cos(), true).unwrap().moved, None);
-    assert!(cos().stuck.is_some() && a.said(1, "fable").is_none());
+    for yes in [false, true] {
+        let a = asking();
+        a.account(0, Some("fable-full"));
+        a.account(1, Some("ok"));
+        a.s.c.execute("update accounts set kind='key', off=0 where slot=1", []).unwrap();
+        assert!(!yes || a.s.pay(1, 20.0, "https://api.anthropic.com").unwrap());
+        running(&a, "cos", 0);
+        warm(&a.s, &a.v, &["fable"], 0.0).unwrap();
+        sweep(&a.s, &a.v).unwrap();
+        assert!(a.said(1, "fable").is_none() && a.said(0, "fable").is_some());
+        let cos = || a.s.seat("cos").unwrap().unwrap();
+        assert_eq!(off_limit(&a.s, &a.v, &cos(), true).unwrap().moved, None);
+        assert!(cos().stuck.is_some() && a.said(1, "fable").is_none());
+    }
 }

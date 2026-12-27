@@ -201,3 +201,102 @@ fn a_session_that_had_another_key_is_judged_and_turns_this_one_off() {
     let r = runs_to_its_end(&s, &[r#"{"type":"system","subtype":"init","apiKeySource":"ANTHROPIC_API_KEY"}"#.to_string(), r#"{"type":"result","is_error":false,"result":"done","usage":{}}"#.to_string()]);
     assert_eq!((r.status.as_str(), its(&s).paid, its(&s).unpaid.as_str()), ("pass", None, "Claude Code did not use it: it had a key from ANTHROPIC_API_KEY"));
 }
+
+/// The same store with a subscription in slot 0 that is full: a task goes to the key.
+fn with_a_full_subscription() -> Store {
+    let s = with_a_key();
+    s.put_account(0, "a@b", "").unwrap();
+    let full: Wins = [("seven_day".to_string(), Win { util: Some(99.0), reset: Some(now() + 9000.0), status: None })].into_iter().collect();
+    s.record_windows(0, &full, "sonnet").unwrap();
+    s
+}
+/// a task that its runner has run to its end: the task, and of each attempt its slot, how it ended, model and number
+fn run_through(s: &Store) -> (Task, Vec<(i64, String, String, i64)>) {
+    let id = task(s, "x", "x", "grep -q good out.txt", "").id;
+    s.claim(id, me()).unwrap();
+    run_task(s, id).unwrap();
+    (s.task(id).unwrap(), s.runs_of(id).unwrap().into_iter().map(|r| (r.slot, r.status, r.model, r.attempt)).collect())
+}
+
+/// With every subscription full a task is done on the key, and the attempt is on record as one on a key.
+#[test]
+fn a_task_that_no_subscription_has_room_for_is_done_on_the_key() {
+    let _g = env_lock();
+    let s = with_a_full_subscription();
+    std::env::set_var("KFK_CLAUDE", fake_claude());
+    let (t, runs) = run_through(&s);
+    assert_eq!((t.status.as_str(), t.attempts, runs.len(), runs[0].0, runs[0].1.as_str()), ("done", 1, 1, 1, "pass"));
+    assert!(s.runs_of(t.id).unwrap()[0].on_key() && s.spent(1).unwrap() == 0.01);
+}
+
+/// A key that is refused costs a task one attempt, which is not counted and climbs no rung; it is off then, and the
+/// next task is not started on it. What the task says names why the key was turned off, and no command.
+#[test]
+fn a_key_that_is_refused_is_tried_once_and_the_task_says_why_it_is_off() {
+    let _g = env_lock();
+    let s = with_a_full_subscription();
+    fs::write(format!("{}/answers", s.kh), "* * refused\n").unwrap();
+    let _w = with(&[("KFK_FAKE_ANSWERS", &format!("{}/answers", s.kh))]);
+    std::env::set_var("KFK_CLAUDE", fake_claude());
+    let why = "; the API key in slot 1 was turned off (Invalid API key · Fix external API key), which its owner mends";
+    for attempts in [1, 0] {
+        let (t, runs) = run_through(&s);
+        assert_eq!((t.status.as_str(), t.attempts, runs.len()), ("blocked", 0, attempts));
+        assert!(t.result.starts_with("no account has headroom for ") && t.result.ends_with(why) && !t.result.contains("kfk "), "{}", t.result);
+    }
+    // where no subscription is on, the saved login is what the task was refused on last; the key is said beside it
+    s.set_off(0, true).unwrap();
+    let (t, runs) = run_through(&s);
+    assert_eq!((t.status.as_str(), runs.len(), runs[0].0), ("done", 1, LOGIN), "{}", t.result);
+}
+
+/// A key that is throttled does not climb the ladder either. A runner that waits goes back to it when the quarter of an
+/// hour is over, on the rung it was on.
+#[test]
+fn a_key_that_is_throttled_is_waited_for_on_the_same_rung() {
+    let _g = env_lock();
+    let s = with_a_full_subscription();
+    s.set_cfg("capacity_wait_s", "600").unwrap();
+    let busy: String = ends("rate_limit", 429, "API Error: 429").iter().map(|l| format!("echo '{l}'\n")).collect();
+    let body = format!("if [ -e {0}/served ]; then {DONE}\nelse {busy} exit 1; fi", s.kh);
+    std::env::set_var("KFK_CLAUDE", fake(&s.kh, &body));
+    let id = task(&s, "x", "x", "grep -q good out.txt", "").id;
+    s.claim(id, me()).unwrap();
+    let store = Store::open(&s.kh).unwrap();
+    let runner = std::thread::spawn(move || run_task(&store, id).unwrap());
+    until("the task waits", || s.task(id).unwrap().result.starts_with("waiting: no account has headroom for "));
+    assert!(!s.task(id).unwrap().result.contains("API key"), "a key that is on is not said to be off");
+    fs::write(format!("{}/served", s.kh), "").unwrap();
+    // the quarter of an hour is over
+    s.c.execute("update accounts set windows='{}' where slot=1", []).unwrap();
+    s.c.execute("update runs set ended=ended-1000 where status='limit'", []).unwrap();
+    until("the runner is done", || runner.is_finished());
+    runner.join().unwrap();
+    let runs: Vec<_> = s.runs_of(id).unwrap().into_iter().map(|r| (r.slot, r.status, r.attempt)).collect();
+    assert_eq!(runs, [(1, "limit".to_string(), 1), (1, "pass".to_string(), 1)]);
+    let models: Vec<_> = s.runs_of(id).unwrap().into_iter().map(|r| r.model).collect();
+    assert_eq!(models[0], models[1]);
+}
+
+/// While the entry of the key cannot be read, the runner waits for the store as it does for a token, and does not begin
+/// one attempt after another.
+#[test]
+fn a_runner_waits_for_the_store_that_holds_the_key() {
+    let _g = env_lock();
+    let s = with_a_full_subscription();
+    std::env::set_var("KFK_CLAUDE", fake_claude());
+    let whole = fs::read_to_string(format!("{}/tok.json", s.kh)).unwrap();
+    fs::write(format!("{}/tok.json", s.kh), "not json").unwrap();
+    let id = task(&s, "x", "x", "grep -q good out.txt", "").id;
+    s.claim(id, me()).unwrap();
+    let store = Store::open(&s.kh).unwrap();
+    let runner = std::thread::spawn(move || run_task(&store, id).unwrap());
+    until("the task says what it waits for", || s.task(id).unwrap().result.starts_with("waiting: the token store cannot be read ("));
+    std::thread::sleep(std::time::Duration::from_millis(3000));
+    assert_eq!((s.runs_of(id).unwrap().len(), its(&s).paid.is_some()), (1, true));
+    fs::write(format!("{}/tok.new", s.kh), whole).unwrap();
+    fs::rename(format!("{}/tok.new", s.kh), format!("{}/tok.json", s.kh)).unwrap();
+    until("the runner is done", || runner.is_finished());
+    runner.join().unwrap();
+    assert_eq!(s.runs_of(id).unwrap().iter().map(|r| (r.slot, r.status.as_str())).collect::<Vec<_>>(), [(1, "error"), (1, "pass")]);
+}
