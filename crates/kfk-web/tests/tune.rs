@@ -216,8 +216,9 @@ async fn a_value_that_is_not_taken_is_said_in_its_row_and_changes_nothing() {
 async fn a_press_is_judged_only_from_kfks_own_page_on_this_machine_with_the_switch_on() {
     let (w, app) = on();
     let start = trace(&w);
-    // where it comes from is judged on the headers alone: another site, no origin, a hidden origin, a plain form,
-    // a name that is not this machine, a web view on a network address
+    // where it comes from is judged on the headers alone: an `HX-Request` that says something else than `true`,
+    // another site, no origin, a hidden origin, a plain form, a name that is not this machine, a web view on a
+    // network address
     type Case<'a> = (&'a [(&'a str, &'a str)], bool, &'a str); // the headers, whether the server is local, the reason given
     let own = "Settings are changed only from kfk's own pages.";
     let refused: [Case; 7] = [

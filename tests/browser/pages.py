@@ -282,10 +282,12 @@ try:
         return js("window.__sent")
     keys = [key({"key": "5"}), key({"key": "Enter", "repeat": True}), key({"key": "Enter", "isComposing": True}), key({"key": "Enter"}, 229), key({"key": "Enter"}, 13)]
     check(f"settings: in the field only a plain Enter presses Set: no other key, no key held down, no Enter that ends a composition ({keys})", keys == [0, 0, 0, 0, 1])
-    presses = [clicks("#set-max_attempts", 2), clicks("#set-max_attempts", 1)]
+    # (A click made with the keyboard, or by a screen reader, counts none. The script makes it here, on Set with
+    # the field as it was drawn and on Default, so that it presses by its count alone.)
+    presses = [clicks("#set-max_attempts", 2), clicks("#set-max_attempts", 1), js("document.getElementById('set-max_attempts').click(); window.__sent")]
     typed("max_attempts", "9")
-    presses += [clicks("#set-max_attempts", 2), clicks("#unset-timeout_s", 2), clicks("#unset-timeout_s", 1), js("document.getElementById('set-max_attempts').click(); window.__sent")]
-    check(f"settings: the second click of a double click presses nothing, on Set and on Default; one click does, a click that counts as a second one does once another number was typed, and so does a click made with the keyboard ({presses})", presses == [1, 2, 3, 3, 4, 5])
+    presses += [clicks("#set-max_attempts", 2), clicks("#unset-timeout_s", 2), clicks("#unset-timeout_s", 1), js("document.getElementById('unset-timeout_s').click(); window.__sent")]
+    check(f"settings: the second click of a double click presses nothing, on Set and on Default; one click does, and so does a click made with the keyboard (on Set with the field as it was drawn, and on Default); a click that counts as a second one does once another number was typed ({presses})", presses == [1, 2, 3, 4, 4, 5, 6])
     js("document.body.removeEventListener('htmx:beforeRequest', window.__count); 1")
     typed("max_attempts", "4")
     click("#set-max_attempts")

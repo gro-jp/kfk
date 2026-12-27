@@ -12,8 +12,10 @@ const ONCE: &str = "click[!(detail>1)]";
 /// What presses Set: a click, and Enter in the field. The count of a click is the system's, kept by time and
 /// place alone: where the time for a double click is set long, a press of its own on the same spot counts as a
 /// second click, whatever was typed in between. So a click that counts more than one still presses where the
-/// field holds something else than the row was drawn with. The second click of a double click does not: the
-/// answer to the first has drawn the field again by then, and before that answer the press is not sent anyway.
+/// field holds something else than the row was drawn with. The second click of a double click does not, where
+/// the first was answered: the answer has drawn the field again by then, and before it the press is not sent
+/// anyway. Where the first got no answer, the field still holds what was typed and nothing is on its way, so the
+/// second click asks once more for the same number.
 fn pressed(field: &str) -> String {
     let typed = format!("document.getElementById('{field}').value!=document.getElementById('{field}').defaultValue");
     format!("click[!(detail>1)||{typed}], keydown[key=='Enter'&&!repeat&&!isComposing&&keyCode!=229] from:#{field}")

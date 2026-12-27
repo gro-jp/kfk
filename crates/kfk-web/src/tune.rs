@@ -66,9 +66,9 @@ fn not_taken(t: &Tunable, typed: &str, r: Refused) -> String {
 /// that no row is stale, and its notice in the row of its setting; a request that is not judged, with the reason
 /// alone and the way back to the page.
 ///
-/// The switch is asked first, so that with it off nothing of the request is looked at. The store judges it once
-/// more as it makes the change: a press that was past this line and then waited for the store, while the switch
-/// was turned off, is refused like any press with the switch off.
+/// The switch is asked before the key, the action and the value, so that with it off none of them is judged. The
+/// store judges it once more as it makes the change: a press that was past that first asking and then waited for
+/// the store, while the switch was turned off, is refused like any press with the switch off.
 pub fn answer(s: &Store, pr: &dyn Probe, key: &str, verb: &str, typed: &str) -> Result<(StatusCode, Markup)> {
     let no = |code, why: &str| Ok((code, p::setting_refused(why)));
     if s.cfg("web_settings") != "on" {

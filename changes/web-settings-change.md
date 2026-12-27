@@ -7,10 +7,10 @@
   the setting: what it is now and what it was, that nothing was changed, or why the number was not taken.
 - **The switch is off unless you turn it on**, and it is apart from `web_actions`, so an upgrade brings no new
   button by itself. With the switch off the page only shows, and names the command. Turning it off holds from the
-  moment the command answers: a press that was still on its way is refused. The rule is that of the pause and
-  resume buttons: the web view listens on this machine, and the request names this machine and comes from the
-  page's own script. No page can turn the switch on, and none can set a flag, a tool, a model, a path, an address
-  or another switch.
+  moment `kfk config web_settings off` answers: a press that was still on its way is refused. The rule is that of
+  the pause and resume buttons: the web view listens on this machine, and the request names this machine and comes
+  from the page's own script. No page can turn the switch on, and none can set a flag, a tool, a model, a path, an
+  address or another switch.
 - **Each change from the page is on record**: an event of the kind `config`, which the History page lists, and
   `kfk diwan status` among its last ten events ("max_agents 12, set in the web view (it was 8)"). `kfk config` and
   a change in the file leave no event, as before.
