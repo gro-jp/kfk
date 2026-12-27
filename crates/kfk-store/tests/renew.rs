@@ -218,3 +218,17 @@ fn a_compaction_between_turns_is_on_record_with_the_session_and_not_counted_agai
     assert_eq!(counts(&s), (0, (1, 2)));
     assert_eq!(s.session("B").unwrap().unwrap().idle_compactions, 1);
 }
+
+/// Whatever keeps the new session from starting then (tmux refuses the window), the node is one that is gone, and is
+/// started again: no process of the old session stands there for it.
+#[test]
+fn a_session_that_is_given_up_takes_its_process_off_the_record() {
+    let s = Store::temp();
+    s.put_seat("o1", "orch", "fable", "high").unwrap();
+    s.seat_started("o1", "s-1", 4242).unwrap();
+    s.seat_renewed_from("o1", "asked for", kfk_store::stage::READY).unwrap();
+    assert_eq!(s.seat("o1").unwrap().unwrap().pid, Some(4242), "not while a turn has begun in it");
+    s.seat_renewed("o1", "asked for").unwrap();
+    let seat = s.seat("o1").unwrap().unwrap();
+    assert_eq!((seat.pid, seat.sid, seat.state.as_str(), seat.renew_why.as_deref()), (None, None, "up", Some("asked for")));
+}

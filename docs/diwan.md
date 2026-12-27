@@ -143,7 +143,7 @@ What a round looks for:
 | --- | --- |
 | The tmux session is gone while nodes were to run, and nobody took the fleet down. | `kfk: the fleet is down: its tmux session is gone, and its nodes with it (cos, o1). kfk up starts them again.` |
 | A node is at a usage limit, and diwan found no other account with room for it. | `kfk: at a usage limit, and no other account has room: cos, o3. kfk accounts says when one resets, or has to be signed in.` |
-| A node that is to run is not up: it keeps exiting, or diwan could not start it. | `kfk: o2 is not running (dead), after 3 restart(s) within the hour. kfk status shows it, kfk diwan status what was tried.` |
+| A node that is to run is not up: it keeps exiting, or diwan could not start it. | `kfk: o2 is not running (dead), after 3 restart(s) within the hour. kfk status shows it; what was tried is in log/diwan.log of the data home.` |
 | A node waits for what only you can give: a trust dialog, bypass-permissions mode, a sign-in. | `kfk: cos cannot work: waiting for the owner: accept the folder trust dialog (kfk attach).` |
 
 The rules, which call no model:

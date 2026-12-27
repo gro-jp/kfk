@@ -20,10 +20,6 @@ pub fn start_node(s: &Store, seat: &str, resume: Option<&str>) -> Result<()> {
     }
     let envr: Vec<&str> = env.iter().map(|x| x.as_str()).collect();
     let target = format!("={sess}:={seat}");
-    // On record as one that starts before tmux is asked. Where tmux refuses, no process stands there for it, not even
-    // that of the session before, which may still be in the window: so diwan finds the node gone, and starts it again.
-    let was = s.seat(seat)?.map(|x| x.state).filter(|st| st != "up");
-    s.seat_starting(seat)?;
     let o = if !session_up(s) {
         tmux(&[&["new-session", "-d", "-s", &sess, "-n", seat, "-c", &dir, "-x", "220", "-y", "50"], &envr[..], &[&cmd]].concat())
     } else if window_up(s, seat) {
@@ -31,13 +27,12 @@ pub fn start_node(s: &Store, seat: &str, resume: Option<&str>) -> Result<()> {
     } else {
         tmux(&[&["new-window", "-d", "-t", &format!("={sess}:"), "-n", seat, "-c", &dir], &envr[..], &[&cmd]].concat())
     };
+    // (The seat stays as it is then: a node that is at work is not lost to a tmux that does not answer. One whose
+    // session was given up for this has no process on record any more, `Store::seat_renewed`, and is started again.)
     if !o.status.success() {
-        // (a node that was not up is not one for diwan to start: whoever asked for it is told)
-        if let Some(st) = was {
-            s.seat_state(seat, &st)?;
-        }
         bail!("tmux could not start {seat}: {}", String::from_utf8_lossy(&o.stderr).trim());
     }
+    s.seat_starting(seat)?;
     Ok(())
 }
 

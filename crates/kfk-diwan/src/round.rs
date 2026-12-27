@@ -10,6 +10,8 @@ pub fn round(s: &Store, vault: &dyn Vault) -> Result<Vec<String>> {
     }
     if session_up(s) {
         for seat in s.seats()? {
+            // (as it stands now: the nodes before it may have taken a while, and it may have been stopped or started)
+            let Some(seat) = s.seat(&seat.seat)? else { continue };
             let st = node_state(s, &seat);
             let act = match st {
                 "stopped" => Ok(vec![]),
@@ -73,6 +75,10 @@ fn revive(s: &Store, vault: &dyn Vault, seat: &Seat, st: &str) -> Result<Option<
     if p.barred.is_some() {
         return Ok(Some(format!("{} ({st}) not restarted: {}", seat.seat, p.why)));
     }
+    // (accounts may have been asked for that, which takes a while: not one that was stopped or started meanwhile)
+    if s.seat(&seat.seat)?.is_none_or(|x| x.state != "up" || x.pid != seat.pid) {
+        return Ok(None);
+    }
     hist.push(t);
     // Its session is taken up again, unless it is one that has grown (`spent`) or the node keeps exiting with it: then
     // the node starts a new one, and picks its work up from the store.
@@ -80,8 +86,13 @@ fn revive(s: &Store, vault: &dyn Vault, seat: &Seat, st: &str) -> Result<Option<
     if let Some(why) = &new {
         s.seat_renewed(&seat.seat, why)?;
     }
-    start_node(s, &seat.seat, if seat.sid.is_some() && new.is_none() { Some("it had exited") } else { None })?;
-    s.seat_restarts(&seat.seat, &hist)?; // (one that tmux refused is none)
+    // (or its session was given up before, and tmux did not start the node with the new one)
+    let new = new.or_else(|| seat.renew_why.clone().filter(|_| seat.sid.is_none()));
+    start_node(s, &seat.seat, if new.is_none() && seat.sid.is_some() { Some("it had exited") } else { None })?;
+    s.seat_restarts(&seat.seat, &hist)?; // (a start that tmux refused is none)
+    if let Some(why) = &new {
+        s.event(None, "renew", &format!("{}: new session ({why})", seat.seat));
+    }
     Ok(Some(format!("restarted {} ({st}){}{}", seat.seat, new.map(|why| format!(", with a new session ({why})")).unwrap_or_default(), if p.moved() { format!("; {}", p.why) } else { String::new() })))
 }
 
@@ -117,7 +128,10 @@ fn tend(s: &Store, vault: &dyn Vault, seat: &Seat) -> Result<Vec<String>> {
     acts.extend(off.said);
     let Some((why, p)) = off.moved else { return Ok(acts) };
     hist.push(t);
-    start_node(s, &seat.seat, Some(&why))?;
+    if let Err(e) = start_node(s, &seat.seat, Some(&why)) {
+        acts.push(format!("{}: {e}", seat.seat));
+        return Ok(acts);
+    }
     s.seat_restarts(&seat.seat, &hist)?;
     let msg = format!("{} | restarted, session kept ({why})", p.why);
     s.event(None, "rotate", &msg);

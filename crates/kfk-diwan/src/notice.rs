@@ -44,7 +44,7 @@ pub fn troubles(session: bool, held: bool, seats: &[(Seat, &str)], t: f64) -> Ve
         if *st != "up" {
             let tries = seat.restarts.iter().filter(|at| **at > t - 3600.0).count();
             let tried = if tries > 0 { format!("after {tries} restart(s) within the hour") } else { "and diwan has not started it again".to_string() };
-            found.push((format!("node:{name}"), format!("{name} is not running ({st}), {tried}. kfk status shows it, kfk diwan status what was tried.")));
+            found.push((format!("node:{name}"), format!("{name} is not running ({st}), {tried}. kfk status shows it; what was tried is in log/diwan.log of the data home.")));
         } else if [Wait::Trust, Wait::Bypass, Wait::Login].iter().any(|w| seat.note == w.note()) {
             found.push((format!("node:{name}"), format!("{name} cannot work: {}.", seat.note)));
         }

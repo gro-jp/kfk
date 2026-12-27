@@ -50,8 +50,8 @@ fn what_is_wrong_with_the_fleet_is_told_by_its_seats() {
     assert_eq!(
         troubles(true, false, &[(cos.clone(), "up"), (tried, "dead"), (stuck(&o2), "down")], t),
         [
-            ("node:o1".to_string(), "o1 is not running (dead), after 3 restart(s) within the hour. kfk status shows it, kfk diwan status what was tried.".to_string()),
-            ("node:o2".to_string(), "o2 is not running (down), and diwan has not started it again. kfk status shows it, kfk diwan status what was tried.".to_string()),
+            ("node:o1".to_string(), "o1 is not running (dead), after 3 restart(s) within the hour. kfk status shows it; what was tried is in log/diwan.log of the data home.".to_string()),
+            ("node:o2".to_string(), "o2 is not running (down), and diwan has not started it again. kfk status shows it; what was tried is in log/diwan.log of the data home.".to_string()),
         ]
     );
     // A node that waits for what only the owner can give: a dialog on its screen, or a sign-in. A usage limit on
