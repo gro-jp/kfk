@@ -62,14 +62,14 @@ fn recent(seat: &Seat, t: f64) -> Vec<f64> {
 }
 
 /// a node whose claude or window is gone is started again, at most 3 times an hour, on the account that suits it
-/// now (`place`); not while the token store cannot be read, which uses up none of the three
+/// now (`place`); not while nothing can be started on the accounts that are on, which uses up none of the three
 fn revive(s: &Store, vault: &dyn Vault, seat: &Seat, st: &str) -> Result<Option<String>> {
     let (t, mut hist) = (now(), recent(seat, now()));
     if t - seat.since.unwrap_or(0.0) < 20.0 || hist.len() >= 3 {
         return Ok(None);
     }
     let p = place(s, vault, &seat.seat, None)?;
-    if p.unreadable.is_some() {
+    if p.barred.is_some() {
         return Ok(Some(format!("{} ({st}) not restarted: {}", seat.seat, p.why)));
     }
     hist.push(t);

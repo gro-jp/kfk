@@ -79,7 +79,8 @@ Whoever starts a node (`kfk up`, `kfk orch start`, a restart, a move to another 
    then keep the account the node is on while that has room, or put it on the one that suits it best
    ([how](accounts.md#for-a-node)). When no account answers, the node keeps the account it is on. The process in
    the window (`kfk _node`) only gives a node without an account it can use the one with the most headroom (and
-   takes its pin off). While the token store cannot be read, no node is started: it would have no token.
+   takes its pin off). While the token store cannot be read, or no account that is on holds a token, no node is
+   started.
 2. **Open a tmux window** named after the seat, in the default directory (`project_dir`), running
    `kfk _node <seat>`.
 3. Inside it, kfk starts `claude` with:

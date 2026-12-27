@@ -655,6 +655,12 @@ and `kfk off <slot>` lets the task go on on another. Unlock the login keychain (
 `kfk up` again. With every account off (`kfk off`), kfk reads no token to place or start a node or an agent, and
 they start on the saved login, locked Keychain or not.
 
+**`no account that is on holds a token (kfk auth 0,1)`**
+The accounts are on record, and their entries are gone from the Keychain. kfk starts no node then: it would run on the
+saved login, on record as an account's. `kfk up` leaves the fleet held, `kfk orch start` is refused, and diwan restarts
+no node that is gone. `kfk auth <slot>` signs one in; then `kfk up` again. To run on the saved login instead, turn
+every account off (`kfk off <slot>`).
+
 **A node stays on an account that another has more room on**
 That is on purpose. A node that runs is moved only when its account is at `node_max_util` (95%) for its model:
 a move restarts it. A node that starts keeps its account unless another has at least 10 points more room, or fewer

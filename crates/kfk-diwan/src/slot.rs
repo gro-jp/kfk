@@ -10,10 +10,39 @@ pub fn usable(s: &Store, vault: &dyn Vault, slot: Option<i64>) -> bool {
     }
 }
 
+/// Why nothing can be started on the accounts that are on. (Started all the same, it would have no token, and run on
+/// the saved login, on record as one of theirs.)
+#[derive(Debug, Clone, PartialEq)]
+pub enum Barred {
+    /// the token store cannot be read, and why
+    Unread(String),
+    /// none of these holds a token
+    NoToken(Vec<i64>),
+}
+
+impl std::fmt::Display for Barred {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Barred::Unread(why) => write!(f, "the token store cannot be read ({why})"),
+            Barred::NoToken(on) => write!(f, "no account that is on holds a token (kfk auth {})", on.iter().map(i64::to_string).collect::<Vec<_>>().join(",")),
+        }
+    }
+}
+
+/// Whether nothing can be started on the accounts of `pool` that are on. `None` as well where none is on: then all
+/// runs on the saved login, and no token is read.
+pub fn barred(vault: &dyn Vault, pool: &[Account]) -> Option<Barred> {
+    let on: Vec<i64> = pool.iter().filter(|a| !a.off).map(|a| a.slot).collect();
+    match kfk_token::unread(vault, &on) {
+        Some(e) => Some(Barred::Unread(e.to_string())),
+        None => (!on.is_empty() && on.iter().all(|slot| vault.get(*slot).is_none())).then_some(Barred::NoToken(on)),
+    }
+}
+
 /// Give the seat an account if it has none it can use; returns its slot. A seat that is moved is pinned no longer:
-/// it is not on the slot its owner named. A token store that cannot be read, where the seat's slot is an account
-/// that is on, is an error, and the seat is not moved: that is not a slot without a token (and a node started now
-/// would have no token). The token of an account that is off is not read here: no node is started on it.
+/// it is not on the slot its owner named. It is put on no account without a token. Where nothing can be started on
+/// the accounts that are on (`barred`), or the token of the seat's own cannot be read, that is an error, and the
+/// seat is not moved. The token of an account that is off is not read here: no node is started on it.
 pub fn ensure_slot(s: &Store, vault: &dyn Vault, seat: &Seat) -> Result<i64> {
     if let Some(n) = seat.slot.filter(|n| *n != LOGIN) {
         if s.account(n)?.is_some_and(|a| !a.off) {
@@ -23,10 +52,15 @@ pub fn ensure_slot(s: &Store, vault: &dyn Vault, seat: &Seat) -> Result<i64> {
     if usable(s, vault, seat.slot) {
         return Ok(seat.slot.unwrap());
     }
+    let pool = s.pool()?;
+    if let Some(why) = barred(vault, &pool) {
+        bail!("{why}; {} is not started", seat.seat);
+    }
+    let bare: Vec<i64> = pool.iter().filter(|a| !a.off && vault.get(a.slot).is_none()).map(|a| a.slot).collect();
     let none = HashMap::new();
-    let slot = match s.pick_slot(&seat.model, &[], s.cfgi("node_max_util") as f64, &none)? {
+    let slot = match s.pick_slot(&seat.model, &bare, s.cfgi("node_max_util") as f64, &none)? {
         Some(x) => x,
-        None => s.pick_slot(&seat.model, &[], 101.0, &none)?.ok_or_else(|| anyhow!("no account to put {} on", seat.seat))?,
+        None => s.pick_slot(&seat.model, &bare, 101.0, &none)?.ok_or_else(|| anyhow!("no account to put {} on", seat.seat))?,
     };
     s.seat_slot(&seat.seat, slot)?;
     if seat.pinned && Some(slot) != seat.slot {

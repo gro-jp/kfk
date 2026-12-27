@@ -35,10 +35,15 @@ fn a_seat_gets_the_account_with_headroom_and_keeps_one_it_can_use() {
     assert_eq!(ensure_slot(&s, &v, &seat()).unwrap(), 1);
     v.del(1);
     assert!(!usable(&s, &v, Some(1)));
-    // every account past the node limit: still better than no node
+    // An account past the node limit is still better than no node, and than one without a token (slot 1, which has
+    // more room): there the node would run on the saved login, on record as slot 1's.
     s.set_off(2, false).unwrap();
     s.record_windows(2, &full(99.0), "fable").unwrap();
-    assert_eq!(ensure_slot(&s, &v, &seat()).unwrap(), 1);
+    assert_eq!(ensure_slot(&s, &v, &seat()).unwrap(), 2);
+    // no account that is on holds one: no node, and the seat stays where it is
+    v.del(2);
+    assert_eq!(ensure_slot(&s, &v, &seat()).unwrap_err().to_string(), "no account that is on holds a token (kfk auth 1,2); cos is not started");
+    assert_eq!(seat().slot, Some(2));
     s.set_off(1, true).unwrap();
     s.set_off(2, true).unwrap();
     assert_eq!(ensure_slot(&s, &v, &seat()).unwrap(), LOGIN); // nothing live in the pool
@@ -202,7 +207,7 @@ fn with_every_account_off_a_token_store_that_cannot_be_read_stops_no_node() {
     assert_eq!(slot_and_token(s, &Unread, "cos", &|| panic!("no wait")).unwrap().1, LOGIN);
     a.seat("cos", "fable", Some(0), false);
     let p = place(s, v, "cos", None).unwrap();
-    assert_eq!((p.slot, p.unreadable, p.why.as_str()), (Some(LOGIN), None, "no account in the pool is on and holds a token; cos goes to the saved login"));
+    assert_eq!((p.slot, p.barred, p.why.as_str()), (Some(LOGIN), None, "no account in the pool is on; cos goes to the saved login"));
     // one that is on is read, and stops it
     s.set_off(0, false).unwrap();
     a.seat("cos", "fable", Some(0), false);
@@ -210,7 +215,7 @@ fn with_every_account_off_a_token_store_that_cannot_be_read_stops_no_node() {
 }
 
 #[test]
-fn a_node_whose_token_cannot_be_read_waits_for_it_and_starts_then() {
+fn a_node_without_a_token_waits_for_it_and_starts_then() {
     let s = Store::temp();
     let v = FileVault(format!("{}/tok.json", s.kh));
     s.put_account(1, "a@b", "").unwrap();
@@ -218,17 +223,20 @@ fn a_node_whose_token_cannot_be_read_waits_for_it_and_starts_then() {
     s.put_seat("cos", "cos", "fable", "high").unwrap();
     s.seat_slot("cos", 1).unwrap();
     let good = std::fs::read_to_string(&v.0).unwrap();
-    std::fs::write(&v.0, "not json").unwrap();
-    // it does not end (its window would go with it): it waits, and goes on once the token can be read
-    let waited = std::cell::Cell::new(0);
-    let pause = || {
-        waited.set(waited.get() + 1);
-        if waited.get() == 3 {
-            std::fs::write(&v.0, &good).unwrap();
-        }
-    };
-    let (seat, slot, tok) = slot_and_token(&s, &v, "cos", &pause).unwrap();
-    assert_eq!((seat.seat.as_str(), slot, tok.as_deref(), waited.get()), ("cos", 1, Some("tok"), 3));
+    // The store cannot be read, or the account is signed in no more. It does not end (its window would go with it):
+    // it waits, and goes on once there is a token.
+    for bad in ["not json", "{}"] {
+        std::fs::write(&v.0, bad).unwrap();
+        let waited = std::cell::Cell::new(0);
+        let pause = || {
+            waited.set(waited.get() + 1);
+            if waited.get() == 3 {
+                std::fs::write(&v.0, &good).unwrap();
+            }
+        };
+        let (seat, slot, tok) = slot_and_token(&s, &v, "cos", &pause).unwrap();
+        assert_eq!((seat.seat.as_str(), slot, tok.as_deref(), waited.get()), ("cos", 1, Some("tok"), 3), "{bad}");
+    }
     // a token that can be read is not waited for; a seat that is not there is an error at once
     assert_eq!(slot_and_token(&s, &v, "cos", &|| panic!("no wait")).unwrap().1, 1);
     assert!(slot_and_token(&s, &v, "o9", &|| panic!("no wait")).unwrap_err().to_string().contains("no seat o9"));
