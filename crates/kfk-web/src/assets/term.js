@@ -83,14 +83,14 @@
       return false;
     });
 
-    // (a reason is longer than the bar of a tile, and so is a word in a small window: it stands over the screen then,
-    // see terms.css)
+    // (a reason is longer than the bar of a tile, and so is a word in a small window: while there is no connection it
+    // stands over the screen then, see terms.css)
     function say(text, offerRetry, reason) {
       status.textContent = reason ? text.replace('{reason}', function () { return reason; }) : text;
       again.hidden = !offerRetry;
       if (!tile) return;
       box.classList.toggle('term-why', !!reason);
-      if (status.scrollWidth > status.clientWidth) box.classList.add('term-why');
+      if (offerRetry && status.scrollWidth > status.clientWidth) box.classList.add('term-why');
     }
     // the keyboard is on nothing in particular: neither in another terminal by now, nor on another control
     function free() { var at = document.activeElement; return !at || at.contains(box); }
@@ -102,7 +102,8 @@
     // at the next, and the node was drawn anew for it.)
     function room() {
       var css = getComputedStyle(screen), one = term._core._renderService.dimensions.device.cell;
-      function fit(side, length) { return Math.floor(Math.floor(parseFloat(side)) * devicePixelRatio / length); }
+      // (the hair is for a ratio like 12/11, where 24 rows would come out as 23.999999999999996)
+      function fit(side, length) { return Math.floor(Math.floor(parseFloat(side)) * devicePixelRatio / length + 1e-6); }
       var fits = { cols: fit(css.width, one.width), rows: fit(css.height, one.height) };
       return isFinite(fits.cols) && isFinite(fits.rows) ? fits : null;   // (null: it is not laid out)
     }

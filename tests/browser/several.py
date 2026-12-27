@@ -50,7 +50,11 @@ back_in_history = lambda seat: tmux("display-message", "-p", "-t", f"=kfk:={seat
 sizes = lambda: {name: (int(w), int(h)) for name, w, h in (line.split() for line in tmux("list-windows", "-t", "=kfk:", "-F", "#{window_name} #{window_width} #{window_height}").splitlines())}
 # (every connection of a terminal has a session of its own: the same names are the same connections)
 viewers = lambda: {name for name in tmux("list-sessions", "-F", "#{session_name}").splitlines() if name != "kfk"}
-own = lambda seat: [line.split()[0] for line in tmux("list-clients", "-F", "#{session_name} #{window_name}").splitlines() if line.endswith(" " + seat)][0]
+def own(seat):
+    """the session of the terminal on that node (the page says that it is connected a moment before tmux has it)"""
+    clients = lambda: [line.split()[0] for line in tmux("list-clients", "-F", "#{session_name} #{window_name}").splitlines() if line.endswith(" " + seat)]
+    until(clients)
+    return clients()[0]
 ticked = lambda: js("[...document.querySelectorAll('.picks input')].filter(b => b.checked).map(b => b.value)")
 # (in a terminal itself it is the node's name and nothing more)
 focus = lambda: js("(e => e.id || (e.closest('[data-term]') ? (e.closest('[data-term]').dataset.term + ' ' + Object.keys(e.dataset).join(' ')).trim() : e.tagName))(document.activeElement)")
@@ -306,6 +310,7 @@ def full_screen(how, native):
         click("[data-term=o2] [data-term-full]")
         turn(1100)
         wait("o2 has the screen", "document.querySelector('[data-term=o2]').classList.contains('term-max')")
+        until(lambda: sizes()["o2"][1] > normal["o2"][1])
         time.sleep(0.8)
         check(f"{how}: one alone asks for it itself, and its node alone is given a new size, once", js("window.__asked.at(-1)") == "term" and asked(before) == {"o2": [sizes()["o2"]]})
         before = len(events)
@@ -399,6 +404,7 @@ click("#pick-o4")
 js("""window.__held = []; window.__real = WebSocket; window.WebSocket = class extends window.__real { set onopen(f) { super.onopen = f && (e => window.__held.push(() => f(e))); } }; window.__said = []; 1""")
 click("#pick-o1")
 wait("the connection is there", "window.__held.length === 1")
+wait("the list says that o2 is not up", "!document.querySelector('#pick-o2').dataset.up", 14)
 click("[data-pick=none]")
 click("[data-pick=up]")
 wait("the connections are there", "window.__held.length === 4")
@@ -426,6 +432,7 @@ click("#pick-o1")
 click("#pick-o1")
 wait("the tile says why it is not connected", "document.querySelector('[data-term=o1] .term-status').textContent === 'Not connected. The terminal could not be opened.'")
 hears("Not connected", "o1")
+js("window.WebSocket = window.__real; 1")
 
 # ---- a small window: the list first, then the terminals below each other, each in a box that scrolls
 window(390, 800)
@@ -445,6 +452,11 @@ window(320, 800)
 tmux("kill-session", "-t", "=" + own("cos"))
 wait("cos has lost its connection", "document.querySelector('[data-term=cos] .term-status').textContent === 'Disconnected.'")
 check("in the narrowest window as well it can be read what became of a connection", readable("cos") and readable("o1"))
+js("document.documentElement.style.fontSize = '24px'; 1")   # (text half as large again: `Connected.` has no room there)
+click("[data-term=cos] [data-term-connect]")
+wait("cos is connected again", connected("cos"))
+check("and a word that has no room there never covers a terminal that is connected", js("(t => { const e = t.querySelector('.term-status'); return e.scrollWidth > e.clientWidth && !t.classList.contains('term-why'); })(document.querySelector('[data-term=cos]'))"))
+js("document.documentElement.style.fontSize = ''; 1")
 # (a laptop at 200%: lower than a tile is there)
 window(720, 395)
 click("[data-term=o3] [data-term-type]")

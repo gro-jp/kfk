@@ -100,7 +100,9 @@ try:
     # two, 900 pixels of Menlo once had room for 114 columns and for 115)
     found = js("""(async () => {
         const box = document.querySelector('.term-screen'), found = {};
-        const at = async wide => { box.style.width = wide + 'px'; await new Promise(done => setTimeout(done, 200)); return window.__sock.sizes.at(-1).cols; };
+        // (the page hears of a new size with the next frame, and asks for its own 120 ms after that)
+        const frame = () => new Promise(requestAnimationFrame);
+        const at = async wide => { box.style.width = wide + 'px'; await frame(); await frame(); await new Promise(done => setTimeout(done, 200)); return window.__sock.sizes.at(-1).cols; };
         for (const from of [790, 1070]) for (let wide = 900; wide < 908; wide++) { await at(from); (found[wide] = found[wide] || []).push(await at(wide)); }
         return found;
     })()""")
