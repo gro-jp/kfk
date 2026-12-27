@@ -283,7 +283,10 @@ check tests something the spec did not ask for. Fix it, then `kfk run 7`.
 
 **A task is `blocked`: "no account has headroom"**
 Every account is at its limit. The message carries the earliest reset. Then `kfk run 7`, or `kfk task reopen 7`
-and `kfk exec <stream>`. To make runners wait instead of blocking: `kfk config capacity_wait_s 14400`.
+and `kfk exec <stream>`. To make runners wait instead of blocking: `kfk config capacity_wait_s 14400`. An account
+that was refused its sign-in is kept out for an hour like a full one, and the message names it (`slot 3 was
+refused at sign-in, which its owner mends`: `kfk auth 3`). The time in the message is the earliest over all
+accounts, so it can be the end of such an hour instead of a reset; see [Accounts](#accounts) below.
 
 **A task is `blocked`: "the saved login refused its last attempt"** (or `slot 3 refused ...`)
 The account refused the task's agent for a limit, or would not sign it in (`... at sign-in`), and there was no
@@ -293,12 +296,23 @@ account. The message carries from when the task is worth running again: the rese
 none after a refused sign-in. Nothing starts a blocked task again by itself: `kfk run 7` does, at once and
 whatever that time, or `kfk task reopen 7` and `kfk exec <stream>`. Other tasks are not held back: each is given
 the login and finds out by an agent of its own, so every task that is started while the login refuses ends up
-here.
-After a refused sign-in, sign in first: `claude`, then `/login` for the saved login; `kfk auth 3` for an account
-of the pool. To make runners wait for that time and try again by themselves: `kfk config capacity_wait_s 14400`.
+here. To make runners wait for that time and try again by themselves: `kfk config capacity_wait_s 14400`.
 A task whose agent had worked, and was then refused twice on the same account with no window named, is set
 aside all the same: kfk cannot tell that from an agent whose output only reads like a refusal
 ([Limits in mid-flight](accounts.md#limits-in-mid-flight)).
+
+After a refused sign-in the message carries Claude Code's own words in brackets and says what mends it, which
+waiting does not. For the saved login: `its owner signs in (claude, then /login)`; or `its owner mends that key`,
+where a key was refused that an `apiKeyHelper` in your settings gives, which no sign-in changes. For an account of
+the pool: `its owner signs it in again`, which is `kfk auth 3`; an account that was signed in again since, or whose
+hour is over, is only to be tried again. `Its owner puts another account in its place`: the account's plan or
+organization does not allow the sign-in it has, and a new one would be refused as well. Then `kfk run 7`. With no pool, a Claude Code that is not signed in gives
+every task this message at its first attempt. Two ways to get it on a machine that is signed in:
+
+- kfk starts its agents without `ANTHROPIC_API_KEY` ([Security](security.md)), so a Claude Code that is signed in
+  by that variable alone is not signed in for them: sign in with `/login`, or add an account with `kfk auth`.
+- `--bare` among `agent_flags` makes a Claude Code that does not read its login, while `kfk check` says ok: take
+  the flag out.
 
 **A task is `blocked`: "kfk could not run it"**
 The message says why: most often the `claude` binary was not found, or `git worktree add` failed (the branch
@@ -525,7 +539,47 @@ The sign-in did not finish, or the terminal was resized while it ran. Run it aga
 not resize.
 
 **`kfk auth`: "the server rejected this token"**
-The token was cut or belongs to an account that cannot use it. Sign in again.
+The token was cut or belongs to an account that cannot use it. Sign in again. Where the message says that the
+account's plan or organization does not allow this sign-in, a new one changes nothing: take another account.
+
+**An attempt's note says "auth rejected on this account (...); moved to another"**
+The server refused the credential of the agent's session: a token that has run out or was taken back, or an
+account whose plan or organization does not allow its sign-in (another sign-in to the same one does not mend
+that: `kfk off <slot>`, and another account). On the saved login, which kfk gives no token, it is also what a
+Claude Code that is not signed in ends as. kfk knows this by the kind of error that Claude Code reports; what it
+said is in the brackets. A 403 from a firewall, a proxy or a network that is not served is no such refusal, though
+Claude Code gives it the same kind: that attempt is judged like any other, and no account is kept out for it. (One
+thing kfk cannot tell: a bearer token that the settings give the agent's session, `ANTHROPIC_AUTH_TOKEN` in an
+`env` block, goes before the account's token, and Claude Code does not name it. Its refusal reads like the
+account's own: take it out of the settings that agents read.) The attempt with a refused credential does not count. The
+account is kept out of the choice for an hour, for requests of that model family, and the work goes on on
+another account that is on and has room. When there is none the task is `blocked`, and its message says which
+(see [Tasks](#tasks) above: "no account has headroom", "refused its last attempt"). `kfk check <slot>` says
+whether the account answers now; `kfk auth <slot>` signs it in again.
+
+**An attempt's note says "Claude Code sent no request: it did not read the token it was given"**
+The agent's session was handed its account's token and did not use it: Claude Code said that it had nothing to
+sign in with. That is a Claude Code in a mode that takes no token from its environment (`--bare` among
+`agent_flags`, for one). Nobody refused the token, so the account is not kept out, and the attempt is judged by
+the task's check like any other. Take the flag out. `kfk check -m <model> <slot>` does not use `agent_flags`: when
+it says ok and the attempts still carry this note, the flags are the cause.
+
+**An attempt's note says "the token of slot 3 could not be read"**
+The Keychain was locked, or holds no token for that slot, when the agent was started. Claude Code then ran on the
+login it has itself, and that was refused. The account is not kept out for it. `kfk check 3` says whether the token
+can be read; `kfk auth 3` puts one there.
+
+**An attempt's note says "Claude Code used a key of its own in place of the token it was given"**
+The settings that the agent's session read name a key: an `apiKeyHelper` in your Claude Code settings or in the
+repository's `.claude/settings.json`. Claude Code puts such a key before the token, so the agent ran on that
+key and not on its account, and the server refused the key. That says nothing of the account, which is not kept
+out; the attempt is judged like any other. Mend the key or take the helper out of those settings.
+
+**`kfk check`: "slot login: REJECTED (...)"**
+The login Claude Code has was refused, or there is none on this machine. The words in brackets are Claude
+Code's own and name what to do ("Please run /login"). kfk cannot sign that login in: run `claude` and `/login`,
+or add an account of your own with `kfk auth`. "Fix external API key" means the key that an `apiKeyHelper` in your
+settings gives, which `/login` does not change.
 
 **`kfk auth`: "passed over slot(s) N"**
 Slot N holds no account here, and a token in the Keychain all the same: another data home put it there (the

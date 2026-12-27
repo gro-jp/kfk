@@ -50,43 +50,43 @@ fn windows(a: &Answer) -> Vec<(&str, f64, f64, bool)> {
 #[test]
 fn an_answer_says_whether_the_account_has_room_and_reports_its_windows() {
     // fable reports two windows: the general one, and its own
-    let a = answer(0, FABLE_ROOM, 0.0);
+    let a = answer(0, FABLE_ROOM, 0.0, true);
     assert_eq!((a.state, a.why.as_str()), (Said::Ok, ""));
     assert_eq!(windows(&a), [("seven_day", 29.0, 1796990400.0, false), ("seven_day_overage_included", 32.0, 1796990400.0, false)]);
     // refused: every window is still reported, and the full one says that it refused
-    let a = answer(1, FABLE_FULL, 0.0);
+    let a = answer(1, FABLE_FULL, 0.0, true);
     assert_eq!((a.state, a.why.as_str()), (Said::Full, "You've hit your Fable limit · resets Dec 12 at 6pm (Asia/Tokyo). Switch to another model to continue."));
     assert_eq!(windows(&a), [("seven_day", 62.0, 1797066000.0, false), ("seven_day_overage_included", 100.0, 1797066000.0, true)]);
-    let a = answer(1, FABLE_WEEK_FULL, 0.0);
+    let a = answer(1, FABLE_WEEK_FULL, 0.0, true);
     assert_eq!((a.state, a.why.as_str()), (Said::Full, "You've hit your weekly limit · resets Dec 7 at 4pm (Asia/Tokyo)"));
     assert_eq!(windows(&a), [("seven_day", 100.0, 1796626800.0, true), ("seven_day_overage_included", 2.0, 1796626800.0, false)]);
     // opus and haiku report the general window alone
-    let a = answer(0, OPUS_ROOM, 0.0);
+    let a = answer(0, OPUS_ROOM, 0.0, true);
     assert_eq!((a.state, windows(&a)), (Said::Ok, vec![("seven_day", 29.0, 1796990400.0, false)]));
-    let a = answer(0, OPUS_BESIDE_FABLE_FULL, 0.0);
+    let a = answer(0, OPUS_BESIDE_FABLE_FULL, 0.0, true);
     assert_eq!((a.state, windows(&a)), (Said::Ok, vec![("seven_day", 62.0, 1797066000.0, false)]));
-    let a = answer(1, HAIKU_WEEK_FULL, 0.0);
+    let a = answer(1, HAIKU_WEEK_FULL, 0.0, true);
     assert_eq!((a.state, windows(&a)), (Said::Full, vec![("seven_day", 100.0, 1796626800.0, true)]));
     // An answer that was served says what the model takes at most on the account, where Claude Code reports it
     // with the result; one that was refused, and one of a Claude Code that does not, say nothing of it.
     let served = FABLE_ROOM.replace(r#""result":"OK","#, r#""result":"OK","modelUsage":{"claude-fable-5-2":{"inputTokens":398,"outputTokens":4,"contextWindow":1000000}},"#);
     assert!(served != FABLE_ROOM);
-    assert_eq!((answer(0, &served, 0.0).window, answer(0, FABLE_ROOM, 0.0).window, answer(1, FABLE_FULL, 0.0).window), (1_000_000, 0, 0));
+    assert_eq!((answer(0, &served, 0.0, true).window, answer(0, FABLE_ROOM, 0.0, true).window, answer(1, FABLE_FULL, 0.0, true).window), (1_000_000, 0, 0));
     // A refusal for a limit that names no window: the account is marked full for a quarter of an hour, as an
     // attempt marks it.
-    let a = answer(1, r#"{"type":"result","is_error":true,"result":"Claude usage limit reached"}"#, 5000.0);
+    let a = answer(1, r#"{"type":"result","is_error":true,"result":"Claude usage limit reached"}"#, 5000.0, true);
     assert_eq!((a.state, a.why.as_str(), windows(&a)), (Said::Full, "Claude usage limit reached", vec![("blocked", 100.0, 5900.0, true)]));
     for words in ["You've hit your limit · resets 3pm (Asia/Tokyo)", "You've hit your Fable limit · resets Dec 12 at 6pm (Asia/Tokyo)", "5-hour limit reached ∙ resets 3pm"] {
-        let a = answer(1, &format!(r#"{{"type":"result","is_error":true,"result":"{words}"}}"#), 5000.0);
+        let a = answer(1, &format!(r#"{{"type":"result","is_error":true,"result":"{words}"}}"#), 5000.0, true);
         assert_eq!((a.state, windows(&a)), (Said::Full, vec![("blocked", 100.0, 5900.0, true)]), "{words}");
     }
-    assert!(answer(1, FABLE_FULL, 0.0).asked);
+    assert!(answer(1, FABLE_FULL, 0.0, true).asked);
 }
 
 #[test]
 fn an_answer_that_says_nothing_of_the_account_says_why() {
     let failed = |rc, text: &str| {
-        let a = answer(rc, text, 0.0);
+        let a = answer(rc, text, 0.0, true);
         assert!(a.wins.is_empty(), "{a:?}");
         (a.state, a.why)
     };
@@ -96,6 +96,25 @@ fn an_answer_that_says_nothing_of_the_account_says_why() {
 {"type":"result","subtype":"success","is_error":true,"num_turns":1,"result":"Failed to authenticate. API Error: 401 {\"type\":\"error\",\"error\":{\"type\":\"authentication_error\",\"message\":\"Invalid bearer token\"}}","usage":{}}"#;
     let a = failed(1, refused);
     assert!(a.0 == Said::Auth && a.1.starts_with("Failed to authenticate. API Error: 401"), "{a:?}");
+    // or in words that name no token at all (Claude Code 2.1.358, a credential under the token's name that the
+    // server refuses): what the lines report of the request says it
+    assert_eq!(failed(1, include_str!("../../kfk-stream/tests/recorded/key-under-the-tokens-name.jsonl")), (Said::Auth, "Not logged in · Please run /login".to_string()));
+    // A token that was handed over and not read was refused by nobody: no request was sent, and nothing is known
+    // of the account. The same words from the login Claude Code has, which is handed nothing, say that it is not
+    // signed in.
+    let unread = include_str!("../../kfk-stream/tests/recorded/bare-token-not-read.jsonl");
+    assert_eq!(failed(1, unread), (Said::Failed, "Claude Code sent no request: it did not read the token it was given (Not logged in · Please run /login)".to_string()));
+    let a = answer(1, include_str!("../../kfk-stream/tests/recorded/not-signed-in.jsonl"), 0.0, false);
+    assert_eq!((a.state, a.why.as_str()), (Said::Auth, "Not logged in · Please run /login"));
+    // Nor is it the token's refusal where the session had a key of its own, which goes before a token. With no
+    // token handed over that key is what Claude Code is set up with, and its refusal is that set-up's.
+    let own_key = include_str!("../../kfk-stream/tests/recorded/key-by-helper-refused.jsonl");
+    assert_eq!(failed(1, own_key), (Said::Failed, "Claude Code used a key of its own in place of the token it was given (apiKeyHelper), and that key was refused (Invalid API key · Fix external API key)".to_string()));
+    let a = answer(1, own_key, 0.0, false);
+    assert_eq!((a.state, a.why.as_str()), (Said::Auth, "the key from apiKeyHelper: Invalid API key · Fix external API key"));
+    // a helper that gives no key says nothing of the account
+    let a = failed(1, include_str!("../../kfk-stream/tests/recorded/helper-fails.jsonl"));
+    assert!(a.0 == Said::Failed && a.1.starts_with("Your apiKeyHelper script is failing"), "{a:?}");
     // a Claude Code that does not know an option of the call
     assert_eq!(failed(2, "error: unknown option '--tools'\n(Did you mean --tools?)\n"), (Said::Failed, "error: unknown option '--tools'".to_string()));
     // an error that is neither a limit nor the token
@@ -115,10 +134,10 @@ fn an_answer_that_says_nothing_of_the_account_says_why() {
     assert_eq!((long.0, long.1.chars().count()), (Said::Failed, 200));
     // An answer that is fine, from a call that ended badly, is not taken at its word, and neither is one that
     // ended well without a result or with an error. Its windows are not thrown away.
-    let a = answer(1, FABLE_ROOM, 0.0);
+    let a = answer(1, FABLE_ROOM, 0.0, true);
     assert_eq!((a.state, a.why.as_str(), a.wins.len()), (Said::Failed, "it answered, and ended with status 1", 2));
-    assert_eq!(answer(0, "", 0.0).state, Said::Failed);
-    assert_eq!(answer(0, r#"{"type":"result","is_error":true,"result":"boom"}"#, 0.0).why, "boom");
+    assert_eq!(answer(0, "", 0.0, true).state, Said::Failed);
+    assert_eq!(answer(0, r#"{"type":"result","is_error":true,"result":"boom"}"#, 0.0, true).why, "boom");
 }
 
 /// A `claude` that answers the small call by the token and the model it is given, with what the real one printed.

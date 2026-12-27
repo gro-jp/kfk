@@ -230,8 +230,9 @@ pub struct Kept {
     pub slot: i64,
     /// When the refusal is over. (Past, where the runner leaves the account alone all the same.)
     pub until: f64,
-    /// what the refusal was, as the task says it: `for a limit`, `at sign-in`
-    pub said: &'static str,
+    /// what is known of the refusal where it was one of the account's sign-in (it may be nothing); `None`: the account
+    /// refused for a limit
+    pub sign_in: Option<String>,
     /// whether the runner goes back to it when the refusal is over, if it waits for an account
     pub again: bool,
 }
@@ -277,10 +278,7 @@ pub fn kept_from(s: &Store, tid: i64, after: i64, model: &str, waits: bool, neve
         let wins = s.account(slot)?.map(|a| a.wins).unwrap_or_default();
         let end = refused(&wins, model, ended).map(|(_, end)| end).reduce(f64::max).unwrap_or(ended + KEPT_OUT_S);
         if !waits || end > now() || never.contains(&slot) {
-            // (the attempt's note says `usage limit` of every refusal that is no refused sign-in: of too many
-            // requests at once as well, so the task's words claim no more than "a limit")
-            let said = if note.starts_with("auth rejected") { "at sign-in" } else { "for a limit" };
-            kept.push(Kept { slot, until: end, said, again: !never.contains(&slot) });
+            kept.push(Kept { slot, until: end, sign_in: was_rejected(&note).map(String::from), again: !never.contains(&slot) });
         }
     }
     Ok(kept)
@@ -311,8 +309,14 @@ fn in_vain(s: &Store, never: &[i64]) -> Result<bool> {
 /// has given up (the task then says that no account has headroom, as it always did where its runner had tried
 /// them all). A task that is set aside is tried again by nobody, and says so: the time is from when it is worth
 /// running again, and none where that is now.
-/// After a refused sign-in it names no time, which would mend nothing, and whose act the mending is. (It names
-/// no command: an orchestrator runs a command that a blocked task names, at once.)
+///
+/// A refused sign-in is not mended by waiting, and it is its owner who mends it. The saved login is always free to
+/// take the task, so the task says that of it for as long as it refused the last attempt, with what Claude Code
+/// said, which names what to do. Of an account of the pool it says so while the mark of that refusal stands on its
+/// record: also beside "no account has headroom", as the mark keeps it out for want of room, like a full one. Once
+/// the mark is gone the hour is over, or its owner has signed it in, and it is only tried again.
+///
+/// It names no command of kfk's: an orchestrator runs a command that a blocked task names, at once.
 fn no_account(s: &Store, model: &str, kept: &[Kept], waits: bool) -> Result<String> {
     let on: Vec<_> = s.pool()?.into_iter().filter(|a| !a.off).collect();
     let limit = s.cfgi("agent_max_util") as f64;
@@ -320,20 +324,46 @@ fn no_account(s: &Store, model: &str, kept: &[Kept], waits: bool) -> Result<Stri
         true => slot == LOGIN,
         false => on.iter().any(|a| a.slot == slot && kfk_usage::util(&a.wins, model, now()).0.is_none_or(|u| u < limit)),
     };
+    // The accounts that wait for their owner: the mark of a refusal stands on them, whichever family of models it was
+    // for, and what refused last there, whichever task it was, was the sign-in. (A new sign-in takes the mark off.)
+    let marked = |wins: &Wins| wins.iter().any(|(k, w)| k.starts_with("blocked") && w.status.as_deref() == Some("rejected") && w.reset.is_some_and(|end| end > now()));
+    let mut unmended = vec![];
+    for a in on.iter().filter(|a| marked(&a.wins)) {
+        if s.last_limit(a.slot)?.as_deref().and_then(was_rejected).is_some() {
+            unmended.push(a.slot);
+        }
+    }
     Ok(match kept.iter().filter(|k| has_room(k.slot) && (!waits || k.again)).min_by(|a, b| a.until.total_cmp(&b.until)) {
         Some(k) => {
             let who = if k.slot == LOGIN { "the saved login".to_string() } else { format!("slot {}", k.slot) };
-            let then = match (waits, k.said == "at sign-in", k.until > now()) {
-                (true, _, _) => format!("earliest retry {}", until(Some(k.until))),
-                (false, true, _) => "its owner signs in again, then run it again".to_string(),
-                (false, false, true) => format!("run it again from {}", until(Some(k.until))),
-                (false, false, false) => "run it again".to_string(),
+            // (the attempt's note says `usage limit` of every refusal that is no refused sign-in: of too many
+            // requests at once as well, so the task's words claim no more than "a limit")
+            let why = match k.sign_in.as_deref() {
+                None => "for a limit".to_string(),
+                Some("") => "at sign-in".to_string(),
+                Some(said) => format!("at sign-in ({said})"),
             };
-            format!("{who} refused its last attempt {}; {then}", k.said)
+            let mend = match k.sign_in.as_deref().filter(|_| k.slot == LOGIN || unmended.contains(&k.slot)) {
+                None => None,
+                Some(what) if what.starts_with(kfk_usage::NOT_ALLOWED) => Some("its owner puts another account in its place"),
+                Some(what) if what.starts_with(kfk_usage::OWN_KEY) => Some("its owner mends that key"),
+                Some(_) if k.slot == LOGIN => Some("its owner signs in (claude, then /login)"),
+                Some(_) => Some("its owner signs it in again"),
+            };
+            let at = until(Some(k.until));
+            let then = match (mend, waits) {
+                (Some(mend), true) => format!("{mend}; earliest retry {at}"),
+                (Some(mend), false) => format!("{mend}, then run it again"),
+                (None, true) => format!("earliest retry {at}"),
+                (None, false) if k.until > now() && k.sign_in.is_none() => format!("run it again from {at}"),
+                (None, false) => "run it again".to_string(),
+            };
+            format!("{who} refused its last attempt {why}; {then}")
         }
         None => {
             let reset = on.iter().filter_map(|a| kfk_usage::util(&a.wins, model, now()).1).fold(None, |m: Option<f64>, r| Some(m.map_or(r, |m| m.min(r))));
-            format!("no account has headroom for {model}; earliest reset {}", until(reset))
+            let out: Vec<String> = unmended.iter().map(|slot| format!("; slot {slot} was refused at sign-in, which its owner mends")).collect();
+            format!("no account has headroom for {model}; earliest reset {}{}", until(reset), out.concat())
         }
     })
 }

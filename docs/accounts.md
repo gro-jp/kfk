@@ -172,6 +172,8 @@ slot 0: ok
 slot 2: REJECTED (mint again: kfk auth 2)
 ```
 
+A slot that holds no token, or whose token cannot be read, is not asked, and the line says so.
+
 `kfk check -m <model>` (`--model`) asks the way kfk asks before it places a node, and keeps the answer:
 
 ```sh
@@ -271,9 +273,13 @@ start once there is one, and stays on the saved login only while no account in t
 
 - **An agent hits a limit or an auth error.** The attempt is recorded as `limit` and does not count. The account is
   kept out of the choice (until the window the server named resets, while that window stands refused on record;
-  15 minutes when it named none; an hour after an auth rejection), and the attempt is repeated on another account.
-  The task's own runner tries each account once: it does not go back to one that refused it, whatever that
-  account says meanwhile, before it has run out of accounts and waits for one (next).
+  15 minutes when it named none; an hour after an auth rejection, for requests of that model family), and the
+  attempt is repeated on another account that is on and has room. The task's own runner tries each account once:
+  it does not go back to one that refused it, whatever that account says meanwhile, before it has run out of
+  accounts and waits for one (next). An auth error is the account's token refused by the server, and on the saved
+  login also a Claude Code that is not signed in, or a key of its settings that was refused. A token that the
+  agent's session did not read, a key of the session's own that was refused in its place, and a 403 from a firewall
+  or a proxy are none, and are not held against the account ([Troubleshooting](troubleshooting.md#accounts)).
 - **Every account is full.** By default the task becomes `blocked` with the earliest reset time. Set
   `kfk config capacity_wait_s 14400` and the runner instead waits up to that many seconds for a window to reset,
   which is what you want for runs that last days. A runner that waits goes back to an account that refused its
@@ -290,12 +296,12 @@ start once there is one, and stays on the saved login only while no account in t
   `the saved login refused its last attempt for a limit; run it again from Sat 14:07`, or
   `waiting: ...; earliest retry Sat 14:07` while its runner waits for that time. Where the server named no window
   the time is 15 minutes on, so a `capacity_wait_s` below 900 ends before it. After a refused sign-in a task that
-  is set aside names no time, which would mend nothing: `... at sign-in; its owner signs in again, then run it
-  again`. `kfk run` on the task tries at once, whatever that time; other tasks are given the login all along, and
-  find out by an agent of their own. (A task says the same of an account of the pool, `slot 3 refused its last
-  attempt`, when that account has room again and only the task's own refusal keeps its runner away: a task that
-  is set aside whatever the time, and without one when it is over; a task that waits while its runner goes back
-  to that account at the time it names.)
+  is set aside names no time, which would mend nothing, but what does: `... at sign-in (Not logged in · Please run
+  /login); its owner signs in (claude, then /login), then run it again`. `kfk run` on the task tries at once,
+  whatever that time; other tasks are given the login all along, and find out by an agent of their own. (A task says
+  the same of an account of the pool, `slot 3 refused its last attempt`, when that account has room again and only
+  the task's own refusal keeps its runner away: a task that is set aside whatever the time, and without one when it
+  is over; a task that waits while its runner goes back to that account at the time it names.)
 - **A node's account reaches `node_max_util` (95%), or its screen shows a limit** ("You've hit your Fable limit"
   and the question after it). Its account is the one it runs on: that of its session, which is not the slot set
   for its next start (`kfk seat set`, `kfk swap -n`) until it starts there. diwan asks that account about the

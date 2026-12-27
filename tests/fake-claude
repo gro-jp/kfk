@@ -10,6 +10,7 @@
 #   full                   refused for a limit: on fable its own window is full (the weekly one at 62%), on any
 #                          other model the weekly window
 #   refused                the token is refused
+#   signed-out             it has nothing to sign in with, and sends no request (as Claude Code 2.1.358 says it)
 #   unknown                a Claude Code that does not know the options of the call: exit 2
 #   slow                   no answer for ten minutes (kfk gives a question 30 seconds)
 #   screen-limit           (a node) its screen shows that its account hit fable's limit, and the dialog after it
@@ -23,6 +24,11 @@ answer() {
 }
 model=; prev=; for a in "$@"; do [ "$prev" = --model ] && model=$a; prev=$a; done
 said=$(answer "${CLAUDE_CODE_OAUTH_TOKEN:-}" "$model")
+signed_out() {
+  echo "{\"type\":\"system\",\"subtype\":\"init\",\"model\":\"claude-$model\",\"tools\":[],\"apiKeySource\":\"none\"}"
+  echo '{"type":"assistant","message":{"model":"<synthetic>","id":"msg_x","role":"assistant","content":[{"type":"text","text":"Not logged in · Please run /login"}],"usage":{"input_tokens":0,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":0}},"error":"authentication_failed","is_api_error_message":true,"api_error":"no_credential"}'
+  echo '{"type":"result","subtype":"success","is_error":true,"num_turns":1,"total_cost_usd":0,"result":"Not logged in · Please run /login","terminal_reason":"api_error","api_error_status":null,"api_error":"no_credential","usage":{"input_tokens":0,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":0}}'
+}
 case " $* " in *" --no-session-persistence "*)
   read -r word week own <<< "$said"
   at=$(( $(date +%s) + 3 * 86400 )); later=$(( $(date +%s) + 5 * 86400 ))
@@ -49,6 +55,7 @@ case " $* " in *" --no-session-persistence "*)
       echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":true,\"num_turns\":1,\"total_cost_usd\":0,\"result\":\"$text\",\"usage\":{\"input_tokens\":0,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":0},\"api_error_status\":429}"
       exit 1 ;;
     refused) echo 'API Error: 401 OAuth access token is invalid'; exit 1 ;;
+    signed-out) signed_out; exit 1 ;;
     unknown) echo "error: unknown option '--tools'" >&2; echo "(Did you mean --tools?)" >&2; exit 2 ;;
     slow) sleep 600; exit 1 ;;
   esac ;;
@@ -58,6 +65,8 @@ case " $* " in
     p=$(cat)
     # an agent that is still at work when the test pauses it, however slow the machine: the test stops it
     if echo "$p" | grep -q SLOW; then sleep 600; fi
+    # (the small call of kfk auth and kfk check, which has no such option and no prompt on stdin)
+    if [ -z "$p" ] && [ "${said%% *}" = signed-out ]; then signed_out; exit 1; fi
     # an agent is given its prompt on stdin and works where it stands. A call without one (the small call that says
     # whether an account works) stands in the temporary directory, which is not its to write or commit in.
     if [ -n "$p" ]; then

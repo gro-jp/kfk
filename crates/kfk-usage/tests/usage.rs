@@ -131,6 +131,21 @@ fn the_windows_that_bind_a_model_are_the_general_ones_and_those_of_its_family() 
     assert_eq!(fmt_for(&wins(&[("seven_day_x@opus", w(Some(70.0), None, None))]), "fable", 0.0), "-");
 }
 
+/// A refused credential is put right by a new token in a slot of the pool, and by Claude Code's own sign-in for the
+/// login it has: `kfk auth` has no slot for that one.
+#[test]
+fn what_puts_a_refused_credential_right_goes_by_whose_it_is() {
+    assert_eq!(refused(2, "Failed to authenticate. API Error: 401"), "REJECTED (mint again: kfk auth 2)");
+    // the login Claude Code has is not kfk's to mend: what Claude Code said of it names what to do
+    assert_eq!(refused(LOGIN, "Not logged in · Please run /login"), "REJECTED (Not logged in · Please run /login)");
+    assert_eq!(refused(LOGIN, "Invalid API key · Fix external API key"), "REJECTED (Invalid API key · Fix external API key)");
+    assert_eq!(refused(LOGIN, ""), "REJECTED (sign in: run claude, then /login)");
+    // no new sign-in is asked for where the account may not sign in this way at all
+    for slot in [2, LOGIN] {
+        assert_eq!(refused(slot, &format!("{NOT_ALLOWED}: no access")), "REJECTED (its plan or organization does not allow this sign-in: no access)");
+    }
+}
+
 #[test]
 fn what_an_account_said_is_kept_as_a_word() {
     let p: Probes = [("fable".to_string(), Probed { at: 1796990400.5, state: Said::Full, util: Some(100.0) }), ("opus".to_string(), Probed { at: 2.0, state: Said::Ok, util: None })].into_iter().collect();

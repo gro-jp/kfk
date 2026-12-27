@@ -74,10 +74,12 @@ pub fn auth(c: &Ctx, slots: Option<String>, paste: bool, log: Option<String>, la
     }
     let (rc, o) = kfk_engine::ping(Some(&tok));
     if rc == 1 {
-        bail!("the server rejected this token; nothing stored.{retry}");
+        let why = Some(o.refusal()).filter(|what| what.starts_with(kfk_usage::NOT_ALLOWED)).map(|what| format!(" ({what})")).unwrap_or_default();
+        bail!("the server rejected this token{why}; nothing stored.{retry}");
     }
     if rc == 2 {
-        println!("kfk: note - the verification call failed for a reason other than auth (offline?); storing anyway");
+        let why = if o.auth { format!("did not try this token: {} ({})", o.not_the_token(), o.said()) } else { "failed for a reason other than auth (offline?)".to_string() };
+        println!("kfk: note - the verification call {why}; storing anyway");
     }
     let label = match label {
         Some(l) => l,

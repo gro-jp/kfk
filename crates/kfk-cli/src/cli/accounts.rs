@@ -49,7 +49,8 @@ pub struct AuthArgs {
 /// one small call per slot: does its token still work
 ///
 /// Says ok, REJECTED or `call failed` for each, and takes in what the answer
-/// says of the usage windows. Exit status 1 when one of them is not ok.
+/// says of the usage windows; or `not asked`, where the slot holds no token or
+/// the token store cannot be read. Exit status 1 when one of them is not ok.
 #[cfg_attr(test, derive(Debug, PartialEq))]
 #[derive(Args)]
 #[command(verbatim_doc_comment)]

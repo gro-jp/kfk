@@ -149,6 +149,7 @@ fn a_refused_request_still_reports_every_window() {
     assert!(o.result && o.error && o.limited && !o.auth);
     assert_eq!((o.input, o.out, o.cost), (0, 0, 0.0));
     assert!(o.text.starts_with("You've hit your Fable limit"));
+    assert_eq!(o.api_error, "rate_limit");
     assert_eq!(o.wins.iter().map(|(k, w)| (k.as_str(), w.util, w.reset, w.status.as_deref())).collect::<Vec<_>>(), [("seven_day", Some(62.0), Some(1797066000.0), Some("allowed")), ("seven_day_overage_included", Some(100.0), Some(1797066000.0), Some("rejected"))]);
     // a request that was served, on fable: the same two windows, none of them full
     let served = r#"{"type":"rate_limit_event","rate_limit_info":{"status":"allowed","resetsAt":1796990400,"rateLimitType":"seven_day","overageStatus":"rejected","overageDisabledReason":"org_level_disabled","isUsingOverage":false,"unifiedWindows":{"seven_day":{"utilization":0.29,"resetsAt":1796990400,"status":"allowed"},"seven_day_overage_included":{"utilization":0.32,"resetsAt":1796990400,"status":"allowed"}}}}
@@ -156,4 +157,166 @@ fn a_refused_request_still_reports_every_window() {
     let o = parse(served);
     assert!(o.result && !o.error && !o.limited && !o.auth);
     assert_eq!((o.input, o.out, o.wins["seven_day"].util, o.wins["seven_day_overage_included"].util), (398, 4, Some(29.0), Some(32.0)));
+}
+
+/// Recordings of Claude Code 2.1.358, each of one small request with a made-up credential, cut down to the lines and
+/// the fields that say something here; ids are replaced.
+const REFUSED: [(&str, &str, &str, i64, &str); 7] = [
+    ("a key in the environment", include_str!("recorded/key-in-environment-refused.jsonl"), "Invalid API key · Fix external API key", 401, "ANTHROPIC_API_KEY"),
+    ("a key by a helper, tried again first", include_str!("recorded/key-by-helper-refused.jsonl"), "Invalid API key · Fix external API key", 401, "apiKeyHelper"),
+    ("a key, after the lines of a hook", include_str!("recorded/hooks-before-init.jsonl"), "Invalid API key · Fix external API key", 401, "ANTHROPIC_API_KEY"),
+    ("a token", include_str!("recorded/token-refused.jsonl"), "Failed to authenticate. API Error: 401 OAuth access token is invalid.", 401, "none"),
+    ("a key under the token's name", include_str!("recorded/key-under-the-tokens-name.jsonl"), "Not logged in · Please run /login", 401, "none"),
+    ("a token in bare mode, which is not read", include_str!("recorded/bare-token-not-read.jsonl"), "Not logged in · Please run /login", 0, "none"),
+    ("no login, no token and no key", include_str!("recorded/not-signed-in.jsonl"), "Not logged in · Please run /login", 0, "none"),
+];
+
+/// A refused credential is known by what Claude Code reports of it, in whatever words: a key or a token that the API
+/// refuses, and a session that has nothing it can sign in with. Of these words only the token's were known before.
+///
+/// A session with nothing to sign in with sends no request: there is no status, and Claude Code says
+/// `no_credential`. Where kfk gave it a token, that token was not read, and nobody refused it. Nor was the token
+/// refused where the session had a key of its own, which goes before a token: Claude Code says on its first line
+/// where a key came from.
+#[test]
+fn a_refused_credential_is_known_by_what_claude_code_reports() {
+    for (what, stream, words, status, source) in REFUSED {
+        let o = parse(stream);
+        assert!(o.result && o.error && o.auth && !o.limited, "{what}");
+        assert_eq!((o.text.as_str(), o.api_error.as_str(), o.api_status), (words, "authentication_failed", status), "{what}");
+        assert_eq!((o.input, o.out, o.turns, o.cost), (0, 0, 1, 0.0), "{what}");
+        // The token that kfk handed over was refused only where a request was sent and the session had no key of
+        // its own. With none handed over, any of these is the refusal of what Claude Code itself is set up with.
+        assert_eq!((o.unsent, o.key_source.as_str()), (status == 0, source), "{what}");
+        assert_eq!((o.refused(true), o.refused(false)), (status != 0 && source == "none", true), "{what}");
+    }
+    // what is known of a refusal: that a key was refused is said where Claude Code's words are missing too
+    assert_eq!((parse(REFUSED[1].1).refusal().as_str(), parse(REFUSED[6].1).refusal().as_str()), ("the key from apiKeyHelper: Invalid API key · Fix external API key", "Not logged in · Please run /login"));
+    let cut: Vec<&str> = REFUSED[1].1.lines().filter(|l| !l.contains(r#""type":"result""#)).collect();
+    assert_eq!(parse(&cut.join("\n")).refusal(), "the key from apiKeyHelper");
+    // what a refusal that is not the token's says of itself
+    assert_eq!(parse(REFUSED[5].1).not_the_token(), "Claude Code sent no request: it did not read the token it was given");
+    assert_eq!(parse(REFUSED[1].1).not_the_token(), "Claude Code used a key of its own in place of the token it was given (apiKeyHelper), and that key was refused");
+    // a Claude Code that does not say where a key came from: a refusal is taken for the token's, as it was
+    let unsaid = r#"{"type":"assistant","message":{"id":"m","usage":{}},"error":"authentication_failed","api_error_status":401}
+{"type":"result","is_error":true,"result":"no","api_error_status":401}"#;
+    assert!(parse(unsaid).key_source.is_empty() && parse(unsaid).refused(true));
+    // The key that `/login` keeps for a Console account is part of the saved login: a token goes before it, so the
+    // token is what was refused.
+    let console = include_str!("recorded/token-refused.jsonl").replace(r#""apiKeySource":"none""#, r#""apiKeySource":"/login managed key""#);
+    assert!(parse(&console).key_source == "/login managed key" && parse(&console).refused(true));
+    // a Claude Code that names no status and does not say `no_credential` either: no request was answered
+    let older = include_str!("recorded/not-signed-in.jsonl").replace(r#","api_error":"no_credential""#, "");
+    assert!(!older.contains("no_credential") && parse(&older).unsent);
+    // and one that names no status, but whose words do: that request was answered, and the token refused
+    let worded = include_str!("recorded/token-refused.jsonl").lines().filter(|l| !l.contains("api_retry")).collect::<Vec<_>>().join("\n").replace(r#""api_error_status":401,"#, "");
+    let o = parse(&worded);
+    assert_eq!((o.api_error.as_str(), o.api_status, o.unsent, o.refused(true)), ("authentication_failed", 0, false, true));
+    // one that says it on the result alone
+    let on_the_result = r#"{"type":"assistant","message":{"id":"m","usage":{}},"error":"authentication_failed","api_error_status":401}
+{"type":"result","is_error":true,"result":"Not logged in","api_error":"no_credential"}"#;
+    assert!(parse(on_the_result).unsent);
+    // nothing but a refused credential is "not sent": an error of another kind with no status is not
+    let other = r#"{"type":"assistant","message":{"id":"m","usage":{}},"error":"server_error"}
+{"type":"result","is_error":true,"result":"no"}"#;
+    assert!(!parse(other).unsent && !parse(other).auth);
+    // a refusal for a usage limit is an error of the API of another kind
+    let full = r#"{"type":"assistant","message":{"id":"m","usage":{}},"error":"rate_limit"}
+{"type":"result","is_error":true,"result":"You've hit your weekly limit"}"#;
+    let o = parse(full);
+    assert_eq!((o.api_error.as_str(), o.api_status, o.auth), ("rate_limit", 0, false));
+}
+
+/// A helper that fails gives Claude Code no key at all. The status is 401 again, but the error is of another kind:
+/// no credential was refused, and nothing is known of the account.
+#[test]
+fn a_helper_that_fails_is_no_refused_credential() {
+    let o = parse(include_str!("recorded/helper-fails.jsonl"));
+    assert!(o.result && o.error && !o.auth && !o.limited);
+    assert_eq!((o.api_error.as_str(), o.api_status), ("invalid_request", 401));
+    assert!(o.text.starts_with("Your apiKeyHelper script is failing"), "{}", o.text);
+}
+
+/// What a run ended on is what its last message and its result say. One that was refused and then served did not end
+/// on the refusal; and where the message and the result both name a status, the result's stands.
+#[test]
+fn only_the_end_of_a_run_says_what_it_ended_on() {
+    let refused = r#"{"type":"assistant","message":{"id":"m1","usage":{}},"error":"authentication_failed","api_error_status":401}"#;
+    let ended = |lines: &[&str]| {
+        let o = parse(&lines.join("\n"));
+        (o.api_error, o.api_status, o.auth)
+    };
+    let served = said("m2", [3, 0, 0, 2]);
+    // refused, and that was the end
+    assert_eq!(ended(&[refused, r#"{"type":"result","is_error":true,"result":"no"}"#]), ("authentication_failed".to_string(), 401, true));
+    // refused, then served: a result that is no error ended on none
+    assert_eq!(ended(&[refused, &served, r#"{"type":"result","is_error":false,"result":"OK"}"#]), (String::new(), 0, false));
+    assert_eq!(ended(&[refused, r#"{"type":"result","is_error":false,"result":"OK","api_error_status":401}"#]), (String::new(), 0, false));
+    // refused, then served, then an error that is none of the API: the refusal is not what it ended on
+    assert_eq!(ended(&[refused, &served, r#"{"type":"result","is_error":true,"result":"the turn limit was reached"}"#]), (String::new(), 0, false));
+    // the result's status stands where it names one
+    assert_eq!(ended(&[refused, r#"{"type":"result","is_error":true,"result":"no","api_error":"token_revoked","api_error_status":403}"#]), ("authentication_failed".to_string(), 403, true));
+    assert_eq!(ended(&[r#"{"type":"assistant","message":{"id":"m1","usage":{}},"error":"server_error"}"#, r#"{"type":"result","is_error":true,"result":"no","api_error_status":529}"#]), ("server_error".to_string(), 529, false));
+}
+
+/// Claude Code gives a 403 the kind of a refused credential whatever answered it. A firewall's page, a policy or a
+/// network location that is not served says nothing of the account, no sign-in changes it, and every account would
+/// meet it alike: it is a refusal only where Claude Code says that the token was revoked, or its words name the
+/// token or OAuth.
+#[test]
+fn a_403_that_is_no_answer_to_the_credential_is_no_refusal() {
+    let ends = |error: &str, kind: &str, status: i64, words: &str| {
+        let line = |t: &str, rest: &str| format!(r#"{{"type":"{t}"{rest},"api_error":"{kind}","api_error_status":{status}}}"#);
+        let o = parse(&[line("assistant", &format!(r#","message":{{"id":"m","usage":{{}}}},"error":"{error}""#)), line("result", &format!(r#","is_error":true,"result":"{words}""#))].join("\n"));
+        assert_eq!((o.api_error.as_str(), o.api_kind.as_str(), o.api_status, o.said()), (error, kind, status, words));
+        assert_eq!(o.auth, o.refused(true), "{words}");
+        assert_eq!(o.refusal(), if [error, kind].contains(&"oauth_org_not_allowed") { format!("its plan or organization does not allow this sign-in: {words}") } else { words.to_string() });
+        o.auth
+    };
+    assert!(!ends("authentication_failed", "request_forbidden", 403, "API Error: 403 Blocked by your network. Token of the page: 1"));
+    assert!(!ends("authentication_failed", "network_edge_blocked", 403, "API Error: 403 Request not allowed"));
+    assert!(!ends("authentication_failed", "", 403, "API Error: 403 <html>Forbidden</html>"));
+    assert!(ends("authentication_failed", "token_revoked", 403, "Please run /login"));
+    assert!(ends("authentication_failed", "", 403, "API Error: 403 OAuth token has been revoked"));
+    // an account whose plan or organization does not allow its sign-in is refused, by either field
+    assert!(ends("oauth_org_not_allowed", "", 403, "Your organization does not have access"));
+    assert!(ends("authentication_failed", "oauth_org_not_allowed", 403, "Your organization does not have access"));
+}
+
+/// The words are read only where Claude Code reports no kind of error, and not those of a run that was cut off at its
+/// work: a "401" in them is what the agent read or wrote.
+#[test]
+fn a_401_in_what_an_agent_wrote_is_no_refused_credential() {
+    let at_work = said("m1", [3, 0, 0, 2]) + "\nthe page answers 401 to everyone";
+    assert!(!parse(&at_work).result && !parse(&at_work).auth);
+    let other = r#"{"type":"assistant","message":{"id":"m","usage":{}},"error":"invalid_request"}
+{"type":"result","is_error":true,"result":"messages.401.content: text is empty"}"#;
+    assert!(!parse(other).auth);
+    // with nothing but the words to go by, they are read
+    assert!(parse("API Error: 401 OAuth access token is invalid").auth);
+    assert!(parse(r#"{"type":"result","is_error":true,"result":"API Error: 401 OAuth access token is invalid"}"#).auth);
+    assert_eq!(parse("API Error: 401 OAuth access token is invalid").said(), "");
+}
+
+/// A run that was cut off while Claude Code tried a refused credential again and again has no message and no result.
+/// Its tries name the kind and the status, and it ended on the last of them.
+#[test]
+fn a_run_cut_off_while_a_refused_credential_is_tried_again() {
+    let o = parse(include_str!("recorded/cut-off-while-retrying.jsonl"));
+    assert!(!o.result && !o.error && o.auth && !o.unsent && !o.limited);
+    assert_eq!((o.api_error.as_str(), o.api_status), ("authentication_failed", 401));
+    // a try that was then served: the run did not end on it
+    let served = format!("{}\n{}", include_str!("recorded/cut-off-while-retrying.jsonl").trim_end(), said("m1", [3, 0, 0, 2]));
+    let o = parse(&served);
+    assert_eq!((o.api_error.as_str(), o.api_status, o.unsent, o.auth), ("", 0, false, false));
+}
+
+/// A run that was cut off after the message that names the kind, and before its result: the message has said it,
+/// also where no known word is in what was printed.
+#[test]
+fn a_run_cut_off_before_its_result_ended_on_what_its_last_message_says() {
+    let cut: Vec<&str> = include_str!("recorded/not-signed-in.jsonl").lines().take(2).collect();
+    let o = parse(&cut.join("\n"));
+    assert!(!o.result && !o.error && o.auth && o.unsent);
+    assert_eq!((o.api_error.as_str(), o.api_status), ("authentication_failed", 0));
 }

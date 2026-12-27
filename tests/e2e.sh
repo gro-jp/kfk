@@ -1042,6 +1042,12 @@ $K config probe_fresh_s --unset >/dev/null
 answers "tok-a fable room 30 40" "tok-b fable full" "tok-c * refused"
 $K check -m fable 0,1,2 > "$T/check-m.out"; CHECKED=$?
 ok "kfk check -m asks every slot on the model, says how each stands, and exits 1 when one is not ok" '[ $CHECKED = 1 ] && [ "$(sed -n 1p "$T/check-m.out")" = "slot 0: ok | wk 30%, wk fable 40%" ] && sed -n 2p "$T/check-m.out" | grep -qE "^slot 1: full for fable $RESET\$" && [ "$(sed -n 3p "$T/check-m.out")" = "slot 2: REJECTED (mint again: kfk auth 2)" ] && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select json_extract(probed, \"\$.fable.state\") from accounts where slot=1")" = full ] && $K check --model fable 0 | grep -qxF "slot 0: ok | wk 30%, wk fable 40%" && $K check 0,2 | grep -qxF "slot 2: ok"'
+# (a data home with no pool: the one account is the login Claude Code has, which is handed no token)
+answers "- * signed-out" "* * signed-out"
+ok "a login that is not signed in is REJECTED, in the words of Claude Code, which name what to do" '! ah check -m fable > "$T/check-login.out" 2>&1 && grep -qx "slot login: REJECTED (Not logged in · Please run /login)" "$T/check-login.out"'
+ok "the same words from a session that was handed a token say nothing of the account: the token was not read" '! $K check -m fable 0 > "$T/check-unread.out" 2>&1 && grep -qx "slot 0: call failed (Claude Code sent no request: it did not read the token it was given (Not logged in · Please run /login))" "$T/check-unread.out"'
+ok "kfk check with no model says the same of both" '! ah check > "$T/check-login2.out" 2>&1 && grep -qx "slot login: REJECTED (Not logged in · Please run /login)" "$T/check-login2.out" && ! $K check 0 > "$T/check-unread2.out" 2>&1 && grep -qx "slot 0: call failed (Claude Code sent no request: it did not read the token it was given (Not logged in · Please run /login))" "$T/check-unread2.out"'
+ok "kfk check asks no other login for an account whose token is not there or cannot be read" 'ah check 5 > "$T/check-none.out" 2>&1; grep -qx "slot 5: not asked: it holds no token (kfk auth 5)" "$T/check-none.out" && echo "not json" > "$T/bad-store.json" && ! KFK_TOKEN_FILE="$T/bad-store.json" ah check 5 > "$T/check-store.out" 2>&1 && grep -q "^slot 5: not asked: the token store cannot be read (" "$T/check-store.out"'
 # A kfk that is stopped while it asks (Ctrl-C at the terminal, kfk diwan stop) stops the questions it is asking:
 # each leads a process group of its own, which the signal to kfk does not reach. (TERM here: a job in the
 # background of a script is not given INT.)
@@ -1101,6 +1107,9 @@ ok "two accounts that are added at once take two slots" 'grep -q "= m@x, verifie
 ok "a token that is no token is refused, and the command to repeat names no slot" '! echo short | $K auth --paste --label i@x > "$T/auth-bad.out" 2>&1 && grep -q "nothing stored" "$T/auth-bad.out" && ! $K accounts | grep -q "i@x" && echo nothing > "$T/empty.log" && ! $K auth --from-log "$T/empty.log" --label i@x > "$T/auth-log.out" 2>&1 && grep -q "sign in again: kfk auth$" "$T/auth-log.out"'
 # the label is asked for: a slot that is signed in again has its own on offer
 ok "a slot that is signed in again keeps its label when none is given" 'echo "$TOK" | $K auth 1 --paste > "$T/auth-keep.out" 2>&1 && grep -qF "account label (its email) [e@x]: " "$T/auth-keep.out" && grep -q "slot(s) 1 = e@x, verified ok" "$T/auth-keep.out"'
+answers "* * signed-out"
+ok "kfk auth says of a token that its call did not try that it is stored untried" 'echo "$TOK" | KFK_HOME="$T/untried" KFK_TOKEN_FILE="$T/untried.json" $K auth --paste --label u@x > "$T/auth-untried.out" 2>&1; grep -qF "the verification call did not try this token: Claude Code sent no request: it did not read the token it was given (Not logged in · Please run /login); storing anyway" "$T/auth-untried.out"'
+answers "* * room"
 ok "and takes the one that is typed" 'printf "%s\\n%s\\n" "$TOK" j@x | $K auth 1 --paste | grep -q "slot(s) 1 = j@x, verified ok" && $K accounts | grep -qE "^1 +j@x"'
 # A new account has none on offer, also when its slot holds an account by the time the label is asked for: here
 # slot 10 is given another's while kfk waits for the token. Without a label nothing is stored.
