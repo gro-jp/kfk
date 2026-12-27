@@ -80,21 +80,23 @@ fn the_stand_in_ends_on_a_key_as_claude_code_does() {
         c.args(["-p", "x", "--model", "haiku"]).args(settings.iter().flat_map(|f| ["--settings", f.as_str()])).env_remove("ANTHROPIC_API_KEY").envs(given.map(|k| ("ANTHROPIC_API_KEY", k))).stdin(Stdio::null());
         let out = c.output().unwrap();
         assert!(!out.status.success());
-        let text = String::from_utf8(out.stdout).unwrap();
-        assert!(!text.contains(&key()));
-        text
+        let (text, beside) = (String::from_utf8(out.stdout).unwrap(), String::from_utf8(out.stderr).unwrap());
+        assert!(!text.contains(&key()) && !beside.contains(&key()));
+        (text, beside)
     };
     let read = |text: &str| {
         let p = kfk_stream::parse(text);
         (p.key_source.clone(), p.api_error.clone(), p.api_status, p.auth, p.unsent, p.error, p.text.clone())
     };
     let good = helper(&s);
-    for (said, recorded) in [
-        (says(Some(settings(&s, "refused", &good)), None), include_str!("../../kfk-stream/tests/recorded/key-by-helper-refused.jsonl")),
-        (says(None, Some(key())), include_str!("../../kfk-stream/tests/recorded/key-in-environment-refused.jsonl")),
-        (says(Some(settings(&s, "fails", "exit 3")), None), include_str!("../../kfk-stream/tests/recorded/helper-fails.jsonl")),
-        (says(Some(settings(&s, "empty", "true")), None), include_str!("../../kfk-stream/tests/recorded/helper-fails.jsonl")),
+    let (thrice, helper_fails) = (|why: &str| format!("apiKeyHelper failed: {why}\n").repeat(3), include_str!("../../kfk-stream/tests/recorded/helper-fails.jsonl"));
+    for ((said, beside), recorded, tells) in [
+        (says(Some(settings(&s, "refused", &good)), None), include_str!("../../kfk-stream/tests/recorded/key-by-helper-refused.jsonl"), String::new()),
+        (says(None, Some(key())), include_str!("../../kfk-stream/tests/recorded/key-in-environment-refused.jsonl"), String::new()),
+        // (beside the stream Claude Code says three times what the helper said)
+        (says(Some(settings(&s, "fails", "echo no key >&2; exit 3")), None), helper_fails, thrice("exited 3: no key")),
+        (says(Some(settings(&s, "empty", "true")), None), helper_fails, thrice("did not return a value")),
     ] {
-        assert_eq!(read(&said), read(recorded), "{said}");
+        assert_eq!((read(&said), beside), (read(recorded), tells), "{said}");
     }
 }

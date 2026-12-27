@@ -70,7 +70,7 @@ pub fn answer(rc: i32, text: &str, now: f64, given: bool) -> Answer {
     // In words: the result's text, as Claude Code words a refusal; of a call that did not get as far as a result,
     // the first thing it printed that is not a line of the stream (an option it does not know, a crash).
     let said = if p.result { p.text.as_str() } else { text };
-    let line = said.lines().map(str::trim).find(|l| !l.is_empty() && !l.starts_with('{')).map(|l| l.chars().take(200).collect::<String>());
+    let line = first_words(said);
     let why = match state {
         Said::Ok => String::new(),
         _ if p.result && !p.error => format!("it answered, and ended with status {rc}"),
@@ -79,6 +79,11 @@ pub fn answer(rc: i32, text: &str, now: f64, given: bool) -> Answer {
         _ => line.unwrap_or_else(|| format!("it ended with status {rc} and gave no answer")),
     };
     Answer { state, why, wins, asked: true, window: p.window }
+}
+
+/// the first line of a text that is not one of the stream, no longer than a line of kfk's own
+pub(crate) fn first_words(text: &str) -> Option<String> {
+    text.lines().map(str::trim).find(|l| !l.is_empty() && !l.starts_with('{')).map(|l| l.chars().take(200).collect())
 }
 
 /// Claude Code's words for a usage limit that was hit: "Claude usage limit reached", "5-hour limit reached",
@@ -118,48 +123,56 @@ pub fn probe(tok: Option<&Token>, model: &str, limit: Duration) -> Answer {
     ask(tok, model, Instant::now() + limit, &format!("no answer in {}s", limit.as_secs()))
 }
 
-/// the call of `probe`, until `end`; `late` is what to say of one that was stopped then
-fn ask(tok: Option<&Token>, model: &str, end: Instant, late: &str) -> Answer {
+/// a directory of its own for one call: it runs there, and what it prints is kept there while it runs
+pub(crate) fn own_dir() -> std::path::PathBuf {
     let d = std::env::temp_dir().join(format!("kfk-ask-{}", uuid::Uuid::new_v4()));
     let _ = fs::create_dir_all(&d);
-    let extra: Vec<(&str, String)> = if tok.is_some() { vec![("CLAUDE_CONFIG_DIR", d.to_string_lossy().into_owned())] } else { vec![] };
+    d
+}
+
+/// the arguments of the small request, on `model`
+pub(crate) fn small(model: &str) -> [&str; 12] {
+    ["-p", "Reply with the single word OK.", "--model", model, "--output-format", "stream-json", "--verbose", "--system-prompt", "Reply with one word.", "--tools", "", "--no-session-persistence"]
+}
+
+/// One call of Claude Code in the directory `d`, with nothing in its environment but `env`: its exit status (`None`: it
+/// was stopped at `end`, with everything it started) and all that it printed. The error says why none was started.
+pub(crate) fn call(d: &std::path::Path, args: &[&str], env: Vec<(String, String)>, end: Instant) -> Result<(Option<i32>, String), String> {
     // What it prints goes into a file: nothing has to read a pipe while it runs, so a call that prints much is not
     // held up, and one that leaves something behind which keeps its output open does not hold this up. It leads a
     // process group of its own, by which all of it is stopped when its time is over.
     let said = d.join("kfk-answer");
     let started = File::create(&said).map_err(|e| std::io::Error::new(e.kind(), format!("{} cannot be written: {e}", said.display()))).and_then(|out| {
-        Command::new(claude_bin())
-            .args(["-p", "Reply with the single word OK.", "--model", model, "--output-format", "stream-json", "--verbose", "--system-prompt", "Reply with one word.", "--tools", "", "--no-session-persistence"])
-            .current_dir(&d)
-            .env_clear()
-            .envs(clean_env(tok, &extra))
-            .stdin(Stdio::null())
-            .stdout(out.try_clone()?)
-            .stderr(out)
-            .process_group(0)
-            .spawn()
+        Command::new(claude_bin()).args(args).current_dir(d).env_clear().envs(env).stdin(Stdio::null()).stdout(out.try_clone()?).stderr(out).process_group(0).spawn()
     });
-    let got = match started {
-        Ok(mut p) => {
-            // (on the list of questions being asked while it runs; when the list is full, it is not on it)
-            let pid = p.id() as i32;
-            let listed = ASKING.iter().position(|x| x.compare_exchange(0, pid, Ordering::SeqCst, Ordering::SeqCst).is_ok());
-            let rc = loop {
-                if let Ok(Some(st)) = p.try_wait() {
-                    break Some(st.code().unwrap_or(-1));
-                }
-                if Instant::now() >= end {
-                    kill_group(&mut p, 2);
-                    break None;
-                }
-                std::thread::sleep(Duration::from_millis(50));
-            };
-            // (off the list again; one that was not on it, as the list was full, has nothing to take off)
-            if let Some(i) = listed { ASKING[i].store(0, Ordering::SeqCst) }
-            let text = String::from_utf8_lossy(&fs::read(&said).unwrap_or_default()).into_owned();
-            rc.map_or_else(|| Answer { state: Said::Failed, why: late.to_string(), wins: Wins::new(), asked: true, window: 0 }, |rc| answer(rc, &text, now(), tok.is_some()))
+    let mut p = started.map_err(|e| format!("cannot start {}: {e}", claude_bin()))?;
+    // (on the list of questions being asked while it runs; when the list is full, it is not on it)
+    let pid = p.id() as i32;
+    let listed = ASKING.iter().position(|x| x.compare_exchange(0, pid, Ordering::SeqCst, Ordering::SeqCst).is_ok());
+    let rc = loop {
+        if let Ok(Some(st)) = p.try_wait() {
+            break Some(st.code().unwrap_or(-1));
         }
-        Err(e) => Answer { state: Said::Failed, why: format!("cannot start {}: {e}", claude_bin()), wins: Wins::new(), asked: true, window: 0 },
+        if Instant::now() >= end {
+            kill_group(&mut p, 2);
+            break None;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    // (off the list again; one that was not on it, as the list was full, has nothing to take off)
+    if let Some(i) = listed { ASKING[i].store(0, Ordering::SeqCst) }
+    Ok((rc, String::from_utf8_lossy(&fs::read(&said).unwrap_or_default()).into_owned()))
+}
+
+/// the call of `probe`, until `end`; `late` is what to say of one that was stopped then
+fn ask(tok: Option<&Token>, model: &str, end: Instant, late: &str) -> Answer {
+    let d = own_dir();
+    let extra: Vec<(&str, String)> = if tok.is_some() { vec![("CLAUDE_CONFIG_DIR", d.to_string_lossy().into_owned())] } else { vec![] };
+    let none = |why: String| Answer { state: Said::Failed, why, wins: Wins::new(), asked: true, window: 0 };
+    let got = match call(&d, &small(model), clean_env(tok, &extra), end) {
+        Ok((Some(rc), text)) => answer(rc, &text, now(), tok.is_some()),
+        Ok((None, _)) => none(late.to_string()),
+        Err(why) => none(why),
     };
     let _ = fs::remove_dir_all(&d);
     got

@@ -88,7 +88,7 @@ pub enum Cmd {
     /// the account pool
     ///
     /// Each slot with its account's label, the day it was signed in, its state
-    /// (ok, off, NO TOKEN), its kind (sub: a subscription), its usage
+    /// (ok, off, NO TOKEN), its kind (sub: a subscription, key: an API key), its usage
     /// windows and when the fullest resets, how long ago that was learned, and
     /// the seats and agents on it now. The login that Claude Code itself has
     /// saved (slot `login`) is listed while no account in the pool is on, as
@@ -154,6 +154,9 @@ pub enum Cmd {
     /// the loop of a ticket; with `--fits` only the answer to a loop that asks whether this kfk takes it over
     #[command(name = "_exec", hide = true)]
     ExecLoop { #[arg(value_parser = tid)] id: i64, jobs: usize, #[arg(long)] fits: bool },
+    /// the API key of a slot, for Claude Code, which runs this as its `apiKeyHelper`
+    #[command(name = "_key", hide = true)]
+    Key { slot: i64, asked: Option<String> },
     /// start `kfk <argv>` with its output in `<log>`, say its process id, and leave it to itself
     #[command(name = "_launch", hide = true)]
     Launch { log: String, #[arg(trailing_var_arg = true, allow_hyphen_values = true, required = true)] argv: Vec<String> },
