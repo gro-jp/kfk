@@ -90,7 +90,9 @@ impl Store {
     fn used(&self, slot: i64, paid: &Paid) -> Result<(f64, f64)> {
         let runs = self.list("select * from runs where slot=?1 and id>?2", params![slot, paid.after], crate::rows::run)?;
         let (open, over): (Vec<&Run>, Vec<&Run>) = runs.iter().partition(|r| r.status == "running" && r.cost <= 0.0 && r.weighted() == 0);
-        Ok((over.into_iter().map(cost).sum(), open.into_iter().map(cost).sum()))
+        // (from 0 on: Rust's sum of nothing is a minus zero, which would be shown as one)
+        let sum = |runs: Vec<&Run>| runs.into_iter().map(cost).fold(0.0, |a, b| a + b);
+        Ok((sum(over), sum(open)))
     }
     /// The API key that an attempt of `task` goes to when no subscription has room for it (`pick_slot`): of those that
     /// their owner said yes to, the first that is not one of `exclude`, is not kept out for `model` by a mark, and has
