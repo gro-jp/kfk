@@ -3,6 +3,80 @@
 Versions are `v<0-99>.<0-99>.<0-99>`, counting up by one with every release. Newest first. The release job writes
 this file, from what the pull requests say under [`changes/`](changes/README.md).
 
+## v0.0.43 (2026-12-27)
+
+- **A refused credential is known by what Claude Code reports, not only by its words.** kfk told a refused
+  token from any other failure by words in what the session said ("401", "access token is invalid"). A refused
+  API key says "Invalid API key", and a session with nothing to sign in with says "Not logged in · Please run
+  /login": neither was known, so the attempt counted as a failure of the task, the next one went a rung up the
+  task's ladder, and after `max_attempts` the task was set aside as failed though nothing was wrong with the
+  work. Claude Code also reports what kind of error a request ended on, and kfk reads that now, also for an
+  account whose plan or organization does not allow its sign-in. Such an attempt ends as `limit`, as a refused
+  token did before: it does not count, the account is kept out of the choice for an hour, and the work goes on on
+  another account that is on and has room ([Troubleshooting](docs/troubleshooting.md#accounts)). A "401" in the
+  output of an agent that was cut off at its work is no longer taken for a refusal.
+- **The task and the attempt say what was refused and what mends it.** The attempt's note carries Claude Code's own
+  words, `auth rejected on this account (Not logged in · Please run /login); moved to another`. With no pool the
+  task is tried once and set aside with `the saved login refused its last attempt at sign-in (Not logged in ·
+  Please run /login); its owner signs in (claude, then /login), then run it again`, where it failed after three
+  attempts before. A task that finds no account names those of the pool that wait for their owner: `no account
+  has headroom for opus; earliest reset Sat 14:07; slot 3 was refused at sign-in, which its owner mends`.
+- **A refusal that Claude Code says is another's is not held against the account.** Where kfk handed a session a token and no request was
+  sent (a mode that takes no token from its environment, as `--bare` among `agent_flags`), nobody refused the
+  token. Where the session had a key of its own (an `apiKeyHelper` in the settings it reads, which Claude Code puts
+  before the token), it was that key the server refused. Where the account's token could not be read, the agent
+  ran on the login Claude Code has. And a 403 from a firewall, a proxy or a network that is not served says
+  nothing of any account. In all of them the attempt is judged like any other; of the first three its note says
+  what happened.
+- `kfk check` says `REJECTED` for a login that is not signed in, where it said "call failed (not an auth
+  error)", and gives Claude Code's own words: `slot login: REJECTED (Not logged in · Please run /login)`. It no
+  longer asks the saved login in place of an account whose token is not there or cannot be read. `kfk auth` stores
+  no token that the server refused, in whatever words. For an account whose plan or organization does not allow its
+  sign-in neither asks for a new one, which would be refused as well.
+- With no pool, a runner that was started by v0.0.41 or earlier starts such an attempt over and over until its
+  owner signs in: `kfk down --finish` and then `kfk up` puts every runner on the installed kfk.
+- Measured with Claude Code 2.1.358 and made-up credentials; the recordings are among the tests. The 403s and the
+  account whose plan does not allow its sign-in go by Claude Code's own description of its fields.
+
+## v0.0.42 (2026-12-27)
+
+- **With no pool, an agent that meets a usage limit is no longer started again at once, over and over.** An
+  attempt that ends at a usage limit is not counted, and its task is given an account again
+  ([Accounts](docs/accounts.md#limits-in-mid-flight)). With no account in the pool, which is how kfk runs with no
+  setup, the only account is the login Claude Code has, and the choice always answered with that login. The
+  task's runner began the next attempt there at once, it ended at the same limit, and so on without a pause until
+  the limit was gone: each a `claude -p` of its own and a line in the task's history. The same went for a login
+  whose sign-in the server refused. A task's runner now leaves the login alone after it refused an attempt, as it
+  leaves an account of a pool: until the window the server named resets (while that window stands refused on
+  record), 15 minutes where it named none, an hour after a refused sign-in. The task is set aside (`blocked`) and
+  says which account refused it and from when it is worth running again, or waits for that with
+  `capacity_wait_s`. After a refused sign-in it names no time, which would mend nothing: its owner signs in
+  again first. Other tasks are given the login as before, and `kfk run` on the task tries at once. Found by
+  reading the code, not on a fleet.
+- **What this costs on one login.** With `capacity_wait_s` at its default (`0`), every task that is started while
+  the login refuses is set aside after one agent, and none is started again by itself when the refusal is over,
+  where the runners used to go on at that moment: `kfk run <task>` starts one again, or `kfk task reopen <task>`
+  and `kfk exec`. Who runs unattended on one login sets `capacity_wait_s` (`900` at least; hours for a usage
+  limit). A refusal that lasts a moment only (too many requests at once) then costs its task a quarter of an hour,
+  where it was started again at once.
+- **A task that waits for an account goes back to one that refused it.** A task's runner kept the accounts that
+  had refused an attempt out of its choice for as long as it lived. With `capacity_wait_s` set, a task that had
+  been refused on every account waited the whole time and was then set aside, also where an account was free
+  again long before. A runner that waits now goes back to such an account when the refusal is over. An attempt
+  that is refused again before it did anything does not start the time over; one that worked before it met a
+  limit does. To an account where its attempt had worked and was then refused with no window named, a runner
+  goes back once and no more: kfk cannot tell that from an agent whose output only reads like a refusal, and such
+  attempts are not counted. Where that leaves no account to go back to, the task is set aside at once. A runner
+  that does not wait tries each account once, as before. A task that is set aside now names an account that has
+  room and that only its own refusal kept its runner from (`slot 3 refused its last attempt for a limit; run it
+  again`), and a task that waits names the one its runner tries again first; both said `no account has headroom`
+  of every case.
+- A runner that was started before the upgrade is still the earlier kfk and goes on as before until its task
+  ends; `kfk down --finish` and then `kfk up` puts every runner on the installed kfk.
+- **On the page of several terminals a terminal connects again by itself** once its node is up: after the node was
+  stopped and started, and after the web view was started again, as an update of kfk asks for. Each had to be connected by
+  hand. A terminal of a node that was not up yet connects as soon as it is.
+
 ## v0.0.41 (2026-12-27)
 
 - **Terminals, a page with the terminals of several nodes** (`/terminals`). Tick nodes in the list on the left, and
