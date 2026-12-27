@@ -258,7 +258,7 @@ try:
     check("settings: with its switch off the page has no field, and names the command that brings them", js("document.querySelectorAll('#settings input, #settings button').length") == 0 and js("document.getElementById('settings').innerText.includes('kfk config web_settings on')"))
     switch("on")
     goto("/settings")
-    check("settings: with the switch on each number has a field and Set, and Default where the file names the setting", js("document.querySelectorAll('#settings input').length") == 26 and js("document.querySelectorAll('#settings button[id^=set-]').length") == 26 and js("[...document.querySelectorAll('#settings button[id^=unset-]')].map(b => b.id)") == ["unset-timeout_s"])
+    check("settings: with the switch on each number has a field and Set, and Default where the file names the setting", js("document.querySelectorAll('#settings input').length") == 27 and js("document.querySelectorAll('#settings button[id^=set-]').length") == 27 and js("[...document.querySelectorAll('#settings button[id^=unset-]')].map(b => b.id)") == ["unset-timeout_s"])
     # the page does not refresh itself, with its fields as without: no button that holds updates, and no notice in
     # a tab that holds them (a field's trigger names its setting, and two settings have "every" in their names)
     js("sessionStorage.setItem('kfk-pause-updates', '1'); 1")
@@ -266,7 +266,7 @@ try:
     held = js("({toggle: document.querySelector('header .refresh-toggle').hidden, note: document.querySelector('.paused-note').hidden, fields: document.querySelectorAll('#settings input').length})")
     js("sessionStorage.removeItem('kfk-pause-updates'); 1")
     goto("/settings")
-    check(f"settings: the page with its fields offers no pause of updates and shows no notice of one ({held})", held == {"toggle": True, "note": True, "fields": 26})
+    check(f"settings: the page with its fields offers no pause of updates and shows no notice of one ({held})", held == {"toggle": True, "note": True, "fields": 27})
     # What presses Set, counted where a press is about to be sent and stopped there. In the field: Enter alone, not
     # another key, not a key that is held down, and not the Enter that ends a composition (as Chrome and Firefox
     # mark it, and as Safari sends it: after the composition, with the key code 229). On a button: a click, and not
