@@ -15,10 +15,14 @@ const AT_WORK_USD: f64 = 1.0;
 impl Store {
     /// The owner's yes to paying for what agents do on the API key in a slot, up to `usd` dollars from now on; `to` is
     /// the address that the key may be sent to. One that was given before is replaced: the amount begins anew. `false`:
-    /// the slot holds no API key.
+    /// the slot holds no API key. (An address with a password or a query in it is refused: it is shown, and stands in the
+    /// argument list of every agent.)
     pub fn pay(&self, slot: i64, usd: f64, to: &str) -> Result<bool> {
         if !(usd.is_finite() && usd > 0.0) {
             bail!("an amount in US dollars above 0 is needed");
+        }
+        if !(to.starts_with("https://") || to.starts_with("http://")) || to.contains(['@', '?', '#']) || to.contains(char::is_whitespace) {
+            bail!("the address that a key is sent to is http(s)://<host>, with no user, password or query in it");
         }
         let yes = "update accounts set paid_after=(select coalesce(max(id),0) from runs), paid_usd=?2, paid_to=?3, unpaid=null where slot=?1 and kind='key'";
         Ok(self.c.execute(yes, params![slot, usd, to])? == 1)

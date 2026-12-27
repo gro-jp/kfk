@@ -69,9 +69,6 @@ pub(crate) const NO_TOKEN: &str = "it holds no token";
 /// whether an account that "holds no token" holds something by now, takes the key for a token, and would begin one
 /// attempt after another there. Of these words it knows nothing, and leaves the account alone for a while.
 pub(crate) const A_KEY: &str = "it holds an API key, not a token";
-/// What is said of an account that is on record as one on an API key, whatever its entry holds. A runner that reads it
-/// does not look for a token there (`without_token`): the kind of a slot does not change.
-const KEY_SLOT: &str = "it is on an API key, and kfk starts nothing on one yet";
 
 /// How the note of an attempt begins whose account's credential was refused, before Claude Code's own words for it
 const REJECTED: &str = "auth rejected on this account";
@@ -107,24 +104,32 @@ pub fn attempt(s: &Store, vault: &dyn Vault, rid: i64) -> Result<()> {
     fs::create_dir_all(&rdir)?;
     fs::write(format!("{rdir}/prompt.md"), prompt(s, &t, rid, &wd))?;
     let timeout = t.timeout_s.unwrap_or_else(|| s.goes_by("timeout_s")).max(1) as u64; // (a task's own limit too is no less than a second)
+    // (what the settings give it: its flags, and with what its session starts)
+    let (mut flags, set) = agent_start(s);
+    let on_key = match s.account(slot)?.filter(|a| a.is_key()).map(|a| on_key(s, vault, &run, &a, &flags)).transpose()? {
+        Some(Err(note)) => return s.run_end(rid, "limit", None, &note),
+        found => found.and_then(Result::ok),
+    };
     // No agent of an account of the pool is started without its token: it would run on the login Claude Code has,
     // outside the choice of accounts. An account that holds none is left for another, as after a refused sign-in,
     // which its owner mends as well. (With no mark on it: a node that runs there has the token it was started with.)
-    if s.account(slot)?.is_some_and(|a| a.is_key()) {
-        return s.run_end(rid, "limit", None, &rejected(KEY_SLOT));
-    }
-    let tok = match vault.read(slot).map(|entry| entry.map(|secret| Token::of(&secret))) {
+    let tok = match &on_key {
         _ if slot == LOGIN => None,
-        Ok(None) => return s.run_end(rid, "limit", None, &rejected(NO_TOKEN)),
-        Ok(Some(None)) => return s.run_end(rid, "limit", None, &rejected(A_KEY)),
-        Ok(Some(tok)) => tok,
-        Err(e) => return Err(anyhow!("{UNREAD} ({e})")),
+        Some(_) => None, // (nor without its key: `on_key` has seen that there is one)
+        None => match vault.read(slot).map(|entry| entry.map(|secret| Token::of(&secret))) {
+            Ok(None) => return s.run_end(rid, "limit", None, &rejected(NO_TOKEN)),
+            Ok(Some(None)) => return s.run_end(rid, "limit", None, &rejected(A_KEY)),
+            Ok(Some(tok)) => tok,
+            Err(e) => return Err(anyhow!("{UNREAD} ({e})")),
+        },
     };
-    // (what the settings give it: its flags, and with what its session starts)
-    let (flags, set) = agent_start(s);
     let mut extra = vec![("KFK_TASK", t.env_id().to_string()), ("KFK_SLOT", slot.to_string()), (MARK, mark.clone())];
     extra.extend(set);
-    let env = clean_env(tok.as_ref(), &extra);
+    let mut env = clean_env(tok.as_ref(), &extra);
+    if let Some(k) = &on_key {
+        flags.extend(["--settings".to_string(), k.settings.clone()]); // (the last flag: see `names_settings`)
+        env = for_a_key(env, Some(&k.to));
+    }
     let out = File::create(format!("{rdir}/stream.jsonl"))?;
     // ended from outside (a pause that stops), or asked to stop: nothing more is started, and no verdict is given
     if over(s, rid) {
@@ -164,8 +169,12 @@ pub fn attempt(s: &Store, vault: &dyn Vault, rid: i64) -> Result<()> {
     if over(s, rid) {
         return Ok(());
     }
-    let refused = o.refused(tok.is_some());
-    if refused || (o.limited && (o.error || !o.result)) {
+    if let Some(note) = on_key.as_ref().map(|k| k.ended(s, &run, &o)).transpose()?.flatten() {
+        return s.run_end(rid, "limit", None, &note);
+    }
+    // (what follows reads words as well, for the token of a subscription and its windows)
+    let refused = on_key.is_none() && o.refused(tok.is_some());
+    if refused || (on_key.is_none() && o.limited && (o.error || !o.result)) {
         if !o.wins.values().any(|w| w.status.as_deref() == Some("rejected")) {
             // nothing said which window is full: keep this account out of the choice for a while
             let w: Wins = [("blocked".to_string(), Win { util: Some(100.0), status: Some("rejected".into()), reset: Some(now() + if refused { SIGN_IN_OUT_S } else { KEPT_OUT_S }) })].into_iter().collect();
@@ -173,7 +182,7 @@ pub fn attempt(s: &Store, vault: &dyn Vault, rid: i64) -> Result<()> {
         }
         return s.run_end(rid, "limit", None, &if refused { rejected(&o.refusal()) } else { "usage limit on this account; moved to another".to_string() });
     }
-    if o.auth {
+    if o.auth && on_key.is_none() {
         // A refusal that is not the token's (`Parsed::refused`): the session did not read the token, or had a key
         // of its own. That says nothing of the account, which is not marked: the attempt is judged as any other,
         // and its note says what happened.
@@ -216,7 +225,7 @@ pub fn attempt(s: &Store, vault: &dyn Vault, rid: i64) -> Result<()> {
         s.set_aside(rid, t.id, runner, rc, &format!("{note}check exit {rc}: set aside"), &why)?;
     } else if rc == 0 {
         // the attempt has passed and its task is done: one write, so that a process that dies here leaves both or neither
-        s.pass(rid, t.id, runner, &format!("{note}check passed"), &format!("{}check passed on attempt {} ({}/{}, slot {})", work_is_on(s, &t, &wd), run.attempt, run.model, run.effort, if slot == LOGIN { "login".into() } else { slot.to_string() }))?;
+        s.pass(rid, t.id, runner, &format!("{note}check passed"), &format!("{}check passed on attempt {} ({}/{}, slot {})", work_is_on(s, &t, &wd), run.attempt, run.model, run.effort, match slot { LOGIN => "login".into(), _ if run.on_key() => format!("{slot} (API key)"), _ => slot.to_string() }))?;
     } else {
         s.failed(rid, t.id, runner, rc, &format!("{note}check exit {rc}: kfk task show {}", t.label))?;
     }
@@ -250,7 +259,10 @@ pub fn account(s: &Store, run: &kfk_store::Run) -> Result<Parsed> {
     let rdir = format!("{}/runs/{}", s.kh, run.id);
     let o = stream::parse(&fs::read_to_string(format!("{rdir}/stream.jsonl")).unwrap_or_default());
     fs::write(format!("{rdir}/result.md"), &o.text)?;
-    s.record_windows(run.slot, &o.wins, &run.model)?;
+    // (an API key has no usage windows: what a stream says of any is not the account's)
+    if !run.on_key() {
+        s.record_windows(run.slot, &o.wins, &run.model)?;
+    }
     s.run_usage(run.id, &o)?;
     Ok(o)
 }

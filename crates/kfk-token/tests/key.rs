@@ -114,10 +114,20 @@ fn the_settings_name_a_command_that_a_shell_runs_as_it_is_meant() {
     std::fs::write(&kfk, "#!/bin/sh\nprintf '<%s>' \"$@\"\n").unwrap();
     std::fs::set_permissions(&kfk, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
     for (asked, runs) in [(None, "<_key><7>"), (Some("it's asked"), "<_key><7><it's asked>")] {
-        let set: serde_json::Value = serde_json::from_str(&key_settings(&kfk.to_string_lossy(), 7, asked)).unwrap();
+        let set: serde_json::Value = serde_json::from_str(&key_settings(&kfk.to_string_lossy(), 7, asked, None)).unwrap();
         assert_eq!(set.as_object().unwrap().len(), 1);
         let out = std::process::Command::new("/bin/sh").args(["-c", set["apiKeyHelper"].as_str().unwrap()]).output().unwrap();
         assert_eq!(String::from_utf8_lossy(&out.stdout), runs);
     }
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// For a session in a repository the settings name the address as well, and leave no place for another credential.
+#[test]
+fn the_settings_of_a_session_pin_the_address_and_every_other_credential() {
+    let set: serde_json::Value = serde_json::from_str(&key_settings("/kfk", 7, None, Some("https://api.anthropic.com"))).unwrap();
+    assert_eq!(set, serde_json::json!({
+        "apiKeyHelper": "'/kfk' _key 7",
+        "env": { "ANTHROPIC_BASE_URL": "https://api.anthropic.com", "ANTHROPIC_API_KEY": "", "ANTHROPIC_AUTH_TOKEN": "", "ANTHROPIC_CUSTOM_HEADERS": "" },
+    }));
 }

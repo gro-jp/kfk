@@ -45,6 +45,10 @@ fn a_yes_is_for_one_key_up_to_an_amount_and_counts_from_the_run_it_was_given_at(
     for usd in [0.0, -1.0, f64::NAN, f64::INFINITY] {
         assert_eq!(s.pay(1, usd, "https://api.anthropic.com").unwrap_err().to_string(), "an amount in US dollars above 0 is needed");
     }
+    for to in ["", "api.anthropic.com", "https://user:secret@gate.example.com", "https://gate.example.com/?token=x", "https://gate.example.com/#x", "https://gate.example.com /x"] {
+        assert_eq!(s.pay(1, 5.0, to).unwrap_err().to_string(), "the address that a key is sent to is http(s)://<host>, with no user, password or query in it", "{to}");
+    }
+    assert!(s.pay(1, 5.0, "http://localhost:4000/anthropic").unwrap());
 }
 
 /// An account on a key stays off for everything that is not an agent's, with a yes and without: by its row as this kfk

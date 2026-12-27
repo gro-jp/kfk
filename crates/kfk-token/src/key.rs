@@ -106,8 +106,17 @@ pub fn key_for_helper(vault: &dyn Vault, slot: i64, session: bool, terminal: boo
 /// the key is in no argument list and in no environment. Claude Code gives the command to /bin/sh. `asked` is a file
 /// that the helper makes as it gives the key, for a caller that wants to know whether it was this helper that was asked:
 /// one that managed settings name goes first, and Claude Code says the same of both.
-pub fn key_settings(kfk: &str, slot: i64, asked: Option<&str>) -> String {
+///
+/// `to` pins the address that the key is sent to, for a session that works in a repository: the settings of the
+/// repository can name another, and a credential of its own that is sent beside the key or in its place. What the command
+/// line says goes before them, so all of these are named here, the credentials as empty. (Measured with Claude Code
+/// 2.1.358, by what a server was sent.)
+pub fn key_settings(kfk: &str, slot: i64, asked: Option<&str>, to: Option<&str>) -> String {
     let quoted = |word: &str| format!("'{}'", word.replace('\'', "'\\''"));
     let command = [quoted(kfk), format!("_key {slot}")].into_iter().chain(asked.map(quoted)).collect::<Vec<_>>().join(" ");
-    serde_json::json!({ "apiKeyHelper": command }).to_string()
+    let mut set = serde_json::json!({ "apiKeyHelper": command });
+    if let Some(to) = to {
+        set["env"] = serde_json::json!({ "ANTHROPIC_BASE_URL": to, "ANTHROPIC_API_KEY": "", "ANTHROPIC_AUTH_TOKEN": "", "ANTHROPIC_CUSTOM_HEADERS": "" });
+    }
+    set.to_string()
 }

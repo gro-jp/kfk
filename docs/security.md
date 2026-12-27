@@ -91,6 +91,9 @@ costs money when it leaks. On top of what holds for a token:
   event.
 - It is sent where Claude Code sends its requests. Where `ANTHROPIC_BASE_URL` is set, kfk names that host before it
   uses the key. An `x-api-key` header in your `ANTHROPIC_CUSTOM_HEADERS` is left out of kfk's calls on a key.
+- An agent works in a repository, whose own `.claude/settings.json` can name another address for Claude Code's requests,
+  or a credential to send beside the key. For an agent on a key kfk names the address and empties those credentials on
+  the command line, which goes before a repository's settings. (No agent is given a key yet.)
 - `kfk rm <slot>` deletes the entry and does not revoke the key: that is done in the Claude Console. The spend limit
   there is the only bound on what a key that leaked can cost.
 

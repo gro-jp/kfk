@@ -1,12 +1,15 @@
 //! one small question on an API key, which is paid by use: is it one that works
 use crate::ping::{call, first_words, own_dir, small};
 use crate::prelude::*;
-use kfk_token::{key_settings, Key};
+use kfk_token::{host_of, key_settings, Key};
 use kfk_usage::Said;
 
 /// where Claude Code says that it has a key from (`apiKeySource`), for each of the two ways in which kfk hands one over
 const IN_ENV: &str = "ANTHROPIC_API_KEY";
-const BY_HELPER: &str = "apiKeyHelper";
+pub(crate) const BY_HELPER: &str = "apiKeyHelper";
+
+/// where a key is sent if its owner names no other address
+pub const API: &str = "https://api.anthropic.com";
 
 /// Ask on an API key whether it works: one small request on haiku (about 400 input tokens), and what came back. Without
 /// `helper` the key is handed over in the environment, for one that is kept nowhere yet. With it (the path of kfk, and
@@ -18,7 +21,7 @@ const BY_HELPER: &str = "apiKeyHelper";
 pub fn ask_key(key: &Key, helper: Option<(&str, i64)>, limit: Duration) -> (Said, String) {
     let d = own_dir();
     let asked = d.join("asked");
-    let settings = helper.map(|(kfk, slot)| key_settings(kfk, slot, Some(&asked.to_string_lossy())));
+    let settings = helper.map(|(kfk, slot)| key_settings(kfk, slot, Some(&asked.to_string_lossy()), None));
     let mut args = small("haiku").to_vec();
     args.push("--strict-mcp-config");
     let mut extra = vec![("CLAUDE_CONFIG_DIR", d.to_string_lossy().into_owned()), ("CLAUDE_CODE_MAX_RETRIES", "0".to_string())];
@@ -26,7 +29,7 @@ pub fn ask_key(key: &Key, helper: Option<(&str, i64)>, limit: Duration) -> (Said
         Some(settings) => args.extend(["--settings", settings]),
         None => extra.extend([(IN_ENV, key.secret().to_string()), ("CLAUDE_CODE_SUBPROCESS_ENV_SCRUB", "1".to_string())]),
     }
-    let got = match call(&d, &args, for_a_key(clean_env(None, &extra)), Instant::now() + limit) {
+    let got = match call(&d, &args, for_a_key(clean_env(None, &extra), None), Instant::now() + limit) {
         Ok((Some(rc), text)) => key_answer(if helper.is_some() { BY_HELPER } else { IN_ENV }, rc, &key.out_of(&text)),
         Ok((None, _)) => (Said::Failed, format!("no answer in {}s", limit.as_secs())),
         Err(why) => (Said::Failed, why),
@@ -42,9 +45,14 @@ pub fn ask_key(key: &Key, helper: Option<(&str, i64)>, limit: Duration) -> (Said
 
 /// The environment of a call on a key, without what the caller's own Claude Code has for another way to its model: a
 /// header that would be sent in place of the key, and, where no gateway is named, the names that a model has on another
-/// provider, under which the API of Anthropic knows none.
-fn for_a_key(env: Vec<(String, String)>) -> Vec<(String, String)> {
-    let gateway = env.iter().any(|(k, v)| k == "ANTHROPIC_BASE_URL" && !v.is_empty());
+/// provider, under which the API of Anthropic knows none. `to`: the address that the key goes to, whatever the caller's
+/// environment names.
+pub(crate) fn for_a_key(mut env: Vec<(String, String)>, to: Option<&str>) -> Vec<(String, String)> {
+    if let Some(to) = to {
+        env.retain(|(k, _)| k != "ANTHROPIC_BASE_URL");
+        env.push(("ANTHROPIC_BASE_URL".into(), to.into()));
+    }
+    let gateway = env.iter().any(|(k, v)| k == "ANTHROPIC_BASE_URL" && !v.is_empty() && host_of(v) != host_of(API));
     let pins = |k: &str| k == "ANTHROPIC_SMALL_FAST_MODEL" || k.starts_with("ANTHROPIC_DEFAULT_");
     let no_key = |v: &str| v.lines().filter(|l| !l.trim_start().to_ascii_lowercase().starts_with("x-api-key")).collect::<Vec<_>>().join("\n");
     env.into_iter().filter(|(k, _)| gateway || !pins(k)).map(|(k, v)| if k == "ANTHROPIC_CUSTOM_HEADERS" { (k, no_key(&v)) } else { (k, v) }).collect()
