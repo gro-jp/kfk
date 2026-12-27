@@ -16,20 +16,39 @@ pub fn list(c: &Ctx) -> Result<i32> {
     }
     let pool = c.s.pool()?;
     let mut all = pool.clone();
-    if pool.is_empty() || seats.contains_key(&LOGIN) || live.contains_key(&LOGIN) {
+    let none_on = pool.iter().all(|a| a.off);
+    if none_on || seats.contains_key(&LOGIN) || live.contains_key(&LOGIN) {
         all.extend(c.s.account(LOGIN)?);
     }
     let rows: Vec<Vec<String>> = all.iter().map(|a| {
         let state = if a.off { "off" } else if a.slot == LOGIN || holds_token(c.v.as_ref(), a.slot) { "ok" } else { "NO TOKEN" };
         let dash = |x: &str| if x.is_empty() { "-".to_string() } else { x.to_string() };
-        vec![slot_name(Some(a.slot)), dash(&a.label), dash(&a.minted), state.into(), fmt(&a.wins, now()), until(util(&a.wins, "", now()).1), ago(a.asof, now()),
+        let kind = if a.slot == LOGIN { "-" } else { a.kind.as_str() };
+        vec![slot_name(Some(a.slot)), dash(&a.label), dash(&a.minted), state.into(), kind.into(), fmt(&a.wins, now()), until(util(&a.wins, "", now()).1), ago(a.asof, now()),
              dash(&seats.get(&a.slot).map(|v| v.join(",")).unwrap_or_default()), live.get(&a.slot).map(|n| n.to_string()).unwrap_or_else(|| "-".into())]
     }).collect();
-    println!("{}", table(&["slot", "account", "minted", "state", "usage", "resets", "seen", "seats", "agents"], &rows));
+    println!("{}", table(&["slot", "account", "minted", "state", "kind", "usage", "resets", "seen", "seats", "agents"], &rows));
     if pool.is_empty() {
         println!("\nno accounts in the pool: everything runs on the saved login. Add one: kfk auth");
     }
+    for a in pool.iter().filter(|a| a.is_key()) {
+        println!("\nslot {} holds an API key: this kfk starts nothing on one", a.slot);
+    }
+    if none_on && !pool.is_empty() {
+        println!("\n{NONE_ON}");
+    }
     Ok(0)
+}
+
+/// Said where no account of the pool is on. The work goes on then, on another login than its owner may have in mind.
+const NONE_ON: &str = "no account in the pool is on: new work runs on the login that Claude Code has saved";
+
+/// `NONE_ON`, after a command that may have taken the last account out of the choice
+fn say_none_on(c: &Ctx) -> Result<()> {
+    if c.s.pool()?.iter().all(|a| a.off) {
+        println!("kfk: note - {NONE_ON}");
+    }
+    Ok(())
 }
 
 pub fn check(c: &Ctx, slots: Option<String>, model: Option<String>) -> Result<i32> {
@@ -37,7 +56,16 @@ pub fn check(c: &Ctx, slots: Option<String>, model: Option<String>) -> Result<i3
         None | Some("all") => c.s.pool()?.iter().map(|a| a.slot).collect(),
         Some(s) => parse_slots(s)?,
     };
-    if list.is_empty() {
+    // An account on an API key is asked nothing: nothing runs on one yet, and each question is paid for. Named, it is
+    // not ok; and the saved login, which is asked where no account can be, is not asked in place of one that was named.
+    let named = !matches!(slots.as_deref(), None | Some("all"));
+    let keys: Vec<i64> = c.s.pool()?.iter().filter(|a| a.is_key() && list.contains(&a.slot)).map(|a| a.slot).collect();
+    list.retain(|slot| !keys.contains(slot));
+    for slot in &keys {
+        println!("slot {slot}: not asked: it holds an API key, and this kfk asks nothing of one");
+    }
+    let mut bad = if named { keys.len() } else { 0 };
+    if list.is_empty() && !named {
         list.push(LOGIN);
     }
     if let Some(model) = model {
@@ -45,9 +73,8 @@ pub fn check(c: &Ctx, slots: Option<String>, model: Option<String>) -> Result<i3
         for (line, _) in &said {
             println!("{line}");
         }
-        return Ok(if said.iter().all(|x| x.1) { 0 } else { 1 });
+        return Ok(if bad == 0 && said.iter().all(|x| x.1) { 0 } else { 1 });
     }
-    let mut bad = 0;
     for slot in list {
         // (an account whose token is not there or cannot be read is not asked: the saved login would answer for it)
         let tok = match token_of(c.v.as_ref(), slot) {
@@ -68,17 +95,21 @@ pub fn check(c: &Ctx, slots: Option<String>, model: Option<String>) -> Result<i3
             }
         };
         println!("slot {}: {said}", slot_name(Some(slot)));
-        bad += (rc != 0) as i32;
+        bad += (rc != 0) as usize;
     }
     Ok(if bad > 0 { 1 } else { 0 })
 }
 
 pub fn onoff(c: &Ctx, slot: i64, off: bool) -> Result<i32> {
+    if !off && c.s.account(slot)?.is_some_and(|a| a.is_key()) {
+        bail!("slot {slot} holds an API key, and this kfk starts nothing on one: it stays off");
+    }
     if !c.s.set_off(slot, off)? {
         bail!("slot {slot} holds no account");
     }
     c.s.event(None, if off { "off" } else { "on" }, &format!("slot {slot}"));
     println!("slot {slot} is {}", if off { "OFF: never chosen for a new agent or seat; a node on it stays there until its next start" } else { "ON: back in the pool" });
+    say_none_on(c)?;
     Ok(0)
 }
 
@@ -111,7 +142,11 @@ pub fn label(c: &Ctx, slot: i64, label: &str) -> Result<i32> {
 pub fn rm(c: &Ctx, slot: i64, yes: bool) -> Result<i32> {
     let Some(a) = c.s.account(slot)?.filter(|a| a.slot >= 0) else { bail!("slot {slot} holds no account") };
     let seats: Vec<String> = c.s.seats()?.into_iter().filter(|s| s.slot == Some(slot)).map(|s| s.seat).collect();
-    println!("remove slot {slot} = {}; seats on it: {}. The token itself stays valid until it expires; only a new sign-in brings it back.", a.label, if seats.is_empty() { "none".into() } else { seats.join(", ") });
+    let stays = match a.is_key() {
+        true => "The key itself stays valid until it is revoked in the Claude Console.",
+        false => "The token itself stays valid until it expires; only a new sign-in brings it back.",
+    };
+    println!("remove slot {slot} = {}; seats on it: {}. {stays}", a.label, if seats.is_empty() { "none".into() } else { seats.join(", ") });
     if !yes {
         let mut ans = String::new();
         println!("type yes to remove:");
@@ -121,8 +156,13 @@ pub fn rm(c: &Ctx, slot: i64, yes: bool) -> Result<i32> {
         }
     }
     c.v.del(slot);
+    // (a key does not run out, so one that is still kept is not one to forget)
+    if a.is_key() && !matches!(c.v.read(slot), Ok(None)) {
+        bail!("the key of slot {slot} is still kept, or the token store cannot be asked (security unlock-keychain): the account stays; then again: kfk rm {slot}");
+    }
     c.s.del_account(slot)?;
     c.s.event(None, "rm", &format!("slot {slot} {}", a.label));
+    say_none_on(c)?;
     for s in seats {
         println!("{}", kfk_diwan::move_seat(&c.s, c.v.as_ref(), &s, None, true, "its account was removed")?);
     }

@@ -15,8 +15,12 @@ impl Store {
     }
     /// A new sign-in for a slot. What was known of the account that was there (its windows, what it last said when
     /// it was asked, what each model takes on it, and what a node that is placed there said its model takes) is
-    /// not known of this one. A node that found no place at its limit looks again (`seat_stuck`).
+    /// not known of this one. A node that found no place at its limit looks again (`seat_stuck`). A slot does not
+    /// change its kind: one that holds an API key takes no sign-in.
     pub fn put_account(&self, slot: i64, label: &str, minted: &str) -> Result<()> {
+        if self.account(slot)?.is_some_and(|a| a.is_key()) {
+            bail!("slot {slot} holds an API key, and a slot does not change its kind");
+        }
         self.c.execute(
             "insert into accounts(slot,label,minted) values(?1,?2,?3) on conflict(slot) do update set label=excluded.label, minted=excluded.minted, windows='{}', probed='{}'",
             params![slot, label, minted],

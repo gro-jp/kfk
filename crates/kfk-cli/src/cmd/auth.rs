@@ -42,6 +42,12 @@ pub fn auth(c: &Ctx, slots: Option<String>, paste: bool, log: Option<String>, la
             (vec![slot], passed)
         }
     };
+    // (looked at before the sign-in; `put_account` holds it)
+    for slot in &list {
+        if c.s.account(*slot)?.is_some_and(|a| a.is_key()) {
+            bail!("slot {slot} holds an API key, and a slot does not change its kind: name another slot, or none for the next free one (kfk auth)");
+        }
+    }
     // the command that does this again: it names a slot only where the user did, so that it never writes over one
     let again = slots.as_ref().map(|s| format!("kfk auth {s}")).unwrap_or_else(|| "kfk auth".into());
     let mut slots = slots.unwrap_or_else(|| list[0].to_string());

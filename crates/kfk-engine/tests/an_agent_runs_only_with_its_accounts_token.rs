@@ -288,3 +288,42 @@ fn an_account_whose_entry_is_an_api_key_is_one_without_a_token() {
     done(runner);
     assert_eq!((s.task(id).unwrap().status.as_str(), started(&s).as_str()), ("done", "tok0: \n"));
 }
+
+/// An account that is on record as one on an API key takes no attempt, whatever its entry holds: an attempt that is on
+/// it all the same (a kfk that knows no kinds chose it) starts no agent and does not look at what is kept there. No
+/// runner goes back to it for a token that it finds.
+#[test]
+fn an_account_on_an_api_key_takes_no_attempt_whatever_is_kept_for_it() {
+    let _g = env_lock();
+    let s = Store::temp();
+    pool(&s, &[0]);
+    vault(&s).put(0, "tok0", "a@b").unwrap();
+    s.set_cfg("capacity_wait_s", "600").unwrap();
+    let id = task(&s, "x", "x", "grep -q good out.txt", "").id;
+    assert!(s.claim(id, me()).unwrap());
+    let kfk_store::Gate::Started { run, .. } = s.begin_run(id, me(), 1, "sonnet", "medium", &[]).unwrap() else { panic!() };
+    s.run_place(run, &format!("{}/runs/{run}", s.kh), &s.kh).unwrap();
+    s.c.execute("update accounts set kind='key' where slot=0", []).unwrap();
+    struct Unasked;
+    impl kfk_token::Vault for Unasked {
+        fn read(&self, slot: i64) -> anyhow::Result<Option<String>> {
+            panic!("slot {slot} was looked at")
+        }
+        fn put(&self, _: i64, _: &str, _: &str) -> anyhow::Result<()> {
+            unreachable!()
+        }
+        fn relabel(&self, _: i64, _: &str) -> anyhow::Result<bool> {
+            unreachable!()
+        }
+        fn del(&self, _: i64) {}
+    }
+    attempt(&s, &Unasked, run).unwrap();
+    let runs = || s.runs_of(id).unwrap().iter().map(|r| (r.slot, r.status.clone(), r.note.clone())).collect::<Vec<_>>();
+    let refused = (0, "limit".to_string(), "auth rejected on this account (it is on an API key, and kfk starts nothing on one yet); moved to another".to_string());
+    assert_eq!((runs(), started(&s).as_str()), (vec![refused.clone()], ""));
+    // With it as the only account, the task goes on on the saved login, with no token and no key.
+    let store = Store::open(&s.kh).unwrap();
+    done(std::thread::spawn(move || run_task(&store, id).unwrap()));
+    assert_eq!((runs().len(), &runs()[0], runs()[1].0, runs()[1].1.as_str()), (2, &refused, kfk_usage::LOGIN, "pass"));
+    assert_eq!(started(&s), "none: \n");
+}

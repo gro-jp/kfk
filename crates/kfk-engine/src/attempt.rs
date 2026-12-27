@@ -69,6 +69,9 @@ pub(crate) const NO_TOKEN: &str = "it holds no token";
 /// whether an account that "holds no token" holds something by now, takes the key for a token, and would begin one
 /// attempt after another there. Of these words it knows nothing, and leaves the account alone for a while.
 pub(crate) const A_KEY: &str = "it holds an API key, not a token";
+/// What is said of an account that is on record as one on an API key, whatever its entry holds. A runner that reads it
+/// does not look for a token there (`without_token`): the kind of a slot does not change.
+const KEY_SLOT: &str = "it is on an API key, and kfk starts nothing on one yet";
 
 /// How the note of an attempt begins whose account's credential was refused, before Claude Code's own words for it
 const REJECTED: &str = "auth rejected on this account";
@@ -107,6 +110,9 @@ pub fn attempt(s: &Store, vault: &dyn Vault, rid: i64) -> Result<()> {
     // No agent of an account of the pool is started without its token: it would run on the login Claude Code has,
     // outside the choice of accounts. An account that holds none is left for another, as after a refused sign-in,
     // which its owner mends as well. (With no mark on it: a node that runs there has the token it was started with.)
+    if s.account(slot)?.is_some_and(|a| a.is_key()) {
+        return s.run_end(rid, "limit", None, &rejected(KEY_SLOT));
+    }
     let tok = match vault.read(slot).map(|entry| entry.map(|secret| Token::of(&secret))) {
         _ if slot == LOGIN => None,
         Ok(None) => return s.run_end(rid, "limit", None, &rejected(NO_TOKEN)),

@@ -187,3 +187,30 @@ fn pick_counts_live_load() {
     let spread: HashMap<i64, f64> = [(1, 100.0)].into_iter().collect();
     assert_eq!(s.pick_slot("opus", &[], 97.0, &spread).unwrap(), Some(0));
 }
+
+/// An account on an API key is off, whatever its column says: that keeps it out of every choice. What an earlier kfk
+/// writes to its row, which knows no kinds, leaves it one. No sign-in goes into its slot.
+#[test]
+fn an_account_on_an_api_key_is_off_and_no_choice_and_its_slot_takes_no_sign_in() {
+    let s = temp();
+    s.put_account(0, "a@b", "").unwrap();
+    s.put_account(1, "the key", "2026-12-28").unwrap();
+    let is = |slot: i64| s.account(slot).unwrap().map(|a| (a.kind.clone(), a.is_key(), a.off)).unwrap();
+    assert_eq!((is(0), is(1)), (("sub".into(), false, false), ("sub".into(), false, false)));
+    s.c.execute("update accounts set kind='key' where slot=1", []).unwrap();
+    assert_eq!((is(1), s.pool().unwrap()[1].off), (("key".into(), true, true), true));
+    // turned on, it is off all the same; it is not chosen beside a full account, and with that one off nothing is on
+    assert!(s.set_off(1, false).unwrap());
+    s.record_windows(0, &win(99.0), "opus").unwrap();
+    let pick = || s.pick_slot("opus", &[], 97.0, &HashMap::new()).unwrap();
+    assert_eq!((is(1).2, pick()), (true, None));
+    s.set_off(0, true).unwrap();
+    assert_eq!(pick(), Some(LOGIN));
+    assert_eq!(s.put_account(1, "c@d", "").unwrap_err().to_string(), "slot 1 holds an API key, and a slot does not change its kind");
+    // (the statement of v0.0.44)
+    s.c.execute("insert into accounts(slot,label,minted) values(1,'c@d','') on conflict(slot) do update set label=excluded.label, minted=excluded.minted, windows='{}', probed='{}'", []).unwrap();
+    assert_eq!(is(1), ("key".into(), true, true));
+    // a row without a kind is a subscription's
+    s.c.execute("update accounts set kind=null, off=0 where slot=1", []).unwrap();
+    assert_eq!(is(1), ("sub".into(), false, false));
+}

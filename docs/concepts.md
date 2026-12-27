@@ -149,7 +149,7 @@ that git cannot open, or a bare one, is not taken for one). A task with no repo 
 
 - An **account** is a Claude account you signed in with `kfk auth`.
 - A **slot** is its number in the pool (0, 1, 2, ...). The slot named `login` is the login Claude Code itself has
-  saved; it is used when the pool is empty.
+  saved; it is used while no account in the pool is on.
 - A **seat** is a node's place: `cos`, `o1`, ... Each seat sits on one slot at a time.
 
 Each account has **usage windows** (a five-hour window, a weekly window, sometimes per-model windows). kfk learns

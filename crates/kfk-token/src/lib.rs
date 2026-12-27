@@ -88,8 +88,8 @@ pub trait Vault {
 
 /// Why the token store cannot be read, by the first of these slots that says something of it: a slot for which no token
 /// is kept says nothing (a Keychain that is locked answers for an entry that is not there as ever), nor does one that
-/// holds an API key. `None` where a token was read, and where none of them has one. No slot is asked after the first that says something: on a Mac each
-/// question may put up a dialog.
+/// holds an API key. `None` where a token was read, and where none of them has one. No slot is asked after the first
+/// that says something: on a Mac each question may put up a dialog.
 pub fn unread(vault: &dyn Vault, slots: &[i64]) -> Option<anyhow::Error> {
     slots.iter().find_map(|slot| token_of(vault, *slot).transpose()).and_then(Result::err)
 }

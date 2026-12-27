@@ -98,6 +98,13 @@ async fn every_page_renders_and_drills_down() {
 
     let (st, acc) = get(&app, "/accounts").await;
     assert!(st == StatusCode::OK && acc.contains("two@x") && acc.contains("97%") && acc.contains("limit") && acc.contains("1 agent"));
+    // what kind each is; and with none that is on, where the work goes instead
+    const NONE_ON: &str = "No account in the pool is on. All new work uses the saved login.";
+    assert_eq!((acc.matches("<td>subscription</td>").count(), acc.contains("<td>API key</td>"), acc.contains(NONE_ON)), (2, false, false));
+    w.s.c.execute("update accounts set kind='key' where slot=1", []).unwrap();
+    let (_, acc) = get(&app, "/accounts").await;
+    assert_eq!((acc.matches("<td>subscription</td>").count(), acc.contains("<td>API key</td>"), acc.contains(NONE_ON)), (1, true, true));
+    w.s.c.execute("update accounts set kind='sub' where slot=1", []).unwrap();
     let (st, h) = get(&app, "/history?days=7").await;
     assert!(st == StatusCode::OK && h.contains("Events, newest first") && h.contains("Agent runs by class and model") && h.contains("Node spend") && h.contains("Milestones touched") && h.contains("href=\"/task/M-1\""));
     assert_eq!(get(&app, "/history?days=junk").await.0, StatusCode::OK);
