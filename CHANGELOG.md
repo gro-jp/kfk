@@ -3,6 +3,14 @@
 Versions are `v<0-99>.<0-99>.<0-99>`, counting up by one with every release. Newest first. The release job writes
 this file, from what the pull requests say under [`changes/`](changes/README.md).
 
+## v0.0.46 (2026-12-27)
+
+- **An API key is never handed to a session as an account's token.** A key of the Claude Console that was put by hand
+  where kfk keeps a token was given to Claude Code as one, and refused at every start. Now that account counts as one
+  that holds no token (`NO TOKEN` in `kfk accounts`), and its work goes to the others. Groundwork for accounts on an
+  API key, which kfk does not have yet: the store records of what kind an account is, and of every attempt where its
+  session said it had its key from.
+
 ## v0.0.45 (2026-12-27)
 
 - **A node, too, runs only with the token of its account.** Where an account had no token (its entry in the Keychain was
