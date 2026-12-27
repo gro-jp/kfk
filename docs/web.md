@@ -202,8 +202,13 @@ you type goes to it, and what it prints comes back.
   `q`, to type again.
 - **Selecting text:** hold Option (macOS) or Shift while dragging. Paste works as usual.
 - **Several viewers** can have the same node open, in browsers and in `kfk attach`; they see the same screen, at
-  the size of whichever viewer was active last. A web terminal does not change which window `kfk attach` shows,
-  nor its mouse or status-line settings.
+  the size of whichever viewer was active last. The node keeps that size when the viewer leaves. A web terminal
+  does not change which window `kfk attach` shows, nor its mouse or status-line settings.
+- **Size:** a terminal has as many columns and rows as its box has room for, and never fewer than 80 by 24. A
+  smaller viewer would make the node itself that small: Claude Code would have no room, and diwan, which reads a
+  node's screen for what it waits for, could miss it. In a window too small for 80 by 24 the box scrolls instead:
+  sideways with the mouse wheel or the trackpad, up and down with them while you are not typing in the terminal, and
+  with the arrow keys once Tab has reached the box.
 - **One terminal, one node.** A terminal shows the node it was opened for, and no other. When diwan starts the
   node again where it is (a new session, a move to another account), the terminal stays and shows what runs there
   now. When the node is stopped, its terminal disconnects; **Connect** opens it again once the node is up. A

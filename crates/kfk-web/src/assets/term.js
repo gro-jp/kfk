@@ -12,6 +12,7 @@
     var full = box.querySelector('[data-term-full]');
     var type = box.querySelector('[data-term-type]');
     var words = box.dataset;
+    var least = { cols: Number(words.cols), rows: Number(words.rows) };
     Terminal.strings.promptLabel = words.input;
     Terminal.strings.tooMuchOutput = words.tooFast;
     var term = new Terminal({
@@ -46,7 +47,36 @@
     });
 
     function say(text, offerRetry) { status.textContent = text; again.hidden = !offerRetry; }
-    function refit() { try { fit.fit(); } catch (e) { /* not laid out yet */ } }
+    // As many columns and rows as the box has room for, and never fewer than the least: a node has one screen, at the
+    // size of whoever was active on it last, and keeps it. A box with less room than that scrolls.
+    var over = false;
+    function refit() {
+      var room = null;
+      try { room = fit.proposeDimensions(); } catch (e) { /* not laid out yet */ }
+      if (!room || isNaN(room.cols) || isNaN(room.rows)) return;
+      var cols = Math.max(room.cols, least.cols), rows = Math.max(room.rows, least.rows);
+      if (cols !== term.cols || rows !== term.rows) term.resize(cols, rows);
+      scrolls(cols > room.cols || rows > room.rows);
+    }
+    function scrolls(on) {
+      if (on === over) return;
+      over = on;
+      screen.classList.toggle('term-over', on);
+      if (on) {
+        // what scrolls has a name and can be reached with the keyboard; it begins at the bottom left, at the prompt
+        screen.tabIndex = 0;
+        screen.setAttribute('role', 'region');
+        screen.setAttribute('aria-label', words.screen);
+        screen.scrollTop = screen.scrollHeight;
+      } else {
+        ['tabindex', 'role', 'aria-label'].forEach(function (name) { screen.removeAttribute(name); });
+      }
+    }
+    // xterm takes every turn of the wheel over a terminal, also a sideways one, which it does nothing with. Where the
+    // box scrolls, xterm gets those up and down, and only while it has the keyboard.
+    screen.addEventListener('wheel', function (e) {
+      if (over && (Math.abs(e.deltaX) > Math.abs(e.deltaY) || document.activeElement !== term.textarea)) e.stopPropagation();
+    }, { capture: true, passive: true });
     function send(data) { if (ws && ws.readyState === 1) ws.send(data); }
     function sendSize() { send(JSON.stringify({ cols: term.cols, rows: term.rows })); }
 
@@ -79,7 +109,9 @@
     term.onData(function (d) { send(enc.encode(d)); });
     term.onBinary(function (d) { var b = new Uint8Array(d.length); for (var i = 0; i < d.length; i++) b[i] = d.charCodeAt(i) & 255; send(b); });
     term.onResize(sendSize);
-    new ResizeObserver(refit).observe(screen);
+    // a window that is being dragged passes through many sizes: the node is given the one it stays at
+    var settling = 0;
+    new ResizeObserver(function () { clearTimeout(settling); settling = setTimeout(refit, 120); }).observe(screen);
     again.addEventListener('click', function () { connect(true); });
 
     // Full screen fills the window. Where the browser can leave Escape to the page (keyboard lock), it also

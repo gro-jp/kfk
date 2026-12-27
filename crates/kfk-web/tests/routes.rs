@@ -587,8 +587,8 @@ fn said(html: &str) -> String {
             html.replace_range(at..end, " ");
         }
     }
-    const SPOKEN: [&str; 24] = ["aria-label", "title", "placeholder", "alt", "aria-valuetext", "data-pause", "data-play", "data-name", "data-named", "data-needs", "data-answered", "data-stuck", "data-done", "data-copied", "data-copy",
-        "data-failed", "data-connected", "data-connecting", "data-disconnected", "data-refused", "data-unreachable", "data-input", "data-too-fast", "data-count"];
+    const SPOKEN: [&str; 25] = ["aria-label", "title", "placeholder", "alt", "aria-valuetext", "data-pause", "data-play", "data-name", "data-named", "data-needs", "data-answered", "data-stuck", "data-done", "data-copied", "data-copy",
+        "data-failed", "data-connected", "data-connecting", "data-disconnected", "data-refused", "data-unreachable", "data-input", "data-screen", "data-too-fast", "data-count"];
     let mut out = String::new();
     let mut rest = html.as_str();
     while let Some((text, after)) = rest.split_once('<') {

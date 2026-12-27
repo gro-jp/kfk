@@ -11,9 +11,10 @@ fn a_resize_is_a_small_json_object() {
 #[test]
 fn sizes_are_kept_sensible() {
     assert_eq!(size(None, None), (120, 32));
-    assert_eq!(size(Some(1), Some(1)), (20, 5));
+    // (never fewer than 80 columns and 24 rows: the node would keep them)
+    assert_eq!((size(Some(1), Some(1)), size(Some(79), Some(40)), size(Some(100), Some(23))), ((80, 24), (80, 40), (100, 24)));
     assert_eq!(size(Some(99999), Some(99999)), (500, 300));
-    assert_eq!(resize(r#"{"cols":100000,"rows":0}"#), Some((500, 5)));
+    assert_eq!(resize(r#"{"cols":100000,"rows":0}"#), Some((500, 24)));
 }
 
 #[test]
