@@ -357,7 +357,8 @@ click("[data-term=o1] [data-term-close]")
 check("a tile that is closed leaves the page, its box is cleared and has the keyboard", ticked() == ["cos", "o2", "o3"] and focus() == "pick-o1" and js("!document.querySelector('.tile[data-term=o1]')") and js(BACK))
 check("and its tmux session is gone", until(lambda: len(viewers()) == 3))
 laid_out("three", ["cos", "o2", "o3"], 2)
-# (the note that updates are paused comes late, and takes room from the terminals)
+# (the note that updates are paused comes late, and takes room from the terminals. The page stays paused for what
+# follows: nothing connects again by itself there)
 for paused in (False, True):
     js(f"sessionStorage.setItem('kfk-pause-updates', '{int(paused)}'); 1")
     before = len(events)
@@ -367,10 +368,6 @@ for paused in (False, True):
     how = "after the page was loaded again" + ", with updates paused" * paused
     laid_out(how, ["cos", "o2", "o3"], 2)
     check(f"{how}, each node was given the size it keeps, and no other before it", asked(before) == {seat: [sizes()[seat]] for seat in ("cos", "o2", "o3")})
-js("sessionStorage.removeItem('kfk-pause-updates'); 1")
-goto("/terminals")
-wait("the tab brings its terminals back", connected("cos", "o2", "o3"))
-hears("Connected", "cos", "o2", "o3")
 
 # ---- a node that stops, and one that is not up
 js("document.querySelector('[data-term=o2] [data-term-type]').focus(); 1")
@@ -401,6 +398,9 @@ check("a node that was not up is shown without a connection", status("o4") == "T
 click("#pick-o4")
 
 # ---- a connection takes a moment (it is held back here), and the reader may be elsewhere by then
+goto("/terminals")
+wait("the tab brings its terminals back, but for the one that is down", connected("cos", "o3") + " && document.querySelector('[data-term=o2] .term-status').textContent === 'The node is not up.'")
+hears("Connected", "cos", "o3")
 js("""window.__held = []; window.__real = WebSocket; window.WebSocket = class extends window.__real { set onopen(f) { super.onopen = f && (e => window.__held.push(() => f(e))); } }; window.__said = []; 1""")
 click("#pick-o1")
 wait("the connection is there", "window.__held.length === 1")
@@ -461,7 +461,111 @@ js("document.documentElement.style.fontSize = ''; 1")
 window(720, 395)
 click("[data-term=o3] [data-term-type]")
 check("in a low window as well a terminal that is given the keyboard is whole in sight", until(lambda: in_sight("o3")) and focus() == "o3")
+
+# ---- a terminal connects again by itself once the list says that its node is up, and the keyboard stays where it is
+def start(seat):
+    tmux("new-window", "-d", "-t", "=kfk:", "-n", seat, "cat")
+    nodes(**{seat: ("up", int(tmux("display-message", "-p", "-t", f"=kfk:={seat}", "#{pane_pid}")))})
+says = lambda seat, state: f"document.querySelector('#pick-{seat}').closest('li').dataset.value === '{state}'"
+js("sessionStorage.removeItem('kfk-pause-updates'); sessionStorage.setItem('kfk-terminals', '[\"cos\", \"o2\", \"o3\", \"o4\"]'); 1")
 window(1500, 1000)
+goto("/terminals")
+# (the limits of these waits: after a slow frame the page asks for its list again only after a while, at most a minute)
+SOON = 70
+js("window.__away = false; Object.defineProperty(document, 'hidden', {configurable: true, get: () => window.__away}); 1")
+wait("those that are up are connected", connected("cos", "o3"))
+hears("Connected", "cos", "o3")
+check("and those that are not wait; a terminal that connects by itself does not take the keyboard", status("o2") == status("o4") == "The node is not up." and focus() == "BODY")
+js("document.getElementById('pick-cos').focus(); 1")
+start("o2")
+wait("o2 is connected without a press", connected("o2"), SOON)
+hears("Connected", "o2")
+# (mostly within five seconds of being connected: once the list has said that the node is not up, it gets its tries back)
+tmux("kill-window", "-t", "=kfk:=o2")
+wait("the list says that o2 is down", says("o2", "down"), SOON)
+check("the terminal of a node that stopped says so", status("o2").startswith(("Disconnected.", "Not connected. o2 is down")))
+# (Connect is pressed while it is down, and the answer to why it was refused comes late: when it is connected again)
+js("window.__why = []; window.__fetch = window.fetch; window.fetch = (...a) => new Promise(done => window.__why.push(() => done(window.__fetch(...a)))); 1")
+click("[data-term=o2] [data-term-connect]")
+wait("it was refused", "window.__why.length === 1")
+js("document.getElementById('pick-cos').focus(); 1")
+start("o2")
+wait("o2 is connected again without a press", connected("o2"), SOON)
+check("the keyboard is where it was", focus() == "pick-cos")
+js("window.fetch = window.__fetch; window.__why.forEach(f => f()); 1")
+time.sleep(0.8)
+check("a late answer to an earlier try says nothing over it", js(connected("o2") + " && document.querySelector('[data-term=o2] [data-term-connect]').hidden"))
+# (what is typed while it is lost does not reach the node, and neither does the rest of it)
+for gap in (True, False):
+    time.sleep(5)   # (a connection that ends within five seconds is left to its button: see below)
+    click("[data-term=o2] [data-term-type]")
+    js("window.__away = true; 1")
+    tmux("kill-session", "-t", "=" + own("o2"))
+    wait("o2 has lost its connection", "document.querySelector('[data-term=o2] .term-status').textContent === 'Disconnected.'")
+    if gap:
+        types("typed-while-lost")
+    js("window.__away = false; 1")
+    wait("o2 is connected again", connected("o2"), SOON)
+    types("the-rest-of-it" if gap else "typed-on")
+    if gap:
+        time.sleep(0.6)
+        check("a terminal in which something was typed while it was lost gives up the keyboard, and the node gets none of it",
+              focus() == "BODY" and "typed-while-lost" not in screen("o2") and "the-rest" not in screen("o2"))
+    else:
+        check("one in which nothing was typed keeps it, and typing goes on", until(lambda: screen("o2").count("typed-on") == 2) and focus() == "o2")
+# (on the button that goes away, it goes to the one beside it, and not into the terminal: a key that was meant for the
+# button must not reach the node)
+js("document.querySelector('[data-term=o4] [data-term-connect]').focus(); 1")
+start("o4")
+wait("o4 is connected without a press", connected("o4"), SOON)
+check("from the button that went away it goes to the next one, not into the terminal", focus() == "o4 termType")
+tmux("kill-session", "-t", "=" + own("o4"))
+wait("a terminal that ends within seconds says so", "document.querySelector('[data-term=o4] .term-status').textContent === 'Disconnected.'")
+js("window.__answers = 0; document.getElementById('live').addEventListener('htmx:afterRequest', () => window.__answers++); 1")
+wait("the list has been asked for twice", "window.__answers >= 2", SOON)
+check("it is not connected to by itself", status("o4") == "Disconnected.")
+click("[data-term=o4] [data-term-connect]")
+wait("its button connects it", connected("o4"))
+# (one that cannot be opened although the list says that its node is up: refused at once, then after it was let in, and
+# at once again)
+time.sleep(5)
+js("""window.__dials = 0; window.__real = WebSocket; window.WebSocket = class extends window.__real {
+  constructor(at) { const n = ++window.__dials; super(n % 2 ? at.replace('/ws/node/o4?', '/ws/node/nobody?') : at); }
+  set onopen(f) { super.onopen = f && (e => { f(e); this.onmessage({data: 'The terminal could not be opened.'}); this.close(); }); }
+}; 1""")
+js("document.querySelector('[data-term=o4] [data-term-type]').focus(); 1")
+tmux("kill-session", "-t", "=" + own("o4"))
+wait("o4 is lost", "document.querySelector('[data-term=o4] .term-status').textContent !== 'Connected.'")
+js("window.__answers = 0; 1")
+wait("the list has said five times that o4 is up", "window.__answers >= 5 && document.querySelector('#pick-o4').dataset.up", 2 * SOON)
+time.sleep(0.5)
+check("it has tried three times, says that it is not connected, and its button has the keyboard that was on the one beside it",
+      js("window.__dials") == 3 and status("o4").startswith("Not connected. ") and focus() == "o4 termConnect")
+js("window.WebSocket = window.__real; 1")
+click("[data-term=o4] [data-term-close]")
+# (the web view is started again, as an update of kfk asks for: every terminal comes back once somebody looks. A list
+# that is not answered says nothing of the nodes: no try is made, or used up, for it)
+js("window.__lost = 0; document.getElementById('live').addEventListener('htmx:afterRequest', e => window.__lost += !e.detail.successful); 1")
+for what in ("stop", "start"):
+    subprocess.run([os.environ["KFK_BIN"], "web", what], check=True, stdout=subprocess.DEVNULL, timeout=60)
+    if what == "stop":
+        wait("all are disconnected", " && ".join(f"document.querySelector('[data-term={seat}] .term-status').textContent !== 'Connected.'" for seat in ("cos", "o2", "o3")))
+        wait("the list is not answered", "window.__lost >= 1", SOON)
+        js("window.__away = true; 1")
+        # (the reader is there first, clicks into one and turns the wheel: nothing is typed by that)
+        click("[data-term=o2] .xterm-screen")
+        wheel("o2")
+js("window.__ok = 0; window.__said = []; document.getElementById('live').addEventListener('htmx:afterRequest', e => window.__ok += e.detail.successful); 1")
+wait("the list is answered again", "window.__ok >= 2", SOON)
+check("in a tab that nobody sees nothing connects by itself", not viewers() and all(status(seat) == "Disconnected." for seat in ("cos", "o2", "o3")))
+js("window.__away = false; 1")
+wait("all are connected again by themselves", connected("cos", "o2", "o3"), SOON)
+hears("Connected", "cos", "o2", "o3")
+check("a click and a turn of the wheel in one that was lost are not typing: it keeps the keyboard", focus() == "o2")
+check("each has one session in tmux", {own(seat) for seat in ("cos", "o2", "o3")} == viewers())
+laid_out("after the web view was started again", ["cos", "o2", "o3"], 2)
+
+# ---- nothing is left
 click("[data-pick=none]")
 check("cleared, the page is as it was at first", ticked() == [] and js("document.querySelectorAll('.tile').length === 0 && !document.querySelector('.terms-none').hidden"))
 check("and no terminal is left in tmux", until(lambda: not viewers()) and tmux("list-clients") == "")

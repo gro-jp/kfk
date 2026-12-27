@@ -6,6 +6,7 @@
   if (!list || !pane) return;
   var grid = pane.querySelector('.terms-grid'), none = pane.querySelector('.terms-none'), news = pane.querySelector('.terms-news');
   var KEY = 'kfk-terminals', open = new Map();
+  var LASTED = 5000, TRIES = 3;
 
   function picks() { return Array.from(list.querySelectorAll('input[type="checkbox"]')); }
   function saved() { try { return JSON.parse(sessionStorage.getItem(KEY)) || []; } catch (e) { return []; } }
@@ -25,7 +26,7 @@
       var tile = document.importNode(list.querySelector('template[data-tile="' + seat + '"]').content, true).querySelector('.tile');
       var next = order.slice(order.indexOf(seat) + 1).find(function (s) { return open.has(s); });
       grid.insertBefore(tile, next ? open.get(next).tile : null);
-      open.set(seat, { tile: tile, term: null });
+      open.set(seat, { tile: tile, term: null, since: 0, tries: TRIES });
       tile.querySelector('[data-term-close]').addEventListener('click', function () {
         hide([seat]);
         // (the list has no boxes once terminals are turned off)
@@ -37,8 +38,12 @@
     lay();
     lay();
     fresh.forEach(function (seat) {
-      open.get(seat).term = window.kfkTerm.start(open.get(seat).tile, function (what) {
-        if (what === 'uncovered') layAll(); else tell(seat, what);
+      var o = open.get(seat);
+      o.term = window.kfkTerm.start(o.tile, function (what) {
+        if (what === 'uncovered') { layAll(); return; }
+        if (what === 'connected') o.since = performance.now();
+        if (what === 'disconnected') o.tries = performance.now() - o.since > LASTED ? TRIES : 0;
+        tell(seat, what);
       });
     });
   }
@@ -57,6 +62,20 @@
     if (leaving) leaving.then(layAll, layAll);
     else layAll();
   }
+
+  // A terminal connects by itself once the list says that its node has one: after the node was started, or the web view
+  // was started again. It tries with three answers of the list, since a node can be up a moment before its terminal can
+  // be opened. In a tab that nobody sees it waits: the node would get the size of a window that is out of sight. And one
+  // that ended within seconds of being connected is left to its button, or it would come and go for ever.
+  list.addEventListener('htmx:afterRequest', function (e) {
+    if (!e.detail.successful) return;
+    list.querySelectorAll('template[data-tile]').forEach(function (t) {
+      var o = open.get(t.dataset.tile);
+      if (!o) return;
+      if (t.content.querySelector('.tile').dataset.auto !== '1') o.tries = TRIES;
+      else if (!document.hidden && o.tries > 0 && o.term.connect()) o.tries -= 1;
+    });
+  });
 
   // What became of the connections, in one sentence a second after the last of them: with eight terminals a screen
   // reader would else say the same words eight times. (Emptied before it: the same sentence again would be no change,

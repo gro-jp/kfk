@@ -27,8 +27,8 @@
 
   // `told`, where a page gives one, hears what becomes of the connection (connected, disconnected or refused), and when
   // a terminal that filled the window does so no more (uncovered). What comes back ends the terminal, with nothing of
-  // it left behind (stop: a promise if the browser has to leave its full screen for that), and looks at its size again
-  // in a moment (refit).
+  // it left behind (stop: a promise if the browser has to leave its full screen for that), looks at its size again in a
+  // moment (refit), and connects it if it is not (connect: whether it had to).
   function start(box, told) {
     var seat = box.dataset.term, tile = box.classList.contains('tile');
     var path = '/ws/node/' + encodeURIComponent(seat) + '?lang=' + encodeURIComponent(document.documentElement.lang);
@@ -149,18 +149,28 @@
     // xterm takes every turn of the wheel over a terminal, also a sideways one, which it does nothing with. A box that
     // can move the way the wheel turns takes it instead: sideways always, up and down while the terminal has not the
     // keyboard. And a tile among others leaves every turn to the page until its terminal has the keyboard: else each
-    // node that the pointer passes would scroll back in its history.
+    // node that the pointer passes would scroll back in its history. (Without a connection there is nobody to turn it.)
     screen.addEventListener('wheel', function (e) {
       var keys = document.activeElement === term.textarea, among = tile && !box.classList.contains('term-max');
       var sideways = e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY);
       var moves = over && (sideways ? screen.scrollWidth > screen.clientWidth : screen.scrollHeight > screen.clientHeight && !keys);
-      if (moves || among && !keys) e.stopPropagation();
+      if (!ws || moves || among && !keys) e.stopPropagation();
     }, { capture: true, passive: true });
     function send(data) { if (ws && ws.readyState === 1) ws.send(data); }
+    // What is typed while there is no connection is lost. If the terminal is then connected without a press, the rest of
+    // that sentence must not reach the node: it would be another sentence. (What xterm says of the mouse and of the
+    // focus comes the same way, and nobody typed it.)
+    var lost = false, REPORT = /^\x1b\[(<|[IO]$)/;
+    function typed(text) {
+      if (!(ws && ws.readyState === 1) && !REPORT.test(text)) lost = true;
+      send(enc.encode(text));
+    }
     function sendSize() { send(JSON.stringify({ cols: term.cols, rows: term.rows })); }
 
     function connect(requested) {
-      if (document.activeElement === again) again.blur();   // (it goes away while it connects)
+      // (its button goes away while it connects, also when nobody pressed it)
+      var had = document.activeElement === again;
+      if (had) again.blur();
       refit();
       say(words.connecting, false);
       var scheme = location.protocol === 'https:' ? 'wss://' : 'ws://';
@@ -175,7 +185,11 @@
         say(words.connected, false);
         if (told) told('connected');
         sendSize();
+        // (not into the terminal unasked: a key that was meant for the button must not reach the node)
         if (requested && free()) enter();
+        else if (lost && document.activeElement === term.textarea) term.blur();
+        else if (had && free()) type.focus({ preventScroll: true });
+        lost = false;
       };
       // what the node prints comes as bytes. A text is the web view's own: why it could not open the terminal after all
       sock.onmessage = function (e) {
@@ -183,27 +197,28 @@
         else term.write(new Uint8Array(e.data));
       };
       sock.onclose = function () {
-        // (the button that has the keyboard goes away: the one that takes its place gets it, wherever the page is by now)
-        var had = document.activeElement === type;
-        ws = null;
+        // (so does this one, and the one that takes its place gets the keyboard, wherever the page is by now)
+        var typing = document.activeElement === type;
+        ws = dialled = null;
         type.disabled = true;
+        if (why) lost = true;   // (what was typed since it was let in went nowhere)
         if (told) told(opened && !why ? 'disconnected' : 'refused');
         if (opened) {
           say(why ? words.refused : words.disconnected, true, why);
-          if (had) again.focus({ preventScroll: true });
+          if (typing) again.focus({ preventScroll: true });
           return;
         }
         // the server says why in plain text when asked without a WebSocket
         function refused(reason) {
-          if (stopped) return;
+          if (stopped || dialled) return;   // (it dials again by now)
           say(words.refused, true, reason);
-          if (requested && free()) again.focus({ preventScroll: true });
+          if ((requested || had) && free()) again.focus({ preventScroll: true });
         }
         fetch(path).then(function (r) { return r.text(); }).then(refused, function () { refused(words.unreachable); });
       };
     }
 
-    term.onData(function (d) { send(enc.encode(d)); });
+    term.onData(typed);
     term.onBinary(function (d) { var b = new Uint8Array(d.length); for (var i = 0; i < d.length; i++) b[i] = d.charCodeAt(i) & 255; send(b); });
     term.onResize(sendSize);
     // a window that is being dragged passes through many sizes, and one that goes to full screen may: the node is given
@@ -234,7 +249,7 @@
       term.dispose();
       return left;
     }
-    return { stop: stop, refit: settle };
+    return { stop: stop, refit: settle, connect: function () { return !dialled && (connect(false), true); } };
   }
 
   // Full screen: `box` fills the window, and only what is in it can take the keyboard until the reader leaves it. Where
