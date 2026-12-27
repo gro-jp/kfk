@@ -49,11 +49,25 @@ pub fn check(c: &Ctx, slots: Option<String>, model: Option<String>) -> Result<i3
     }
     let mut bad = 0;
     for slot in list {
-        let (rc, o) = kfk_engine::ping(c.v.get(slot).as_deref());
-        c.s.record_windows(slot, &o.wins, "haiku")?;
-        // (what Claude Code said, where a result says it: its first line)
-        let said = if o.result { o.text.lines().next().unwrap_or_default().trim() } else { "" };
-        println!("slot {}: {}", slot_name(Some(slot)), match rc { 0 => "ok".to_string(), 1 => kfk_usage::refused(slot, said), _ => "call failed (not an auth error)".to_string() });
+        // (an account whose token is not there or cannot be read is not asked: the saved login would answer for it)
+        let tok = match c.v.read(slot) {
+            Ok(None) if slot != LOGIN => Err(format!("it holds no token (kfk auth {slot})")),
+            read => read.map_err(|e| format!("the token store cannot be read ({e})")),
+        };
+        let (rc, said) = match tok {
+            Err(why) => (2, format!("not asked: {why}")),
+            Ok(tok) => {
+                let (rc, o) = kfk_engine::ping(tok.as_deref());
+                c.s.record_windows(slot, &o.wins, "haiku")?;
+                (rc, match rc {
+                    0 => "ok".to_string(),
+                    1 => kfk_usage::refused(slot, o.said()),
+                    _ if o.auth => format!("call failed ({} ({}))", o.not_the_token(), o.said()),
+                    _ => "call failed (not an auth error)".to_string(),
+                })
+            }
+        };
+        println!("slot {}: {said}", slot_name(Some(slot)));
         bad += (rc != 0) as i32;
     }
     Ok(if bad > 0 { 1 } else { 0 })

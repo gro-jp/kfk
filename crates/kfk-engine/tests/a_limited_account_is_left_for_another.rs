@@ -450,7 +450,7 @@ fn with_no_pool_a_refused_sign_in_leaves_the_login_alone_for_an_hour() {
     let b = s.task(t.id).unwrap();
     assert_eq!((b.status.as_str(), b.attempts), ("blocked", 0));
     // (no time: at none of them is the login signed in again by itself)
-    assert_eq!(b.result, "the saved login refused its last attempt at sign-in; its owner signs in (claude, then /login), then run it again");
+    assert_eq!(b.result, "the saved login refused its last attempt at sign-in (Failed to authenticate. API Error: 401 OAuth access token is invalid.); its owner signs in (claude, then /login), then run it again");
     let kept = kept_from(&s, t.id, 0, "sonnet", true, &[]).unwrap();
     let left: Vec<f64> = kept.iter().map(|k| k.until - now()).collect();
     assert!(left.len() == 1 && left[0] > SIGN_IN_OUT_S - 100.0 && left[0] <= SIGN_IN_OUT_S, "{kept:?}");
@@ -471,7 +471,7 @@ fn an_account_that_refused_an_attempt_is_left_alone_for_a_while() {
     };
     // (the slot, in how many seconds its refusal is over, what the refusal was) for a runner that took the task
     // after so many of its runs: `kept` for one that waits for an account
-    let all = |after: i64, waits: bool, never: &[i64]| kept_from(&s, t.id, after, "sonnet", waits, never).unwrap().into_iter().map(|k| (k.slot, (k.until - at).round(), k.said)).collect::<Vec<_>>();
+    let all = |after: i64, waits: bool, never: &[i64]| kept_from(&s, t.id, after, "sonnet", waits, never).unwrap().into_iter().map(|k| (k.slot, (k.until - at).round(), if k.sign_in.is_some() { "at sign-in" } else { "for a limit" })).collect::<Vec<_>>();
     let kept = |after: i64| all(after, true, &[]);
     let (limit, auth) = ((0, 800.0, "for a limit"), (LOGIN, 890.0, "at sign-in"));
     refused(0, 100.0, "usage limit");

@@ -1046,6 +1046,8 @@ ok "kfk check -m asks every slot on the model, says how each stands, and exits 1
 answers "- * signed-out" "* * signed-out"
 ok "a login that is not signed in is REJECTED, in the words of Claude Code, which name what to do" '! ah check -m fable > "$T/check-login.out" 2>&1 && grep -qx "slot login: REJECTED (Not logged in · Please run /login)" "$T/check-login.out"'
 ok "the same words from a session that was handed a token say nothing of the account: the token was not read" '! $K check -m fable 0 > "$T/check-unread.out" 2>&1 && grep -qx "slot 0: call failed (Claude Code sent no request: it did not read the token it was given (Not logged in · Please run /login))" "$T/check-unread.out"'
+ok "kfk check with no model says the same of both" '! ah check > "$T/check-login2.out" 2>&1 && grep -qx "slot login: REJECTED (Not logged in · Please run /login)" "$T/check-login2.out" && ! $K check 0 > "$T/check-unread2.out" 2>&1 && grep -qx "slot 0: call failed (Claude Code sent no request: it did not read the token it was given (Not logged in · Please run /login))" "$T/check-unread2.out"'
+ok "kfk check asks no other login for an account whose token is not there or cannot be read" 'ah check 5 > "$T/check-none.out" 2>&1; grep -qx "slot 5: not asked: it holds no token (kfk auth 5)" "$T/check-none.out" && echo "not json" > "$T/bad-store.json" && ! KFK_TOKEN_FILE="$T/bad-store.json" ah check 5 > "$T/check-store.out" 2>&1 && grep -q "^slot 5: not asked: the token store cannot be read (" "$T/check-store.out"'
 # A kfk that is stopped while it asks (Ctrl-C at the terminal, kfk diwan stop) stops the questions it is asking:
 # each leads a process group of its own, which the signal to kfk does not reach. (TERM here: a job in the
 # background of a script is not given INT.)

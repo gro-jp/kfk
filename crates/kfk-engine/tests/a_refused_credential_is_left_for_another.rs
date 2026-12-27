@@ -30,7 +30,7 @@ fn an_account_whose_credential_is_refused_is_left_for_another() {
     run_task(&s, t.id).unwrap();
     let runs = s.runs_of(t.id).unwrap();
     assert_eq!(runs.iter().map(|r| (r.slot, r.status.as_str())).collect::<Vec<_>>(), [(0, "limit"), (1, "pass")]);
-    assert_eq!(runs[0].note, "auth rejected on this account; moved to another");
+    assert_eq!(runs[0].note, "auth rejected on this account (Not logged in · Please run /login); moved to another");
     let done = s.task(t.id).unwrap();
     assert_eq!((done.status.as_str(), done.attempts), ("done", 1)); // the refused try did not count
     let mark = &s.account(0).unwrap().unwrap().wins["blocked@sonnet"];
@@ -70,21 +70,123 @@ fn a_refusal_that_is_not_the_tokens_is_not_held_against_the_account() {
     }
 }
 
+/// a Claude that prints `said` and fails, at every start
+fn always(s: &Store, said: &str) {
+    fs::write(format!("{}/said.jsonl", s.kh), said).unwrap();
+    std::env::set_var("KFK_CLAUDE", fake(&s.kh, &format!("cat {}/said.jsonl; exit 1", s.kh)));
+}
+
+const SIGNED_OUT: &str = include_str!("../../kfk-stream/tests/recorded/not-signed-in.jsonl");
+
 /// With no pool, the one account is the login Claude Code has, which kfk hands no token. A session that finds
 /// nothing there to sign in with says that the login is missing: the attempt does not count, the task is not
-/// started on the login again at once, and it says what puts it right.
+/// started on the login again at once, and it says what puts it right. Where the login is a key that a helper
+/// gives, it is the key that its owner mends: no sign-in would.
 #[test]
 fn with_no_pool_a_login_that_is_not_signed_in_is_tried_once() {
     let _g = env_lock();
+    let key = include_str!("../../kfk-stream/tests/recorded/key-by-helper-refused.jsonl");
+    for (said, says) in [
+        (SIGNED_OUT, "the saved login refused its last attempt at sign-in (Not logged in · Please run /login); its owner signs in (claude, then /login), then run it again"),
+        (key, "the saved login refused its last attempt at sign-in (Invalid API key · Fix external API key); its owner mends that key, then run it again"),
+        (r#"{"type":"assistant","message":{"id":"m","usage":{}},"error":"authentication_failed","api_error_status":401}"#, "the saved login refused its last attempt at sign-in; its owner signs in (claude, then /login), then run it again"),
+    ] {
+        let s = Store::temp();
+        always(&s, said);
+        let t = task(&s, "x", "x", "true", "");
+        s.claim(t.id, me()).unwrap();
+        run_task(&s, t.id).unwrap();
+        let runs = s.runs_of(t.id).unwrap();
+        assert_eq!(runs.iter().map(|r| (r.slot, r.status.as_str())).collect::<Vec<_>>(), [(LOGIN, "limit")]);
+        let set_aside = s.task(t.id).unwrap();
+        assert_eq!((set_aside.status.as_str(), set_aside.attempts, set_aside.result.as_str()), ("blocked", 0, says));
+    }
+}
+
+/// A task that waits for the saved login says the same of it, and when its runner tries again.
+#[test]
+fn a_task_that_waits_for_a_refused_login_says_what_mends_it() {
+    let _g = env_lock();
     let s = Store::temp();
-    fs::write(format!("{}/out.jsonl", s.kh), include_str!("../../kfk-stream/tests/recorded/not-signed-in.jsonl")).unwrap();
-    std::env::set_var("KFK_CLAUDE", fake(&s.kh, &format!("cat {}/out.jsonl; exit 1", s.kh)));
+    always(&s, SIGNED_OUT);
+    s.set_cfg("capacity_wait_s", "2").unwrap();
+    let t = task(&s, "x", "x", "true", "");
+    s.claim(t.id, me()).unwrap();
+    let (kh, id) = (s.kh.clone(), t.id);
+    let seen = std::thread::spawn(move || {
+        let s = Store::open(&kh).unwrap();
+        until("the task waits for the login", || s.task(id).unwrap().result.starts_with("waiting: the saved login refused its last attempt at sign-in (Not logged in · Please run /login); its owner signs in (claude, then /login); earliest retry "));
+    });
+    run_task(&s, t.id).unwrap();
+    seen.join().unwrap();
+}
+
+/// An account of the pool that refused its sign-in is out of the choice for an hour, and the task that finds no other
+/// names it: its owner mends that, no reset does. No command of kfk's is named: an orchestrator would run it.
+#[test]
+fn a_task_names_the_account_of_the_pool_that_was_refused_at_sign_in() {
+    let _g = env_lock();
+    let s = Store::temp();
+    always(&s, REFUSED);
+    vault(&s).put(0, "tok0", "a@b").unwrap();
+    s.put_account(0, "a@b", "").unwrap();
     let t = task(&s, "x", "x", "true", "");
     s.claim(t.id, me()).unwrap();
     run_task(&s, t.id).unwrap();
+    let says = || s.task(t.id).unwrap().result;
+    assert!(says().starts_with("no account has headroom for sonnet; earliest reset ") && says().ends_with("; slot 0 was refused at sign-in, which its owner mends"), "{}", says());
+}
+
+/// The mark of a refused sign-in keeps the account from one family of models, and the task's next rung may be of
+/// another: then the account would have room, and only the task's own refusal keeps its runner away. While the
+/// mark stands, the task says who mends it; once the owner has signed the account in, that it can be run again.
+#[test]
+fn a_refused_account_with_room_for_another_model_is_named_for_as_long_as_it_needs_its_owner() {
+    let _g = env_lock();
+    for (mended, says) in [
+        (false, "slot 0 refused its last attempt at sign-in (Not logged in · Please run /login); its owner signs it in again, then run it again"),
+        (true, "slot 0 refused its last attempt at sign-in (Not logged in · Please run /login); run it again"),
+    ] {
+        let s = Store::temp();
+        fs::write(format!("{}/refused.jsonl", s.kh), REFUSED).unwrap();
+        // (the agent on slot 1 does no work, so that the next attempt is a rung up; and while it runs, the owner
+        // signs slot 0 in again, or does not)
+        let mends = if mended { r#"sqlite3 -cmd '.timeout 5000' KH/kfk.db "update accounts set windows='{}' where slot=0""# } else { ":" };
+        let body = r#"if [ "$CLAUDE_CODE_OAUTH_TOKEN" = tok0 ]; then cat KH/refused.jsonl; exit 1; fi
+MENDS
+echo '{"type":"result","is_error":false,"result":"ok","usage":{}}'"#.replace("MENDS", mends).replace("KH", &s.kh);
+        std::env::set_var("KFK_CLAUDE", fake(&s.kh, &body));
+        let v = vault(&s);
+        for (slot, tok) in [(0, "tok0"), (1, "tok1")] {
+            v.put(slot, tok, "a@b").unwrap();
+            s.put_account(slot, "a@b", "").unwrap();
+        }
+        let win = |util: f64, status: Option<&str>| Win { util: Some(util), reset: Some(now() + 5000.0), status: status.map(str::to_string) };
+        s.record_windows(1, &[("seven_day".to_string(), win(50.0, None))].into_iter().collect(), "sonnet").unwrap(); // slot 0 is tried first
+        s.record_windows(1, &[("blocked".to_string(), win(100.0, Some("rejected")))].into_iter().collect(), "opus").unwrap();
+        let t = task(&s, "x", "x", "false", "");
+        s.claim(t.id, me()).unwrap();
+        run_task(&s, t.id).unwrap();
+        let runs = s.runs_of(t.id).unwrap();
+        assert_eq!(runs.iter().map(|r| (r.slot, r.model.as_str(), r.status.as_str())).collect::<Vec<_>>(), [(0, "sonnet", "limit"), (1, "sonnet", "fail")]);
+        assert_eq!(s.task(t.id).unwrap().result, says);
+    }
+}
+
+/// An agent on an account of the pool whose token cannot be read runs on the login Claude Code has. A refusal there is
+/// that login's: it is not held against the account, and the attempt's note says what happened.
+#[test]
+fn a_refusal_of_the_saved_login_is_not_held_against_an_account_whose_token_cannot_be_read() {
+    let _g = env_lock();
+    let s = Store::temp();
+    always(&s, SIGNED_OUT);
+    fs::write(format!("{}/tok.json", s.kh), "not json").unwrap();
+    s.put_account(0, "a@b", "").unwrap();
+    let t = task(&s, "x", "x", "false", "");
+    s.claim(t.id, me()).unwrap();
+    run_task(&s, t.id).unwrap();
     let runs = s.runs_of(t.id).unwrap();
-    assert_eq!(runs.iter().map(|r| (r.slot, r.status.as_str())).collect::<Vec<_>>(), [(LOGIN, "limit")]);
-    let set_aside = s.task(t.id).unwrap();
-    assert_eq!((set_aside.status.as_str(), set_aside.attempts), ("blocked", 0));
-    assert!(set_aside.result.starts_with("the saved login refused its last attempt at sign-in; its owner signs in (claude, then /login), then run it again"), "{}", set_aside.result);
+    assert!(!runs.is_empty() && runs.iter().all(|r| (r.slot, r.status.as_str()) == (0, "fail")), "{:?}", runs.iter().map(|r| (r.slot, r.status.as_str())).collect::<Vec<_>>());
+    assert!(runs[0].note.starts_with("the token of slot 0 could not be read: the agent ran on the login Claude Code has, which was refused; "), "{}", runs[0].note);
+    assert!(s.account(0).unwrap().unwrap().wins.is_empty());
 }

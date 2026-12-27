@@ -77,7 +77,8 @@ pub fn auth(c: &Ctx, slots: Option<String>, paste: bool, log: Option<String>, la
         bail!("the server rejected this token; nothing stored.{retry}");
     }
     if rc == 2 {
-        println!("kfk: note - the verification call failed for a reason other than auth (offline?); storing anyway");
+        let why = if o.auth { format!("did not try this token: {} ({})", o.not_the_token(), o.said()) } else { "failed for a reason other than auth (offline?)".to_string() };
+        println!("kfk: note - the verification call {why}; storing anyway");
     }
     let label = match label {
         Some(l) => l,
