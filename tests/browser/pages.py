@@ -201,7 +201,7 @@ try:
     goto("/agents")
     check("agents: the two attempts at work", js("document.querySelectorAll('main tbody tr').length") == 2)
     nav = js("[...document.querySelectorAll('header nav a')].map(a => a.textContent)")
-    check("navigation: a page for each view", nav == ["Overview", "Goals", "Board", "Grid", "Agents", "Nodes", "Accounts", "History", "Settings"])
+    check("navigation: a page for each view", nav == ["Overview", "Goals", "Board", "Grid", "Agents", "Nodes", "Terminals", "Accounts", "History", "Settings"])
     goto("/task/T-4")
     check("ticket page: the same buttons, and test cases on the page", js("!!document.querySelector('button[hx-post=\"/item/T-4/pause?to=page\"]')") and js("document.body.innerText.includes('Locked account shows the unlock link')"))
     click("button[hx-post='/item/T-4/pause?to=page']")

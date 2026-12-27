@@ -14,6 +14,7 @@ pub mod routes;
 pub mod serve;
 pub mod shell;
 pub mod source;
+mod terms;
 pub mod transcript;
 pub mod tune;
 pub mod ws;

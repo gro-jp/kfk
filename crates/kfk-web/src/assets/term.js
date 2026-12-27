@@ -1,10 +1,32 @@
-// kfk: a live terminal on a node. One per element with data-term="<seat>".
+// kfk: a live terminal on a node. One per element with data-term="<seat>". The page of several terminals (terms.js)
+// starts and stops its own.
 (function () {
   'use strict';
   var FONT = 'ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", "Hiragino Sans", "Yu Gothic", "Noto Sans JP", monospace';
+  var LARGEST = 13, SMALLEST = 8;
 
-  function start(box) {
-    var seat = box.dataset.term;
+  // the width and the height of one character at a text size, as xterm measures them
+  var cells = {}, ruler = document.createElement('canvas').getContext('2d');
+  function cell(size) {
+    var key = size + '@' + devicePixelRatio;
+    if (!cells[key]) {
+      ruler.font = size + 'px ' + FONT;
+      var m = ruler.measureText('W');
+      cells[key] = { w: m.width, h: Math.ceil((m.fontBoundingBoxAscent + m.fontBoundingBoxDescent) * devicePixelRatio) / devicePixelRatio };
+    }
+    return cells[key];
+  }
+  // the largest text in which so many columns and rows fit into a width and a height, and never less than the smallest
+  function textFor(least, width, height) {
+    var size = LARGEST;
+    while (size > SMALLEST && (cell(size).w * least.cols > width || cell(size).h * least.rows > height)) size -= 0.5;
+    return size;
+  }
+
+  // `told`, where a page gives one, hears what becomes of the connection: connected, disconnected or refused. What
+  // comes back ends the terminal: nothing of it is left behind.
+  function start(box, told) {
+    var seat = box.dataset.term, tile = box.classList.contains('tile');
     var path = '/ws/node/' + encodeURIComponent(seat) + '?lang=' + encodeURIComponent(document.documentElement.lang);
     var screen = box.querySelector('.term-screen');
     var status = box.querySelector('.term-status');
@@ -21,16 +43,22 @@
       minimumContrastRatio: 4.5,
       scrollback: 0,
       fontFamily: FONT,
-      fontSize: 13,
+      fontSize: LARGEST,
       macOptionClickForcesSelection: true,
       theme: { background: '#13201d', foreground: '#e6f2e9', cursor: '#e6f2e9' }
     });
     var fit = new FitAddon.FitAddon();
     var enc = new TextEncoder();
-    var ws = null;
+    var ws = null, dialled = null, stopped = false;
     term.loadAddon(fit);
     term.open(screen);
-    screen.querySelector('.xterm-accessibility .live-region').setAttribute('aria-live', 'polite');
+    var live = screen.querySelector('.xterm-accessibility .live-region');
+    live.setAttribute('aria-live', tile ? 'off' : 'polite');
+    if (tile) {
+      // of several, only the one that has the keyboard is read out as it prints
+      term.textarea.addEventListener('focus', function () { live.setAttribute('aria-live', 'polite'); });
+      term.textarea.addEventListener('blur', function () { live.setAttribute('aria-live', 'off'); });
+    }
     term.textarea.tabIndex = -1;
     term.textarea.setAttribute('aria-describedby', 'term-keys');
     type.setAttribute('aria-describedby', 'term-keys');
@@ -41,7 +69,8 @@
       if (e.key !== 'Enter' || !e.ctrlKey || !e.shiftKey || e.altKey || e.metaKey) return true;
       if (e.type === 'keydown') {
         e.preventDefault();
-        (type.disabled ? again : type).focus();
+        // (the first that can take the keyboard: while it connects, neither of the first two can)
+        [type, again, full].find(function (b) { return b && !b.disabled && !b.hidden; }).focus();
       }
       return false;
     });
@@ -55,11 +84,22 @@
       try { fits = fit.proposeDimensions(); } catch (e) { /* not laid out yet */ }
       return fits && !isNaN(fits.cols) && !isNaN(fits.rows) ? fits : null;
     }
+    function short(fits) { return fits.cols < least.cols || fits.rows < least.rows; }
+    // In a tile the text is as large as the least columns and rows allow, down to the smallest. (On a page with one
+    // terminal it stays as the reader has it.)
+    function sizeText() {
+      var css = getComputedStyle(screen), size = textFor(least, parseFloat(css.width), parseFloat(css.height));
+      if (term.options.fontSize !== size) term.options.fontSize = size;
+      // (what a browser draws can be a hair wider than what it measured)
+      for (var fits = room(); fits && short(fits) && size > SMALLEST; fits = room()) term.options.fontSize = size -= 0.5;
+    }
     function refit() {
+      if (stopped) return;
+      if (tile && room()) sizeText();
       var fits = room();
       if (!fits) return;
       var was = over;
-      scrolls(fits.cols < least.cols || fits.rows < least.rows);
+      scrolls(short(fits));
       // (scroll bars that take room of their own have come or gone with that)
       if (over !== was) fits = room() || fits;
       var cols = Math.max(fits.cols, least.cols), rows = Math.max(fits.rows, least.rows);
@@ -83,11 +123,13 @@
     }
     // xterm takes every turn of the wheel over a terminal, also a sideways one, which it does nothing with. A box that
     // can move the way the wheel turns takes it instead: sideways always, up and down while the terminal has not the
-    // keyboard.
+    // keyboard. And a tile among others leaves every turn to the page until its terminal has the keyboard: else each
+    // node that the pointer passes would scroll back in its history.
     screen.addEventListener('wheel', function (e) {
+      var keys = document.activeElement === term.textarea, among = tile && !box.classList.contains('term-max');
       var sideways = e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY);
-      var moves = sideways ? screen.scrollWidth > screen.clientWidth : screen.scrollHeight > screen.clientHeight && document.activeElement !== term.textarea;
-      if (over && moves) e.stopPropagation();
+      var moves = over && (sideways ? screen.scrollWidth > screen.clientWidth : screen.scrollHeight > screen.clientHeight && !keys);
+      if (moves || among && !keys) e.stopPropagation();
     }, { capture: true, passive: true });
     function send(data) { if (ws && ws.readyState === 1) ws.send(data); }
     function sendSize() { send(JSON.stringify({ cols: term.cols, rows: term.rows })); }
@@ -98,12 +140,14 @@
       var scheme = location.protocol === 'https:' ? 'wss://' : 'ws://';
       var sock = new WebSocket(scheme + location.host + path + '&cols=' + term.cols + '&rows=' + term.rows);
       var opened = false;
+      dialled = sock;
       sock.binaryType = 'arraybuffer';
       sock.onopen = function () {
         opened = true;
         ws = sock;
         type.disabled = false;
         say(words.connected, false);
+        if (told) told('connected');
         sendSize();
         if (requested) term.focus();
       };
@@ -111,9 +155,10 @@
       sock.onclose = function () {
         ws = null;
         type.disabled = true;
+        if (told) told(opened ? 'disconnected' : 'refused');
         if (opened) { say(words.disconnected, true); return; }
         // the server says why in plain text when asked without a WebSocket
-        function refused(reason) { say(words.refused.replace('{reason}', function () { return reason; }), true); }
+        function refused(reason) { if (!stopped) say(words.refused.replace('{reason}', function () { return reason; }), true); }
         fetch(path).then(function (r) { return r.text(); }).then(refused, function () { refused(words.unreachable); });
       };
     }
@@ -123,7 +168,8 @@
     term.onResize(sendSize);
     // a window that is being dragged passes through many sizes: the node is given the one it stays at
     var settling = 0;
-    new ResizeObserver(function () { clearTimeout(settling); settling = setTimeout(refit, 120); }).observe(screen);
+    var watch = new ResizeObserver(function () { clearTimeout(settling); settling = setTimeout(refit, 120); });
+    watch.observe(screen);
     again.addEventListener('click', function () { connect(true); });
 
     // Full screen fills the window. Where the browser can leave Escape to the page (keyboard lock), it also
@@ -132,7 +178,7 @@
     // The fallback also fills the window on browsers without keyboard lock. Only its
     // controls should receive focus until the reader exits full screen.
     var outside = [];
-    function setFull(on) {
+    function cover(on) {
       if (on) {
         for (var node = box; node.parentElement && node !== document.body; node = node.parentElement) {
           Array.from(node.parentElement.children).forEach(function (sibling) {
@@ -148,10 +194,18 @@
       }
       box.classList.toggle('term-max', on);
       document.documentElement.classList.toggle('term-open', on);
+    }
+    function setFull(on) {
+      cover(on);
       full.setAttribute('aria-pressed', on ? 'true' : 'false');
       full.querySelector('span').textContent = on ? words.exitFull : words.full;
+      if (full.title) full.title = on ? words.exitFull : words.full;
       refit();
       full.focus();
+    }
+    function left() {
+      if (native && !document.fullscreenElement && box.classList.contains('term-max')) setFull(false);
+      else refit();
     }
     if (full) {
       full.addEventListener('click', function () {
@@ -161,14 +215,25 @@
         if (on) box.requestFullscreen().then(function () { return navigator.keyboard.lock(['Escape']); }).catch(function () {});
         else if (document.fullscreenElement) document.exitFullscreen();
       });
-      document.addEventListener('fullscreenchange', function () {
-        if (native && !document.fullscreenElement && box.classList.contains('term-max')) setFull(false);
-        else refit();
-      });
+      document.addEventListener('fullscreenchange', left);
     }
 
     if (box.dataset.auto === '1') connect(false);
+    return function stop() {
+      stopped = true;
+      if (full && box.classList.contains('term-max')) {
+        cover(false);
+        if (document.fullscreenElement) document.exitFullscreen();
+      }
+      document.removeEventListener('fullscreenchange', left);
+      clearTimeout(settling);
+      watch.disconnect();
+      // (also one that has not opened yet: it would, and stay)
+      if (dialled) { dialled.onopen = dialled.onmessage = dialled.onclose = null; dialled.close(); }
+      term.dispose();
+    };
   }
 
-  document.querySelectorAll('[data-term]').forEach(start);
+  window.kfkTerm = { start: start, cell: cell, textFor: textFor, smallest: SMALLEST };
+  document.querySelectorAll('[data-term]').forEach(function (box) { start(box); });
 })();

@@ -1,0 +1,106 @@
+// kfk: the page of several terminals. The list of nodes refreshes itself. The tiles beside it are this script's: each
+// is a copy of the template that stands in the list beside its node, so a refresh of the list never touches one.
+(function () {
+  'use strict';
+  var list = document.getElementById('live'), pane = document.querySelector('.terms-pane');
+  if (!list || !pane) return;
+  var grid = pane.querySelector('.terms-grid'), none = pane.querySelector('.terms-none'), news = pane.querySelector('.terms-news');
+  var KEY = 'kfk-terminals', open = new Map();
+
+  function picks() { return Array.from(list.querySelectorAll('input[type="checkbox"]')); }
+  function saved() { try { return JSON.parse(sessionStorage.getItem(KEY)) || []; } catch (e) { return []; } }
+  // the boxes say what is open, also after a refresh of the list has drawn them anew; and the tab remembers it
+  function mark() {
+    picks().forEach(function (b) { b.checked = open.has(b.value); });
+    none.hidden = open.size > 0;
+    try { sessionStorage.setItem(KEY, JSON.stringify(Array.from(open.keys()))); } catch (e) { /* private mode */ }
+  }
+
+  // Tiles stand in the order of the list. They are all in their places, and the page is as it stays, before the first of
+  // them connects: a node is given the size it keeps.
+  function show(seats) {
+    var order = picks().map(function (b) { return b.value; });
+    var fresh = order.filter(function (seat) { return seats.indexOf(seat) >= 0 && !open.has(seat); });
+    fresh.forEach(function (seat) {
+      var tile = document.importNode(list.querySelector('template[data-tile="' + seat + '"]').content, true).querySelector('.tile');
+      var next = order.slice(order.indexOf(seat) + 1).find(function (s) { return open.has(s); });
+      grid.insertBefore(tile, next ? open.get(next).tile : null);
+      open.set(seat, { tile: tile, stop: null });
+      tile.querySelector('[data-term-close]').addEventListener('click', function () {
+        hide([seat]);
+        document.getElementById('pick-' + seat).focus();
+      });
+    });
+    mark();
+    lay();
+    fresh.forEach(function (seat) { open.get(seat).stop = window.kfkTerm.start(open.get(seat).tile, function (what) { tell(seat, what); }); });
+  }
+  function hide(seats) {
+    seats.forEach(function (seat) {
+      var gone = open.get(seat);
+      if (!gone) return;
+      open.delete(seat);
+      gone.stop();
+      gone.tile.remove();
+    });
+    mark();
+    lay();
+  }
+
+  // What became of the connections, in one sentence a second after the last of them: with eight terminals a screen
+  // reader would else say the same words eight times.
+  var heard = new Map(), soon = 0;
+  function tell(seat, what) {
+    heard.set(seat, what);
+    clearTimeout(soon);
+    soon = setTimeout(function () {
+      news.textContent = ['connected', 'disconnected', 'refused'].map(function (what) {
+        var seats = Array.from(heard.keys()).filter(function (seat) { return heard.get(seat) === what; });
+        return seats.length ? pane.dataset[what].replace('{items}', seats.join(', ')) : '';
+      }).filter(Boolean).join('. ');
+      heard.clear();
+    }, 1000);
+  }
+
+  // As many tiles beside each other as give the terminals the most room, and so the largest text, with all of them in
+  // the window. Where that cannot be, the tiles scroll: as many beside each other as the smallest text allows, each with
+  // the largest text in which one of them is whole in sight. In a small window (terms.css) they stand below each other,
+  // and the page scrolls.
+  var wide = window.matchMedia('(min-width: 60rem) and (min-height: 34rem)');
+  function lay() {
+    if (!open.size) return;
+    var tile = open.values().next().value.tile, inside = getComputedStyle(tile.querySelector('.term-screen')), kfk = window.kfkTerm;
+    var size = { cols: Number(tile.dataset.cols), rows: Number(tile.dataset.rows) };
+    // the frame of a tile (its bar, and the edges of its box), what the least terminal takes, and both together
+    var frame = { w: tile.offsetWidth - parseFloat(inside.width), h: tile.offsetHeight - parseFloat(inside.height) };
+    var text = { w: size.cols * kfk.cell(kfk.smallest).w, h: size.rows * kfk.cell(kfk.smallest).h };
+    var least = { w: Math.ceil(text.w + frame.w), h: Math.ceil(text.h + frame.h) };
+    var gap = parseFloat(getComputedStyle(grid).columnGap), across = 1, best = 0, n = open.size;
+    if (wide.matches) {
+      for (var k = 1; k <= n; k++) {
+        var rows = Math.ceil(n / k), w = (grid.clientWidth - (k - 1) * gap) / k, h = (grid.clientHeight - (rows - 1) * gap) / rows;
+        var room = Math.min((w - frame.w) / text.w, (h - frame.h) / text.h);
+        if (w >= least.w && h >= least.h && room > best) { best = room; across = k; }
+      }
+      if (!best) {
+        across = Math.max(1, Math.min(n, Math.floor((grid.clientWidth + gap) / (least.w + gap))));
+        var fits = kfk.textFor(size, (grid.clientWidth - (across - 1) * gap) / across - frame.w, grid.clientHeight - frame.h);
+        least.h = Math.ceil(size.rows * kfk.cell(fits).h + frame.h);
+      }
+    }
+    grid.style.setProperty('--across', across);
+    grid.style.setProperty('--least', least.h + 'px');
+  }
+  new ResizeObserver(lay).observe(grid);
+  wide.addEventListener('change', lay);
+
+  list.addEventListener('change', function (e) { (e.target.checked ? show : hide)([e.target.value]); });
+  list.addEventListener('htmx:afterSwap', mark);
+  document.querySelectorAll('[data-pick]').forEach(function (button) {
+    button.addEventListener('click', function () {
+      if (button.dataset.pick === 'none') hide(Array.from(open.keys()));
+      else show(picks().filter(function (b) { return b.dataset.up; }).map(function (b) { return b.value; }));
+    });
+  });
+  show(saved());
+})();

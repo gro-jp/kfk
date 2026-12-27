@@ -625,8 +625,9 @@ try:
     assert any('control boundary "probe boundary"' in finding for finding in probes), probes
     assert any('meter fill against track: probe meter' in finding for finding in probes), probes
     js("document.getElementById('ui-probes').remove(); 1")
+    js("sessionStorage.setItem('kfk-terminals', JSON.stringify(['cos'])); 1")   # the page of several terminals shows this one
     paths = ["/", "/goals?open=G-1", "/board", "/board?levels=4", "/grid?n=40", "/grid?q=no-such-word-anywhere",
-             "/agents", "/nodes", "/node/cos", "/shell/cos", "/accounts", "/history", "/settings", f"/task/{TICKET}",
+             "/agents", "/nodes", "/node/cos", "/shell/cos", "/terminals", "/accounts", "/history", "/settings", f"/task/{TICKET}",
              "/run/3", "/session/demo", "/no-such-page"]
     for language in ("en", "ja", "tr"):
         for scheme in ("light", "dark"):

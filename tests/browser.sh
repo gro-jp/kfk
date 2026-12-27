@@ -5,7 +5,8 @@
 #   a11y       an accessibility pass over the pages the demo data shows (names, headings, tables, contrast, keyboard)
 #   pages      the goals tree, the drawer, pause and resume, the board, the grid, a ticket's page, the fields of the
 #              Settings page (small data home)
-#   terminals  the size a node's terminal asks for, and what its box does where it has no room for it
+#   terminals  the size a node's terminal asks for, and what its box does where it has no room for it; then the page
+#              of several terminals, on windows of a tmux server of this run's own
 #   scale      the tree and the grid with 5,000 tickets
 #   tests/browser.sh [a11y|pages|terminals|scale ...]        (all four when none is named)
 # Needs a built kfk (target/debug/kfk, or KFK_BIN), python3, sqlite3, curl, git and Chrome (KFK_CHROME, or where
@@ -27,7 +28,7 @@ if [ -z "$K" ]; then
   [ -z "$newer" ] || { echo "browser.sh: $K is older than ${newer#"$ROOT/"}: cargo build first (or name the binary to check with KFK_BIN)" >&2; exit 2; }
 fi
 [ -x "$K" ] || { echo "browser.sh: no kfk at $K" >&2; exit 2; }
-for tool in sqlite3 curl git; do command -v $tool >/dev/null || { echo "browser.sh: needs $tool" >&2; exit 2; }; done
+for tool in sqlite3 curl git tmux; do command -v $tool >/dev/null || { echo "browser.sh: needs $tool" >&2; exit 2; }; done
 CHROME=${KFK_CHROME:-}
 for c in "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" "/Applications/Chromium.app/Contents/MacOS/Chromium"; do
   [ -n "$CHROME" ] || { [ -x "$c" ] && CHROME=$c; }
@@ -73,7 +74,7 @@ for p in $PASSES; do
   case $p in
     a11y) demo && pass a11y a11y.py ;;
     pages) demo && pass pages pages.py ;;   # on fresh data: it pauses, resumes and renames
-    terminals) demo && pass terminals terminals.py ;;
+    terminals) demo && { pass terminals terminals.py; pass several several.py; } ;;
     scale) big && pass scale scale.py ;;
     *) echo "browser.sh: no such pass: $p (a11y, pages, terminals, scale)" >&2; exit 2 ;;
   esac
