@@ -294,6 +294,45 @@ fn a_runner_that_does_not_wait_tries_each_account_once() {
     assert_eq!(b.result, "slot 0 refused its last attempt for a limit; run it again");
 }
 
+/// Once an attempt of the task has been judged, an account whose refusal is over is one like any other again, also for
+/// a runner that does not wait: the next attempt goes to the account that suits it best, and not to the one that is
+/// left. While the refusal stands it is left alone as before.
+#[test]
+fn an_account_whose_refusal_is_over_is_used_again_after_an_attempt_was_judged() {
+    let _g = env_lock();
+    for (over, ran) in [(true, [(0, "limit"), (1, "fail"), (0, "pass")]), (false, [(0, "limit"), (1, "fail"), (1, "pass")])] {
+        let s = Store::temp();
+        // refused at its first start; at its second it does the work wrong, once the file is there that says so; then right
+        let body = format!("n=$(cat {0}/starts.txt 2>/dev/null | wc -l); echo started >> {0}/starts.txt\nif [ \"$n\" -eq 0 ]; then {LIMIT}; fi\nif [ \"$n\" -eq 1 ]; then while [ ! -e {0}/over ]; do sleep 0.05; done; echo wrong > out.txt; echo '{{\"type\":\"result\",\"is_error\":false,\"result\":\"done\",\"usage\":{{}}}}'; exit 0; fi\n{DONE}", s.kh);
+        std::env::set_var("KFK_CLAUDE", fake(&s.kh, &body));
+        let _let_go = LetGo(format!("{}/over", s.kh));
+        let v = vault(&s);
+        for (slot, tok) in [(0, "tok0"), (1, "tok1")] {
+            v.put(slot, tok, "a@b").unwrap();
+            s.put_account(slot, "a@b", "").unwrap();
+        }
+        // slot 0 looks emptier, so it goes first where both may be taken
+        let half = |s: &Store| s.record_windows(1, &[("seven_day".to_string(), Win { util: Some(50.0), ..Default::default() })].into_iter().collect(), "sonnet").unwrap();
+        half(&s);
+        let t = task(&s, "refused, wrong, right", "x", "grep -q good out.txt", "");
+        s.claim(t.id, me()).unwrap();
+        let kh = s.kh.clone();
+        let time = std::thread::spawn(move || {
+            let s = Store::open(&kh).unwrap();
+            until("the second account is tried", || starts(&s) == 2);
+            if over {
+                pass_time(&s);
+                half(&s);
+            }
+            fs::write(format!("{kh}/over"), "").unwrap();
+        });
+        run_task(&s, t.id).unwrap();
+        time.join().unwrap();
+        assert_eq!(runs(&s, t.id), ran.map(|(slot, status)| (slot, status.to_string())), "{over}");
+        assert_eq!((s.task(t.id).unwrap().status.as_str(), s.task(t.id).unwrap().attempts), ("done", 2));
+    }
+}
+
 /// `capacity_wait_s` ends the wait also where no look without an account comes again. Accounts that refuse in
 /// turn, each before its agent did anything and only after a while, are free again by the time the other has
 /// refused: the runner finds an account at every look. The time waited is looked at when such an attempt ends, so
@@ -494,6 +533,12 @@ fn an_account_that_refused_an_attempt_is_left_alone_for_a_while() {
     s.record_windows(0, &win("five_hour", 100.0, -5.0, Some("rejected")), "sonnet").unwrap();
     let over = vec![(0, -5.0, "for a limit"), auth];
     assert_eq!((kept(0), all(0, false, &[]), all(0, true, &[0])), (vec![auth], over.clone(), over));
+    // (After an attempt that was judged since, a runner that does not wait goes by the time as well; an account that was
+    // given up stays so, and one that refused after that attempt is left alone as before.)
+    let judged = |slot: i64| s.c.execute(&format!("insert into runs(task,attempt,slot,model,effort,status,started,ended,note) values({},1,{slot},'sonnet','e','fail',0,{at},'')", t.id), []).unwrap();
+    judged(5);
+    assert_eq!((all(0, false, &[]), all(0, false, &[0]).len()), (vec![auth], 2));
+    s.c.execute("delete from runs where slot=5", []).unwrap();
     // (and each says whether its runner goes back to it)
     let again = |never: &[i64]| kept_from(&s, t.id, 0, "sonnet", false, never).unwrap().into_iter().map(|k| (k.slot, k.again)).collect::<Vec<_>>();
     assert_eq!((again(&[]), again(&[0])), (vec![(0, true), (LOGIN, true)], vec![(0, false), (LOGIN, true)]));

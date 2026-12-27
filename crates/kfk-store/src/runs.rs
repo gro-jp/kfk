@@ -99,14 +99,16 @@ impl Store {
         Ok(())
     }
     /// The slots where the last attempt of the task ended at the account's limit, or was refused there, of the
-    /// attempts that began after run `after`: as (the slot, when that attempt ended, its note), the one that ended
-    /// first before the others. A slot that has served an attempt of the task since is not among them. (Which
-    /// attempts are meant, and which is the last, goes by the order of the runs and not by the clock: one that is
-    /// set back makes no attempt older than the moment it is compared with.)
-    pub fn limited_after(&self, tid: i64, after: i64) -> Result<Vec<(i64, f64, String)>> {
-        let last = "select slot, ended, note from runs r where task=?1 and status='limit' and id>?2 \
+    /// attempts that began after run `after`: as (the slot, when that attempt ended, its note, whether an attempt of
+    /// the task has failed its check since), the one that ended first before the others. A slot that has served an
+    /// attempt of the task since is not among them. (Which attempts are meant, and which is the last, goes by the
+    /// order of the runs and not by the clock: one that is set back makes no attempt older than the moment it is
+    /// compared with.)
+    pub fn limited_after(&self, tid: i64, after: i64) -> Result<Vec<(i64, f64, String, bool)>> {
+        let last = "select slot, ended, note, exists (select 1 from runs where task=r.task and id>r.id and status='fail') \
+                    from runs r where task=?1 and status='limit' and id>?2 \
                     and not exists (select 1 from runs where task=r.task and slot=r.slot and id>r.id) order by 2, 1";
-        self.list(last, params![tid, after], |r| Ok((r.get(0)?, r.get(1)?, r.get::<_, Option<String>>(2)?.unwrap_or_default())))
+        self.list(last, params![tid, after], |r| Ok((r.get(0)?, r.get(1)?, r.get::<_, Option<String>>(2)?.unwrap_or_default(), r.get(3)?)))
     }
     /// the note of the last attempt on a slot, of any task, that ended at the account's limit or was refused there
     pub fn last_limit(&self, slot: i64) -> Result<Option<String>> {

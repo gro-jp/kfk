@@ -285,7 +285,8 @@ while it lasts: `no account in the pool is on: new work runs on the login that C
   minutes when it named none; an hour after an auth rejection, for requests of that model family), and the attempt
   is repeated on another account that is on and has room. The task's own runner tries each account once: it does not
   go back to one that refused it, whatever that account says meanwhile, before it has run out of accounts and waits
-  for one (next). An auth error is the account's token refused by the server, and on the saved login also a Claude
+  for one (next), or before another attempt of the task has failed its check. After either it goes back once the
+  refusal is over. An auth error is the account's token refused by the server, and on the saved login also a Claude
   Code that is not signed in, or a key of its settings that was refused. A token that the agent's session did not
   read, a key of the session's own that was refused in its place, and a 403 from a firewall or a proxy are none, and
   are not held against the account ([Troubleshooting](troubleshooting.md#accounts)). An account of the pool that
