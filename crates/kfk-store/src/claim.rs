@@ -90,18 +90,19 @@ impl Store {
             }
             // (an API key costs money by use: it is looked at only where no subscription has room)
             let pick = |leave: &[i64]| self.pick_slot(model, leave, self.cfgi("agent_max_util") as f64, &HashMap::new());
-            let slot = match pick(exclude)? {
-                Some(slot) => slot,
+            let (slot, allowed) = match pick(exclude)? {
+                Some(slot) => (slot, None),
                 None => match self.pick_key(tid, model, exclude)? {
                     Key::None => return Ok(Gate::NoAccount),
                     key => match (pick(&exclude.iter().copied().filter(|slot| !rested.contains(slot)).collect::<Vec<_>>())?, key) {
-                        (Some(slot), _) | (None, Key::Slot(slot)) => slot,
+                        (Some(slot), _) => (slot, None),
+                        (None, Key::Slot(slot, usd)) => (slot, Some(usd)),
                         (None, Key::Later(slot)) => return Ok(Gate::Spoken(slot)),
                         (None, Key::None) => return Ok(Gate::NoAccount),
                     },
                 },
             };
-            self.c.execute("insert into runs(task,attempt,slot,model,effort,status,started,runner,runner_start,mark) values(?1,?2,?3,?4,?5,'running',?6,?7,?8,lower(hex(randomblob(12))))", params![tid, attempt, slot, model, effort, now(), runner, self.task(tid)?.runner_start])?;
+            self.c.execute("insert into runs(task,attempt,slot,model,effort,status,started,runner,runner_start,mark,allowed) values(?1,?2,?3,?4,?5,'running',?6,?7,?8,lower(hex(randomblob(12))),?9)", params![tid, attempt, slot, model, effort, now(), runner, self.task(tid)?.runner_start, allowed])?;
             let run = self.c.last_insert_rowid();
             self.c.execute("update tasks set attempts=?1, updated=?2 where id=?3", params![attempt, now(), tid])?;
             Ok(Gate::Started { run, slot })

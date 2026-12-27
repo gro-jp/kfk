@@ -184,8 +184,9 @@ pub fn parse(text: &str) -> Parsed {
                 o.turns += n(&d, "num_turns");
                 o.cost = d.get("total_cost_usd").and_then(Value::as_f64).unwrap_or(0.0);
                 o.over_budget = d.get("subtype").and_then(Value::as_str) == Some("error_max_budget_usd");
-                // (a session that Claude Code ended at a limit has no last words, and names the limit elsewhere)
-                let named = || d.get("errors").and_then(Value::as_array).map(|all| all.iter().filter_map(Value::as_str).collect::<Vec<_>>().join("; "));
+                // (A session that was ended at its limit has no last words, and names the limit elsewhere. Of any other end
+                // that stands there too, but with whatever went wrong on the way, such as a page that answered 401.)
+                let named = || d.get("errors").filter(|_| o.over_budget).and_then(Value::as_array).map(|all| all.iter().filter_map(Value::as_str).collect::<Vec<_>>().join("; "));
                 o.text = d.get("result").and_then(Value::as_str).map(String::from).or_else(named).unwrap_or_default();
                 o.error = d.get("is_error").and_then(Value::as_bool).unwrap_or(false);
                 // (the result names the status and the closer word too; a result that is no error ended on none)
@@ -224,7 +225,8 @@ pub fn parse(text: &str) -> Parsed {
     if !o.result {
         o.text = kfk_util::tail_lines(text, 30, 1500);
     }
-    if o.error || !o.result {
+    // (one that was ended at the limit of its cost was refused nothing, whatever amount it names)
+    if o.error && !o.over_budget || !o.result {
         let auth = Regex::new(r"\b401\b|access token is invalid|authentication_error|Invalid bearer token").unwrap();
         let lim = Regex::new(r"(?i)usage limit|rate limit|limit reached|\b429\b").unwrap();
         let names = Regex::new(r"(?i)\boauth\b|\btoken\b").unwrap();

@@ -38,6 +38,8 @@ pub(crate) struct OnKey {
     pub to: String,
     /// up to how much it may cost
     pub allowed: Allowed,
+    /// where that limit stands
+    pub by: &'static str,
 }
 
 /// The note of an attempt on a key that is off, or that kfk turned off (`why`). In words of its own: a runner looks for
@@ -78,9 +80,12 @@ pub(crate) fn on_key(s: &Store, vault: &dyn Vault, run: &Run, a: &Account, flags
         Ok(kept) => match kept.as_deref().and_then(Key::of) {
             None => unfit("no API key is kept for it"),
             Some(key) => {
-                let allowed = s.allowed(run, paid)?;
-                let allowed = own_budget(flags).filter(|own| *own < allowed.usd).map_or(allowed, |usd| Allowed { usd, rest: false });
-                Ok(Ok(OnKey { key, settings: key_settings(&helper()?, run.slot, None, Some(&paid.to)), to: paid.to.clone(), allowed }))
+                let allowed = s.allowed(run);
+                let (allowed, by) = match own_budget(flags) {
+                    Some(usd) if usd < allowed.usd => (Allowed { usd, rest: false }, "--max-budget-usd in agent_flags"),
+                    _ => (allowed, "key_run_usd"),
+                };
+                Ok(Ok(OnKey { key, settings: key_settings(&helper()?, run.slot, None, Some(&paid.to)), to: paid.to.clone(), allowed, by }))
             }
         },
     }

@@ -216,7 +216,7 @@ pub fn run_task(s: &Store, vault: &dyn Vault, tid: i64) -> Result<()> {
                         let refused = refusals(s, tid, seen, &model, &never)?.into_iter().map(|(k, _)| k).collect();
                         return last("blocked", &no_account(s, &model, &still_kept(vault, refused, &mut signed_in), false)?);
                     }
-                } else if !named(s, &run)? {
+                } else if unexplained(s, &run)? {
                     spent.push(run.slot);
                 }
             }
@@ -323,13 +323,16 @@ fn refused<'a>(wins: &'a Wins, model: &'a str, ended: f64) -> impl Iterator<Item
     stands.filter_map(|(k, w)| Some((k.starts_with("blocked"), w.reset?))).filter(move |(_, end)| *end >= ended)
 }
 
-/// Whether the server named a window when it refused the attempt, as the account's record has it just after. (The
-/// record is written by others too: where the status line of a node, or another attempt that ended meanwhile, has
-/// replaced the window by then, the refusal counts as one that named none.)
-fn named(s: &Store, run: &kfk_store::Run) -> Result<bool> {
+/// Whether an attempt that worked and was then refused counts towards giving up its account (`given_up`). On a
+/// subscription: where the server named no window, as the account's record has it just after. (The record is written by
+/// others too: where the status line of a node, or another attempt that ended meanwhile, has replaced the window by then,
+/// the refusal counts as one that named none.) On an API key, which has no windows: where the key is left alone for it, by
+/// kfk's mark. Not where Claude Code ended the attempt at the last of the amount, or where the key was turned off: the
+/// amount bounds those, and only its owner gives another.
+fn unexplained(s: &Store, run: &kfk_store::Run) -> Result<bool> {
     let wins = s.account(run.slot)?.map(|a| a.wins).unwrap_or_default();
-    let named = refused(&wins, &run.model, run.ended.unwrap_or_default()).any(|(mark, _)| !mark);
-    Ok(named)
+    let marks: Vec<bool> = refused(&wins, &run.model, run.ended.unwrap_or_default()).map(|(mark, _)| mark).collect();
+    Ok(if run.on_key() { marks.contains(&true) } else { !marks.contains(&false) })
 }
 
 /// The accounts whose last word to the task was a refusal for a limit, since its runner took it (the attempts that began
@@ -361,7 +364,9 @@ fn refusals(s: &Store, tid: i64, after: i64, model: &str, never: &[i64]) -> Resu
 /// and `max_attempts` bounds those. Any other runner leaves it alone whatever the time: it goes round the accounts
 /// once and then waits or gives up, and does not go round them a second time on the heels of the first. (Where each
 /// attempt is refused only after a long time, the refusal of the account before is over by then: attempt would follow
-/// attempt, none of them counted, with no end.) And no runner goes back to an account in `never` (`given_up`).
+/// attempt, none of them counted, with no end.) And no runner goes back to an account in `never` (`given_up`). (Where the
+/// task would go to an API key next, or wait for a place there, any runner goes back to one of the others first whose
+/// refusal is over: `Store::begin_run_or`.)
 ///
 /// That is all the record says to a runner about the login Claude Code has saved, which no reading of kfk's keeps
 /// work from (`kfk_usage::pick`): the server refused this task there, and said until when.
@@ -445,8 +450,9 @@ fn no_account(s: &Store, model: &str, kept: &[Kept], waits: bool) -> Result<Stri
     }
     let tokenless = |slot: i64| kept.iter().any(|k| k.slot == slot && without_token(k.sign_in.as_deref()));
     // (one that this runner has given up takes the task no sooner)
-    let others = on.iter().any(|a| !tokenless(a.slot) && !(waits && kept.iter().any(|k| k.slot == a.slot && !k.again)));
-    let key_at = on.iter().filter(|a| a.is_key()).filter_map(|a| kfk_usage::util(&a.wins, model, now()).1).reduce(f64::min);
+    let for_good = |slot: i64| waits && kept.iter().any(|k| k.slot == slot && !k.again);
+    let others = on.iter().any(|a| !tokenless(a.slot) && !for_good(a.slot));
+    let key_at = on.iter().filter(|a| a.is_key() && !for_good(a.slot)).filter_map(|a| kfk_usage::util(&a.wins, model, now()).1).reduce(f64::min);
     let sooner = |k: &Kept| k.slot == LOGIN && key_at.is_some_and(|at| at < k.until);
     let said = match kept.iter().filter(|k| has_room(k.slot) && (!waits || k.again) && !(others && tokenless(k.slot))).min_by(|a, b| a.until.total_cmp(&b.until)) {
         Some(k) => {

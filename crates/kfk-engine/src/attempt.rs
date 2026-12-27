@@ -179,7 +179,7 @@ pub fn attempt(s: &Store, vault: &dyn Vault, rid: i64) -> Result<()> {
         }
     }
     if let Some(k) = on_key.as_ref().filter(|_| o.over_budget) {
-        note.push_str(&format!("Claude Code ended it at {}, its limit on an API key (key_run_usd); ", dollars(k.allowed.usd)));
+        note.push_str(&format!("Claude Code ended it at {}, its limit on an API key ({}); ", dollars(k.allowed.usd), k.by));
     }
     // (what follows reads words as well, for the token of a subscription and its windows)
     let refused = on_key.is_none() && o.refused(tok.is_some());

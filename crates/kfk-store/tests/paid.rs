@@ -50,8 +50,8 @@ fn a_yes_is_for_one_key_up_to_an_amount_and_counts_from_the_run_it_was_given_at(
         assert!(!s.pay(slot, 5.0, "https://api.anthropic.com").unwrap() && !s.unpay(slot).unwrap(), "{slot}");
     }
     assert_eq!(s.account(0).unwrap().unwrap().paid, None);
-    for usd in [0.0, -1.0, f64::NAN, f64::INFINITY] {
-        assert_eq!(s.pay(1, usd, "https://api.anthropic.com").unwrap_err().to_string(), "an amount in US dollars above 0 is needed");
+    for usd in [0.0, 0.009, -1.0, f64::NAN, f64::INFINITY] {
+        assert_eq!(s.pay(1, usd, "https://api.anthropic.com").unwrap_err().to_string(), "an amount in US dollars is needed, of 0.01 at the least");
     }
     for to in ["", "api.anthropic.com", "https://user:secret@gate.example.com", "https://gate.example.com/?token=x", "https://gate.example.com/#x", "https://gate.example.com /x"] {
         assert_eq!(s.pay(1, 5.0, to).unwrap_err().to_string(), "the address that a key is sent to is http(s)://<host>, with no user, password or query in it", "{to}");
@@ -217,9 +217,10 @@ fn with_no_subscription_on_the_saved_login_goes_before_the_key() {
     assert_eq!(for_agents(s.pool().unwrap()).iter().map(|a| a.slot).collect::<Vec<_>>(), [0]);
 }
 
-/// For each attempt at work as much of the amount is set aside as it may cost, and it is ended there: so what is at work
-/// together does not come to more than the amount. The next waits: what is at work may cost less, so the yes stands. Once
-/// the amount is used, the yes is over, and says why.
+/// For each attempt at work as much of the amount is set aside as it was given to spend, and it is ended there: so what is
+/// at work together does not come to more than the amount. The next waits, as what is at work may cost less. The last of
+/// the amount, where it is less than an attempt is given otherwise, goes to one that is alone at work. Once the amount is
+/// used, the yes is over, and says why.
 #[test]
 fn an_amount_bounds_what_begins_at_once_and_ends_the_yes_once_it_is_used() {
     let (s, _) = with_a_key();
@@ -228,28 +229,46 @@ fn an_amount_bounds_what_begins_at_once_and_ends_the_yes_once_it_is_used() {
     s.pay(1, 5.0, API).unwrap();
     assert_eq!(format!("{:.2}", spent(&s)), "0.00", "nothing yet, and no minus before it");
     let next = || goes(&s, &[LOGIN]);
-    let allowed = || {
-        let last = s.run(s.last_run().unwrap()).unwrap();
-        s.allowed(&last, &paid(&s).unwrap()).unwrap()
-    };
+    let allowed = || s.allowed(&s.run(s.last_run().unwrap()).unwrap());
     assert_eq!((next(), allowed()), (Ok(1), Allowed { usd: 2.0, rest: false }));
     assert_eq!((next(), allowed()), (Ok(1), Allowed { usd: 2.0, rest: false }));
-    assert_eq!((next(), allowed()), (Ok(1), Allowed { usd: 1.0, rest: true }), "what is left of the amount");
-    assert_eq!((next(), stand(&s), paid(&s).is_some()), (Err("spoken for"), Stand { spent: 0.0, at_work: 3, aside: 6.0 }, true));
-    // (each has a limit of its own, whichever asks first, and never none)
-    let first = s.run(s.last_run().unwrap() - 2).unwrap();
-    assert_eq!(s.allowed(&first, &paid(&s).unwrap()).unwrap(), Allowed { usd: 2.0, rest: false });
-    assert_eq!(s.allowed(&first, &Paid { usd: 0.001, ..paid(&s).unwrap() }).unwrap(), Allowed { usd: 0.01, rest: true });
+    assert_eq!((next(), stand(&s), paid(&s).is_some()), (Err("spoken for"), Stand { spent: 0.0, at_work: 2, aside: 4.0 }, true), "1 is left, and the two may leave more");
     all_end(&s, 0.5);
-    assert_eq!((next(), next(), next()), (Ok(1), Ok(1), Err("spoken for")), "1.50 are spent, and 4 set aside");
-    all_end(&s, 2.0);
+    assert_eq!((next(), next(), next()), (Ok(1), Ok(1), Err("spoken for")), "1 is spent, and 4 set aside");
+    all_end(&s, 1.25);
+    assert_eq!((next(), allowed(), stand(&s).aside), (Ok(1), Allowed { usd: 1.5, rest: true }, 1.5), "the last of it");
+    assert_eq!(next(), Err("spoken for"));
+    all_end(&s, 1.5);
     assert_eq!((next(), paid(&s)), (Err("no account"), None));
     assert_eq!(s.account(1).unwrap().unwrap().unpaid, "the $5 that its owner said yes to are used up");
     let said: Vec<String> = s.events(None, &["off"], 9).unwrap().into_iter().map(|e| e.3).collect();
     assert_eq!(said, ["slot 1, an API key, by kfk: the $5 that its owner said yes to are used up"]);
     // given again, it begins anew; an amount below what one may cost is for one at a time, up to that
     s.pay(1, 0.5, API).unwrap();
-    assert_eq!((next(), allowed(), next()), (Ok(1), Allowed { usd: 0.5, rest: true }, Err("spoken for")));
+    assert_eq!((next(), allowed(), next(), stand(&s).aside), (Ok(1), Allowed { usd: 0.5, rest: true }, Err("spoken for"), 0.5));
+    // an attempt on a subscription has no such limit
+    s.set_off(0, false).unwrap();
+    assert_eq!((goes(&s, &[]), s.run(s.last_run().unwrap()).unwrap().allowed), (Ok(0), None));
+}
+
+/// An agent keeps the limit that it was started with. So a lower setting frees nothing of what is at work, and a higher one
+/// takes nothing from it: it is for those that begin from then on.
+#[test]
+fn what_one_may_cost_is_changed_for_the_next_and_not_for_those_at_work() {
+    let (s, _) = with_a_key();
+    s.set_off(0, true).unwrap();
+    s.pay(1, 20.0, API).unwrap();
+    let next = || goes(&s, &[LOGIN]);
+    assert_eq!((next(), next(), next()), (Ok(1), Ok(1), Err("spoken for")));
+    let first = s.run(s.last_run().unwrap()).unwrap();
+    s.set_cfg("key_run_usd", "1").unwrap();
+    assert_eq!((next(), stand(&s).aside), (Err("spoken for"), 20.0));
+    assert_eq!(s.allowed(&first), Allowed { usd: 10.0, rest: false });
+    // one ends, and what it did not use is given out by the setting as it is now
+    s.c.execute("update runs set status='pass', ended=1, cost=7.5 where id=?1", [first.id]).unwrap();
+    assert_eq!((next(), next(), next(), stand(&s).aside), (Ok(1), Ok(1), Err("spoken for"), 12.0));
+    s.set_cfg("key_run_usd", "100").unwrap();
+    assert_eq!(stand(&s).aside, 12.0);
 }
 
 /// The yes ends where an attempt has used up its amount, and not only once another task asks for the key. One that its
@@ -261,8 +280,8 @@ fn a_yes_whose_amount_is_used_ends_at_once() {
     s.pay(1, 5.0, API).unwrap();
     ran(&s, id, 1, "pass", 4.99, 0, None);
     assert!(!s.settle(1, id).unwrap() && paid(&s).is_some());
-    ran(&s, id, 1, "pass", 0.01, 0, None);
-    assert!(s.settle(1, id).unwrap() && paid(&s).is_none());
+    ran(&s, id, 1, "pass", 0.006, 0, None);
+    assert!(s.settle(1, id).unwrap() && paid(&s).is_none(), "less than half a cent is nothing to spend");
     s.pay(1, 5.0, API).unwrap();
     assert!(!s.settle(1, id).unwrap() && paid(&s).is_some());
 }
@@ -285,7 +304,7 @@ fn a_subscription_whose_refusal_is_over_goes_before_a_key() {
     };
     assert_eq!((goes(&[]), goes(&[0])), (-9, -9));
     s.pay(1, 5.0, API).unwrap();
-    assert_eq!((goes(&[0]), goes(&[])), (0, 1));
+    assert_eq!((goes(&[0]), goes(&[])), (0, 1)); // (the 5 dollars, which are less than one may cost, are for one)
     assert_eq!((goes(&[]), goes(&[0])), (-11, 0));
     // (one that is full by now is no place to go back to)
     s.record_windows(0, &win(99.0), "sonnet").unwrap();
@@ -300,11 +319,15 @@ fn the_tasks_that_wait_for_a_place_on_a_key_are_known() {
     s.waiting(id, me(), "waiting: something else").unwrap();
     assert_eq!(s.spoken_tasks().unwrap(), Vec::<i64>::new());
     s.waiting(id, me(), &spoken(1)).unwrap();
+    // (one that is put back in the queue as it waits, and then works, waits no more)
+    s.c.execute("update tasks set result='' where id=?1", [id]).unwrap();
+    assert_eq!(s.spoken_tasks().unwrap(), Vec::<i64>::new());
+    s.waiting(id, me(), &spoken(1)).unwrap();
     assert_eq!((s.spoken_tasks().unwrap(), s.task(id).unwrap().result), (vec![id], "waiting: what is left of the amount for the API key in slot 1 is set aside for the agents at work on it".to_string()));
 }
 
-/// A second key takes work as soon as what is left of the first one's amount is set aside, and the task that finds all of
-/// them so waits for the first.
+/// A second key takes work as soon as what is left of the first one's amount is set aside, or is less than one may cost.
+/// The task that finds all of them so waits for the first.
 #[test]
 fn a_second_key_follows_the_first() {
     let (s, _) = with_a_key();
@@ -314,17 +337,22 @@ fn a_second_key_follows_the_first() {
     s.pay(1, 1.0, API).unwrap();
     s.pay(2, 1.5, API).unwrap();
     let next = || goes(&s, &[LOGIN]);
-    assert_eq!([next(), next(), next()], [Ok(1), Ok(2), Ok(2)]);
-    assert_eq!(next(), Err("spoken for"));
-    all_end(&s, 1.0);
+    assert_eq!([next(), next(), next()], [Ok(1), Ok(2), Err("spoken for")]);
+    all_end(&s, 0.75);
+    // (0.25 are left of the first and 0.75 of the second: the last of each goes to one that is alone there)
+    assert_eq!([next(), next(), next()], [Ok(1), Ok(2), Err("spoken for")]);
+    all_end(&s, 0.75);
     assert_eq!(next(), Err("no account"));
     assert!(s.pool().unwrap().iter().all(|a| a.paid.is_none()));
+    s.pay(1, 0.5, API).unwrap();
+    s.pay(2, 1.0, API).unwrap();
+    assert_eq!(next(), Ok(2), "where one may cost all that it may, before the rest of another");
 }
 
 /// A message is on record as it begins, with next to nothing of what it said: an attempt that was cut off is counted a
 /// thousand output tokens for each.
 #[test]
-fn an_attempt_that_was_cut_off_is_counted_on_the_high_side() {
+fn an_attempt_that_was_cut_off_is_counted_by_its_tokens_and_its_messages() {
     let (s, id) = with_a_key();
     s.pay(1, 20.0, "https://api.anthropic.com").unwrap();
     let run = ran(&s, id, 1, "fail", 0.0, 100_000, Some("7:7"));
