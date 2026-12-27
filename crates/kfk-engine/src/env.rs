@@ -30,8 +30,9 @@ pub fn clean_env(tok: Option<&str>, extra: &[(&str, String)]) -> Vec<(String, St
 /// What the settings add to the environment of an orchestrator's Claude Code. An orchestrator cuts work into tasks,
 /// gives them to agents through kfk and follows them, for as long as its session lasts; what the session starts
 /// with is sent again with every step it takes. It is started with
-/// - a short list of the skills it can call: `orch_skills_list` characters, in which each is still named (0: the
-///   list as Claude Code makes it);
+/// - a short list of the skills it can call: Claude Code is given `orch_skills_list` characters of room for it, cuts
+///   the descriptions to fit and still names each; skills of the user and of the project may keep theirs, so the
+///   list can be longer (0: the list as Claude Code makes it);
 /// - no workflows, unless `orch_workflows` is on: a workflow starts agents that kfk neither places nor counts.
 ///
 /// Measured on one fleet in an empty directory: 29,000 tokens a step as it was, 21,500 so; in a month its
@@ -60,8 +61,9 @@ pub fn orch_start(s: &Store) -> Vec<(&'static str, String)> {
 ///   (measured there in an empty directory: 17,500 tokens a step with all of them, 12,200 with these). `default`
 ///   leaves every tool, and so does `agent_background` on, since work in the background has tools of its own; and
 ///   where the owner's flags say `--tools`, those are the ones.
-/// - A short list of the skills it can call: `agent_skills_list` characters, in which each is still named (0: the
-///   list as Claude Code makes it).
+/// - A short list of the skills it can call: Claude Code is given `agent_skills_list` characters of room for it,
+///   cuts the descriptions to fit and still names each; skills of the user and of the project may keep theirs, so
+///   the list can be longer (0: the list as Claude Code makes it).
 /// - Unless `agent_background` is on: no work in the background, no scheduled tasks and no workflows. Each would
 ///   wake the agent again after it has answered, or start agents that kfk neither places nor counts.
 pub fn agent_start(s: &Store) -> (Vec<String>, Vec<(&'static str, String)>) {

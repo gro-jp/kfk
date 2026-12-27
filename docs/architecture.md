@@ -64,8 +64,8 @@ after an upgrade ([Development](development.md)).
 
 All of them share state through one SQLite file in WAL mode. There is no server between them. The concurrency gate
 and the account choice run inside a single `begin immediate` transaction, which is what makes parallel runners
-safe. Settings are not in that file: each process reads them from `settings.json` in the data home
-([the settings file](#the-settings-file)).
+safe. Settings are not in that file: each process reads them from `settings.json` in the data home, which is the
+file or a link to where it is kept ([the settings file](#the-settings-file)).
 
 A node is placed on an account by what the accounts answer when they are asked: one small `claude -p` per account
 and model family, 8 at a time, each for at most 30 seconds and all of them for at most 60 (`kfk_engine::probe_many`).
@@ -107,7 +107,8 @@ in a test without any of them.
 ```
 <data home>/                    default ~/.kfk
 ├── kfk.db  kfk.db-wal  kfk.db-shm    the store
-├── settings.json               kfk's settings: what was set; every other key is at its default
+├── settings.json               kfk's settings: what was set; every other key is at its default. After an
+│                               install a link to the file, which is kept in ~/.config/kfk/settings.json
 ├── runs/<run id>/              one directory per agent attempt
 │   ├── prompt.md                 exactly what the agent was given
 │   ├── stream.jsonl              everything it printed (stream-json)
@@ -132,8 +133,9 @@ Nothing in `runs/` is ever deleted by kfk. Worktrees stay until `kfk tidy` remov
 git -C <repo> worktree remove ~/.kfk/wt/T12 && git -C <repo> branch -D kfk/T12    # and T12-2, if there is one
 ```
 
-Outside the data home, kfk writes two things: the pointer `~/.config/kfk/home`, and Keychain entries (service
-`kfk`). Claude Code keeps its own transcripts in `~/.claude/projects/`.
+Outside the data home, kfk writes three things: the pointer `~/.config/kfk/home`; the settings file, where the
+installer or `kfk config --move-to` keeps it (`~/.config/kfk/settings.json` after an install; `kfk config` says
+where); and Keychain entries (service `kfk`). Claude Code keeps its own transcripts in `~/.claude/projects/`.
 
 ## The settings file
 
@@ -141,6 +143,14 @@ Outside the data home, kfk writes two things: the pointer `~/.config/kfk/home`, 
 binary (`crates/kfk-store/src/defaults.rs`), and a key the file does not name is at its default: so a default that
 a later version changes reaches a data home that never set it. What a user sees of the file is in
 [Configuration](configuration.md).
+
+The file may be kept somewhere else, and `settings.json` in the data home is then a link to it
+(`kept::keep_at`, behind `kfk config --move-to`): the installer keeps it in the config directory. No process
+looks for settings anywhere but in its data home, so a data home without such a link reads no other's file, and
+a kfk of an earlier version that is still running finds the file as before. Moving it is two steps, in the order
+that leaves the settings whole when it is cut short: the file is written at the new place, and then the link
+takes the place of the data home's file by one rename. It is done inside a write transaction of the store, as
+every change of the file is.
 
 The store reads it. Opening the store reads the file, and fails when the file cannot be understood, one with
 nothing in it included: that is what stops a command. A file that is not there, or cannot be understood, is looked
@@ -161,13 +171,25 @@ and the web view open the store anew for each round and each request, so they st
 does, and take it up again when it is right. So does the process in a node's window when its session has ended:
 it tries every five seconds until it can put the exit on record, and keeps the window meanwhile.
 
-A write (`kfk config`, `kfk up` saving the directory) reads the file as it is at that moment, changes the one key,
-writes the whole file under another name, through to the disk, and only then renames it into place (where the
-file is a link, beside the file it leads to and onto that file, so the link stays), all inside one write
-transaction of the store. Two kfk that write at once take turns, and a reader sees the old file or the
-new one, never half of one and never an empty one; after a power cut the file is one of the two as well. A value
-is checked against the kind of its setting before it is written, by the same rule the file is read with, and a
+A write (`kfk config`, `kfk up` saving the directory, a number set on the Settings page) reads the file as it is at
+that moment, changes the one key, writes the whole file under another name, through to the disk, and only then
+renames it into place (where the file is a link, beside the file it leads to and onto that file, so the link stays),
+all inside one write transaction of the store. Two kfk that write at once take turns, and a reader sees the old file
+or the new one, never half of one and never an empty one; after a power cut the file is one of the two as well. A
+value is checked against the kind of its setting before it is written, by the same rule the file is read with, and a
 number is brought to its one spelling (`settings::value_of`).
+
+A change that the Settings page asks for goes through `tune` in the store, which says what a page may change: one
+of the number settings of that page, to a whole number within the limits of that setting (`tunable`), and only
+where the switch `web_settings` is on in the file as that transaction reads it (the web view asks the switch
+first; a press that then waited for the store while the switch was turned off is refused here). It writes an
+event of the kind `config` in that same transaction, before the file: an event that cannot be written leaves the
+file as it was, and a file that cannot be written takes the event back with it. (A commit that fails after the
+file was written leaves the number in force and unrecorded, and the page then says that an error stopped the
+change, and to look. A web view that is ended after it has written the file and before the commit leaves the same;
+it has no answer to give, and the row says that the web view is not answering.) A number that is in force already
+is neither written nor recorded. `kfk config` does not come this way: it takes every setting and any number, and
+records nothing.
 
 Before there was a file, settings were rows of the table `config`. The first open of such a data home carries
 them into the file, in a write transaction, and puts a mark in the table (the row `_carried_to_settings_json`).
@@ -201,7 +223,7 @@ rows (`schema::RENAMED`); see [Development](development.md#conventions).
 | `hold` | `one`, `since`, `how`, `pid`, `born`, `marks` | At most one row: the fleet is held, since when, and what `kfk down` was told of the agents (`stop`, `finish`, or `idle` when none was at work). While it is there no task is taken and no attempt begins; `kfk up` takes it off ([Taking the fleet down](shutdown.md)). `pid` and `born` name the `kfk down` that last held it (its process, and when that started), for which a `kfk up` that lifts the hold waits; `marks` is 1 where the `kfk down` that set the hold marks the loops it ends, and empty in a hold that a kfk before v0.0.22 set, after which every loop that is gone is started again. |
 | `model_windows` | `model`, `slot`, `window` | How many tokens a model takes on an account, under the name the model was started or asked with: as the account answered when it was asked about the model, and as the status line of a node that ran so said. A session is taken up only where it fits that ([Sessions](sessions.md#where-a-session-fits)). |
 | `notices` | `what`, `since`, `seen`, `sent`, `tried` | What diwan found wrong with the fleet as a whole (`fleet`, `limit`, `node:<seat>`): since when it lasts (empty once a round no longer saw it), when a round last saw it, and when it was said to the owner and last tried. By it a trouble is said once ([Notices](diwan.md#notices)). The webhook is not here: it is in the Keychain. |
-| `events` | `id`, `ts`, `task`, `actor`, `kind`, `data` | The append-only log: adds, notes, results, starts, stops, swaps, rotations, sessions that were replaced (`renew`) and what they left (`handoff`), a settings file that could not be read (`settings`), and a loop that went on as the kfk that is installed, or did not (`exec-renewed`, `exec-not-renewed`). |
+| `events` | `id`, `ts`, `task`, `actor`, `kind`, `data` | The append-only log: adds, notes, results, starts, stops, swaps, rotations, sessions that were replaced (`renew`) and what they left (`handoff`), a settings file that could not be read (`settings`), a number setting that was changed on the Settings page (`config`), and a loop that went on as the kfk that is installed, or did not (`exec-renewed`, `exec-not-renewed`). |
 
 Times are Unix seconds. Rows in `tasks`, `runs` and `events` are never deleted.
 

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """kfk's pages in Chrome, used as a person uses them, on a small data home with tickets at every level and in every
-lane (seed-demo.sh): the goals tree, the drawer, pause and resume, the board, the grid, a ticket's own page, and
-what the pages do when actions are turned off.   pages.py <base url> <out dir>     (needs KFK_BIN and KFK_HOME)"""
+lane (seed-demo.sh): the goals tree, the drawer, pause and resume, the board, the grid, a ticket's own page, what
+the pages do when actions are turned off, and the fields of the Settings page.
+pages.py <base url> <out dir>     (needs KFK_BIN and KFK_HOME)"""
 import json, os, subprocess, sys, time
 sys.argv = sys.argv[:3]
 exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "cdp.py")).read())
@@ -200,7 +201,7 @@ try:
     goto("/agents")
     check("agents: the two attempts at work", js("document.querySelectorAll('main tbody tr').length") == 2)
     nav = js("[...document.querySelectorAll('header nav a')].map(a => a.textContent)")
-    check("navigation: a page for each view", nav == ["Overview", "Goals", "Board", "Grid", "Agents", "Nodes", "Accounts", "History"])
+    check("navigation: a page for each view", nav == ["Overview", "Goals", "Board", "Grid", "Agents", "Nodes", "Accounts", "History", "Settings"])
     goto("/task/T-4")
     check("ticket page: the same buttons, and test cases on the page", js("!!document.querySelector('button[hx-post=\"/item/T-4/pause?to=page\"]')") and js("document.body.innerText.includes('Locked account shows the unlock link')"))
     click("button[hx-post='/item/T-4/pause?to=page']")
@@ -245,7 +246,118 @@ try:
     subprocess.run([kfk, "config", "web_actions", "on"], env=env, stdout=subprocess.DEVNULL)
     wait("the page comes back after the refusal", "document.getElementById('live').innerText.includes('History') && !document.getElementById('live').innerText.includes('turned off')", 25)
     check("ticket page: after a refusal the page comes back at its next refresh", js("!!document.querySelector('button[hx-post=\"/item/T-8/pause?to=page\"]')"))
-    errors = [e for e in events if e.get("method") in ("Runtime.exceptionThrown",) or (e.get("method") == "Log.entryAdded" and e["params"]["entry"]["level"] == "error" and not e["params"]["entry"].get("url", "").endswith("/favicon.ico") and "/item/T-8/pause" not in e["params"]["entry"].get("url", ""))]
+    # ---- the Settings page: a number is set from it, and given its default again, once its switch is on
+    conf = lambda key: subprocess.run([kfk, "config", key], env=env, capture_output=True, text=True).stdout.strip()
+    switch = lambda to: subprocess.run([kfk, "config", "web_settings", to], env=env, stdout=subprocess.DEVNULL)
+    enter = lambda: [call("Input.dispatchKeyEvent", type=kind, key="Enter", code="Enter", windowsVirtualKeyCode=13, **more) for kind, more in (("keyDown", {"text": "\r"}), ("keyUp", {}))]
+    def typed(key, text):
+        js(f"(() => {{ const f = document.getElementById('v-{key}'); f.focus(); f.select(); return 1; }})()")
+        call("Input.insertText", text=text)
+    switch("off")
+    goto("/settings")
+    check("settings: with its switch off the page has no field, and names the command that brings them", js("document.querySelectorAll('#settings input, #settings button').length") == 0 and js("document.getElementById('settings').innerText.includes('kfk config web_settings on')"))
+    switch("on")
+    goto("/settings")
+    check("settings: with the switch on each number has a field and Set, and Default where the file names the setting", js("document.querySelectorAll('#settings input').length") == 26 and js("document.querySelectorAll('#settings button[id^=set-]').length") == 26 and js("[...document.querySelectorAll('#settings button[id^=unset-]')].map(b => b.id)") == ["unset-timeout_s"])
+    # the page does not refresh itself, with its fields as without: no button that holds updates, and no notice in
+    # a tab that holds them (a field's trigger names its setting, and two settings have "every" in their names)
+    js("sessionStorage.setItem('kfk-pause-updates', '1'); 1")
+    goto("/settings")
+    held = js("({toggle: document.querySelector('header .refresh-toggle').hidden, note: document.querySelector('.paused-note').hidden, fields: document.querySelectorAll('#settings input').length})")
+    js("sessionStorage.removeItem('kfk-pause-updates'); 1")
+    goto("/settings")
+    check(f"settings: the page with its fields offers no pause of updates and shows no notice of one ({held})", held == {"toggle": True, "note": True, "fields": 26})
+    # What presses Set, counted where a press is about to be sent and stopped there. In the field: Enter alone, not
+    # another key, not a key that is held down, and not the Enter that ends a composition (as Chrome and Firefox
+    # mark it, and as Safari sends it: after the composition, with the key code 229). On a button: a click, and not
+    # the second click of a double click. The count of a click is the system's, so a click that counts as a
+    # second one still presses Set where another number was typed into the field since it was drawn.
+    js("window.__sent = 0; window.__count = e => { window.__sent++; e.preventDefault(); }; document.body.addEventListener('htmx:beforeRequest', window.__count); 1")
+    def key(init, code=0):
+        return js(f"(() => {{ const e = new KeyboardEvent('keydown', Object.assign({{bubbles: true, cancelable: true}}, {json.dumps(init)})); if ({code}) Object.defineProperty(e, 'keyCode', {{get: () => {code}}}); document.getElementById('v-max_attempts').dispatchEvent(e); return window.__sent; }})()")
+    def clicks(selector, count):
+        box = js(f"(() => {{ const e = document.querySelector({json.dumps(selector)}); e.scrollIntoView({{block: 'center'}}); const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }})()")
+        for kind in ("mousePressed", "mouseReleased"):
+            call("Input.dispatchMouseEvent", type=kind, x=box[0], y=box[1], button="left", clickCount=count)
+        return js("window.__sent")
+    keys = [key({"key": "5"}), key({"key": "Enter", "repeat": True}), key({"key": "Enter", "isComposing": True}), key({"key": "Enter"}, 229), key({"key": "Enter"}, 13)]
+    check(f"settings: in the field only a plain Enter presses Set: no other key, no key held down, no Enter that ends a composition ({keys})", keys == [0, 0, 0, 0, 1])
+    # (A click made with the keyboard, or by a screen reader, counts none. The script makes it here, on Set with
+    # the field as it was drawn and on Default, so that it presses by its count alone.)
+    presses = [clicks("#set-max_attempts", 2), clicks("#set-max_attempts", 1), js("document.getElementById('set-max_attempts').click(); window.__sent")]
+    typed("max_attempts", "9")
+    presses += [clicks("#set-max_attempts", 2), clicks("#unset-timeout_s", 2), clicks("#unset-timeout_s", 1), js("document.getElementById('unset-timeout_s').click(); window.__sent")]
+    check(f"settings: the second click of a double click presses nothing, on Set and on Default; one click does, and so does a click made with the keyboard (on Set with the field as it was drawn, and on Default); a click that counts as a second one does once another number was typed ({presses})", presses == [1, 2, 3, 4, 4, 5, 6])
+    js("document.body.removeEventListener('htmx:beforeRequest', window.__count); 1")
+    typed("max_attempts", "4")
+    click("#set-max_attempts")
+    wait("the row says what was set", "document.querySelector('#s-max_attempts .notice')?.textContent === 'max_attempts is now 4 (it was 3).'")
+    check("settings: Set writes the number in the field, and the row shows it", conf("max_attempts") == "4" and js("document.getElementById('v-max_attempts').value") == "4" and js("document.querySelector('#s-max_attempts .num').textContent") == "4")
+    check("settings: what was done is said in a place that stays, the keyboard is still on Set, and Default is offered", js("document.getElementById('live-status').textContent") == "max_attempts is now 4 (it was 3)." and js("document.activeElement.id") == "set-max_attempts" and js("!!document.getElementById('unset-max_attempts')"))
+    # two presses that are answered alike are each said: the place that stays is emptied as a press is sent, so
+    # that the answer is a change of it also where the words are those that stood there (what the place held,
+    # each time it changed)
+    js("window.__said = []; new MutationObserver(() => window.__said.push(document.getElementById('live-status').textContent)).observe(document.getElementById('live-status'), {childList: true, characterData: true, subtree: true}); 1")
+    same = "max_attempts is 4 already: nothing was changed."
+    for nth in (1, 2):
+        click("#set-max_attempts")
+        wait(f"the answer to press {nth} of two that are alike is said", f"window.__said.filter(t => t === {json.dumps(same)}).length === {nth}")
+    said = js("window.__said")
+    check(f"settings: a press that is answered as the one before it is said again: the place is emptied as each is sent ({said})", said == ["", same, "", same] and js("document.querySelector('#s-max_attempts .notice').textContent") == same and conf("max_attempts") == "4")
+    # One press at a time: while the answer to a press is on its way its button is dimmed, and a press in another
+    # row is not sent. The two are made in one go, and a number is typed into the other row first, so that its
+    # press would change something.
+    agents = conf("max_agents")
+    typed("max_agents", "7")
+    two = js("(() => { window.__sent = 0; window.__count = () => { window.__sent++; }; document.body.addEventListener('htmx:beforeRequest', window.__count); const a = document.getElementById('set-max_attempts'), b = document.getElementById('set-max_agents'); a.click(); const dim = a.classList.contains('htmx-request') && getComputedStyle(a).opacity === '0.55'; b.click(); return {dim: dim, sent: window.__sent}; })()")
+    wait("the one press of two made in one go is answered", f"window.__said.filter(t => t === {json.dumps(same)}).length === 3")
+    after = js("({dimmed: document.querySelectorAll('#settings .htmx-request').length, other: !!document.querySelector('#s-max_agents .notice')})")
+    js("document.body.removeEventListener('htmx:beforeRequest', window.__count); 1")
+    check(f"settings: one press at a time: the pressed button is dimmed while its answer is on its way, and a press in another row is not sent ({two}, then {after})", two == {"dim": True, "sent": 1} and after == {"dimmed": 0, "other": False} and conf("max_agents") == agents)
+    # Enter in the field presses Set. A number that the page does not set is said in the row, as an alert; every
+    # field then holds what is in force (also one that was typed into and not set), and the keyboard stays put
+    typed("max_agents", "7")
+    typed("max_attempts", "99")
+    enter()
+    wait("the row says why the number was not taken", "document.querySelector('#s-max_attempts .notice.bad')?.textContent === '99 is not taken: this page sets max_attempts from 2 to 10.'")
+    check("settings: Enter in the field presses Set, and a number outside the limits is said as an alert in its row, and there alone", js("document.querySelector('#s-max_attempts .notice.bad').getAttribute('role')") == "alert" and js("document.getElementById('live-status').textContent") == "" and conf("max_attempts") == "4")
+    check("settings: after the answer every field holds what is in force, and the keyboard is where it was", js("document.getElementById('v-max_attempts').value") == "4" and js("document.getElementById('v-max_agents').value") == conf("max_agents") and js("document.activeElement.id") == "v-max_attempts")
+    click("#unset-max_attempts")
+    wait("the row says that the default is back", "document.querySelector('#s-max_attempts .notice')?.textContent === 'max_attempts is at its default again, 3 (the file said 4).'")
+    check("settings: Default takes the setting out of the file; its button is gone, and the keyboard is in the row's field", conf("max_attempts") == "3" and js("!document.getElementById('unset-max_attempts')") and js("document.activeElement.id") == "v-max_attempts")
+    shot("10-settings")
+    goto("/history")
+    check("settings: each change is listed under History", js("['max_attempts 4, set in the web view (it was 3)', 'max_attempts at its default again (3), in the web view (the file said 4)'].every(t => document.querySelector('main').innerText.includes(t))"))
+    # The switch is turned off under a page that still shows its fields, and Set is pressed with the keyboard: the
+    # press is refused, which is said in the place of the tables, and the way back has the keyboard, since the
+    # field that had it is gone. Enter on it shows the page again.
+    goto("/settings")
+    switch("off")
+    typed("max_attempts", "5")
+    enter()
+    wait("the refusal takes the place of the tables", "document.getElementById('settings').innerText.includes('turned off') && document.querySelectorAll('#settings table').length === 0")
+    check("settings: a press that is refused says why in the place of the tables, as an alert and there alone, and the way back takes the keyboard", js("document.querySelector('#settings .notice.bad').getAttribute('role')") == "alert" and js("document.getElementById('live-status').textContent") == "" and js("document.activeElement.matches('#settings a[href=\"/settings\"]')") and conf("max_attempts") == "3")
+    enter()
+    wait("the way back shows the page again, now without fields", "document.readyState === 'complete' && document.querySelectorAll('#settings table').length === 7 && document.querySelectorAll('#settings input').length === 0")
+    check("settings: Enter on the way back shows the page again, which now says which command brings the fields", js("document.getElementById('settings').innerText.includes('kfk config web_settings on')"))
+    # The web view is stopped under the page: a press that gets no answer says so in its row, in the place of what
+    # the row said before (the last check that asks the web view for anything). The stop does not wait for the
+    # web view to be gone, so the press is made once it no longer answers.
+    switch("on")
+    goto("/settings")
+    click("#set-max_attempts")
+    wait("the row says that nothing was changed", "document.querySelector('#s-max_attempts .notice')?.textContent === 'max_attempts is 3 already: nothing was changed.'")
+    subprocess.run([kfk, "web", "stop"], env=env, stdout=subprocess.DEVNULL)
+    for _ in range(100):
+        try:
+            urllib.request.urlopen(BASE + "/healthz", timeout=1).read()
+        except OSError:
+            break
+        time.sleep(0.05)
+    click("#set-max_attempts")
+    wait("the row says that the web view is not answering", "document.querySelector('#s-max_attempts .notice.bad')?.textContent === 'The web view is not answering.'")
+    check("settings: a press that gets no answer says so in its row, as an alert and in the place of what the row said, and the tables stay", js("document.querySelector('#s-max_attempts .notice.bad').getAttribute('role')") == "alert" and js("document.querySelectorAll('#s-max_attempts .notice').length") == 1 and js("document.querySelectorAll('#settings table').length") == 7)
+    errors = [e for e in events if e.get("method") in ("Runtime.exceptionThrown",) or (e.get("method") == "Log.entryAdded" and e["params"]["entry"]["level"] == "error" and not e["params"]["entry"].get("url", "").endswith("/favicon.ico") and not any(known in e["params"]["entry"].get("url", "") for known in ("/item/T-8/pause", "/setting/max_attempts/")))]
     check("no script error and no failed request in the console", not errors)
     for e in errors[:5]:
         print("   ", json.dumps(e.get("params"))[:300])

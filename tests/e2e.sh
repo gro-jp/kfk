@@ -114,6 +114,9 @@ ok "kfk config <key> -u does what --unset does" 'cl config max_agents 5 > /dev/n
 ok "the settings file names what was set, and nothing else" '[ "$(named)" = "diwan_every${PGBIN:+ pg_bin} web_addr" ] && [ "$(named diwan_every)" = 1 ] && [ "$(named web_addr)" = "\"127.0.0.1:$PORT\"" ]'
 ok "kfk config lists every key with its value, and says last where the file is" '$K config > "$T/config.out" && grep -qE "^diwan_every +1 +\(default [0-9]+\)$" "$T/config.out" && grep -qE "^max_agents +[0-9]+$" "$T/config.out" && [ "$(tail -1 "$T/config.out")" = "settings file: $KFK_HOME/settings.json (it names what was set; everything else is at its default)" ]'
 WAS=$($K config max_agents)
+# A key that the file names at its default stays at that number: a later kfk with another default does not move it.
+# The list says so beside it, and no longer once the key is taken out of the file.
+ok "beside a key that the file names at its default, the list says that it is set" '$K config max_agents "$WAS" > /dev/null && $K config | grep -qE "^max_agents +$WAS +\(set; the default too\)$" && $K config max_agents --unset > /dev/null && $K config | grep -qE "^max_agents +$WAS$"'
 ok "a setting that is set is named in the file, a number as a number, and --unset takes it out again" '$K config max_agents $((WAS + 1)) | grep -qx "max_agents = $((WAS + 1))" && [ "$(named max_agents)" = $((WAS + 1)) ] && $K config max_agents --unset | grep -qx "max_agents = $WAS (the default)" && [ "$(named max_agents)" = null ] && [ "$($K config max_agents)" = "$WAS" ]'
 ok "the directory to start in is kept as a path from the root, however it is named" '$K config project_dir . | grep -qxF "project_dir = $REPO" && [ "$(named project_dir)" = "\"$REPO\"" ] && (cd "$T/claude" && $K config project_dir ../repo/ | grep -qxF "project_dir = $REPO") && $K config project_dir --unset >/dev/null && [ "$(named project_dir)" = null ]'
 # It is kept as well when it is no directory (the owner may make it afterwards), and not without a word.
@@ -166,6 +169,98 @@ ok "a settings file that names a setting as it was called before is read under t
 python3 -c 'import json, sys; m = json.load(open(sys.argv[1])); m["mizan_every"] = 5; json.dump(m, open(sys.argv[1], "w"))' "$KFK_HOME/settings.json"
 ok "named under both, the name of now stands, and a value under the old name must fit" '[ "$(named mizan_every)$(named diwan_every)" = 51 ] && [ "$($K config diwan_every)" = 1 ] && $K config max_agents --unset >/dev/null && cmp -s "$KFK_HOME/settings.json" "$T/settings.good" && bad "{\"mizan_every\": \"often\"}" "diwan_every must be a number, and \"often\" is not (mizan_every is called diwan_every now)"'
 cp "$T/settings.good" "$KFK_HOME/settings.json"
+# The settings file can be kept where its owner's other configuration is, as the installer keeps it in the config
+# directory: the data home then has a link to it, and every kfk reads and writes the file through that.
+mkdir -p "$T/config"; CONF="$T/config/kfk/settings.json"; REALCONF="$(cd "$T/config" && pwd -P)/kfk/settings.json"
+ok "kfk config --move-to keeps the settings file elsewhere, with a link to it in the data home" '$K config --move-to "$CONF" > "$T/move.out" && [ "$(cat "$T/move.out")" = "settings file: $CONF (moved there; $KFK_HOME/settings.json is a link to it)" ] && [ -L "$KFK_HOME/settings.json" ] && cmp -s "$CONF" "$T/settings.good" && [ "$($K config diwan_every)" = 1 ]'
+ok "what is set then is written there, the link stays, and kfk config says where the file is" '$K config timeout_s 77 > /dev/null && grep -q "\"timeout_s\": 77" "$CONF" && [ -L "$KFK_HOME/settings.json" ] && [ "$($K config | tail -1)" = "settings file: $REALCONF, through the link $KFK_HOME/settings.json (it names what was set; everything else is at its default)" ] && $K config timeout_s --unset > /dev/null && cmp -s "$CONF" "$T/settings.good"'
+ok "asked again there is nothing to do, by a path from here and from the user's home too" '$K config -m "$CONF" | grep -q "(it is kept there already)\$" && (cd "$T" && $K config -m config/kfk/settings.json) | grep -q "(it is kept there already)\$" && HOME="$T" $K config -m "~/config/kfk/settings.json" | grep -q "(it is kept there already)\$"'
+ok "a key with it is refused, and with the data home own file for it the file comes back" '! $K config -m "$CONF" max_agents 2> "$T/move.err" && grep -qxF "kfk: --move-to takes a file and no key: kfk config --move-to <file>" "$T/move.err" && $K config -m "$KFK_HOME/settings.json" > "$T/home.out" && grep -qF "$KFK_HOME/settings.json (in the data home again; $REALCONF is left as it is, and no longer read)" "$T/home.out" && [ ! -L "$KFK_HOME/settings.json" ] && cmp -s "$KFK_HOME/settings.json" "$T/settings.good" && [ "$($K config diwan_every)" = 1 ]'
+# The installer keeps the settings file of the data home it installs for in the config directory. It is run here
+# from a copy of its tree, with the binary of this test for the one it would build (a cargo that builds nothing),
+# under a home of its own, so that nothing of the machine's is read or written.
+I="$T/inst"; mkdir -p "$I/tree/target/release" "$I/bin" "$I/owner"; cp "$(dirname "$KFK_CLAUDE")/../install.sh" "$I/tree/"; cp "$K" "$I/tree/target/release/kfk"
+printf '#!/bin/sh\nexit 0\n' > "$I/bin/cargo"; chmod +x "$I/bin/cargo"
+# (XDG=<dir> before it names a config directory, PG=<dir> a directory of PostgreSQL's tools; neither is taken from
+# whoever runs this test)
+unset XDG PG
+inst() { (unset XDG_CONFIG_HOME; [ -z "${XDG:-}" ] || export XDG_CONFIG_HOME=$XDG; HOME="$I/owner" PATH="$I/bin:$PATH" bash "$I/tree/install.sh" --yes --prefix "$I/prefix" --pg-bin "${PG:-}" --home "$1" < /dev/null > "$I/out" 2>&1); }
+ik() { KFK_HOME="$1" "$I/prefix/bin/kfk" config "${@:2}"; }
+ICONF="$I/owner/.config/kfk/settings.json"; IREAL="$(cd "$I" && pwd -P)/owner/.config/kfk/settings.json"
+ok "the installer keeps the settings file in the config directory, with a link to it in the data home" 'inst "$I/home" && [ -x "$I/prefix/bin/kfk" ] && [ "$(cat "$I/owner/.config/kfk/home")" = "$I/home" ] && [ "$(readlink "$I/home/settings.json")" = "$ICONF" ] && [ "$(cat "$ICONF")" = "{}" ] && grep -qxF "settings:  $ICONF (moved there; $I/home/settings.json is a link to it)" "$I/out" && ik "$I/home" max_agents 3 > /dev/null && grep -q "\"max_agents\": 3" "$ICONF"'
+ok "installed again, the file is where it is kept, and says what was set" 'inst "$I/home" && grep -qxF "settings:  $IREAL (it is kept there already)" "$I/out" && [ -L "$I/home/settings.json" ] && [ "$(ik "$I/home" max_agents)" = 3 ]'
+# An install of before had its file in the data home: it is moved, with what it says. (The record names no other
+# data home that reads the file in the config directory: that one was taken away.)
+rm -rf "$I/home" "$ICONF"; KFK_HOME="$I/old" $K config max_agents 5 > /dev/null
+ok "the file of an install that was there is moved with what it says" '[ ! -L "$I/old/settings.json" ] && inst "$I/old" && grep -qxF "settings:  $ICONF (moved there; $I/old/settings.json is a link to it)" "$I/out" && [ "$(readlink "$I/old/settings.json")" = "$ICONF" ] && [ "$(ik "$I/old" max_agents)" = 5 ] && grep -q "\"max_agents\": 5" "$ICONF"'
+ok "the installer for another data home leaves the file to the one that reads it" 'inst "$I/second" && grep -qxF "settings:  $I/second/settings.json (not moved: $ICONF holds the settings of the data home $I/old, which reads it still. kfk config --move-to <file> keeps the settings of this one where you say)" "$I/out" && [ ! -L "$I/second/settings.json" ] && [ "$(ik "$I/second" max_agents)" != 5 ] && [ "$(ik "$I/old" max_agents)" = 5 ] && [ "$(cat "$I/owner/.config/kfk/home")" = "$I/second" ]'
+# It is left at every later run too, when the record names the second data home itself: a data home that was there
+# before the run does not take a file in the config directory that it does not go by.
+LEFT="(not moved: $ICONF is there already, and this data home does not go by it. If no other data home does, kfk config --move-to $ICONF takes it for this one, where this one has set nothing or the same"
+LEFTPG="$LEFT. This run has set pg_bin in this one: where nothing else is set in it, kfk config pg_bin --unset takes that out first)"; LEFT="$LEFT)"
+ok "run again for the other data home, the installer still leaves the file to the first" 'inst "$I/second" && grep -qxF "settings:  $I/second/settings.json $LEFT" "$I/out" && [ ! -L "$I/second/settings.json" ] && [ "$(ik "$I/second" max_agents)" != 5 ] && [ "$(ik "$I/old" max_agents)" = 5 ]'
+# Starting over is not undone by the next install: with its link moved away a data home goes by the defaults, and
+# the file in the config directory stays where it is, unread.
+mv "$I/old/settings.json" "$I/old/link.away"
+ok "a data home whose link was moved away is left at its defaults by the next install" 'inst "$I/old" && grep -qxF "settings:  $I/old/settings.json $LEFT" "$I/out" && [ ! -L "$I/old/settings.json" ] && [ "$(ik "$I/old" max_agents)" != 5 ] && grep -q "\"max_agents\": 5" "$ICONF"'
+# At a first install, with no data home on record, a data home that no kfk has used takes the file that is in the
+# config directory: that is how a new machine comes by what its owner had set. The PostgreSQL directory that the
+# installer found is set after that, through the link: set before, it would be a setting that the file does not
+# say, and the file would not be taken.
+rm -rf "$I/old" "$I/second" "$I/owner/.config/kfk/home"
+ok "a first install takes the file that is in the config directory, and sets the PostgreSQL directory in it" 'PG="$I/bin" inst "$I/new" && grep -qxF "settings:  $ICONF (it was there already, and is what this data home goes by now; $I/new/settings.json is a link to it)" "$I/out" && [ "$(ik "$I/new" max_agents)" = 5 ] && grep -qF "\"pg_bin\": \"$I/bin\"" "$ICONF"'
+# The record does not say which data home goes by the file. So with one on record, there still or gone, the file is
+# left: a second data home that was removed and is installed for again does not come to the first one's file.
+inst "$I/two"; rm -rf "$I/two"
+ok "a data home that is installed for again after it was removed leaves the file to the one that reads it" '[ "$(cat "$I/owner/.config/kfk/home")" = "$I/two" ] && inst "$I/two" && grep -qxF "settings:  $I/two/settings.json $LEFT" "$I/out" && [ ! -L "$I/two/settings.json" ] && [ "$(ik "$I/two" max_agents)" != 5 ] && [ "$(ik "$I/new" max_agents)" = 5 ]'
+# (nor does another new one, installed for when the one on record is gone)
+rm -rf "$I/two"
+ok "a new data home leaves the file too when the one on record is gone" 'inst "$I/three" && grep -qxF "settings:  $I/three/settings.json $LEFT" "$I/out" && [ ! -L "$I/three/settings.json" ] && [ "$(ik "$I/three" max_agents)" != 5 ] && [ "$(ik "$I/new" max_agents)" = 5 ]'
+# Starting over holds when the data home is moved as well: the record names a place that is gone, and a data home
+# that a kfk has used does not take the file that it left behind. The same with no record at all.
+mv "$I/new/settings.json" "$I/new/link.away"; mv "$I/new" "$I/moved"; rm -rf "$I/three"
+ok "a data home that started over and was moved stays at its defaults, whatever the record says" 'inst "$I/moved" && grep -qxF "settings:  $I/moved/settings.json $LEFT" "$I/out" && [ "$(ik "$I/moved" max_agents)" != 5 ] && rm "$I/owner/.config/kfk/home" && inst "$I/moved" && grep -qxF "settings:  $I/moved/settings.json $LEFT" "$I/out" && [ ! -L "$I/moved/settings.json" ] && [ "$(ik "$I/moved" max_agents)" != 5 ] && grep -q "\"max_agents\": 5" "$ICONF"'
+# What the installer sets itself, the PostgreSQL directory, is set in the data home's own file where the file in the
+# config directory was left, and the installer says so: with that setting the data home does not take the file,
+# and without it the command that the installer names does. (The file names the directory since the first install.)
+ok "where the installer set the PostgreSQL directory it says what comes first, and the command then takes the file" 'PG="$I/bin" inst "$I/moved" && grep -qxF "settings:  $I/moved/settings.json $LEFTPG" "$I/out" && [ "$(ik "$I/moved" pg_bin)" = "$I/bin" ] && ! ik "$I/moved" -m "$ICONF" > /dev/null 2> "$I/pg.err" && grep -qF "does not say what $I/moved/settings.json says" "$I/pg.err" && [ ! -L "$I/moved/settings.json" ] && ik "$I/moved" pg_bin --unset > /dev/null && ik "$I/moved" -m "$ICONF" | grep -qxF "settings file: $ICONF (it was there already, and is what this data home goes by now; $I/moved/settings.json is a link to it)" && [ "$(ik "$I/moved" max_agents)" = 5 ] && [ "$(ik "$I/moved" pg_bin)" = "$I/bin" ]'
+# Where something else is set too, that step is not the way. A data home that brought its file home says what the
+# file left behind says, the PostgreSQL directory included, and takes that file as it stands.
+ok "a data home that brought its file home takes the file left behind as it stands" 'ik "$I/moved" -m "$I/moved/settings.json" > /dev/null && [ ! -L "$I/moved/settings.json" ] && PG="$I/bin" inst "$I/moved" && grep -qxF "settings:  $I/moved/settings.json $LEFTPG" "$I/out" && ik "$I/moved" -m "$ICONF" | grep -qxF "settings file: $ICONF (it was there already, and is what this data home goes by now; $I/moved/settings.json is a link to it)" && [ "$(ik "$I/moved" max_agents)" = 5 ] && [ "$(ik "$I/moved" pg_bin)" = "$I/bin" ]'
+# A first install whose data home was given a settings file by hand that says something else keeps that file.
+rm -rf "$I/moved" "$I/owner/.config/kfk/home"; mkdir -p "$I/other"; echo "{\"max_agents\": 7}" > "$I/other/settings.json"
+ok "and one that has set something else keeps its own file, which the installer says" 'inst "$I/other" && grep -qxF "settings:  $I/other/settings.json (not moved to $ICONF: $ICONF is there already, and does not say what $I/other/settings.json says: kfk does not choose between them. Move one of them away, or make them the same)" "$I/out" && [ ! -L "$I/other/settings.json" ] && [ "$(ik "$I/other" max_agents)" = 7 ] && grep -q "\"max_agents\": 5" "$ICONF"'
+# A link in the config directory that leads to the data home's own file shows the file there: that is how its
+# owner keeps the file in the data home. The installer leaves both as they are. Asked to keep the file at that
+# link, kfk refuses: the file would become a link to itself, and the settings would be gone.
+rm -f "$ICONF"; ln -s "$I/other/settings.json" "$ICONF"
+ok "a link in the config directory to the data home's file is left, and the file is never made a link to itself" 'inst "$I/other" && grep -qxF "settings:  $I/other/settings.json (kept in the data home; $ICONF is a link to it, which is left as it is)" "$I/out" && ! ik "$I/other" --move-to "$ICONF" > /dev/null 2> "$I/back.err" && grep -qF "kfk: $ICONF leads to $I/other/settings.json, the data home" "$I/back.err" && [ ! -L "$I/other/settings.json" ] && [ -L "$ICONF" ] && [ "$(ik "$I/other" max_agents)" = 7 ]'
+# The owner of that data home starts over: the file is moved away, and the link in the config directory leads
+# nowhere. Both are left, and the installer says why nothing is there; the next setting makes the file, the
+# installer's own too (the PostgreSQL directory), and it then says what is there. The link is written here as a
+# path from the config directory. A link that leads nowhere else, in the data home or beside it, is named with
+# where it leads, and is not taken away for its owner.
+mv "$I/other/settings.json" "$I/other/settings.away"; ln -sf ../../../other/settings.json "$ICONF"
+ok "a link in the config directory that leads to a file that is not there yet is left, and said" 'inst "$I/other" && grep -qxF "settings:  $I/other/settings.json (it is not there, since nothing is set; $ICONF is a link to it, which is left as it is, and the next setting makes the file)" "$I/out" && [ -L "$ICONF" ] && [ ! -e "$I/other/settings.json" ] && PG="$I/bin" inst "$I/other" && grep -qxF "settings:  $I/other/settings.json (kept in the data home; $ICONF is a link to it, which is left as it is)" "$I/out" && [ "$(ik "$I/other" pg_bin)" = "$I/bin" ] && ik "$I/other" max_agents 7 > /dev/null && [ ! -L "$I/other/settings.json" ] && [ "$ICONF" -ef "$I/other/settings.json" ]'
+NOWHERE="which leads nowhere. Take the link away, and the next install keeps the settings there)"
+ln -sf "$I/other/gone.json" "$ICONF"
+ok "and one that leads nowhere else is named with where it leads, and stays" 'inst "$I/other" && grep -qxF "settings:  $I/other/settings.json (not moved: $ICONF is a link to $I/other/gone.json, $NOWHERE" "$I/out" && [ "$(readlink "$ICONF")" = "$I/other/gone.json" ] && ln -sf "$I/gone/settings.json" "$ICONF" && inst "$I/other" && grep -qxF "settings:  $I/other/settings.json (not moved: $ICONF is a link to $I/gone/settings.json, $NOWHERE" "$I/out" && [ ! -e "$I/gone" ] && ! ik "$I/other" -m "$ICONF" > /dev/null 2> "$I/nowhere.err" && grep -qxF "kfk: $ICONF is a link to $I/gone/settings.json that leads nowhere: take it away, or name another file" "$I/nowhere.err" && [ "$(ik "$I/other" max_agents)" = 7 ]'
+# A link in the data home that leads to another file is its owner's: neither the installer nor kfk moves the file,
+# and both say so. kfk says it as an error, so that what follows it in a script does not take the file to be there.
+# (The link is written as a path from the data home, as a tool that links dotfiles writes it: the installer names
+# the place itself.)
+rm -f "$ICONF"; mkdir -p "$I/dot"; mv "$I/other/settings.json" "$I/dot/kfk.json"; ln -s ../dot/kfk.json "$I/other/settings.json"; IDOT="$(cd "$I/dot" && pwd -P)"
+ok "a link in the data home that leads to another file is left as it is, by the installer and by kfk" 'inst "$I/other" && grep -qxF "settings:  $IDOT/kfk.json (kept there by the link $I/other/settings.json, which is left as it is)" "$I/out" && [ ! -e "$ICONF" ] && ! ik "$I/other" -m "$I/third.json" > /dev/null 2> "$I/else.err" && grep -qF "kfk: the settings file is not moved: $I/other/settings.json is a link to " "$I/else.err" && grep -qF "bring it home first: kfk config --move-to $I/other/settings.json" "$I/else.err" && [ ! -e "$I/third.json" ] && [ "$(readlink "$I/other/settings.json")" = "../dot/kfk.json" ] && [ "$(ik "$I/other" max_agents)" = 7 ]'
+ok "a directory is not taken for the file, and no file of its name is made" '! ik "$I/other" -m "$I/dot/" > /dev/null 2> "$I/dir.err" && grep -qxF "kfk: $I/dot names a directory: name the file, as in $I/dot/settings.json" "$I/dir.err" && ! ik "$I/other" -m "$I/nodir/" > /dev/null 2> "$I/dir.err" && grep -qxF "kfk: $I/nodir names a directory: name the file, as in $I/nodir/settings.json" "$I/dir.err" && [ ! -e "$I/nodir" ] && ! ik "$I/other" -m "" > /dev/null 2> "$I/dir.err" && grep -qxF "kfk: no file was named: kfk config --move-to <file>" "$I/dir.err"'
+# A data home that is the config directory itself has its file where the installer would keep it: kfk is asked for
+# nothing, and a link that its owner made there stays.
+rm -rf "$I/owner/.config/kfk"; mkdir -p "$I/owner/.config/kfk"; echo "{\"max_agents\": 4}" > "$I/dot/own.json"; ln -s "$I/dot/own.json" "$ICONF"
+ok "a data home that is the config directory keeps the link its owner made there" 'inst "$I/owner/.config/kfk" && grep -qxF "settings:  $ICONF (the data home is the config directory itself: the file stays where it is)" "$I/out" && [ "$(readlink "$ICONF")" = "$I/dot/own.json" ] && [ "$(ik "$I/owner/.config/kfk" max_agents)" = 4 ]'
+# The config directory is $XDG_CONFIG_HOME where that is set, and what the installer sets afterwards is written
+# through the link. One that is no full path is refused before anything is made: it would be a directory under
+# the checkout, and the settings would go with the next clean-up of the tree.
+ok "with XDG_CONFIG_HOME set the file is kept there, and what the installer sets then is written through the link" 'XDG="$I/xdg" PG="$I/bin" inst "$I/x" && [ "$(cat "$I/xdg/kfk/home")" = "$I/x" ] && [ "$(readlink "$I/x/settings.json")" = "$I/xdg/kfk/settings.json" ] && grep -q "\"pg_bin\": \"$I/bin\"" "$I/xdg/kfk/settings.json" && grep -qxF "settings:  $I/xdg/kfk/settings.json (moved there; $I/x/settings.json is a link to it)" "$I/out"'
+ok "a config directory that is no full path is refused before anything is written" '! XDG=conf inst "$I/rel" && grep -qxF "install.sh: XDG_CONFIG_HOME must be an absolute path (got conf); unset it to use ~/.config" "$I/out" && [ ! -e "$I/rel" ] && [ ! -e "$I/tree/conf" ]'
 # The data home of an earlier kfk kept its settings in the database. The first kfk that opens it carries what was
 # set there into the file, once: flags that were taken away stay away, what is no setting of this kfk is left
 # behind and said, and a setting that is taken out of the file afterwards does not come back from the database.
@@ -293,6 +388,8 @@ started() { local c; for c in $(pgrep -P $1); do started $c; echo $c; done; }   
 WAITING=$(started $SESSION | tr "\n" " ")
 ok "the exec loop is nobody's child, and is not found from the session that started it" '[ "$(ps -o ppid= -p $LOOP | tr -d " ")" = 1 ] && ours $LOOP && [ -n "$WAITING" ] && ! echo " $WAITING" | grep -q " $LOOP " && ! echo " $WAITING" | grep -q " $RUNNER "'
 kill $WAITING $SESSION 2>/dev/null; wait $SESSION 2>/dev/null
+# (what was killed is gone a moment after the signal, and only the session itself is this shell's to wait for)
+for i in $(seq 100); do { for p in $WAITING; do kill -0 $p 2>/dev/null && echo there; done; } | grep -q there || break; sleep 0.1; done
 ok "the session and the command that waited are gone; the loop, its runner and the agent are not" '! { for p in $WAITING $SESSION; do kill -0 $p 2>/dev/null && echo there; done; } | grep -q there && kill -0 $LOOP && kill -0 $RUNNER && kill -0 $AGENT && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select status from tasks where label=\"T-7\"")" = running ]'
 # a second `kfk exec` on the ticket joins the work that is going on: it does not end, and does not say how
 # things stand, while an agent is at it
@@ -485,6 +582,12 @@ ok "kfk up starts the node again in the window it kept, and the keeper" '$K stat
 $K diwan once >/dev/null; $K status >/dev/null; $K status --json >/dev/null; $K report >/dev/null; $K seat ls >/dev/null; $K task ls >/dev/null; $K config >/dev/null
 ok "web starts and serves the overview" '$K web start | grep -qE "web (started|already running)" && sleep 1 && curl -sf http://127.0.0.1:$PORT/ | grep -q "Needs you" && curl -sf http://127.0.0.1:$PORT/goals | grep -q "ship it" && curl -sf "http://127.0.0.1:$PORT/goals?open=*" | grep -q "milestone one" && curl -sf http://127.0.0.1:$PORT/node/cos | grep -q "data-term=\"cos\""'
 ok "a web terminal types into the node, both ways" '[ "$("$(dirname "$KFK_CLAUDE")/ws-type" $PORT cos "cos.settings.json" typed-in-the-web)" = typed ] && tmux -L $KFK_TMUX_SOCKET capture-pane -p -t "=kfk:=cos" | grep -q typed-in-the-web'
+# Another window comes to cos's place in the fleet's session, as tmux's window menu can have it: a session keeps to a
+# window by its place, so tmux itself would go on, with the other window under the name of cos.
+SWAP="tmux -L $KFK_TMUX_SOCKET swap-window -d -s =kfk:=cos -t =kfk:=beside"
+tmux -L "$KFK_TMUX_SOCKET" new-window -d -t "=kfk:" -n beside "echo not-of-cos; exec sleep 60"
+ok "a web terminal ends when another window takes its node's place, and is sent nothing of it" '[ "$("$(dirname "$KFK_CLAUDE")/ws-type" $PORT cos typed-in-the-web typed-before-the-swap "$SWAP" not-of-cos)" = closed ] && tmux -L $KFK_TMUX_SOCKET capture-pane -p -t "=kfk:=beside" | grep -qx not-of-cos && grep -q "terminal \"cos\": tmux showed another window" "$KFK_HOME/log/web.log"'
+$SWAP; tmux -L "$KFK_TMUX_SOCKET" kill-window -t "=kfk:=beside"
 ok "the terminal leaves the fleet as it found it" 'sleep 1; [ "$(tmux -L $KFK_TMUX_SOCKET list-sessions -F "#{session_name}" | grep -c .)" = 1 ] && $K status | grep -qE "^cos +up" && [ "$(tmux -L $KFK_TMUX_SOCKET show-options -t "=kfk" -v mouse 2>/dev/null)" != on ]'
 ok "a terminal is refused to another site and when switched off" '[ "$(curl -s -o /dev/null -w "%{http_code}" -H "Origin: https://evil.example" http://127.0.0.1:$PORT/ws/node/cos)" = 403 ] && $K config web_shell off >/dev/null && curl -s http://127.0.0.1:$PORT/ws/node/cos | grep -q "turned off" && $K config web_shell on >/dev/null'
 ok "web serves a run with its transcript" 'curl -sf http://127.0.0.1:$PORT/run/1 | grep -q "did it"'
@@ -496,6 +599,12 @@ ok "the goals tree sends what is open, and the rest when it is asked for" '! cur
 ok "the grid is filtered, sorted and cut by the server" '[ "$(curl -sf "$W/grid?q=part+two" | grep -o "<tr data-label=\"[^\"]*\"" | tr "\n" " ")" = "<tr data-label=\"T-4\" <tr data-label=\"T-4.2\" " ] && [ "$(curl -sf "$W/grid" | grep -o "<tr data-label=" | wc -l | tr -d " ")" -gt 5 ] && curl -sf "$W/grid?sort=0&dir=desc&n=1" | grep -q "The first 1 of" && curl -sf "$W/grid?sort=0&n=1" | grep -q "<tr data-label=\"G-1\">" && curl -sfI "$W/part/grid?q=part+two&sort=0" | grep -qi "^x-kfk-address: /grid?q=part%20two&sort=0"'
 ok "a ticket is paused and resumed from a page" 'curl -sf -X POST -H "Origin: $W" -H "HX-Request: true" $W/item/M-1/pause | grep -q "M-1 paused" && $K task show M-1 | grep -q "paused" && curl -sf -X POST -H "Origin: $W" -H "HX-Request: true" $W/item/M-1/resume | grep -q "M-1 resumed" && ! $K task show M-1 | grep -q "paused"'
 ok "and from nowhere else" '[ "$(curl -s -o /dev/null -w "%{http_code}" -X POST -H "HX-Request: true" $W/item/M-1/pause)" = 403 ] && [ "$(curl -s -o /dev/null -w "%{http_code}" -X POST -H "Origin: https://evil.example" -H "HX-Request: true" $W/item/M-1/pause)" = 403 ] && $K config web_actions off >/dev/null && [ "$(curl -s -o /dev/null -w "%{http_code}" -X POST -H "Origin: $W" -H "HX-Request: true" $W/item/M-1/pause)" = 403 ] && $K config web_actions on >/dev/null && ! $K task show M-1 | grep -q "paused"'
+# a number setting from the Settings page: only with its own switch on, only within what a page may set, and on record
+SET=(-X POST -H "Origin: $W" -H "HX-Request: true")
+ok "the Settings page changes no setting as kfk is installed, and says which command lets it" '[ "$($K config web_settings)" = off ] && [ "$(curl -s -o "$T/set.off" -w "%{http_code}" "${SET[@]}" --data value=4 $W/setting/max_attempts/set)" = 403 ] && grep -qF "(kfk config web_settings on)" "$T/set.off" && [ "$($K config max_attempts)" = 3 ] && ! curl -sf $W/settings | grep -q "<input"'
+ok "with the switch on a number is set from the page, and given its default again" '$K config web_settings on >/dev/null && [ "$(curl -sf $W/settings | grep -o "<input" | wc -l | tr -d " ")" = 26 ] && curl -sf "${SET[@]}" --data value=4 $W/setting/max_attempts/set | grep -qF "max_attempts is now 4 (it was 3)." && [ "$($K config max_attempts)" = 4 ] && grep -q "\"max_attempts\": 4" "$KFK_HOME/settings.json" && curl -sf "${SET[@]}" $W/setting/max_attempts/unset | grep -qF "max_attempts is at its default again, 3 (the file said 4)." && [ "$($K config max_attempts)" = 3 ] && ! grep -q max_attempts "$KFK_HOME/settings.json"'
+ok "each change from the page is on record, and kfk diwan status lists it" '$K diwan status > "$T/set.events" && grep -qE "^  [0-9-]+ [0-9:]+ config max_attempts 4, set in the web view \(it was 3\)$" "$T/set.events" && grep -qE "^  [0-9-]+ [0-9:]+ config max_attempts at its default again \(3\), in the web view \(the file said 4\)$" "$T/set.events"'
+ok "and from nowhere else, no number outside what a page may set, and no setting that is none of the numbers" '[ "$(curl -s -o /dev/null -w "%{http_code}" -X POST -H "HX-Request: true" --data value=4 $W/setting/max_attempts/set)" = 403 ] && [ "$(curl -s -o /dev/null -w "%{http_code}" -X POST -H "Origin: https://evil.example" -H "HX-Request: true" --data value=4 $W/setting/max_attempts/set)" = 403 ] && [ "$(curl -s -o /dev/null -w "%{http_code}" "${SET[@]}" --data value=1 $W/setting/max_attempts/set)" = 422 ] && [ "$(curl -s -o /dev/null -w "%{http_code}" "${SET[@]}" --data value=off $W/setting/web_shell/set)" = 404 ] && $K config web_settings --unset >/dev/null && [ "$(curl -s -o /dev/null -w "%{http_code}" "${SET[@]}" --data value=4 $W/setting/max_attempts/set)" = 403 ] && [ "$($K config max_attempts)" = 3 ] && ! grep -q "max_attempts\|web_settings" "$KFK_HOME/settings.json"'
 ok "web stops" '$K web stop | grep -q "web stopped" && sleep 1 && ! curl -sf -m 2 http://127.0.0.1:$PORT/healthz >/dev/null'
 # A node's session is replaced by a new one before it grows old, and the new one picks the work up from the store
 # (docs/sessions.md). The fake claude runs no hooks: what Claude Code tells kfk at the end of a turn and after a
@@ -504,8 +613,11 @@ ok "web stops" '$K web stop | grep -q "web stopped" && sleep 1 && ! curl -sf -m 
 sid() { sqlite3 "$KFK_HOME/kfk.db" "select sid from seats where seat=\"$1\""; }
 hook() { KFK_SEAT=$1 $K _hook "$2"; }
 win() { tmux -L "$KFK_TMUX_SOCKET" capture-pane -p -J -S - -t "=kfk:=$1" | tr -d "\n"; }
-# waits until the seat is on another session than $2, which is then there to be asked about
-moved() { local n; for n in $(seq 60); do [ -n "$(sid "$1")" ] && [ "$(sid "$1")" != "$2" ] && return 0; sleep 0.25; done; return 1; }
+# waits until the seat is on another session than $2, which is then there to be asked about. That is the keeper's
+# doing, at the keeper's pace: a round takes longer on a slow machine and under coverage, and after a round that
+# failed the keeper waits a minute. So the wait is a minute and a half, and where that was not enough, the end of
+# the keeper's log says what it was doing, for whoever reads the check that fails next.
+moved() { local n; for n in $(seq 360); do [ -n "$(sid "$1")" ] && [ "$(sid "$1")" != "$2" ] && return 0; sleep 0.25; done; echo "moved: $1 is on no new session after a minute and a half. The keeper's log ends:"; tail -n 12 "$KFK_HOME/log/diwan.log"; return 1; }
 ok "a node is started with the hooks that tell kfk of its turns and its compactions" 'python3 -c "import json, sys; h = json.load(open(sys.argv[1]))[\"hooks\"]; sys.exit(sorted(h) != [\"PostToolUse\", \"PreCompact\", \"SessionStart\", \"Stop\", \"StopFailure\", \"UserPromptSubmit\"] or not h[\"Stop\"][0][\"hooks\"][0][\"command\"].endswith(\" _hook stop\") or h[\"SessionStart\"][0][\"matcher\"] != \"compact\")" "$KFK_HOME/nodes/cos.settings.json"'
 N=$($K orch start); IDLE=$($K orch start)
 MS=$($K task add "sessions" --kind milestone --owner "$N" --spec s --dod d --check true)
@@ -514,10 +626,10 @@ sleep 1; S1=$(sid "$N")
 ok "the end of a turn of a session that has not grown is let go, and what the node said is kept" '[ -n "$S1" ] && [ -z "$(echo "{\"last_assistant_message\":\"waiting for $MS\"}" | hook $N stop)" ] && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select said from seats where seat=\"$N\"")" = "waiting for $MS" ]'
 ok "a hand-off that a node writes in a small session is kept, and the session goes on" 'KFK_SEAT=$N $K handoff "nothing in flight" | grep -q "^$N: hand-off kept (17 characters). This session goes on" && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select renew from seats where seat=\"$N\"")" = 0 ]'
 # In the middle of a long turn no end of a turn comes: a session that has grown by then is told after a tool call.
-sqlite3 "$KFK_HOME/kfk.db" "update seats set ctx=340000 where seat=\"$IDLE\""
+sqlite3 "$KFK_HOME/kfk.db" "update seats set ctx=440000 where seat=\"$IDLE\""
 ok "a session that is still below what a new one is given for is told nothing" '[ -z "$(echo "{\"tool_name\":\"Bash\"}" | hook $IDLE tool)" ] && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select renew from seats where seat=\"$IDLE\"")" = 0 ]'
-sqlite3 "$KFK_HOME/kfk.db" "update seats set ctx=360000 where seat=\"$IDLE\""
-ok "a node whose session grows in the middle of a turn is told once, and not for a tool call of an agent it started" '[ -z "$(echo "{\"agent_id\":\"a1\"}" | hook $IDLE tool)" ] && echo "{\"tool_name\":\"Bash\"}" | hook $IDLE tool | grep -q "this session is replaced by a new one when this turn ends (its context had reached 360k)" && [ -z "$(echo "{}" | hook $IDLE tool)" ] && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select renew from seats where seat=\"$IDLE\"")" = 1 ]'
+sqlite3 "$KFK_HOME/kfk.db" "update seats set ctx=460000 where seat=\"$IDLE\""
+ok "a node whose session grows in the middle of a turn is told once, and not for a tool call of an agent it started" '[ -z "$(echo "{\"agent_id\":\"a1\"}" | hook $IDLE tool)" ] && echo "{\"tool_name\":\"Bash\"}" | hook $IDLE tool | grep -q "this session is replaced by a new one when this turn ends (its context had reached 460k)" && [ -z "$(echo "{}" | hook $IDLE tool)" ] && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select renew from seats where seat=\"$IDLE\"")" = 1 ]'
 # A model that takes less than kfk asks for compacts where it ends: its session is replaced with room to spare below
 # that, whatever the setting says. The status line of the node says what its model takes.
 # What a session has grown by is measured from its first step on the work: what it read to pick the work up (50k to
@@ -535,7 +647,7 @@ ok "a session on a model that takes 200k is replaced at 120k then, whatever node
 sqlite3 "$KFK_HOME/kfk.db" "update seats set ctx=null, ctx0=null, acted_ctx=null, window=null, renew=0, renew_why=null where seat=\"$IDLE\""
 said 1000000 50000 | KFK_SEAT=$IDLE CLAUDE_CODE_AUTO_COMPACT_WINDOW=200000 $K _statusline > /dev/null; KFK_SEAT=$IDLE $K task note "$MS" "still not mine" > /dev/null
 said 1000000 125000 | KFK_SEAT=$IDLE CLAUDE_CODE_AUTO_COMPACT_WINDOW=200000 $K _statusline > /dev/null
-ok "a node that was started to compact at 200k is replaced at 120k, whatever the setting is by now" '[ "$(sqlite3 "$KFK_HOME/kfk.db" "select cap || \" \" || window from seats where seat=\"$IDLE\"")" = "200000 1000000" ] && $K config orch_compact | grep -q 500000 && echo "{\"tool_name\":\"Bash\"}" | hook $IDLE tool | grep -q "(its context had reached 125k)"'
+ok "a node that was started to compact at 200k is replaced at 120k, whatever the setting is by now" '[ "$(sqlite3 "$KFK_HOME/kfk.db" "select cap || \" \" || window from seats where seat=\"$IDLE\"")" = "200000 1000000" ] && $K config orch_compact | grep -q 650000 && echo "{\"tool_name\":\"Bash\"}" | hook $IDLE tool | grep -q "(its context had reached 125k)"'
 sqlite3 "$KFK_HOME/kfk.db" "update seats set ctx=null, ctx0=null, acted_ctx=null, cap=null, window=null, renew=0, renew_why=null where seat=\"$IDLE\""
 # Claude Code compacts a long conversation that was left alone: between two turns the session goes on from the
 # summary, which is asked to be short, and nothing is counted against it.
@@ -567,9 +679,9 @@ ok "a second kfk exec on a ticket joins the loop that runs it" '[ "$(pgrep -f "$
 S4=$(sid "$N"); $K down --nodes > /dev/null
 ($K up > "$T/up-orch.out" 2>&1 < /dev/null) & drawn $!
 ok "kfk up starts the orchestrator that owned open work again, on the session it had, and no other" 'sleep 1; $K status | grep -qE "^$N +up" && $K status | grep -qE "^$IDLE +stopped" && [ "$(sid $N)" = "$S4" ] && win $N | grep -q -- "--resume $S4 kfk: this node was restarted (kfk up, after kfk down); your session is kept" && ! grep -q "new session" "$T/up-orch.out" && ! grep -q "the hold is lifted" "$T/up-orch.out"'
-$K down --nodes > /dev/null; sqlite3 "$KFK_HOME/kfk.db" "update seats set ctx=360000 where seat=\"$N\""
+$K down --nodes > /dev/null; sqlite3 "$KFK_HOME/kfk.db" "update seats set ctx=460000 where seat=\"$N\""
 ($K up > "$T/up-grown.out" 2>&1 < /dev/null) & drawn $!
-ok "a session that has grown is not taken up again: the node starts a new one and picks its work up" 'moved $N "$S4" && grep -qxF "kfk: $N starts with a new session (its context had reached 360k); it picks its work up from kfk brief" "$T/up-grown.out" && { for i in $(seq 40); do win $N | grep -q "The one before yours was replaced (its context had reached 360k)" && break; sleep 0.25; done; win $N | grep -q "The one before yours was replaced (its context had reached 360k)"; } && win cos | grep -q -- "--resume"'
+ok "a session that has grown is not taken up again: the node starts a new one and picks its work up" 'moved $N "$S4" && grep -qxF "kfk: $N starts with a new session (its context had reached 460k); it picks its work up from kfk brief" "$T/up-grown.out" && { for i in $(seq 40); do win $N | grep -q "The one before yours was replaced (its context had reached 460k)" && break; sleep 0.25; done; win $N | grep -q "The one before yours was replaced (its context had reached 460k)"; } && win cos | grep -q -- "--resume"'
 # A session is taken up only where it fits what the seat's model takes on the account the node starts on, which a
 # node that ran there has said with its status line. Where none has, the least a model takes is assumed: a session
 # of 300k, below what a new one is given for, is then not taken up.
@@ -734,6 +846,7 @@ ok "a seat on the saved login still runs its command, and is given no token" '[ 
 ok "a token kept under a number is handed to no command where that number holds no account" '! ah as 0 sh -c "env > $T/as-other.env" > "$T/as-other.out" 2>&1 && grep -qx "kfk: slot 0 holds no account (kfk accounts)" "$T/as-other.out" && [ ! -e "$T/as-other.env" ]'
 sqlite3 "$T/as/kfk.db" "update seats set slot=9000000 where seat='o1'"
 ok "and a seat that is on such a number is refused as the number is" '! ah as o1 sh -c "env > $T/as-seat.env" > "$T/as-seat.out" 2>&1 && grep -qx "kfk: slot 9000000 holds no account (kfk accounts)" "$T/as-seat.out" && [ ! -e "$T/as-seat.env" ]'
+ok "nor is a seat put on a number that holds no account, by kfk seat set or by kfk swap" '! ah seat set o1 0 > "$T/seat-other.out" 2>&1 && grep -qx "kfk: slot 0 holds no account (kfk accounts)" "$T/seat-other.out" && ! ah swap o1 9000000 -n > "$T/seat-hook.out" 2>&1 && grep -qx "kfk: slot 9000000 holds no account (kfk accounts)" "$T/seat-hook.out" && [ "$(sqlite3 "$T/as/kfk.db" "select slot, pinned from seats")" = "9000000|0" ]'
 # (diwan is stopped and the tmux session killed while cos is to run: the fleet is gone, and nobody took it down;
 # only then is a trouble due at once, so that no round of the diwan that is being stopped says it first)
 logged_out; rm -f "$T/curl.stdin"; $K config notice_after_s 0 > /dev/null

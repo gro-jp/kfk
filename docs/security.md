@@ -15,13 +15,16 @@ This default exists because an unattended agent that stops to ask a question nob
 finish. It is a real trade. To reduce it:
 
 - **Narrow the flags.** `node_flags` and `agent_flags` are yours to set
-  ([Configuration](configuration.md#flags-passed-to-claude-code)). They are kept in the settings file,
-  `<data home>/settings.json`. kfk stops with an error on a settings file it cannot understand, an empty one
+  ([Configuration](configuration.md#flags-passed-to-claude-code)). They are kept in the settings file
+  (`<data home>/settings.json`, or the file that a link of that name leads to: `~/.config/kfk/settings.json`
+  after an install). kfk stops with an error on a settings file it cannot understand, an empty one
   included, and does not fall back to the defaults, so a slip in the file, or a write of it that was cut short,
-  does not widen what sessions may do. A file that is moved away or deleted is not an error: that is the way to
-  start over, and both flags are then at their default again, `--dangerously-skip-permissions`. So deleting the
-  file widens what sessions may do if you had narrowed the flags: set them again before anything starts. The
-  file is an ordinary file of yours: a session that can run shell commands can change or remove it, as it can run
+  does not widen what sessions may do. `settings.json` of the data home moved away or deleted is not an error:
+  that is the way to start over, and both flags are then at their default again, `--dangerously-skip-permissions`.
+  So taking it away widens what sessions may do if you had narrowed the flags: set them again before anything
+  starts. After an install it is the link in the data home that does this. The file in the config directory
+  taken away leaves a link that leads nowhere, which stops kfk and widens nothing. The link and the file are
+  ordinary files of yours: a session that can run shell commands can change or remove them, as it can run
   `kfk config`.
 - **Run kfk as a user that has little.** A separate macOS user, a virtual machine or a container limits what "any
   file your user can" means.
@@ -77,25 +80,60 @@ Using several accounts is your responsibility: make sure it is allowed by the te
 
 - No authentication, no TLS.
 - Listens on `127.0.0.1` by default. Bind it elsewhere only behind something that authenticates.
-- Two things on the pages change something. The terminal of a node (`/ws/node/<seat>`) types into that node's
+- Three things on the pages change something. The terminal of a node (`/ws/node/<seat>`) types into that node's
   session, and nodes run with the permissions described above. The pause and resume buttons
-  (`POST /item/<label>/...`) hold and release a ticket, and can stop the agents at work under it. Everything else
-  only shows.
+  (`POST /item/<label>/...`) hold and release a ticket, and can stop the agents at work under it. The fields of the
+  Settings page (`POST /setting/<key>/...`) set a number setting, and are there only after
+  `kfk config web_settings on`. Everything else only shows.
 - A terminal is served only when all of this holds: `web_shell` is not `off`; the server listens on a loopback
   address; the request's `Host` names this machine (which defeats DNS rebinding); and its `Origin`, when a browser
   sends one, is the web view itself (which stops other sites' pages). Otherwise the answer is `403` and the reason.
+- A terminal shows the node it was opened for, or it ends. Its tmux session is given that node's window before the
+  browser is attached to it; it ends when the window goes and when the viewer switches windows, whatever the tmux
+  configuration says about a client whose session ends (`detach-on-destroy`). tmux also names the window that the
+  terminal shows, before it draws it, and the web view ends the terminal at any other name: where the fleet's
+  windows are swapped by hand, nothing of the other window is passed on. Two things are outside this. A viewer can
+  take a terminal to another tmux session with the tmux keys for that (the prefix, then `(` or `)`): it is a tmux
+  client, and the web view is not told. And a tmux configuration that takes the title feature from xterm terminals
+  takes the check of the name with it.
 - A ticket is paused or resumed only when all of this holds: `web_actions` is not `off`; the server listens on a
   loopback address; the request's `Host` names this machine; its `Origin` is present and is exactly that address;
   and it was made by the page's own script. A request with no `Origin` is refused here, unlike for a terminal: a
   button is only ever pressed in a browser. Otherwise the answer is `403` and the reason. No page may be shown
   inside another site's page (`X-Frame-Options: DENY`), so a click cannot be steered onto a button.
+- A number setting is changed from the Settings page only when all of this holds: `web_settings` is `on`, which it
+  is not unless you turned it on, and the rule for a ticket: a loopback listener, a `Host` that names this machine,
+  an `Origin` that is exactly that address, and the page's own script. Where the request comes from is judged on
+  its headers, before its body is read; a body of more than 64 bytes is not taken at all (its value counts as
+  none). A press from elsewhere is refused without a word on how the switch stands. The switch is asked first,
+  and again as the change is made, in the store's turn to write: once `kfk config web_settings off` has answered,
+  no press is made. A press changes one of the numbers of that page and nothing else, to a whole number within
+  [limits](web.md#changing-a-number-from-the-page) that kfk keeps, not the page; the switch itself is not among
+  them, so no page turns it on.
+- Within those limits a press can still slow the fleet down, set work aside, or make it do more at once. It can
+  slow it down or set work aside: one agent at a time, tasks failed after two attempts, tasks that wait set
+  aside sooner (for an account at once, for a worktree after a minute, for a check that says "not yet" after ten
+  minutes), nodes made to hand over or moved to another account, idle orchestrators stopped, a node at its limit
+  placed again only a day later, more worktrees of closed tasks due for tidying, the keeper's notices an hour
+  late. It can make the fleet spend more and sooner: up to 64 agents at once and 32 orchestrators allowed, ten
+  attempts for a task, two hours for an agent or for a check, sessions that compact only at a million tokens,
+  accounts used up to their limit. A number that is set back stops nothing that has started. A press cannot
+  change what a session may do: no flags, no tools, no models, no paths, no addresses.
+- Each change is an event of the kind `config` in the store, which [History](web.md#history-history) lists. The
+  event says that the change came from the web view. It cannot say who pressed (the web view has no login);
+  History puts it down to `owner`, as it does every press on a page.
 - A terminal is a tmux client, so whoever can open one can do anything you can do in a shell on that machine, not
   only talk to Claude.
 - That guard is about the network and the browser, not about local users: there is no password, so any process on
-  the machine that can open `127.0.0.1` can open a terminal or pause a ticket. On a shared machine, run
-  `kfk config web_shell off` and `kfk config web_actions off`.
+  the machine that can open `127.0.0.1` can open a terminal or pause a ticket, and can set those numbers where
+  `web_settings` is on. On a shared machine, run `kfk config web_shell off` and `kfk config web_actions off`, and
+  leave `web_settings` off.
 - It shows prompts, transcripts and check output, which can contain whatever your code and tools print, including
   secrets an agent happened to display.
+- Of the settings it shows the default directory (on the overview), the sizes, limits, waits and intervals (on
+  the Settings page) and where the settings file is; the pages of the nodes show the model and effort each node
+  was started with. It shows neither `node_flags` nor `agent_flags`, no tools and no addresses. As kfk is installed
+  it changes no setting, and with `web_settings` on only those numbers.
 
 ## The log archive
 

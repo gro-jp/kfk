@@ -74,7 +74,7 @@ fn preferred(accept: &str) -> Option<Lang> {
 pub(crate) async fn negotiate(req: Request, next: Next) -> Response {
     let Query(mut query) = Query::<BTreeMap<String, String>>::try_from_uri(req.uri()).unwrap_or_default();
     let path = req.uri().path();
-    let page = !["/assets/", "/part/", "/item/", "/ws/"].iter().any(|prefix| path.starts_with(prefix));
+    let page = !["/assets/", "/part/", "/item/", "/setting/", "/ws/"].iter().any(|prefix| path.starts_with(prefix));
     let headers = req.headers();
     let explicit = query.remove("lang").and_then(|s| Lang::parse(&s));
     let hx = header_text(headers, "hx-request") == "true";
@@ -102,7 +102,7 @@ pub fn switch_url(code: &str) -> String {
     url
 }
 
-const CATALOGS: [&str; 4] = [include_str!("routes.tsv"), include_str!("layout.tsv"), include_str!("tickets.tsv"), include_str!("fleet.tsv")];
+pub const CATALOGS: [&str; 5] = [include_str!("routes.tsv"), include_str!("layout.tsv"), include_str!("tickets.tsv"), include_str!("fleet.tsv"), include_str!("settings.tsv")];
 
 fn catalog() -> &'static HashMap<&'static str, [&'static str; 2]> {
     static CATALOG: OnceLock<HashMap<&str, [&str; 2]>> = OnceLock::new();

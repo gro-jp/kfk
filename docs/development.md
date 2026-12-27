@@ -66,24 +66,28 @@ real account.
 
    Without PostgreSQL the archive checks are skipped and say so.
 
-3. **The browser checks** (`tests/browser.sh`, with what it runs in `tests/browser/`). The page script
-   (`crates/kfk-web/src/assets/app.js`) runs only in a browser, so nothing above reaches it. Three passes drive
-   headless Chrome over its debugging protocol, with Python's standard library and nothing else, each against the
-   built binary on a throwaway data home and a spare port:
+3. **The browser checks** (`tests/browser.sh`, with what it runs in `tests/browser/`). The page scripts (`app.js`
+   and, for the terminals, `term.js`, in `crates/kfk-web/src/assets/`) run only in a browser, so nothing above
+   reaches them. Four passes drive headless Chrome over its debugging protocol, with Python's standard library and
+   nothing else, each against the built binary on a throwaway data home and a spare port:
 
-   - `a11y`: for each page the demo data shows (overview, goals, board, grid, agents, nodes, accounts, history, a
-     ticket's page, the not-found page; not the pages of one attempt, one node or one session): the accessibility
-     tree (a name for everything that can be operated), headings, tables, duplicate ids, text contrast in the
-     light and the dark scheme; the language menu; the keyboard through the page, the tree and the drawer, with
-     nothing covering what has the focus; and that a part which refreshes itself leaves the keyboard where it was.
+   - `a11y`: for each page the demo data shows (overview, goals, board, grid, agents, nodes, one node and its
+     terminal, accounts, history, settings, a ticket's page, one attempt, one session, the not-found page): the
+     accessibility tree (a name for everything that can be operated), headings, tables, duplicate ids, text
+     contrast in the light and the dark scheme; the language menu; the keyboard through the page, the tree and
+     the drawer, with nothing covering what has the focus; that a narrow window does not scroll sideways, and that
+     the tables it lays out as blocks are still tables to a screen reader; and that a part which refreshes itself
+     leaves the keyboard where it was.
      It checks its own contrast check first. At the end it changes the data home under the pages: what moves, with
      and without reduced motion, and what a live update announces, and when.
-   - `pages`: the goals tree, the drawer, pause and resume, the board, the grid and a ticket's page, on a small
-     data home with tickets at every level and in every lane.
+   - `pages`: the goals tree, the drawer, pause and resume, the board, the grid, a ticket's page and the fields
+     of the Settings page, on a small data home with tickets at every level and in every lane.
+   - `terminals`: the size a node's terminal asks for in a large window, in one that is dragged and in a small one,
+     and who gets the mouse wheel. No node runs: the check stands in for the web view's end of the connection.
    - `scale`: the tree and the grid with 5,000 tickets.
 
    ```sh
-   cargo build && tests/browser.sh              # all three
+   cargo build && tests/browser.sh              # all four
    tests/browser.sh pages                       # one of them
    KFK_CHROME=/path/to/chrome tests/browser.sh  # where Chrome is, if not in the usual place
    KFK_BROWSER_TIMED=1 tests/browser.sh scale   # also fail on what takes too long (use a release build)
@@ -96,7 +100,7 @@ real account.
    browser that is checked. The checks change the data home they run on, so they refuse any but the throwaway
    one the script makes: a data home that is in use (a fleet's `KFK_HOME` in the shell you start it from) is
    never read or touched. The page script is compiled into the binary: the script refuses a `target/debug/kfk`
-   that is older than the sources. When you change `app.js` or the markup it works on, add a check here.
+   that is older than the sources. When you change `app.js`, `term.js` or the markup they work on, add a check here.
 
 4. **Checks with real Claude** ([`tests/manual/`](../tests/manual/README.md)). Not automated: they start real
    sessions and spend tokens. `survive.sh` proves that work outlives the Claude Code session that started it,
@@ -162,9 +166,11 @@ routes in core: the handlers take a `Probe`.
   under the name it has now, where both names stand the value of the new one is taken, and the next write names
   only the new one. `RENAMED` is for the rows of the old `config` table, which are renamed before they are carried
   into the file. The command line does not take the old name: `settings::default_of` refuses it with the name of
-  now (`unknown setting "mizan_every": it is called diwan_every now`). A setting that is **removed** is not
-  provided for: a file that still names it is refused, so taking one out needs the same kind of care first (code
-  that reads past the old key).
+  now (`unknown setting "mizan_every": it is called diwan_every now`). A number setting that the Settings page
+  of the web view shows is renamed in `crates/kfk-store/src/tunable.rs` and in
+  `crates/kfk-web/src/page/settings.rs` as well; the tests of kfk-store and kfk-web fail until it is. A setting
+  that is **removed** is not provided for: a file that still names it is refused, so taking one out needs the
+  same kind of care first (code that reads past the old key).
 - `cargo fmt` is not enforced; match the file you are in. `cargo clippy` should be quiet.
 
 ## The command line
@@ -229,6 +235,21 @@ settings file. What the setting may be is told from that default (`settings::val
 number makes it a number, `on` or `off` makes it on or off, and anything else, an empty default too, makes it
 text. Read it with `store.cfg("key")` or `store.cfgi("key")`. Document it in
 [`docs/configuration.md`](configuration.md).
+
+A key whose default is a number is shown on the Settings page of the web view (every one but `pg_port`, which
+names a socket). List it in `crates/kfk-store/src/tunable.rs` under its heading, with what its number counts, at
+the place its row has in the tables of `docs/configuration.md`. Where kfk is to take no less than some least of
+it, name the key with that least in `LEAST` there, read it with `store.goes_by("key")`, and say the least in its
+row of the guide ("less than 1 counts as 1"): the page asks the same function, so it says the number that is gone
+by. Say between which numbers a page may set it (`from` and `to` in its row of the list, and `or 0` where 0 has a
+meaning of its own that does no harm by itself): the lower end on the side where a number does harm, not below the
+setting's least, and the default inside; and give it its row in the table of
+[`docs/web.md`](web.md#changing-a-number-from-the-page). Give it its two sentences in
+`crates/kfk-web/src/page/settings.rs` (what it does, and when a change of it
+applies; the length of `WORDS` is raised with the entry), with their Japanese and Turkish in
+`crates/kfk-web/src/i18n/settings.tsv`, and raise the count in [`docs/web.md`](web.md#settings-settings). The
+tests of kfk-store and kfk-web name what is missing, with one exception: no test reads the code that reads a
+setting, so a least that is put under a number anywhere but in `LEAST` is not on the page.
 
 ## Changing how the fleet behaves
 

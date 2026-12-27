@@ -4,10 +4,33 @@ use std::fs::File;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::process::CommandExt;
 use std::process::{Child, Command, Stdio};
+use std::sync::{Mutex, MutexGuard, TryLockError};
+use std::time::{Duration, Instant};
 
 pub struct Pty {
     master: File,
     child: Child,
+}
+
+/// Terminals are opened one at a time. Where several are opened at once, macOS can refuse one with an error that has
+/// no name, or leave the process that asks hanging in the kernel (both seen on macOS 26.7, between processes), and
+/// pages that are opened together, as when a browser brings its tabs back, ask for theirs in one moment.
+static ONE: Mutex<()> = Mutex::new(());
+
+/// A turn that does not come within five seconds is not waited for: whoever has it hangs, and the others go on.
+fn turn() -> Option<MutexGuard<'static, ()>> {
+    let by = Instant::now() + Duration::from_secs(5);
+    loop {
+        match ONE.try_lock() {
+            Err(TryLockError::WouldBlock) if Instant::now() < by => std::thread::sleep(Duration::from_millis(2)),
+            Err(TryLockError::WouldBlock) => {
+                eprintln!("kfk web: a terminal has been opening for over five seconds and may hang; the next one is opened without waiting for it. If terminals stay slow to open: kfk web stop, then kfk web start");
+                return None;
+            }
+            Err(TryLockError::Poisoned(e)) => return Some(e.into_inner()),
+            Ok(g) => return Some(g),
+        }
+    }
 }
 
 fn winsize(cols: u16, rows: u16) -> libc::winsize {
@@ -15,8 +38,10 @@ fn winsize(cols: u16, rows: u16) -> libc::winsize {
 }
 
 impl Pty {
-    /// start `program args` with a new terminal of the given size as its controlling terminal
+    /// start `program args` with a new terminal of the given size as its controlling terminal (it can wait for its
+    /// turn: not for a thread that has other work)
     pub fn spawn(program: &str, args: &[String], cols: u16, rows: u16) -> Result<Pty> {
+        let _one = turn();
         let (mut m, mut s) = (0, 0);
         let mut ws = winsize(cols, rows);
         if unsafe { libc::openpty(&mut m, &mut s, std::ptr::null_mut(), std::ptr::null_mut(), &mut ws) } != 0 {

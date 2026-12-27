@@ -19,6 +19,7 @@ const PATHS: &[(&str, &str)] = &[
     ("nodes", "M9 2h6v6H9zM2 16h6v6H2zM16 16h6v6h-6zM12 8v4m-7 4v-4h14v4"),
     ("accounts", "M3 6h18v14H3zM3 10h18M7 15h4"),
     ("history", "M4 7a9 9 0 1 1-1 7M3 3v5h5m4-1v6l4 2"),
+    ("settings", "M3 6h11m4 0h3M3 12h3m4 0h11M3 18h9m4 0h5M18 6a2 2 0 1 1-4 0 2 2 0 0 1 4 0zM10 12a2 2 0 1 1-4 0 2 2 0 0 1 4 0zM16 18a2 2 0 1 1-4 0 2 2 0 0 1 4 0z"),
     ("language", "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0zM3 12h18m-9-9c5 5 5 13 0 18-5-5-5-13 0-18z"),
     ("chevron", "m7 9 5 5 5-5"),
     // The lanes share one shape, a circle, and differ by what is in it. Stuck alone is an octagon: the one alarm.

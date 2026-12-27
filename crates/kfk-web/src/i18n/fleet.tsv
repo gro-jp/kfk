@@ -106,6 +106,7 @@ not JSON	JSON 形式ではありません	JSON biçiminde değil
 block	ブロック	blok
 … ({count} more bytes not shown)	…（残り{count}バイトを省略）	… ({count} bayt daha var)
 {seat} terminal	{seat} のターミナル	{seat} terminali
+Terminal screen of {seat}	{seat} のターミナル画面	{seat} terminal ekranı
 Terminal input for {seat}	{seat} のターミナル入力	{seat} için terminal girdisi
 Output is too fast to announce. Review the rows above.	出力が速いため読み上げを省略しました。前の行を確認してください。	Çıktı seslendirilemeyecek kadar hızlı. Önceki satırları gözden geçirin.
 Starting…	起動中…	Başlatılıyor…

@@ -67,7 +67,8 @@ git clone https://github.com/gro-jp/kfk.git kfk && cd kfk
 
 The installer builds a release binary, puts it in `~/.local/bin/kfk`, and asks two questions:
 
-- **Data home**: where tasks, runs, logs, the settings file and the databases go. Default `~/.kfk`.
+- **Data home**: where tasks, runs, logs and the databases go. Default `~/.kfk`. The settings file is kept in
+  `~/.config/kfk`, with a link to it in the data home.
 - **PostgreSQL bin directory**: for the log archive. Leave it empty to skip the archive for now.
 
 Both can be given as flags (`./install.sh --home /data/kfk --pg-bin /opt/pg/bin --prefix ~/.local --yes`) and
@@ -183,8 +184,8 @@ See [Accounts](docs/accounts.md).
 
 ### Settings
 
-What you set is kept in one file, `settings.json` in the data home (`~/.kfk/settings.json`). It names only what
-you set; everything else is at kfk's default.
+What you set is kept in one file, `~/.config/kfk/settings.json`, which the data home has a link to. It names
+only what you set; everything else is at kfk's default.
 
 ```sh
 kfk config                        # every key with its value, and where the file is
@@ -301,6 +302,7 @@ too).
 | `kfk config <KEY>` | One value |
 | `kfk config <KEY> <VALUE>` | Set it |
 | `kfk config <KEY> -u\|--unset` | Put it back at its default |
+| `kfk config -m\|--move-to <FILE>` | Keep the settings file there, with a link to it in the data home |
 
 ## Documentation
 
@@ -337,20 +339,31 @@ by a fleet that has run on kfk since November 2026. What that fleet found is in 
 ## Status
 
 What each version changed is in the [changelog](CHANGELOG.md); `kfk --version` says which one you have. kfk is
-young: it has run real goals end to end on macOS with a pool of accounts, but only on small streams so far. Known
-gaps:
+young, and what is known of it under load comes from one fleet: the one it is developed on, on macOS, with a pool
+of its owner's own accounts. In the 24 hours to 12:17 UTC on 2026-12-26, with cos, seven orchestrators and at most
+24 agents at once, `kfk report` said there:
+
+- **403 tasks passed, 385 of them on the first attempt, in 499 agent runs.** 5.3 agents were at work at once on
+  average and 17 at the most, so a place for an agent was free the whole time.
+- **A third of the tokens went to coordination.** The agents took 916k weighted tokens per passed task; with cos
+  and the orchestrators it was 1.4M, and their share of the whole 33%.
+- **No session of cos or of an orchestrator was compacted in the middle of a turn**, in 51 sessions: kfk replaces
+  a session with a hand-off before it is full ([Sessions](docs/sessions.md)).
+
+That is one fleet on one day, on the versions up to v0.0.34, and no benchmark: the tasks, the models and the
+accounts decide such numbers, and `kfk report` gives yours. Known gaps:
 
 - **macOS only.** The token vault is the Keychain.
-- **The web interface acts little beyond its terminals.** Each node has a live terminal in the browser, and a ticket
-  can be paused and resumed there; there are no other buttons for tasks, and none for accounts, yet. Those go
-  through cos or the CLI.
+- **The web interface acts little beyond its terminals.** Each node has a live terminal in the browser, a ticket
+  can be paused and resumed there, and the number settings can be set there once you turn that on; there are no
+  other buttons for tasks, and none for accounts, yet. Those go through cos or the CLI.
 - **Nothing restarts kfk after a reboot.** Run `kfk up` again: cos and the orchestrators that own open work start
   again, and so do the loops of `kfk exec` that were running, and they go on from the store. `kfk down --stop`
   before the restart makes it a clean one ([Taking the fleet down](docs/shutdown.md)).
-- **Coordination is still the larger share of tokens on small tasks.** In the first pilots, eight tasks all
-  passed on the first attempt, at about 24k weighted tokens each for the agents, while cos and the orchestrators
-  spent roughly three times that in total. Fixed coordination cost dominates tiny streams; measure your own with
-  `kfk report`.
+- **Coordination is the larger share of tokens on small streams.** cos and the orchestrators are long sessions,
+  and what they cost does not shrink in step with the work. In the first pilots, eight tasks all passed on the
+  first attempt, at about 24k weighted tokens each for the agents, while cos and the orchestrators spent roughly
+  three times that in total; on the fleet above it was a third of the whole. Measure your own with `kfk report`.
 
 ## License
 

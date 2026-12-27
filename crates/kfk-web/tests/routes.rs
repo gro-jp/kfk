@@ -45,7 +45,7 @@ async fn every_page_renders_and_drills_down() {
     for needle in ["one@x", "a running child", "milestone in flight"] {
         assert!(!home.contains(needle), "the overview still holds {needle:?}");
     }
-    for href in ["/goals", "/board", "/grid", "/agents", "/nodes", "/accounts", "/history"] {
+    for href in ["/goals", "/board", "/grid", "/agents", "/nodes", "/accounts", "/history", "/settings"] {
         assert!(home.contains(&format!("<li><a href=\"{href}\">")), "{href}");
     }
     let (st, part) = get(&app, "/part/overview").await;
@@ -143,6 +143,8 @@ async fn an_empty_home_explains_itself_and_a_broken_one_is_an_error_page() {
 async fn every_page_can_be_read_without_seeing_it() {
     let w = world();
     let app = App { kh: w.s.kh.clone(), probe: Arc::new(Fake::default()), local: true };
+    // (the Settings page with its fields and buttons, which it has only where the switch is on)
+    w.s.set_cfg("web_settings", "on").unwrap();
     let run = w.run;
     // one drawing of kfk's mark: a page names it as the icon of its tab, and carries the same file beside the name
     let r = router(app.clone()).oneshot(Request::builder().uri("/assets/kfk.svg").body(Body::empty()).unwrap()).await.unwrap();
@@ -153,7 +155,7 @@ async fn every_page_can_be_read_without_seeing_it() {
     for part in ["<?xml", "<style", "<script", "<title", " id=", "href", " on"] {
         assert!(!mark.contains(part), "the mark holds {part:?}");
     }
-    for path in ["/".to_string(), "/goals?open=*".into(), "/board?levels=4".into(), "/grid".into(), "/grid?q=nothing-has-this".into(), "/agents".into(), "/nodes".into(), "/node/cos".into(), "/accounts".into(), "/history".into(), "/task/M-1".into(), "/task/T-2".into(), format!("/run/{run}"), "/session/sid-cos".into(), "/no-such-page".into()] {
+    for path in ["/".to_string(), "/goals?open=*".into(), "/board?levels=4".into(), "/grid".into(), "/grid?q=nothing-has-this".into(), "/agents".into(), "/nodes".into(), "/node/cos".into(), "/accounts".into(), "/history".into(), "/settings".into(), "/task/M-1".into(), "/task/T-2".into(), format!("/run/{run}"), "/session/sid-cos".into(), "/no-such-page".into()] {
         let page = get(&app, &path).await.1;
         assert!(page.contains("<html lang=\"en\">") && page.contains("<a class=\"skip\" href=\"#main\">Skip to content</a>") && page.contains("<main id=\"main\" tabindex=\"-1\">") && page.contains("<nav aria-label=\"Main\">"), "{path}: the frame");
         let drawer = page.split_once("<dialog ").unwrap().1.split('>').next().unwrap();
@@ -193,7 +195,7 @@ async fn a_tab_is_named_kfk_and_then_its_page() {
     let w = world();
     let app = App { kh: w.s.kh.clone(), probe: Arc::new(Fake::default()), local: true };
     let task = "kfk: T-2 a failed child".to_string();
-    for (path, title) in [("/", "kfk: Overview"), ("/nodes", "kfk: Nodes"), ("/node/cos", "kfk: cos"), ("/accounts", "kfk: Accounts"), ("/history", "kfk: History"), ("/goals", "kfk: Goals"), ("/board", "kfk: Board"), ("/grid", "kfk: Grid"), ("/agents", "kfk: Agents"), ("/task/T-2", &*task), ("/shell/o1", "kfk: o1 terminal"), ("/nope", "kfk: Not here")] {
+    for (path, title) in [("/", "kfk: Overview"), ("/nodes", "kfk: Nodes"), ("/node/cos", "kfk: cos"), ("/accounts", "kfk: Accounts"), ("/history", "kfk: History"), ("/settings", "kfk: Settings"), ("/goals", "kfk: Goals"), ("/board", "kfk: Board"), ("/grid", "kfk: Grid"), ("/agents", "kfk: Agents"), ("/task/T-2", &*task), ("/shell/o1", "kfk: o1 terminal"), ("/nope", "kfk: Not here")] {
         let body = get(&app, path).await.1;
         assert!(body.contains(&format!("<title>{title}</title>")), "{path}: {:?}", body.split("<title>").nth(1).and_then(|x| x.split("</title>").next()));
     }
@@ -527,7 +529,7 @@ async fn the_language_follows_the_request_through_pages_fragments_and_actions() 
     for (language, goals, close) in [("en", "Goals", "Close"), ("ja", "目標", "閉じる"), ("tr", "Hedefler", "Kapat")] {
         let cookie = format!("kfk_lang={language}");
         let headers = [("cookie", cookie.as_str()), ("accept-language", "de")];
-        for path in ["/", "/goals", "/board", "/grid", "/agents", "/nodes", "/node/cos", "/shell/o1", "/accounts", "/history", "/session/sid-cos", "/run/1", "/task/T-2", "/missing"] {
+        for path in ["/", "/goals", "/board", "/grid", "/agents", "/nodes", "/node/cos", "/shell/o1", "/accounts", "/history", "/settings", "/session/sid-cos", "/run/1", "/task/T-2", "/missing"] {
             let (status, page) = get_with(&app, path, &headers).await;
             assert_eq!(status, if path == "/missing" { StatusCode::NOT_FOUND } else { StatusCode::OK }, "{path} {language}");
             assert!(page.contains(&format!("<html lang=\"{language}\">")) && page.contains(goals), "{path} {language}");
@@ -585,8 +587,8 @@ fn said(html: &str) -> String {
             html.replace_range(at..end, " ");
         }
     }
-    const SPOKEN: [&str; 24] = ["aria-label", "title", "placeholder", "alt", "aria-valuetext", "data-pause", "data-play", "data-name", "data-named", "data-needs", "data-answered", "data-stuck", "data-done", "data-copied", "data-copy",
-        "data-failed", "data-connected", "data-connecting", "data-disconnected", "data-refused", "data-unreachable", "data-input", "data-too-fast", "data-count"];
+    const SPOKEN: [&str; 25] = ["aria-label", "title", "placeholder", "alt", "aria-valuetext", "data-pause", "data-play", "data-name", "data-named", "data-needs", "data-answered", "data-stuck", "data-done", "data-copied", "data-copy",
+        "data-failed", "data-connected", "data-connecting", "data-disconnected", "data-refused", "data-unreachable", "data-input", "data-screen", "data-too-fast", "data-count"];
     let mut out = String::new();
     let mut rest = html.as_str();
     while let Some((text, after)) = rest.split_once('<') {
@@ -611,11 +613,13 @@ fn unslotted(t: &str) -> String {
 }
 
 /// the commands that pages and messages quote, which stay as they are typed in every language
-const COMMANDS: [&str; 10] = ["kfk config web_actions on", "kfk config web_shell on", "kfk task resume", "kfk task set", "parent=", "kfk logs sync", "kfk attach", "kfk auth", "kfk up", "web_addr"];
+const COMMANDS: [&str; 21] = ["kfk config web_actions on", "kfk config web_shell on", "kfk config web_settings on", "kfk task resume", "kfk task set", "parent=", "kfk logs sync", "kfk attach", "kfk auth", "kfk up", "web_addr",
+    "kfk notify slack", "kfk orch start", "kfk config", "kfk fresh", "kfk down --nodes", "kfk down", "kfk tidy", "kfk status", "kfk swap", "--unset"];
 
 /// Every page, part, answer and error in Japanese and in Turkish holds no English word of kfk's own: only the data
 /// of the store (ticket titles, briefs, notes, names, models, paths), and the words that stay as they are in every
-/// language on purpose (kfk, cos, diwan, token, the commands to type, the keys to press).
+/// language on purpose (kfk, cos, diwan, token, the commands to type, the keys to press, the keys of the number
+/// settings).
 #[tokio::test]
 async fn japanese_and_turkish_pages_have_no_english_left_in_them() {
     // The data of the store as whole phrases, read again at each page (an action writes events and notes): free
@@ -640,6 +644,12 @@ async fn japanese_and_turkish_pages_have_no_english_left_in_them() {
         // kept as they are in every language: each language named in itself, kfk's name, and the commands to type
         data.extend(["English", "Türkçe", "kun fayakoon"].map(String::from));
         data.extend(COMMANDS.map(String::from));
+        // The number settings by their keys, as the Settings page shows them, and where their file is. Each of
+        // those keys holds an underscore, so no word of a sentence is taken for one; notify and tidy are settings
+        // too, and are words.
+        assert!(kfk_store::tunable::TUNABLES.iter().all(|t| t.key.contains('_')), "a number setting whose key is one word would hide that word wherever a page leaves it in English");
+        data.extend(kfk_store::tunable::TUNABLES.iter().map(|t| t.key.to_string()));
+        data.extend([kfk_store::kept::file_of(store), kfk_store::settings::settings_path(store)]);
         let mut data: Vec<String> = data.iter().flat_map(|v| v.lines()).filter(|l| !l.trim().is_empty()).map(str::to_string).collect();
         data.sort_by_key(|p| std::cmp::Reverse(p.len()));
         data
@@ -650,7 +660,7 @@ async fn japanese_and_turkish_pages_have_no_english_left_in_them() {
     };
     // What a translation keeps in Latin letters is kept on purpose (kfk, cos, JSON, Ctrl, and Turkish itself); not
     // the names of its placeholders, nor the words of the commands it quotes, which are English words too.
-    let catalog = [include_str!("../src/i18n/routes.tsv"), include_str!("../src/i18n/layout.tsv"), include_str!("../src/i18n/tickets.tsv"), include_str!("../src/i18n/fleet.tsv")].concat();
+    let catalog = kfk_web::i18n::CATALOGS.concat();
     let kept = |language: &str| -> std::collections::BTreeSet<String> {
         let column = if language == "ja" { 1 } else { 2 };
         let prose = |t: &str| COMMANDS.iter().fold(unslotted(t), |text, command| text.replace(command, " "));
@@ -677,7 +687,7 @@ async fn japanese_and_turkish_pages_have_no_english_left_in_them() {
         let mut look = |what: &str, html: &str| look(language, &w.s.kh, what, html);
         let run = format!("/run/{}", w.run);
         let pages = ["/", "/goals", "/goals?open=*", "/board", "/board?levels=4", "/grid", "/grid?q=nothing-is-called-this", "/grid?lane=flight&sort=3&dir=desc", "/agents", "/nodes", "/node/cos", "/node/o2", "/shell/o1", "/shell/o2",
-            "/accounts", "/history", "/history?days=7", "/session/sid-cos", "/session/sid-o1", &run, &format!("{run}?all=1"), "/task/T-2", "/task/M-1", "/task/G-1", "/task/M-6", "/missing", "/task/nine", "/task/T-99", "/run/x", "/node/nobody", "/session/none", "/task/%FF",
+            "/accounts", "/history", "/history?days=7", "/settings", "/session/sid-cos", "/session/sid-o1", &run, &format!("{run}?all=1"), "/task/T-2", "/task/M-1", "/task/G-1", "/task/M-6", "/missing", "/task/nine", "/task/T-99", "/run/x", "/node/nobody", "/session/none", "/task/%FF",
             "/part/overview", "/part/goals", "/part/kids/G-1", "/part/kids/X-1", "/part/board", "/part/grid?q=zzz", "/part/agents", "/part/nodes", "/part/node/cos", "/part/task/T-2", "/part/item/T-2", "/part/item/M-1", "/part/item/G-1", "/part/item/T-99"];
         let cookie = format!("kfk_lang={language}");
         let with = [("cookie", cookie.as_str())];
@@ -716,10 +726,54 @@ async fn japanese_and_turkish_pages_have_no_english_left_in_them() {
         w.s.c.execute_batch("drop trigger full").unwrap();
         let empty = kfk_store::Store::temp();
         let bare = App { kh: empty.kh.clone(), probe: Arc::new(Fake { up: false, ..Default::default() }), local: true };
-        for path in ["/", "/goals", "/board", "/grid", "/agents", "/nodes", "/accounts", "/history"] {
-            look(&format!("empty {path}"), &get_with(&bare, path, &with).await.1);
+        for path in ["/", "/goals", "/board", "/grid", "/agents", "/nodes", "/accounts", "/history", "/settings"] {
+            // (where the empty home keeps its settings is a path, as the one of the fleet above is data)
+            look(&format!("empty {path}"), &get_with(&bare, path, &with).await.1.replace(&kfk_store::kept::file_of(&empty.kh), ""));
         }
         look("broken home", &get_with(&App { kh: "/dev/null/nope".into(), ..app.clone() }, "/", &with).await.1);
+        // the settings with everything the page can say: a value that is set, one of one, one that is not whole
+        // and that kfk reckons with, one that is not whole and that Claude Code is given as it is written, a node
+        // that goes by what it was started with, and a file that is kept elsewhere
+        w.s.set_cfg("max_agents", "8").unwrap();
+        w.s.set_cfg("timeout_s", "90.5").unwrap();
+        w.s.set_cfg("agent_skills_list", "900.5").unwrap();
+        for key in ["node_age_h", "tidy_after_days", "diwan_every", "orch_skills_list", "agent_compact"] {
+            w.s.set_cfg(key, "1").unwrap();
+        }
+        w.s.seat_ctx("o1", 60_000, 200_000, 300_000).unwrap();
+        w.s.keep_settings_at(&format!("{}/config/kfk/settings.json", w.s.kh)).unwrap();
+        let page = get_with(&app, "/settings", &with).await.1;
+        let fresh = page.split("<tr id=\"s-node_fresh\" ").nth(1).and_then(|r| r.split("</tr>").next()).unwrap_or_default();
+        let link = format!("<code>{}</code>", kfk_store::settings::settings_path(&w.s.kh));
+        assert!(fresh.matches("<li>").count() == 3 && page.contains(&link), "{language}: cos, an orchestrator and the node that is up; the file and its link: {fresh}");
+        // (both sentences of a number that is not whole are on the page that is looked at)
+        assert_eq!(page.matches("<span class=\"num\">90.5").count() + page.matches("<span class=\"num\">900.5").count(), 2, "{language}");
+        look("/settings, set", &page);
+        // The page with its fields, and every answer to a press: made, nothing to do, the default again, a value
+        // that is not taken (no number; outside, where 0 is taken too and where it is not), what there is not, an
+        // address and a method that the router turns away, each refusal, an error; then History, which has the
+        // changes under a kind of their own. (`zzz` and `nine` are data above.)
+        w.s.set_cfg("web_settings", "on").unwrap();
+        look("/settings, fields", &get_with(&app, "/settings", &with).await.1);
+        for (path, typed, what) in [("/setting/max_attempts/set", "value=4", "set"), ("/setting/max_attempts/set", "value=4", "set again"), ("/setting/max_attempts/unset", "", "default"), ("/setting/max_attempts/set", "value=many", "no number"),
+            ("/setting/max_attempts/set", "value=99", "outside"), ("/setting/orch_skills_list/set", "value=5", "outside, or 0"), ("/setting/zzz/set", "value=1", "no such setting"), ("/setting/max_attempts/nine", "", "no such action"), ("/setting/%FF/set", "", "an address that is none")] {
+            let (st, _, html) = press(&app, path, &ours, typed).await;
+            assert!(st != StatusCode::FORBIDDEN && html.contains(if st.is_success() { "class=\"notice\"" } else { "class=\"notice bad\"" }), "{language} {what}: {st}");
+            look(&format!("setting: {what}"), &html);
+        }
+        look("setting: read", &get_with(&app, "/setting/max_attempts/set", &with).await.1);
+        look("setting: no origin", &press(&app, "/setting/max_attempts/set", &[("host", "127.0.0.1:7878"), ("hx-request", "true"), ("cookie", cookie.as_str())], "value=4").await.2);
+        look("setting: host", &press(&app, "/setting/max_attempts/set", &[("host", "kfk.example.com"), ("origin", "http://kfk.example.com"), ("hx-request", "true"), ("cookie", cookie.as_str())], "value=4").await.2);
+        look("setting: network", &press(&net, "/setting/max_attempts/set", &ours, "value=4").await.2);
+        look("network /settings", &get_with(&net, "/settings", &with).await.1);
+        w.s.c.execute_batch("create trigger full before insert on events begin select raise(fail, 'the disk is full'); end").unwrap();
+        look("setting: failed", &press(&app, "/setting/max_attempts/set", &ours, "value=5").await.2);
+        w.s.c.execute_batch("drop trigger full").unwrap();
+        let history = get_with(&app, "/history", &with).await.1;
+        assert!(history.contains("max_attempts 4, set in the web view (it was ") && history.contains("max_attempts at its default again ("), "{language}: both changes are in History");
+        look("/history, changed", &history);
+        w.s.set_cfg("web_settings", "off").unwrap();
+        look("setting: off", &press(&app, "/setting/max_attempts/set", &ours, "value=4").await.2);
     }
     let left: Vec<String> = found.iter().map(|(word, places)| format!("{word}: {}", places.iter().cloned().collect::<Vec<_>>().join(" | "))).collect();
     assert!(left.is_empty(), "English words in Japanese or Turkish pages:\n{}", left.join("\n"));

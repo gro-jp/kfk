@@ -28,7 +28,7 @@ pub struct DiwanArgs {
     /// stop    stop it
     /// status  whether it runs, and the last ten events: nodes started,
     ///         stopped or moved, tasks put back in the queue, settings
-    ///         that could not be read
+    ///         that could not be read or were changed in the web view
     /// once    do one round now, in this command, and say what was done;
     ///         the log archive is not synced (kfk logs sync does that)
     #[arg(default_value = "status", verbatim_doc_comment)]
@@ -144,8 +144,10 @@ pub struct LogsArgs {
 /// (127.0.0.1:7878). There is no login. On an address that is not this
 /// machine's own (127.0.0.1) the pages only show: no buttons, no terminals.
 /// Set to off, the setting web_actions (on) takes the buttons away and the
-/// setting web_shell (on) the terminals. A changed web_addr holds after kfk
-/// web stop and kfk web start.
+/// setting web_shell (on) the terminals. Set to on, the setting web_settings
+/// (off) lets the Settings page change the number settings, each within
+/// limits of its own. A changed web_addr holds after kfk web stop and kfk
+/// web start.
 #[cfg_attr(test, derive(Debug, PartialEq))]
 #[derive(Args)]
 #[command(verbatim_doc_comment)]

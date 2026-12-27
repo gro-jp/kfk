@@ -38,9 +38,10 @@ pub fn diwan_loop(kh: &str, vault: &dyn Vault) -> ! {
             if let Err(e) = kfk_logs::sync_quiet(&s) {
                 println!("{} log archive: {e}", stamp(now(), "%F %T"));
             }
-            Ok(s.cfgi("diwan_every"))
+            // (no less than a second between two rounds: `Store::goes_by`)
+            Ok(s.goes_by("diwan_every"))
         }) {
-            Ok(n) => n.max(1) as u64,
+            Ok(n) => n as u64,
             Err(e) => {
                 println!("{} round failed: {e}", stamp(now(), "%F %T"));
                 60
