@@ -17,19 +17,19 @@ case "$CLAUDE_CODE_OAUTH_TOKEN" in refused-key|no-key|unread|own-key) cat "KH/$C
 [ -n "$CLAUDE_CODE_OAUTH_TOKEN" ] && [ -z "$CLAUDE_CONFIG_DIR" ] && exit 9
 echo '{"type":"result","is_error":false,"result":"OK","usage":{}}'"#;
     std::env::set_var("KFK_CLAUDE", fake(&s.kh, &body.replace("KH", &s.kh)));
-    assert_eq!(ping(Some("good")).0, 0);
-    assert_eq!(ping(Some("bad")).0, 1);
+    assert_eq!(ping(Some(&given("good"))).0, 0);
+    assert_eq!(ping(Some(&given("bad"))).0, 1);
     assert_eq!(ping(None).0, 0);
     // refused in words that name no token: known by what the lines report; an error of another kind is not auth
-    let (rc, o) = ping(Some("refused-key"));
+    let (rc, o) = ping(Some(&given("refused-key")));
     assert_eq!((rc, o.text.as_str(), o.api_error.as_str(), o.api_status), (1, "Not logged in · Please run /login", "authentication_failed", 401));
-    assert_eq!(ping(Some("no-key")).0, 2);
+    assert_eq!(ping(Some(&given("no-key"))).0, 2);
     // A token that Claude Code did not read was refused by nobody: no request was sent, and the call says nothing
     // of the token. The same words from the login Claude Code has, with no token given: it is not signed in.
-    let (rc, o) = ping(Some("unread"));
+    let (rc, o) = ping(Some(&given("unread")));
     assert_eq!((rc, o.auth, o.unsent, o.api_status), (2, true, true, 0));
     // nor was the token refused where the session had a key of its own, which goes before it
-    let (rc, o) = ping(Some("own-key"));
+    let (rc, o) = ping(Some(&given("own-key")));
     assert_eq!((rc, o.auth, o.key_source.as_str()), (2, true, "apiKeyHelper"));
     fs::write(format!("{}/signed-out", s.kh), include_str!("../../kfk-stream/tests/recorded/not-signed-in.jsonl")).unwrap();
     let (rc, o) = ping(None);

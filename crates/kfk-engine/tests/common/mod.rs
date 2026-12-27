@@ -1,7 +1,7 @@
 #![allow(dead_code, unused_imports)]
 pub use kfk_engine::*;
 pub use kfk_store::{Store, Task};
-pub use kfk_token::{FileVault, Vault};
+pub use kfk_token::{FileVault, Token, Vault};
 pub use kfk_usage::{Win, Wins, LOGIN};
 pub use kfk_util::now;
 pub use std::fs;
@@ -179,6 +179,11 @@ pub fn adding(s: &Store, t: &Task, r: &str) -> std::process::Child {
     let mut git = std::process::Command::new("git");
     git.args(["-C", r, "worktree", "add", "-q", "-b", &format!("kfk/{}", t.slug()), &wt(s, t)]).stderr(std::process::Stdio::null());
     std::os::unix::process::CommandExt::process_group(&mut git, 0).spawn().unwrap()
+}
+
+/// a token, as a session is handed one
+pub fn given(secret: &str) -> Token {
+    Token::of(secret).unwrap()
 }
 
 /// a fake `claude`: writes out.txt as the prompt asks, commits, prints a stream

@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicI32, AtomicUsize, Ordering};
 use std::sync::Mutex;
 
 /// one small call on an account, in a throwaway config dir: (0 ok | 1 auth rejected | 2 other, what it printed)
-pub fn ping(tok: Option<&str>) -> (i32, Parsed) {
+pub fn ping(tok: Option<&Token>) -> (i32, Parsed) {
     let d = std::env::temp_dir().join(format!("kfk-check-{}", uuid::Uuid::new_v4()));
     let _ = fs::create_dir_all(&d);
     let extra: Vec<(&str, String)> = if tok.is_some() { vec![("CLAUDE_CONFIG_DIR", d.to_string_lossy().into_owned())] } else { vec![] };
@@ -114,12 +114,12 @@ pub fn stop_questions() {
 /// `failed`: this never waits longer than the limit and the few seconds the stopping takes. A `claude` that
 /// cannot be started, or that does not know the options of the call (an older Claude Code), is `failed` too, with
 /// what it said.
-pub fn probe(tok: Option<&str>, model: &str, limit: Duration) -> Answer {
+pub fn probe(tok: Option<&Token>, model: &str, limit: Duration) -> Answer {
     ask(tok, model, Instant::now() + limit, &format!("no answer in {}s", limit.as_secs()))
 }
 
 /// the call of `probe`, until `end`; `late` is what to say of one that was stopped then
-fn ask(tok: Option<&str>, model: &str, end: Instant, late: &str) -> Answer {
+fn ask(tok: Option<&Token>, model: &str, end: Instant, late: &str) -> Answer {
     let d = std::env::temp_dir().join(format!("kfk-ask-{}", uuid::Uuid::new_v4()));
     let _ = fs::create_dir_all(&d);
     let extra: Vec<(&str, String)> = if tok.is_some() { vec![("CLAUDE_CONFIG_DIR", d.to_string_lossy().into_owned())] } else { vec![] };
@@ -169,7 +169,7 @@ fn ask(tok: Option<&str>, model: &str, end: Instant, late: &str) -> Answer {
 #[derive(Debug, Clone)]
 pub struct Question {
     pub slot: i64,
-    pub tok: Option<String>,
+    pub tok: Option<Token>,
     pub model: String,
 }
 
@@ -193,9 +193,9 @@ pub fn probe_many(asks: &[Question], at_once: usize, each: Duration, all: Durati
                 let a = if left.is_zero() {
                     Answer { state: Said::Failed, why: format!("not asked: {over}"), wins: Wins::new(), asked: false, window: 0 }
                 } else if left < each {
-                    ask(q.tok.as_deref(), &q.model, end, &format!("no answer before {over}"))
+                    ask(q.tok.as_ref(), &q.model, end, &format!("no answer before {over}"))
                 } else {
-                    probe(q.tok.as_deref(), &q.model, each)
+                    probe(q.tok.as_ref(), &q.model, each)
                 };
                 got.lock().unwrap()[i] = Some(a);
             });

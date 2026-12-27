@@ -599,7 +599,8 @@ take the label", the Keychain is locked (over SSH it usually is) and nothing was
 wanted.
 
 **`NO TOKEN` in `kfk accounts`**
-The Keychain entry is gone. `kfk auth <slot>`.
+The Keychain entry is gone, or it holds an API key of the Claude Console where the token of a subscription belongs: kfk
+hands a key to no session. `kfk auth <slot>`.
 
 **Usage shows `?` or looks old**
 kfk learns usage when an account is used, and when it asks the account before a node is placed or while nodes

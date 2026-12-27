@@ -6,7 +6,7 @@ pub fn usable(s: &Store, vault: &dyn Vault, slot: Option<i64>) -> bool {
         None => false,
         Some(LOGIN) => s.pool().map(|p| p.is_empty()).unwrap_or(true),
         // (an account that is off first: its token is not read)
-        Some(n) => s.account(n).ok().flatten().is_some_and(|a| !a.off) && vault.get(n).is_some(),
+        Some(n) => s.account(n).ok().flatten().is_some_and(|a| !a.off) && holds_token(vault, n),
     }
 }
 
@@ -43,7 +43,7 @@ pub fn barred(vault: &dyn Vault, pool: &[Account]) -> Option<Barred> {
     let on: Vec<i64> = pool.iter().filter(|a| !a.off).map(|a| a.slot).collect();
     match kfk_token::unread(vault, &on) {
         Some(e) => Some(Barred::Unread(e.to_string())),
-        None => (!on.is_empty() && on.iter().all(|slot| vault.get(*slot).is_none())).then_some(Barred::NoToken(on)),
+        None => (!on.is_empty() && on.iter().all(|slot| !holds_token(vault, *slot))).then_some(Barred::NoToken(on)),
     }
 }
 
@@ -52,7 +52,7 @@ pub fn barred(vault: &dyn Vault, pool: &[Account]) -> Option<Barred> {
 pub fn barred_for(s: &Store, vault: &dyn Vault, seat: &Seat) -> Result<Option<Barred>> {
     let pool = s.pool()?;
     if let Some(own) = pool.iter().find(|a| !a.off && Some(a.slot) == seat.slot) {
-        match vault.read(own.slot) {
+        match token_of(vault, own.slot) {
             Ok(Some(_)) => return Ok(None),
             Ok(None) => {}
             Err(e) => return Ok(Some(Barred::Unread(e.to_string()))),
@@ -72,7 +72,7 @@ pub fn ensure_slot(s: &Store, vault: &dyn Vault, seat: &Seat) -> Result<i64> {
     if usable(s, vault, seat.slot) {
         return Ok(seat.slot.unwrap());
     }
-    let bare: Vec<i64> = s.pool()?.iter().filter(|a| !a.off && vault.get(a.slot).is_none()).map(|a| a.slot).collect();
+    let bare: Vec<i64> = s.pool()?.iter().filter(|a| !a.off && !holds_token(vault, a.slot)).map(|a| a.slot).collect();
     let none = HashMap::new();
     let slot = match s.pick_slot(&seat.model, &bare, s.cfgi("node_max_util") as f64, &none)? {
         Some(x) => x,
@@ -102,7 +102,7 @@ pub fn move_seat(s: &Store, vault: &dyn Vault, name: &str, slot: Option<i64>, re
             if x != LOGIN && account.is_none() {
                 bail!("slot {x} holds no account (kfk accounts)");
             }
-            if x != LOGIN && vault.read(x).map_err(|e| anyhow!("the token store cannot be read ({e}); nothing was changed"))?.is_none() {
+            if x != LOGIN && token_of(vault, x).map_err(|e| anyhow!("the token store cannot be read ({e}); nothing was changed"))?.is_none() {
                 bail!("slot {x} has no token (kfk auth {x})");
             }
             if account.is_some_and(|a| a.off) {

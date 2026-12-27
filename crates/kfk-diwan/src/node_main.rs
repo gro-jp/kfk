@@ -8,11 +8,11 @@ const RETRY_S: u64 = 5;
 /// read is not started without (that would be the saved login), and this process does not end over it either: the
 /// window would go with it, and with the last window the tmux session. It says why once, in its window, and tries
 /// again after each `pause`, until the node can be started.
-pub fn slot_and_token(s: &Store, vault: &dyn Vault, name: &str, pause: &dyn Fn()) -> Result<(Seat, i64, Option<String>)> {
+pub fn slot_and_token(s: &Store, vault: &dyn Vault, name: &str, pause: &dyn Fn()) -> Result<(Seat, i64, Option<Token>)> {
     let mut told = false;
     loop {
         let seat = s.seat(name)?.ok_or_else(|| anyhow!("no seat {name}"))?;
-        let got = ensure_slot(s, vault, &seat).and_then(|slot| match vault.read(slot) {
+        let got = ensure_slot(s, vault, &seat).and_then(|slot| match token_of(vault, slot) {
             Ok(None) if slot != LOGIN => Err(anyhow!("slot {slot} holds no token any more; {name} is not started")), // (taken away just now)
             Ok(tok) => Ok((slot, tok)),
             Err(e) => Err(anyhow!("the token store cannot be read ({e}); {name} is not started")),
@@ -65,7 +65,7 @@ pub fn node_main(s: Store, vault: &dyn Vault, name: &str, resume: Option<&str>) 
     if seat.role != "cos" {
         set.extend(orch_start(&s));
     }
-    let env = clean_env(tok.as_deref(), &set);
+    let env = clean_env(tok.as_ref(), &set);
     let mut p = Command::new(claude_bin()).args(&args).env_clear().envs(env).spawn().map_err(|e| anyhow!("cannot start {}: {e}", claude_bin()))?;
     // (the session first: once the node is up, the slot it runs on is on record)
     s.session_open(&sid, name, &seat.role, slot, &seat.model, &seat.effort)?;

@@ -830,3 +830,30 @@ fn a_node_at_its_limit_is_stuck_where_no_account_holds_a_token_until_one_is_sign
     assert_eq!(off_limit(&a.s, &a.v, &a.s.seat("cos").unwrap().unwrap(), true).unwrap().moved, None);
     assert!(a.s.seat("cos").unwrap().unwrap().stuck.is_none());
 }
+
+/// An account whose entry is an API key, not a token, is asked nothing (a question on it would be paid), and is no
+/// place for a node: not when the others are looked through, and not when one is chosen by what was known before.
+#[test]
+fn an_account_that_holds_an_api_key_is_asked_nothing_and_is_no_place_for_a_node() {
+    let a = asking();
+    let key = format!("{}{}", kfk_token::KEY_PREFIX, "k".repeat(95));
+    a.account(0, Some("fable-full"));
+    a.account(1, Some(&key));
+    running(&a, "cos", 0);
+    let cos = || a.s.seat("cos").unwrap().unwrap();
+    warm(&a.s, &a.v, &["fable"], 0.0).unwrap();
+    sweep(&a.s, &a.v).unwrap();
+    let said = check_model(&a.s, &a.v, &[1, 0], "fable").unwrap();
+    assert_eq!((said[0].0.as_str(), said[1].0.starts_with("slot 0: full for fable")), ("slot 1: not asked: it holds no token (kfk auth 1)", true));
+    assert!(a.said(1, "fable").is_none() && a.said(0, "fable").is_some());
+    // it is no other account that could still say how it stands: the node has no place, and is marked so
+    assert_eq!(off_limit(&a.s, &a.v, &cos(), true).unwrap().moved, None);
+    assert!(cos().stuck.is_some());
+    // where nobody answers, a node goes by what was known before: to the account with a token, not to the emptier one
+    a.account(0, Some("old"));
+    a.account(2, Some("old"));
+    for (slot, util) in [(1, 1.0), (2, 20.0)] {
+        a.s.record_windows(slot, &[("seven_day".to_string(), Win { util: Some(util), reset: None, status: None })].into_iter().collect(), "fable").unwrap();
+    }
+    assert_eq!(off_limit(&a.s, &a.v, &cos(), true).unwrap().moved.map(|x| x.1.slot), Some(Some(2)));
+}

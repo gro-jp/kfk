@@ -1,7 +1,7 @@
 mod common;
 use kfk_diwan::*;
 use kfk_store::Store;
-use kfk_token::{FileVault, Vault};
+use kfk_token::{FileVault, Token, Vault};
 use kfk_usage::{Win, Wins, LOGIN};
 
 fn full(u: f64) -> Wins {
@@ -118,7 +118,7 @@ fn a_seat_that_is_given_another_account_as_it_starts_is_pinned_no_longer() {
     s.seat_pin("cos", true).unwrap();
     assert!(!usable(&s, &v, Some(9)));
     let (_, slot, tok) = slot_and_token(&s, &v, "cos", &|| panic!("no wait")).unwrap();
-    assert_eq!((slot, tok.as_deref(), seat().slot, seat().pinned), (1, Some("tok"), Some(1), false));
+    assert_eq!((slot, tok.as_ref().map(Token::secret), seat().slot, seat().pinned), (1, Some("tok"), Some(1), false));
 }
 
 #[test]
@@ -235,7 +235,7 @@ fn a_node_without_a_token_waits_for_it_and_starts_then() {
             }
         };
         let (seat, slot, tok) = slot_and_token(&s, &v, "cos", &pause).unwrap();
-        assert_eq!((seat.seat.as_str(), slot, tok.as_deref(), waited.get()), ("cos", 1, Some("tok"), 3), "{bad}");
+        assert_eq!((seat.seat.as_str(), slot, tok.as_ref().map(Token::secret), waited.get()), ("cos", 1, Some("tok"), 3), "{bad}");
     }
     // a token that can be read is not waited for; a seat that is not there is an error at once
     assert_eq!(slot_and_token(&s, &v, "cos", &|| panic!("no wait")).unwrap().1, 1);
@@ -267,7 +267,7 @@ fn a_node_whose_token_is_taken_away_as_it_starts_does_not_start_without() {
     s.seat_slot("cos", 0).unwrap();
     let waited = std::cell::Cell::new(0);
     let (_, slot, tok) = slot_and_token(&s, &Goes(Default::default()), "cos", &|| waited.set(waited.get() + 1)).unwrap();
-    assert_eq!((slot, tok.as_deref(), waited.get()), (0, Some("tok"), 1));
+    assert_eq!((slot, tok.as_ref().map(Token::secret), waited.get()), (0, Some("tok"), 1));
 }
 
 /// macOS can refuse the entry of one account alone: a node on that one could not start, and one on another could.
@@ -306,4 +306,26 @@ fn whether_a_node_could_start_is_asked_of_its_own_account_first() {
     assert_eq!(on(2).as_deref(), Some("the token store cannot be read (refused)"));
     s.set_off(1, true).unwrap();
     assert_eq!(on(1).as_deref(), Some("no account that is on holds a token (kfk auth 2)"));
+}
+
+/// An API key where a token belongs is no token: a node is put on another account, and on none where there is no other.
+#[test]
+fn a_node_is_never_started_on_an_api_key() {
+    let s = Store::temp();
+    let v = FileVault(format!("{}/tok.json", s.kh));
+    let key = format!("{}{}", kfk_token::KEY_PREFIX, "k".repeat(95));
+    for (slot, secret) in [(1, "tok"), (2, key.as_str())] {
+        s.put_account(slot, "a@b", "").unwrap();
+        v.put(slot, secret, "a@b").unwrap();
+    }
+    s.put_seat("cos", "cos", "fable", "high").unwrap();
+    s.seat_slot("cos", 2).unwrap();
+    let seat = || s.seat("cos").unwrap().unwrap();
+    let (_, slot, tok) = slot_and_token(&s, &v, "cos", &|| panic!("no wait")).unwrap();
+    assert_eq!((slot, tok.as_ref().map(Token::secret)), (1, Some("tok")));
+    assert_eq!(move_seat(&s, &v, "cos", Some(2), true, "test").unwrap_err().to_string(), "slot 2 has no token (kfk auth 2)");
+    s.seat_slot("cos", 2).unwrap();
+    s.set_off(1, true).unwrap();
+    assert_eq!(ensure_slot(&s, &v, &seat()).unwrap_err().to_string(), "no account that is on holds a token (kfk auth 2); cos is not started");
+    assert_eq!(seat().slot, Some(2));
 }

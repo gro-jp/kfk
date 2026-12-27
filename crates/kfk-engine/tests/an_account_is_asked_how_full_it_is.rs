@@ -175,7 +175,7 @@ fn the_question_is_one_small_call_in_a_place_of_its_own() {
     let _g = env_lock();
     let s = Store::temp();
     std::env::set_var("KFK_CLAUDE", claude(&s));
-    let a = probe(Some("room"), "fable", LONG);
+    let a = probe(Some(&given("room")), "fable", LONG);
     assert_eq!((a.state, a.why.as_str()), (Said::Ok, ""));
     assert_eq!(windows(&a), [("seven_day", 29.0, 1796990400.0, false), ("seven_day_overage_included", 32.0, 1796990400.0, false)]);
     // the call as it was measured: no tools, a system prompt of four words, nothing kept of the session
@@ -193,25 +193,25 @@ fn the_question_is_one_small_call_in_a_place_of_its_own() {
     assert_eq!(read(&s, "config"), std::env::var("CLAUDE_CONFIG_DIR").unwrap_or_default());
     assert!(read(&s, "stood").contains("/kfk-ask-"));
     // each answer as the real one gave it
-    let a = probe(Some("fable-full"), "fable", LONG);
+    let a = probe(Some(&given("fable-full")), "fable", LONG);
     assert_eq!((a.state, a.why.starts_with("You've hit your Fable limit"), windows(&a)[1]), (Said::Full, true, ("seven_day_overage_included", 100.0, 1797066000.0, true)));
-    assert_eq!(probe(Some("fable-full"), "opus", LONG).state, Said::Ok);
-    assert_eq!(probe(Some("week-full"), "haiku", LONG).state, Said::Full);
-    let a = probe(Some("bad"), "fable", LONG);
+    assert_eq!(probe(Some(&given("fable-full")), "opus", LONG).state, Said::Ok);
+    assert_eq!(probe(Some(&given("week-full")), "haiku", LONG).state, Said::Full);
+    let a = probe(Some(&given("bad")), "fable", LONG);
     assert_eq!((a.state, a.why.as_str()), (Said::Auth, "API Error: 401 OAuth access token is invalid"));
     // a Claude Code that does not know the call, and one that cannot be started
-    let a = probe(Some("old"), "fable", LONG);
+    let a = probe(Some(&given("old")), "fable", LONG);
     assert_eq!((a.state, a.why.as_str()), (Said::Failed, "error: unknown option '--tools'"));
     // a call that prints more than a pipe holds is not held up by it
-    assert_eq!(probe(Some("loud"), "fable", LONG).state, Said::Ok);
+    assert_eq!(probe(Some(&given("loud")), "fable", LONG).state, Said::Ok);
     std::env::set_var("KFK_CLAUDE", "/nonexistent/claude");
-    let a = probe(Some("room"), "fable", LONG);
+    let a = probe(Some(&given("room")), "fable", LONG);
     assert!(a.state == Said::Failed && a.why.starts_with("cannot start /nonexistent/claude: ") && a.wins.is_empty(), "{a:?}");
     // `ping` is as it was: on haiku, with the arguments it always had
     std::env::set_var("KFK_CLAUDE", claude(&s));
-    assert_eq!(ping(Some("week-full")).0, 2);
+    assert_eq!(ping(Some(&given("week-full"))).0, 2);
     assert_eq!(read(&s, "args").lines().collect::<Vec<_>>(), ["-p", "Reply with the single word OK.", "--model", "haiku", "--output-format", "stream-json", "--verbose"]);
-    assert_eq!(ping(Some("bad")).0, 1);
+    assert_eq!(ping(Some(&given("bad"))).0, 1);
 }
 
 /// Sets `TMPDIR` while it is held; then it is what it was, also after a test that failed (`env_lock` does not
@@ -236,14 +236,14 @@ fn a_question_whose_answer_cannot_be_written_down_is_not_asked() {
     let a = {
         let _t = Tmp(std::env::var_os("TMPDIR"));
         std::env::set_var("TMPDIR", format!("{}/plain/below", s.kh));
-        probe(Some("room"), "fable", LONG)
+        probe(Some(&given("room")), "fable", LONG)
     };
     assert!(a.state == Said::Failed && a.why.starts_with("cannot start ") && a.why.contains("/plain/below/kfk-ask-") && a.why.contains("cannot be written") && a.wins.is_empty(), "{a:?}");
     assert!(!std::path::Path::new(&format!("{}/args", s.kh)).exists(), "it was called");
 }
 
 fn q(slot: i64, tok: &str, model: &str) -> Question {
-    Question { slot, tok: Some(tok.to_string()), model: model.to_string() }
+    Question { slot, tok: Some(given(tok)), model: model.to_string() }
 }
 
 #[test]
@@ -319,7 +319,7 @@ fn the_time_for_all_the_questions_together_cuts_off_what_is_left() {
     // a call's own time, where that is the shorter
     let got = probe_many(&[q(0, "slow", "fable")], 1, Duration::from_secs(1), LONG);
     assert_eq!((got[0].state, got[0].why.as_str()), (Said::Failed, "no answer in 1s"));
-    assert_eq!(probe(Some("slow"), "fable", Duration::from_secs(1)).why, "no answer in 1s");
+    assert_eq!(probe(Some(&given("slow")), "fable", Duration::from_secs(1)).why, "no answer in 1s");
 }
 
 #[test]
@@ -331,7 +331,7 @@ fn the_questions_being_asked_are_stopped_with_kfk() {
     stop_questions();
     // a question that would take ten minutes, as kfk is stopped: it is stopped at once, with what it started
     let began = std::time::Instant::now();
-    let asking = std::thread::spawn(|| probe(Some("slow"), "fable", Duration::from_secs(600)));
+    let asking = std::thread::spawn(|| probe(Some(&given("slow")), "fable", Duration::from_secs(600)));
     let slow = format!("{}/slow", s.kh);
     while fs::read_to_string(&slow).map_or(true, |x| x.trim().is_empty()) && began.elapsed() < LONG {
         std::thread::sleep(Duration::from_millis(50));
@@ -349,5 +349,5 @@ fn the_questions_being_asked_are_stopped_with_kfk() {
     assert!(gone(), "{pid}: {:?}", kfk_util::grouped(pid));
     // a question that has ended is not on the list any more: what is asked after it is not stopped by this
     stop_questions();
-    assert_eq!(probe(Some("room"), "fable", LONG).state, Said::Ok);
+    assert_eq!(probe(Some(&given("room")), "fable", LONG).state, Said::Ok);
 }

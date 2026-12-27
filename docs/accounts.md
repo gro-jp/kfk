@@ -100,7 +100,7 @@ slot  account          minted      state  usage           resets     seen  seats
 
 | Column | Meaning |
 | --- | --- |
-| `state` | `ok`; `off` (you took it out of the choice); `NO TOKEN` (the Keychain entry is gone: `kfk auth <slot>`). |
+| `state` | `ok`; `off` (you took it out of the choice); `NO TOKEN` (the Keychain entry is gone, or holds an API key, which kfk hands to no session: `kfk auth <slot>`). |
 | `usage` | Each live usage window: `5h` is the five-hour window, `wk` the weekly one; a window of one model family has the family beside it (`wk fable`). `FULL` means the server rejected a request. |
 | `resets` | When the fullest window resets. |
 | `seen` | How long ago kfk last learned anything about this account (from a session, or an answer when it asked). |

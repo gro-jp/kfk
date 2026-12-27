@@ -126,10 +126,10 @@ fn ask(s: &Store, asks: &[Question], all: Duration) -> Result<Vec<Asked>> {
 
 /// The accounts of `pool` that are on, each with its token; one that holds none is left out. An error: the token
 /// store cannot be read, which is not that no account holds a token.
-fn tokens(vault: &dyn Vault, pool: Vec<Account>) -> Result<Vec<(Account, String)>> {
+fn tokens(vault: &dyn Vault, pool: Vec<Account>) -> Result<Vec<(Account, Token)>> {
     let mut out = vec![];
     for a in pool.into_iter().filter(|a| !a.off) {
-        if let Some(tok) = vault.read(a.slot)? {
+        if let Some(tok) = token_of(vault, a.slot)? {
             out.push((a, tok));
         }
     }
@@ -336,7 +336,7 @@ fn left(seat: &Seat, c: &Choice, pool: &[Account], need: &Need) -> String {
 /// line that says what it said: an account that holds no token, or whose token cannot be read, is not asked, and
 /// gives no answer.
 fn ask_one(s: &Store, vault: &dyn Vault, slot: i64, model: &str) -> Result<(bool, Option<String>)> {
-    let Ok(Some(tok)) = vault.read(slot) else { return Ok((false, None)) };
+    let Ok(Some(tok)) = token_of(vault, slot) else { return Ok((false, None)) };
     let asked = ask(s, &[Question { slot, tok: Some(tok), model: model.to_string() }], ALL)?;
     Ok((asked[0].room + asked[0].full > 0, Some(asked[0].line())))
 }
@@ -445,7 +445,7 @@ pub fn off_limit_within(s: &Store, vault: &dyn Vault, seat: &Seat, screen: bool,
     // (No place found. Marked only when every other account that is on and holds a token has said how it stands:
     // one that was not asked in time, or gave no answer, is asked again as any is, and may have room.)
     let stuck = |lines: &[String]| -> Result<OffLimit> {
-        let unsaid = s.pool()?.into_iter().filter(|a| !a.off && Some(a.slot) != run && !said_lately(a)).any(|a| vault.get(a.slot).is_some());
+        let unsaid = s.pool()?.into_iter().filter(|a| !a.off && Some(a.slot) != run && !said_lately(a)).any(|a| holds_token(vault, a.slot));
         if !unsaid && asked.fams.iter().all(|x| x.unasked == 0) {
             s.seat_stuck(name, Some(now()))?;
         }
@@ -494,7 +494,7 @@ pub fn off_limit_within(s: &Store, vault: &dyn Vault, seat: &Seat, screen: bool,
         return stuck(&lines);
     }
     // (none has answered with room or full lately, so what is left out besides is one whose token was refused)
-    let without: Vec<i64> = s.pool()?.iter().filter(|a| Some(a.slot) == run || vault.get(a.slot).is_none() || said_lately(a)).map(|a| a.slot).collect();
+    let without: Vec<i64> = s.pool()?.iter().filter(|a| Some(a.slot) == run || !holds_token(vault, a.slot) || said_lately(a)).map(|a| a.slot).collect();
     let Some(new) = s.pick_slot(&seat.model, &without, (lim - 15.0).max(1.0), &HashMap::new())?.filter(|x| *x != LOGIN) else { return stuck(&lines) };
     s.seat_slot(name, new)?;
     s.seat_pin(name, false)?;
@@ -531,7 +531,7 @@ pub fn sweep(s: &Store, vault: &dyn Vault) -> Result<Option<String>> {
         if asks.len() == AT_ONCE {
             break;
         }
-        match vault.read(slot) {
+        match token_of(vault, slot) {
             Ok(Some(tok)) => asks.push(Question { slot, tok: Some(tok), model }),
             Ok(None) => {}
             Err(e) => return Ok(Some(format!("no account was asked: the token store cannot be read ({e})"))),
@@ -554,7 +554,7 @@ pub fn check_model(s: &Store, vault: &dyn Vault, slots: &[i64], model: &str) -> 
 
 /// `check_model`, with `all` for all the questions together (`ALL` there)
 pub fn check_model_within(s: &Store, vault: &dyn Vault, slots: &[i64], model: &str, all: Duration) -> Result<Vec<(String, bool)>> {
-    let toks: Vec<(i64, std::result::Result<Option<String>, String>)> = slots.iter().map(|&n| (n, vault.read(n).map_err(|e| e.to_string()))).collect();
+    let toks: Vec<(i64, std::result::Result<Option<Token>, String>)> = slots.iter().map(|&n| (n, token_of(vault, n).map_err(|e| e.to_string()))).collect();
     let asks: Vec<Question> = toks.iter().filter(|(n, tok)| *n == LOGIN || matches!(tok, Ok(Some(_)))).map(|(n, tok)| Question { slot: *n, tok: tok.clone().ok().flatten(), model: model.to_string() }).collect();
     let mut got = asks.iter().zip(probe_many(&asks, AT_ONCE, EACH, all));
     let mut out = vec![];

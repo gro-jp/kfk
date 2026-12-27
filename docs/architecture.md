@@ -85,7 +85,7 @@ SIGTERM stops the questions that are running (`kfk_engine::stop_questions`), and
 | `kfk-spend` | Folding a transcript into hourly token spend | – |
 | `kfk-roles` | The role prompts in `roles/`, compiled in | – |
 | `kfk-stream` | Parsing what a `claude -p --output-format stream-json` run left behind | usage, util |
-| `kfk-token` | Reading a token back from a sign-in transcript; the vault (Keychain) | – |
+| `kfk-token` | Reading a token back from a sign-in transcript; the vault (Keychain); which secret may be handed to a session as its token (`secret.rs`) | – |
 | `kfk-store` | The SQLite store: accounts, seats, tasks, runs, sessions, events; and the settings file | usage, util, stream |
 | `kfk-report` | Delivery and token numbers over a period | store, util |
 | `kfk-engine` | One attempt: worktree, prompt, launch, timeout, check; the task runner; the executor of everything under a ticket; the removal of the worktrees of closed tasks (`tidy.rs`); where every open milestone stands, by the rule a loop starts tasks with (`stand.rs`); the small calls that ask an account whether it works (`ping`) and how full it is (`probe`) | store, stream, route, roles, token, usage, util |

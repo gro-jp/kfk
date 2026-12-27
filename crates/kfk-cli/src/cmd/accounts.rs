@@ -1,7 +1,7 @@
 //! the account pool
 use crate::ctx::{slot_name, Ctx};
 use anyhow::{anyhow, bail, Result};
-use kfk_token::label_ok;
+use kfk_token::{holds_token, label_ok, token_of};
 use kfk_usage::{fmt, util, LOGIN};
 use kfk_util::{ago, now, parse_slots, table, until};
 use std::collections::HashMap;
@@ -20,7 +20,7 @@ pub fn list(c: &Ctx) -> Result<i32> {
         all.extend(c.s.account(LOGIN)?);
     }
     let rows: Vec<Vec<String>> = all.iter().map(|a| {
-        let state = if a.off { "off" } else if a.slot == LOGIN || c.v.get(a.slot).is_some() { "ok" } else { "NO TOKEN" };
+        let state = if a.off { "off" } else if a.slot == LOGIN || holds_token(c.v.as_ref(), a.slot) { "ok" } else { "NO TOKEN" };
         let dash = |x: &str| if x.is_empty() { "-".to_string() } else { x.to_string() };
         vec![slot_name(Some(a.slot)), dash(&a.label), dash(&a.minted), state.into(), fmt(&a.wins, now()), until(util(&a.wins, "", now()).1), ago(a.asof, now()),
              dash(&seats.get(&a.slot).map(|v| v.join(",")).unwrap_or_default()), live.get(&a.slot).map(|n| n.to_string()).unwrap_or_else(|| "-".into())]
@@ -50,14 +50,14 @@ pub fn check(c: &Ctx, slots: Option<String>, model: Option<String>) -> Result<i3
     let mut bad = 0;
     for slot in list {
         // (an account whose token is not there or cannot be read is not asked: the saved login would answer for it)
-        let tok = match c.v.read(slot) {
+        let tok = match token_of(c.v.as_ref(), slot) {
             Ok(None) if slot != LOGIN => Err(format!("it holds no token (kfk auth {slot})")),
             read => read.map_err(|e| format!("the token store cannot be read ({e})")),
         };
         let (rc, said) = match tok {
             Err(why) => (2, format!("not asked: {why}")),
             Ok(tok) => {
-                let (rc, o) = kfk_engine::ping(tok.as_deref());
+                let (rc, o) = kfk_engine::ping(tok.as_ref());
                 c.s.record_windows(slot, &o.wins, "haiku")?;
                 (rc, match rc {
                     0 => "ok".to_string(),

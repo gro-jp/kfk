@@ -254,3 +254,28 @@ echo '{"type":"result","is_error":false,"result":"ok","usage":{}}'"#;
     done(runner);
     assert_eq!((s.task(id).unwrap().status.as_str(), s.task(id).unwrap().attempts, runs().len()), ("done", 2, 4));
 }
+
+/// An API key where a token belongs is no token: no agent is started with it, and the account is left for another as
+/// one without a token is. A runner that waits does not take the account for one that was signed in.
+#[test]
+fn an_account_whose_entry_is_an_api_key_is_one_without_a_token() {
+    let _g = env_lock();
+    let s = Store::temp();
+    pool(&s, &[0]);
+    vault(&s).put(0, &format!("{}{}", kfk_token::KEY_PREFIX, "k".repeat(95)), "a@b").unwrap();
+    s.set_cfg("capacity_wait_s", "600").unwrap();
+    let id = task(&s, "x", "x", "grep -q good out.txt", "").id;
+    assert!(s.claim(id, me()).unwrap());
+    let store = Store::open(&s.kh).unwrap();
+    let runner = std::thread::spawn(move || run_task(&store, id).unwrap());
+    let runs = || s.runs_of(id).unwrap();
+    until("the first attempt has ended", || runs().iter().any(|r| r.status == "limit"));
+    std::thread::sleep(std::time::Duration::from_millis(2500)); // (longer than its runner waits between two looks)
+    let all = runs();
+    assert_eq!(all.iter().map(|r| (r.status.as_str(), r.note.as_str())).collect::<Vec<_>>(), [("limit", "auth rejected on this account (it holds no token); moved to another")]);
+    assert_eq!((s.task(id).unwrap().attempts, started(&s).as_str()), (0, ""));
+    assert!(s.account(0).unwrap().unwrap().wins.is_empty());
+    vault(&s).put(0, "tok0", "a@b").unwrap();
+    done(runner);
+    assert_eq!((s.task(id).unwrap().status.as_str(), started(&s).as_str()), ("done", "tok0: \n"));
+}

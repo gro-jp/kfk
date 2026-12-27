@@ -4,6 +4,8 @@ use regex::Regex;
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::process::{Command, Stdio};
+mod secret;
+pub use secret::*;
 
 pub const PREFIX: &str = "sk-ant-oat01-";
 pub const LEN: usize = 108;
@@ -36,8 +38,13 @@ pub fn from_log(raw: &str) -> Option<String> {
     cands.iter().find(|c| c.len() == LEN).or(cands.first()).cloned()
 }
 
+/// whether a secret is whole: its prefix, and as many of the characters it is made of as there have to be
+fn whole(secret: &str, prefix: &str) -> bool {
+    secret.starts_with(prefix) && secret.len() >= 90 && secret.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+}
+
 pub fn shape_ok(tok: &str) -> bool {
-    tok.starts_with(PREFIX) && tok.len() >= 90 && tok.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+    whole(tok, PREFIX)
 }
 
 pub fn label_ok(label: &str) -> bool {

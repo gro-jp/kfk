@@ -32,7 +32,7 @@ mod prelude {
     pub use crate::*;
     pub use kfk_engine::{claude_bin, clean_env, orch_start, spawn_detached};
     pub use kfk_store::{Account, Seat, Store};
-    pub use kfk_token::Vault;
+    pub use kfk_token::{holds_token, token_of, Token, Vault};
     pub use kfk_usage::{Win, Wins};
     pub use kfk_util::{alive, ktok, now, stamp};
     pub use anyhow::{anyhow, bail, Result};

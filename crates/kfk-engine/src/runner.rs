@@ -345,7 +345,7 @@ pub fn kept_from(s: &Store, tid: i64, after: i64, model: &str, waits: bool, neve
 /// once. `signed_in` keeps it, so that it is asked no more after that: on a Mac each question may put up a dialog.
 fn still_kept(vault: &dyn Vault, mut kept: Vec<Kept>, signed_in: &mut Vec<i64>) -> Vec<Kept> {
     for k in kept.iter().filter(|k| k.sign_in.as_deref() == Some(NO_TOKEN)) {
-        if !signed_in.contains(&k.slot) && !matches!(vault.read(k.slot), Ok(None)) {
+        if !signed_in.contains(&k.slot) && !matches!(token_of(vault, k.slot), Ok(None)) {
             signed_in.push(k.slot);
         }
     }
