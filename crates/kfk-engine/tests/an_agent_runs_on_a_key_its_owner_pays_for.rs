@@ -90,7 +90,8 @@ fn a_gateway_keeps_the_names_it_has_for_models() {
 }
 
 /// No agent is started on a key without a yes that was given before its attempt began, nor on one that cannot be handed
-/// over: kfk turns that off, and says why. A store that cannot be read says nothing of the key: the runner waits.
+/// over: kfk turns that off, and says why. A store that cannot be read says nothing against the key, which is left alone
+/// for a while.
 #[test]
 fn no_agent_is_started_on_a_key_that_is_off_or_cannot_be_handed_over() {
     let _g = env_lock();
@@ -122,9 +123,9 @@ fn no_agent_is_started_on_a_key_that_is_off_or_cannot_be_handed_over() {
     }
     s.pay(1, 20.0, API_AT).unwrap();
     fs::write(format!("{}/tok.json", s.kh), "not json").unwrap();
-    let unread = attempt(&s, &vault(&s), begun(&s).1).unwrap_err().to_string();
-    assert!(unread.starts_with("the token store cannot be read ("), "{unread}");
-    assert_eq!((its(&s).paid.is_some(), its(&s).wins.is_empty(), started(&s)), (true, true, 0));
+    let (status, note) = tries(begun(&s).1);
+    assert!(status == "limit" && note.starts_with("the API key in slot 1 could not be read (") && note.ends_with("); moved to another"), "{note}");
+    assert_eq!((its(&s).paid.is_some(), its(&s).wins.contains_key("blocked@sonnet"), started(&s)), (true, true, 0));
 }
 
 /// the lines of a session that ended on an error of the API: Claude Code's word for it, its status (0: none), its words
@@ -234,6 +235,20 @@ fn what_an_end_says_of_the_key_goes_by_what_claude_code_reports() {
     ] {
         assert_eq!(key_end(&kfk_stream::Parsed { api_error: error.into(), api_kind: kind.into(), api_status: status, ..Default::default() }), says, "{error} {kind} {status}");
     }
+}
+
+/// What an attempt used, and what it ended on, are read also where something else wrote what is no text beside it.
+#[test]
+fn a_byte_that_is_no_text_hides_nothing_of_the_rest() {
+    let _g = env_lock();
+    let s = with_a_key();
+    let lines: String = ends("authentication_failed", 401, &format!("the key {} is refused", key())).iter().map(|l| format!("echo '{}'\n", l.replace("cost_usd\":0", "cost_usd\":0.25"))).collect();
+    std::env::set_var("KFK_CLAUDE", fake(&s.kh, &format!("printf '\\377\\n'\n{lines}")));
+    let (_, run) = begun(&s);
+    attempt(&s, &vault(&s), run).unwrap();
+    let kept = fs::read(format!("{}/runs/{run}/stream.jsonl", s.kh)).unwrap();
+    assert!(kept.starts_with(&[0xff]) && !String::from_utf8_lossy(&kept).contains(KEY_PREFIX));
+    assert_eq!((s.run(run).unwrap().status.as_str(), s.run(run).unwrap().cost, its(&s).paid), ("limit", 0.25, None));
 }
 
 /// A model that the key has not, and a helper that did not hand the key over, leave the yes standing: the key is left

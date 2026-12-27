@@ -34,9 +34,17 @@ fn off(slot: i64, why: &str) -> String {
     }
 }
 
+/// The key is left alone for a while, for models of this one's family; the note that the attempt ends with.
+fn leave(s: &Store, run: &Run, why: &str) -> Result<String> {
+    let mark = Win { util: Some(100.0), status: Some("rejected".into()), reset: Some(now() + KEPT_OUT_S) };
+    s.record_windows(run.slot, &[("blocked".to_string(), mark)].into_iter().collect(), &run.model)?;
+    Ok(format!("the API key in slot {} {why}; moved to another", run.slot))
+}
+
 /// What an attempt on the account `a`, which is on an API key, is started with; or the note it ends with, not counted:
 /// its owner has given no yes to paying (`Store::pay`), or gave it after this attempt had begun; or the key cannot be
-/// used, and then kfk turns it off. An error, as for a token, where the store cannot be read.
+/// used, and then kfk turns it off. One that cannot be read just now is left alone for a while: unlike a token it is not
+/// waited for, as it is the last place that a task goes to, and what goes before it may have room meanwhile.
 pub(crate) fn on_key(s: &Store, vault: &dyn Vault, run: &Run, a: &Account, flags: &[String]) -> Result<Result<OnKey, String>> {
     let Some(paid) = a.paid.as_ref().filter(|p| p.after < run.id) else { return Ok(Err(off(run.slot, ""))) };
     let unfit = |why: &str| s.stop_paying(run, why).map(|_| Err(off(run.slot, why)));
@@ -44,7 +52,7 @@ pub(crate) fn on_key(s: &Store, vault: &dyn Vault, run: &Run, a: &Account, flags
         return unfit("agent_flags name --settings, which kfk needs to hand over the key");
     }
     match vault.read(run.slot) {
-        Err(e) => Err(anyhow!("{UNREAD} ({e})")),
+        Err(e) => leave(s, run, &format!("could not be read ({e})")).map(Err),
         Ok(kept) => match kept.as_deref().and_then(Key::of) {
             None => unfit("no API key is kept for it"),
             Some(key) => Ok(Ok(OnKey { key, settings: key_settings(&helper()?, run.slot, None, Some(&paid.to)), to: paid.to.clone() })),
@@ -59,7 +67,7 @@ pub enum KeyEnd {
     Served,
     /// too many requests at once, or a server that is busy or was not reached: the key is left alone for a while
     Busy,
-    /// the key has no such model, or there is none: it is left alone for that one
+    /// the key has no such model, or there is none: it is left alone for models of that family
     NoModel,
     /// Claude Code could not get the key from kfk: the next attempt looks itself at what is kept (`on_key`)
     NotHanded,
@@ -101,16 +109,14 @@ impl OnKey {
             other => s.stop_paying(run, &format!("Claude Code did not use it: it had a key from {other}"))?,
         };
         let status = if o.api_status > 0 { format!(", status {}", o.api_status) } else { String::new() };
-        let later = match key_end(o) {
+        match key_end(o) {
             KeyEnd::Served => return Ok(None),
-            KeyEnd::Unfit => return self.unfit(s, run, o, &status).map(Some),
-            KeyEnd::Busy => format!("was not served ({}{status})", o.api_error),
-            KeyEnd::NoModel => format!("has no model {}", run.model),
-            KeyEnd::NotHanded => "was not handed over: Claude Code could not get it from kfk".to_string(),
-        };
-        let mark = Win { util: Some(100.0), status: Some("rejected".into()), reset: Some(now() + KEPT_OUT_S) };
-        s.record_windows(run.slot, &[("blocked".to_string(), mark)].into_iter().collect(), &run.model)?;
-        Ok(Some(format!("the API key in slot {} {later}; moved to another", run.slot)))
+            KeyEnd::Unfit => self.unfit(s, run, o, &status),
+            KeyEnd::Busy => leave(s, run, &format!("was not served ({}{status})", o.api_error)),
+            KeyEnd::NoModel => leave(s, run, &format!("has no model {}", run.model)),
+            KeyEnd::NotHanded => leave(s, run, "was not handed over: Claude Code could not get it from kfk"),
+        }
+        .map(Some)
     }
     /// kfk turns the key off, with Claude Code's words for why. The note says so unless the key is on all the same: its
     /// owner has said yes again since this attempt began.

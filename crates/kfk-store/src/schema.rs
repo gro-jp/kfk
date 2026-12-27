@@ -150,7 +150,7 @@ pub const ADDED: &[&str] = &[
     "alter table accounts add column unpaid text",
     // A yes ends with the key it was for, and with an owner's `off`: also where a kfk from before does either, which
     // knows nothing of these columns. (Both write `off`, whatever it was; giving a yes does not.)
-    "create trigger if not exists paid_ends after update of off on accounts when new.kind='key' begin update accounts set paid_after=null, paid_usd=null, paid_to=null where slot=new.slot; end",
+    "create trigger if not exists paid_ends after update of off on accounts when new.kind='key' begin update accounts set paid_after=null, paid_usd=null, paid_to=null, unpaid=null where slot=new.slot; end",
 ];
 
 /// Settings renamed after the first release, each as (the name before, the name now). It is one list, written out

@@ -26,17 +26,17 @@ impl std::fmt::Debug for Key {
     }
 }
 
-/// Where API keys stand in a text, whichever they are.
-pub fn keys_in(text: &str) -> Vec<std::ops::Range<usize>> {
-    let ends = |at: usize| text[at..].find(|c: char| !c.is_ascii_alphanumeric() && c != '-' && c != '_').map_or(text.len(), |n| at + n);
-    text.match_indices(KEY_PREFIX).map(|(at, _)| at..ends(at)).filter(|key| key.len() >= KEY_PREFIX.len() + 20).collect()
-}
-
-/// A text without any API key in it.
-pub fn without_keys(text: &str) -> String {
-    let mut out = text.to_string();
-    keys_in(text).into_iter().rev().for_each(|key| out.replace_range(key, "(the key)"));
-    out
+/// Where API keys stand in what a program printed, whichever they are; what follows one without a gap goes with it.
+pub fn keys_in(said: &[u8]) -> Vec<std::ops::Range<usize>> {
+    let (mut all, mut at): (Vec<std::ops::Range<usize>>, usize) = (vec![], 0);
+    while let Some(n) = said[at..].windows(KEY_PREFIX.len()).position(|w| w == KEY_PREFIX.as_bytes()) {
+        let from = at + n;
+        at = said[from..].iter().position(|c| !c.is_ascii_alphanumeric() && !b"-_".contains(c)).map_or(said.len(), |n| from + n);
+        if at - from >= KEY_PREFIX.len() + 20 {
+            all.push(from..at);
+        }
+    }
+    all
 }
 
 /// Whether a word has a key or a token of Anthropic's in it. Such a word is not repeated, is no label, and is taken by
