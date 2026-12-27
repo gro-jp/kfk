@@ -340,16 +340,21 @@ pub fn kept_from(s: &Store, tid: i64, after: i64, model: &str, waits: bool, neve
     Ok(kept)
 }
 
+/// whether an attempt that was refused found no token on its account, by what it said of the refusal
+fn without_token(said: Option<&str>) -> bool {
+    matches!(said, Some(NO_TOKEN | A_KEY))
+}
+
 /// Of the accounts to leave alone (`kept_from`), those that are to be left alone still. One that held no token is not
 /// among them once it holds one, or once that cannot be told: its owner has signed it in, and the task goes on there at
 /// once. `signed_in` keeps it, so that it is asked no more after that: on a Mac each question may put up a dialog.
 fn still_kept(vault: &dyn Vault, mut kept: Vec<Kept>, signed_in: &mut Vec<i64>) -> Vec<Kept> {
-    for k in kept.iter().filter(|k| k.sign_in.as_deref() == Some(NO_TOKEN)) {
+    for k in kept.iter().filter(|k| without_token(k.sign_in.as_deref())) {
         if !signed_in.contains(&k.slot) && !matches!(token_of(vault, k.slot), Ok(None)) {
             signed_in.push(k.slot);
         }
     }
-    kept.retain(|k| k.sign_in.as_deref() != Some(NO_TOKEN) || !signed_in.contains(&k.slot));
+    kept.retain(|k| !without_token(k.sign_in.as_deref()) || !signed_in.contains(&k.slot));
     kept
 }
 
@@ -405,7 +410,7 @@ fn no_account(s: &Store, model: &str, kept: &[Kept], waits: bool) -> Result<Stri
             unmended.push(a.slot);
         }
     }
-    let tokenless = |slot: i64| kept.iter().any(|k| k.slot == slot && k.sign_in.as_deref() == Some(NO_TOKEN));
+    let tokenless = |slot: i64| kept.iter().any(|k| k.slot == slot && without_token(k.sign_in.as_deref()));
     // (one that this runner has given up takes the task no sooner)
     let others = on.iter().any(|a| !tokenless(a.slot) && !(waits && kept.iter().any(|k| k.slot == a.slot && !k.again)));
     Ok(match kept.iter().filter(|k| has_room(k.slot) && (!waits || k.again) && !(others && tokenless(k.slot))).min_by(|a, b| a.until.total_cmp(&b.until)) {
@@ -418,9 +423,9 @@ fn no_account(s: &Store, model: &str, kept: &[Kept], waits: bool) -> Result<Stri
                 Some("") => "at sign-in".to_string(),
                 Some(said) => format!("at sign-in ({said})"),
             };
-            let mend = match k.sign_in.as_deref().filter(|what| k.slot == LOGIN || *what == NO_TOKEN || unmended.contains(&k.slot)) {
+            let mend = match k.sign_in.as_deref().filter(|what| k.slot == LOGIN || without_token(Some(what)) || unmended.contains(&k.slot)) {
                 None => None,
-                Some(NO_TOKEN) => Some("its owner signs it in again"),
+                Some(NO_TOKEN | A_KEY) => Some("its owner signs it in again"),
                 Some(what) if what.starts_with(kfk_usage::NOT_ALLOWED) => Some("its owner puts another account in its place"),
                 Some(what) if what.starts_with(kfk_usage::OWN_KEY) => Some("its owner mends that key"),
                 Some(_) if k.slot == LOGIN => Some("its owner signs in (claude, then /login)"),

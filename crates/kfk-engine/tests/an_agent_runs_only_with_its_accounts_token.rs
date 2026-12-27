@@ -256,7 +256,8 @@ echo '{"type":"result","is_error":false,"result":"ok","usage":{}}'"#;
 }
 
 /// An API key where a token belongs is no token: no agent is started with it, and the account is left for another as
-/// one without a token is. A runner that waits does not take the account for one that was signed in.
+/// one without a token is. A runner that waits does not take the account for one that was signed in; nor does one of an
+/// earlier kfk, which would for the words of an account without a token, so the attempt says it in others.
 #[test]
 fn an_account_whose_entry_is_an_api_key_is_one_without_a_token() {
     let _g = env_lock();
@@ -272,8 +273,9 @@ fn an_account_whose_entry_is_an_api_key_is_one_without_a_token() {
     until("the first attempt has ended", || runs().iter().any(|r| r.status == "limit"));
     std::thread::sleep(std::time::Duration::from_millis(2500)); // (longer than its runner waits between two looks)
     let all = runs();
-    assert_eq!(all.iter().map(|r| (r.status.as_str(), r.note.as_str())).collect::<Vec<_>>(), [("limit", "auth rejected on this account (it holds no token); moved to another")]);
+    assert_eq!(all.iter().map(|r| (r.status.as_str(), r.note.as_str())).collect::<Vec<_>>(), [("limit", "auth rejected on this account (it holds an API key, not a token); moved to another")]);
     assert_eq!((s.task(id).unwrap().attempts, started(&s).as_str()), (0, ""));
+    assert!(s.task(id).unwrap().result.contains("slot 0 refused its last attempt at sign-in (it holds an API key, not a token); its owner signs it in again; earliest retry "), "{}", s.task(id).unwrap().result);
     assert!(s.account(0).unwrap().unwrap().wins.is_empty());
     vault(&s).put(0, "tok0", "a@b").unwrap();
     done(runner);

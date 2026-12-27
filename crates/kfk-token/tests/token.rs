@@ -190,17 +190,18 @@ fn the_vault_is_the_keychain_unless_a_file_is_named() {
     let _ = std::fs::remove_file(f);
 }
 
-/// A slot without a token says nothing of the store: a locked Keychain answers for an entry that is not there as ever.
+/// A slot without a token says nothing of the store: a locked Keychain answers for an entry that is not there as ever,
+/// and an API key is no token.
 /// The first slot that says something decides, and no other is asked after it.
 #[test]
 fn whether_the_store_can_be_read_is_said_by_the_first_slot_that_says_something() {
-    /// slot 1 holds a token, slot 2 cannot be asked, every other holds none; and which were asked
+    /// slot 1 holds a token, slot 2 cannot be asked, slot 4 holds an API key, every other nothing; and which were asked
     struct Said(std::cell::RefCell<Vec<i64>>);
     impl Vault for Said {
         fn read(&self, slot: i64) -> anyhow::Result<Option<String>> {
             self.0.borrow_mut().push(slot);
             anyhow::ensure!(slot != 2, "locked at slot {slot}");
-            Ok((slot == 1).then(|| "tok".to_string()))
+            Ok([(1, "tok".to_string()), (4, key(108))].into_iter().find(|x| x.0 == slot).map(|x| x.1))
         }
         fn put(&self, _: i64, _: &str, _: &str) -> anyhow::Result<()> {
             unreachable!()
@@ -210,7 +211,7 @@ fn whether_the_store_can_be_read_is_said_by_the_first_slot_that_says_something()
         }
         fn del(&self, _: i64) {}
     }
-    for (slots, says, asked) in [(&[0, 2, 1][..], Some("locked at slot 2"), &[0, 2][..]), (&[0, 1, 2], None, &[0, 1]), (&[0, 3], None, &[0, 3]), (&[], None, &[])] {
+    for (slots, says, asked) in [(&[0, 2, 1][..], Some("locked at slot 2"), &[0, 2][..]), (&[0, 1, 2], None, &[0, 1]), (&[0, 3], None, &[0, 3]), (&[4, 2], Some("locked at slot 2"), &[4, 2]), (&[4], None, &[4]), (&[], None, &[])] {
         let v = Said(Default::default());
         assert_eq!(unread(&v, slots).map(|e| e.to_string()).as_deref(), says, "{slots:?}");
         assert_eq!(v.0.borrow().as_slice(), asked, "{slots:?}");

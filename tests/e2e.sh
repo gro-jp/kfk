@@ -309,7 +309,7 @@ ok "an agent is not run on a milestone" '! $K run M-1 2>/dev/null'
 # wakes it again after it has answered).
 export KFK_FAKE_SEEN=$T/seen-agent
 ok "exec runs the milestone to done" '$K exec M-1 | grep -q "^M-1: 2/2 done"'
-ok "of every attempt it is on record what kind of account it ran on, and that its session had no key of its own" '[ "$(db "select group_concat(distinct kind||\" \"||src) from runs where status=\"pass\"")" = "sub none" ] && [ "$(db "select count(*) from runs where status=\"pass\" and (kind is null or src is null)")" = 0 ]'
+ok "of every attempt it is on record what kind of account it ran on, and that its session had no key of its own" '[ "$(sqlite3 "$KFK_HOME/kfk.db" "select group_concat(distinct coalesce(kind, 0)||\" \"||coalesce(src, 0)) from runs where status=\"pass\"")" = "sub none" ]'
 ok "an agent is started with what a task needs" 'head -1 "$T/seen-agent" | grep -q -- "--verbose --dangerously-skip-permissions --strict-mcp-config --tools Bash,Read,Edit,Write,WebFetch,WebSearch,Skill$" && [ "$(sed 1d "$T/seen-agent" | tr "\n" " ")" = "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1 CLAUDE_CODE_DISABLE_CRON=1 CLAUDE_CODE_DISABLE_WORKFLOWS=1 SLASH_COMMAND_TOOL_CHAR_BUDGET=1000 " ] && ! $K config agent_mcp perhaps 2>/dev/null && ! $K config agent_skills_list short 2>/dev/null && [ "$($K config agent_mcp) $($K config agent_skills_list) $($K config agent_tools)" = "off 1000 Bash,Read,Edit,Write,WebFetch,WebSearch,Skill" ]'
 unset KFK_FAKE_SEEN
 ok "flaky task escalated sonnet -> opus" '$K task show T-2 | grep -q "try 2: PASS | opus/high"'

@@ -314,18 +314,19 @@ fn a_node_is_never_started_on_an_api_key() {
     let s = Store::temp();
     let v = FileVault(format!("{}/tok.json", s.kh));
     let key = format!("{}{}", kfk_token::KEY_PREFIX, "k".repeat(95));
-    for (slot, secret) in [(1, "tok"), (2, key.as_str())] {
+    // (the slot with the key is the one that would be taken: of two accounts of which nothing is known, the first)
+    for (slot, secret) in [(1, key.as_str()), (2, "tok")] {
         s.put_account(slot, "a@b", "").unwrap();
         v.put(slot, secret, "a@b").unwrap();
     }
     s.put_seat("cos", "cos", "fable", "high").unwrap();
-    s.seat_slot("cos", 2).unwrap();
+    s.seat_slot("cos", 1).unwrap();
     let seat = || s.seat("cos").unwrap().unwrap();
     let (_, slot, tok) = slot_and_token(&s, &v, "cos", &|| panic!("no wait")).unwrap();
-    assert_eq!((slot, tok.as_ref().map(Token::secret)), (1, Some("tok")));
-    assert_eq!(move_seat(&s, &v, "cos", Some(2), true, "test").unwrap_err().to_string(), "slot 2 has no token (kfk auth 2)");
-    s.seat_slot("cos", 2).unwrap();
-    s.set_off(1, true).unwrap();
-    assert_eq!(ensure_slot(&s, &v, &seat()).unwrap_err().to_string(), "no account that is on holds a token (kfk auth 2); cos is not started");
-    assert_eq!(seat().slot, Some(2));
+    assert_eq!((slot, tok.as_ref().map(Token::secret)), (2, Some("tok")));
+    assert_eq!(move_seat(&s, &v, "cos", Some(1), true, "test").unwrap_err().to_string(), "slot 1 has no token (kfk auth 1)");
+    s.seat_slot("cos", 1).unwrap();
+    s.set_off(2, true).unwrap();
+    assert_eq!(ensure_slot(&s, &v, &seat()).unwrap_err().to_string(), "no account that is on holds a token (kfk auth 1); cos is not started");
+    assert_eq!(seat().slot, Some(1));
 }

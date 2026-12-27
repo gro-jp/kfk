@@ -77,7 +77,7 @@ fn the_stand_in_ends_on_a_key_as_claude_code_does() {
     let _w = with(&[("KFK_FAKE_ANSWERS", &format!("{}/answers", s.kh))]);
     let says = |settings: Option<String>, given: Option<String>| {
         let mut c = Command::new(fake_claude());
-        c.args(["-p", "x", "--model", "haiku"]).args(settings.iter().flat_map(|f| ["--settings", f.as_str()])).envs(given.map(|k| ("ANTHROPIC_API_KEY", k))).stdin(Stdio::null());
+        c.args(["-p", "x", "--model", "haiku"]).args(settings.iter().flat_map(|f| ["--settings", f.as_str()])).env_remove("ANTHROPIC_API_KEY").envs(given.map(|k| ("ANTHROPIC_API_KEY", k))).stdin(Stdio::null());
         let out = c.output().unwrap();
         assert!(!out.status.success());
         let text = String::from_utf8(out.stdout).unwrap();
