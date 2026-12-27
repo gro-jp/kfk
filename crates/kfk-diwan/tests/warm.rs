@@ -191,9 +191,9 @@ fn when_every_token_is_refused_kfk_says_that_a_sign_in_is_missing() {
     a.account(1, Some("bad"));
     a.seat("cos", "fable", Some(0), false);
     let p = place(&a.s, &a.v, "cos", None).unwrap();
-    assert_eq!((p.slot, p.moved(), p.tier, p.why.as_str()), (Some(0), false, Some(Tier::SignIn), "every account's token was refused (kfk auth 0,1); cos stays on slot 0"));
+    assert_eq!((p.slot, p.moved(), p.tier, p.why.as_str()), (Some(0), false, Some(Tier::SignIn), "every account's token was refused (kfk auth <slot>: 0, 1); cos stays on slot 0"));
     a.seat("cos", "fable", None, false);
-    assert_eq!(place(&a.s, &a.v, "cos", None).unwrap().why, "every account's token was refused (kfk auth 0,1); cos goes to slot 0, by what was known before (nothing known yet)");
+    assert_eq!(place(&a.s, &a.v, "cos", None).unwrap().why, "every account's token was refused (kfk auth <slot>: 0, 1); cos goes to slot 0, by what was known before (nothing known yet)");
     // one that gave no answer besides: no account answered, and why is said
     a.account(2, Some("old"));
     a.seat("cos", "fable", Some(0), false);
@@ -787,4 +787,28 @@ fn after_an_upgrade_each_seat_keeps_its_slot_until_an_account_answers() {
     assert_eq!(place(&s, &v, "cos", None).unwrap().slot, Some(1));
     assert_eq!(place(&s, &v, "o1", None).unwrap().why, "o1 stays on slot 1 (wk 29%)");
     drop(a);
+}
+
+/// A node at its limit, and no account that is on holds a token: there is no place for it. That is said once, and the
+/// seat is marked, so that its owner hears of it.
+#[test]
+fn a_node_at_its_limit_is_stuck_where_no_account_holds_a_token() {
+    let says = "no account that is on holds a token (kfk auth 1); cos ";
+    // the account it runs on was removed; or it runs on one, and another was set for its next start
+    for removed in [true, false] {
+        let a = asking();
+        a.account(0, None);
+        a.account(1, None);
+        running(&a, "cos", 0);
+        if removed {
+            a.s.del_account(0).unwrap();
+        } else {
+            a.s.set_off(0, true).unwrap();
+            a.s.seat_slot("cos", 1).unwrap();
+        }
+        let cos = || a.s.seat("cos").unwrap().unwrap();
+        let off = off_limit(&a.s, &a.v, &cos(), true).unwrap();
+        assert!(off.moved.is_none() && off.said.as_ref().is_some_and(|x| x.contains(says)), "{removed}: {off:?}");
+        assert!(cos().stuck.is_some(), "{removed}");
+    }
 }

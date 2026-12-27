@@ -12,7 +12,11 @@ pub fn slot_and_token(s: &Store, vault: &dyn Vault, name: &str, pause: &dyn Fn()
     let mut told = false;
     loop {
         let seat = s.seat(name)?.ok_or_else(|| anyhow!("no seat {name}"))?;
-        let got = ensure_slot(s, vault, &seat).and_then(|slot| Ok((slot, vault.read(slot).map_err(|e| anyhow!("the token store cannot be read ({e}); {name} is not started"))?)));
+        let got = ensure_slot(s, vault, &seat).and_then(|slot| match vault.read(slot) {
+            Ok(None) if slot != LOGIN => Err(anyhow!("slot {slot} holds no token any more; {name} is not started")), // (taken away just now)
+            Ok(tok) => Ok((slot, tok)),
+            Err(e) => Err(anyhow!("the token store cannot be read ({e}); {name} is not started")),
+        });
         match got {
             Ok((slot, tok)) => return Ok((seat, slot, tok)),
             Err(e) if !told => println!("[kfk] {e}. kfk tries again every {RETRY_S}s, and this window stays."),

@@ -42,7 +42,7 @@ fn a_seat_gets_the_account_with_headroom_and_keeps_one_it_can_use() {
     assert_eq!(ensure_slot(&s, &v, &seat()).unwrap(), 2);
     // no account that is on holds one: no node, and the seat stays where it is
     v.del(2);
-    assert_eq!(ensure_slot(&s, &v, &seat()).unwrap_err().to_string(), "no account that is on holds a token (kfk auth 1,2); cos is not started");
+    assert_eq!(ensure_slot(&s, &v, &seat()).unwrap_err().to_string(), "no account that is on holds a token (kfk auth <slot>: 1, 2); cos is not started");
     assert_eq!(seat().slot, Some(2));
     s.set_off(1, true).unwrap();
     s.set_off(2, true).unwrap();
@@ -240,4 +240,32 @@ fn a_node_without_a_token_waits_for_it_and_starts_then() {
     // a token that can be read is not waited for; a seat that is not there is an error at once
     assert_eq!(slot_and_token(&s, &v, "cos", &|| panic!("no wait")).unwrap().1, 1);
     assert!(slot_and_token(&s, &v, "o9", &|| panic!("no wait")).unwrap_err().to_string().contains("no seat o9"));
+}
+
+/// The token of a slot can go between two looks at it (`kfk rm`, here or in another data home): the node does not start
+/// without it, and looks for its account again.
+#[test]
+fn a_node_whose_token_is_taken_away_as_it_starts_does_not_start_without() {
+    /// holds a token, but for the third time it is asked
+    struct Goes(std::cell::Cell<u32>);
+    impl Vault for Goes {
+        fn read(&self, _: i64) -> anyhow::Result<Option<String>> {
+            self.0.set(self.0.get() + 1);
+            Ok((self.0.get() != 3).then(|| "tok".to_string()))
+        }
+        fn put(&self, _: i64, _: &str, _: &str) -> anyhow::Result<()> {
+            unreachable!()
+        }
+        fn relabel(&self, _: i64, _: &str) -> anyhow::Result<bool> {
+            unreachable!()
+        }
+        fn del(&self, _: i64) {}
+    }
+    let s = Store::temp();
+    s.put_account(0, "a@b", "").unwrap();
+    s.put_seat("cos", "cos", "fable", "high").unwrap();
+    s.seat_slot("cos", 0).unwrap();
+    let waited = std::cell::Cell::new(0);
+    let (_, slot, tok) = slot_and_token(&s, &Goes(Default::default()), "cos", &|| waited.set(waited.get() + 1)).unwrap();
+    assert_eq!((slot, tok.as_deref(), waited.get()), (0, Some("tok"), 1));
 }

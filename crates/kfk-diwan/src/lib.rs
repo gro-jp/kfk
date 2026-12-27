@@ -25,6 +25,7 @@ pub use spend::*;
 pub use statusline::*;
 pub use tmux::*;
 pub use warm::*;
+pub(crate) use slot::sign_in;
 
 #[allow(unused_imports)]
 mod prelude {

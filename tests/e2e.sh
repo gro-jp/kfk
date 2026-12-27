@@ -1064,13 +1064,23 @@ ok "with a token store that cannot be read, kfk up moves no seat and starts no n
 ok "and it starts no agent then: the fleet stays held, and no loop is started, until the store can be read" 'grep -q "^kfk: the token store cannot be read, so no agent is started: the fleet stays held, and no loop of kfk exec is started again. kfk up again once it can be read" "$T/up-unreadable.out" && ! grep -q "the hold is lifted" "$T/up-unreadable.out" && [ "$(db "select count(*) from hold")" = 1 ]'
 # The same where the store can be read, and no account that is on has an entry in it
 echo '{}' > "$KFK_TOKEN_FILE"; ($K up > "$T/up-no-token.out" 2>&1 < /dev/null) & drawn $!
-ok "where no account that is on holds a token, kfk up starts nothing either, and says what to do" 'grep -qE "^kfk: no account that is on holds a token \(kfk auth [0-9,]+\); cos stays on slot 1\. cos is not started without its token: kfk up again once one is signed in\$" "$T/up-no-token.out" && grep -qE "^kfk: no account that is on holds a token \(kfk auth [0-9,]+\), so no agent is started: the fleet stays held, " "$T/up-no-token.out" && [ "$(seat_slot)" = "1 pinned" ] && [ "$(db "select count(*) from hold")" = 1 ] && ! pane | grep -q "fake node"'
+ok "where no account that is on holds a token, kfk up starts nothing either, and says what to do" 'grep -qE "^kfk: no account that is on holds a token \(kfk auth <slot>: [0-9, ]+\); cos stays on slot 1\. cos is not started without its token: kfk up again once one is signed in\$" "$T/up-no-token.out" && grep -qE "^kfk: no account that is on holds a token \(kfk auth <slot>: [0-9, ]+\), so no agent is started: the fleet stays held, " "$T/up-no-token.out" && [ "$(seat_slot)" = "1 pinned" ] && [ "$(db "select count(*) from hold")" = 1 ] && ! pane | grep -q "fake node"'
 # Nor does diwan restart a node that is gone while the store cannot be read, and that uses up none of its three
 # restarts an hour; kfk orch start is refused. Once the store can be read, diwan starts the node again.
 # (slot 1 is on record as full for fable since kfk check -m above: every account is asked anew, and has room)
 cp "$T/tok.aside" "$KFK_TOKEN_FILE"; answers "* * room"; forget
 ($K up > "$T/up-readable.out" 2>&1 < /dev/null) & drawn $!
 ok "kfk up lifts the hold once the store can be read" 'grep -q "(kfk down); the hold is lifted$" "$T/up-readable.out" && [ "$(db "select count(*) from hold")" = 0 ]'
+# While cos is up and no account holds a token, what runs stays: no loop is started, no orchestrator, and cos keeps its
+# session, also one that is due for a new one, as the new one could not start.
+echo '{}' > "$KFK_TOKEN_FILE"; NODE=$(db "select pid||' '||sid from seats where seat='cos'"); LOGN=$(wc -l < "$KFK_HOME/log/diwan.log"); NONE="no account that is on holds a token (kfk auth <slot>: "
+$K up > "$T/up-bare.out" 2>&1 < /dev/null
+ok "with cos up and no token, kfk up says that no loop is started, and kfk orch start is refused" 'grep -F "kfk: $NONE" "$T/up-bare.out" | grep -q "), so no agent is started: no loop of kfk exec is started again. kfk up again once one is signed in " && ! $K orch start > "$T/orch-bare.out" 2>&1 && grep -qF "kfk: $NONE" "$T/orch-bare.out"'
+ok "kfk fresh --now ends no node for a session that cannot start" '! $K fresh cos --now > "$T/fresh-bare.out" 2>&1 && grep -F "kfk: $NONE" "$T/fresh-bare.out" | grep -q "): cos keeps its session, as a new one cannot start\$"'
+sqlite3 -cmd ".timeout 5000" "$KFK_HOME/kfk.db" "update seats set renew=4, renew_why='a test' where seat='cos'"
+for i in $(seq 240); do tail -n +$((LOGN + 1)) "$KFK_HOME/log/diwan.log" | grep -q " cos keeps its session for now " && break; sleep 0.5; done
+ok "nor does diwan" 'tail -n +$((LOGN + 1)) "$KFK_HOME/log/diwan.log" | grep -F " cos keeps its session for now (a test): a new one cannot start: $NONE" > /dev/null && [ "$(db "select pid||\" \"||sid from seats where seat=\"cos\"")" = "$NODE" ] && kill -0 ${NODE%% *}'
+sqlite3 -cmd ".timeout 5000" "$KFK_HOME/kfk.db" "update seats set renew=0, renew_why=null where seat='cos'"; cp "$T/tok.aside" "$KFK_TOKEN_FILE"
 # (by now diwan may have restarted cos three times this hour, after which it restarts it no more: that limit is
 # not what this is about, so its count starts again here)
 sqlite3 -cmd ".timeout 5000" "$KFK_HOME/kfk.db" "update seats set restarts='[]' where seat='cos'"

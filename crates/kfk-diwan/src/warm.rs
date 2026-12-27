@@ -232,7 +232,8 @@ pub fn place(s: &Store, vault: &dyn Vault, name: &str, away: Option<Tier>) -> Re
 /// it. A new slot is put on record, with a `swap` event, and a seat that was pinned and has to leave its account
 /// is pinned no longer. When no account is on the seat is put on the saved login (`ensure_slot`), and with `away` it
 /// stays where it is. When the token store cannot be read, or none of the accounts that are on holds a token, nothing
-/// is changed, and `barred` says that no node is to be started on this.
+/// is changed, and `barred` says that no node is to be started on this. (With `away`, a seat whose account is still in
+/// the pool only stays where it is where no other holds a token, and `barred` is not set.)
 pub fn place_asked(s: &Store, vault: &dyn Vault, name: &str, away: Option<Tier>, asked: &Warmed) -> Result<Placed> {
     let p = put(s, vault, name, away, asked)?;
     if p.tier.is_some() && p.moved() {
@@ -292,8 +293,8 @@ fn said(seat: &Seat, c: &Choice, cands: &[NodeCand], need: &Need, asked: &Warmed
         let by = if c.kept { String::new() } else { format!(", by what was known before ({})", wins(c.slot)) };
         // (every token refused: a sign-in is what is missing, and nothing that the question could say)
         if cands.iter().all(|x| standing(x, need).tier == Tier::SignIn) {
-            let slots: Vec<String> = cands.iter().map(|x| x.slot.to_string()).collect();
-            return format!("every account's token was refused (kfk auth {}); {name} {verb} slot {}{by}{pin}{was}", slots.join(","), c.slot);
+            let slots: Vec<i64> = cands.iter().map(|x| x.slot).collect();
+            return format!("every account's token was refused ({}); {name} {verb} slot {}{by}{pin}{was}", sign_in(&slots), c.slot);
         }
         let why = asked.why(&seat.model).map_or_else(|| " when it was last asked".to_string(), |w| format!(" ({w})"));
         return format!("no account answered about {f}{why}; {name} {verb} slot {}{by}{pin}{was}", c.slot);
@@ -450,10 +451,18 @@ pub fn off_limit_within(s: &Store, vault: &dyn Vault, seat: &Seat, screen: bool,
         }
         Ok(OffLimit { said: said(lines), moved: None })
     };
+    // (a store that cannot be read says nothing of the accounts; where none of them holds a token, there is no place)
+    let barred = |why: &Barred, line: &str, mut lines: Vec<String>| match why {
+        Barred::Unread(_) => Ok(OffLimit { said: said(&lines), moved: None }),
+        Barred::NoToken(_) => {
+            lines.push(line.to_string());
+            stuck(&lines)
+        }
+    };
     if run != seat.slot {
         let p = put(s, vault, name, None, &asked)?;
-        if p.barred.is_some() {
-            return Ok(OffLimit { said: said(&lines), moved: None });
+        if let Some(b) = &p.barred {
+            return barred(b, &p.why, lines);
         }
         let Some(new) = p.slot.filter(|x| Some(*x) != run) else { return stuck(&lines) };
         let ran = match u {
@@ -474,8 +483,11 @@ pub fn off_limit_within(s: &Store, vault: &dyn Vault, seat: &Seat, screen: bool,
         return Ok(OffLimit { said: said(&lines), moved: Some((why, Placed { slot: Some(new), was: run, why: line, note: true, ..p })) });
     }
     let p = place_asked(s, vault, name, Some(Tier::Shared), &asked)?;
-    if p.moved() || p.barred.is_some() {
-        return Ok(OffLimit { said: said(&lines), moved: p.moved().then_some((why, p)) });
+    if let Some(b) = &p.barred {
+        return barred(b, &p.why, lines);
+    }
+    if p.moved() {
+        return Ok(OffLimit { said: said(&lines), moved: Some((why, p)) });
     }
     if answered || !screen || p.known {
         return stuck(&lines);

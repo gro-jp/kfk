@@ -10,6 +10,14 @@ pub fn usable(s: &Store, vault: &dyn Vault, slot: Option<i64>) -> bool {
     }
 }
 
+/// What signs these in again. Not all in one command: `kfk auth 0,1` puts one account into both.
+pub(crate) fn sign_in(slots: &[i64]) -> String {
+    match slots {
+        [one] => format!("kfk auth {one}"),
+        more => format!("kfk auth <slot>: {}", more.iter().map(i64::to_string).collect::<Vec<_>>().join(", ")),
+    }
+}
+
 /// Why nothing can be started on the accounts that are on. (Started all the same, it would have no token, and run on
 /// the saved login, on record as one of theirs.)
 #[derive(Debug, Clone, PartialEq)]
@@ -24,7 +32,7 @@ impl std::fmt::Display for Barred {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Barred::Unread(why) => write!(f, "the token store cannot be read ({why})"),
-            Barred::NoToken(on) => write!(f, "no account that is on holds a token (kfk auth {})", on.iter().map(i64::to_string).collect::<Vec<_>>().join(",")),
+            Barred::NoToken(on) => write!(f, "no account that is on holds a token ({})", sign_in(on)),
         }
     }
 }
