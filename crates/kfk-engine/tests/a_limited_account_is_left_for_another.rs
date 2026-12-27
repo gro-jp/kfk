@@ -290,21 +290,61 @@ fn a_runner_that_does_not_wait_tries_each_account_once() {
     assert_eq!(runs(&s, t.id), [(0, "limit".to_string()), (1, "limit".to_string())]);
     let b = s.task(t.id).unwrap();
     assert_eq!((b.status.as_str(), b.attempts), ("blocked", 0));
-    assert!(b.result.starts_with("no account has headroom for sonnet; earliest reset "), "{}", b.result);
+    // (the first account has room again, and its quarter of an hour is over: the task says so, and names no time)
+    assert_eq!(b.result, "slot 0 refused its last attempt for a limit; run it again");
 }
 
-/// An attempt that worked and then ended as refused, with no window named by the server, is not repeated on its
-/// account by the same runner: kfk cannot tell such a refusal from an agent whose output only reads like one, and
-/// attempts of that kind are not counted. Where that leaves no account to go back to, the task is set aside at
-/// once, and does not wait for nothing.
+/// `capacity_wait_s` ends the wait also where no look without an account comes again. Accounts that refuse in
+/// turn, each before its agent did anything and only after a while, are free again by the time the other has
+/// refused: the runner finds an account at every look. The time waited is looked at when such an attempt ends, so
+/// the attempts, none of them counted, do not follow one another for as long as the refusals last.
 #[test]
-fn an_attempt_that_worked_and_named_no_window_is_not_repeated_on_its_account() {
+fn a_wait_is_over_when_its_time_is_though_an_account_is_free_at_every_look() {
+    let _g = env_lock();
+    let s = Store::temp();
+    // refused at its first forty starts, each time after a moment; then it does its work, so that a runner which
+    // went on and on comes to an end too, with a task that is done (after twelve seconds at the least)
+    let body = format!("n=$(cat {0}/starts.txt 2>/dev/null | wc -l); echo started >> {0}/starts.txt\nif [ \"$n\" -lt 40 ]; then sleep 0.3; {LIMIT}; fi\n{DONE}", s.kh);
+    std::env::set_var("KFK_CLAUDE", fake(&s.kh, &body));
+    let v = vault(&s);
+    for (slot, tok) in [(0, "tok0"), (1, "tok1")] {
+        v.put(slot, tok, "a@b").unwrap();
+        s.put_account(slot, "a@b", "").unwrap();
+    }
+    s.set_cfg("capacity_wait_s", "3").unwrap();
+    let t = task(&s, "refused in turn", "x", "grep -q good out.txt", "");
+    s.claim(t.id, me()).unwrap();
+    let (kh, id) = (s.kh.clone(), t.id);
+    // (time passes all the while: every refusal is over as soon as it is on record)
+    let time = std::thread::spawn(move || {
+        let s = Store::open(&kh).unwrap();
+        while s.task(id).unwrap().status == "running" {
+            pass_time(&s);
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    });
+    run_task(&s, t.id).unwrap();
+    time.join().unwrap();
+    let b = s.task(t.id).unwrap();
+    assert_eq!((b.status.as_str(), b.attempts), ("blocked", 0), "{:?}", runs(&s, t.id));
+    assert!(b.result.contains(" refused its last attempt for a limit; run it again"), "{}", b.result);
+    // each account once, the wait, and then what three seconds have room for
+    assert!((3..40).contains(&starts(&s)), "{:?}", runs(&s, t.id));
+}
+
+/// An attempt that worked and then ended as refused, with no window named by the server, is repeated on its
+/// account once by a runner that waits, when the quarter of an hour is over, and after a second of that kind there
+/// no more: kfk cannot tell such a refusal from an agent whose output only reads like one, and attempts of that
+/// kind are not counted. Where that leaves no account to go back to, the task is set aside at once, and does not
+/// wait for nothing.
+#[test]
+fn an_attempt_that_worked_and_named_no_window_is_repeated_once_on_its_account() {
     let _g = env_lock();
     for pool in [false, true] {
         let s = Store::temp();
-        // works and is then refused at its first three starts: more often than it is started here, and not for
-        // ever, so that a runner which went back would come to an end too
-        let body = format!("n=$(cat {0}/starts.txt 2>/dev/null | wc -l); echo started >> {0}/starts.txt\nif [ \"$n\" -lt 3 ]; then {WORKED}; fi\n{DONE}", s.kh);
+        // works and is then refused at its first six starts: more often than it is started here, and not for
+        // ever, so that a runner which went back again and again would come to an end too
+        let body = format!("n=$(cat {0}/starts.txt 2>/dev/null | wc -l); echo started >> {0}/starts.txt\nif [ \"$n\" -lt 6 ]; then {WORKED}; fi\n{DONE}", s.kh);
         std::env::set_var("KFK_CLAUDE", fake(&s.kh, &body));
         if pool {
             let v = vault(&s);
@@ -316,7 +356,7 @@ fn an_attempt_that_worked_and_named_no_window_is_not_repeated_on_its_account() {
         s.set_cfg("capacity_wait_s", "60").unwrap();
         let t = task(&s, "worked, then refused", "x", "grep -q good out.txt", "");
         s.claim(t.id, me()).unwrap();
-        // (time passes as fast as the runner looks: one that went back when the quarter of an hour is over would)
+        // (time passes as fast as the runner looks: whenever the task says that it waits, every refusal is over)
         let (kh, id) = (s.kh.clone(), t.id);
         let time = std::thread::spawn(move || {
             let s = Store::open(&kh).unwrap();
@@ -330,17 +370,66 @@ fn an_attempt_that_worked_and_named_no_window_is_not_repeated_on_its_account() {
         let began = std::time::Instant::now();
         run_task(&s, t.id).unwrap();
         time.join().unwrap();
+        // (With a pool the first account has room again when the task is set aside, and its time is over; the
+        // login's second refusal is of this moment.)
         let (tried, says) = match pool {
-            true => (vec![(0, "limit".to_string()), (1, "limit".to_string())], "no account has headroom for sonnet; earliest reset "),
-            false => (vec![(LOGIN, "limit".to_string())], "the saved login refused its last attempt for a limit; run it again from "),
+            true => (vec![0, 1, 0, 1], "slot 0 refused its last attempt for a limit; run it again"),
+            false => (vec![LOGIN, LOGIN], "the saved login refused its last attempt for a limit; run it again from "),
         };
-        assert_eq!(runs(&s, t.id), tried, "pool: {pool}");
+        assert_eq!(runs(&s, t.id), tried.into_iter().map(|slot| (slot, "limit".to_string())).collect::<Vec<_>>(), "pool: {pool}");
         let b = s.task(t.id).unwrap();
         assert_eq!((b.status.as_str(), b.attempts), ("blocked", 0), "pool: {pool}");
         assert!(b.result.starts_with(says), "pool: {pool}: {}", b.result);
-        // (set aside at its first look, and not when the minute it may wait is over)
+        // (set aside at the look after the second attempt of that kind, and not when the minute it may wait is over)
         assert!(began.elapsed() < std::time::Duration::from_secs(30), "pool: {pool}: {:?}", began.elapsed());
     }
+}
+
+/// A task that waits names no account that its runner has given up: nothing is tried there at the time the task
+/// would name. (Here the account answers with room again inside its quarter of an hour, and the other is full.)
+#[test]
+fn a_task_that_waits_names_no_account_that_its_runner_has_given_up() {
+    let _g = env_lock();
+    let s = Store::temp();
+    let body = format!("n=$(cat {0}/starts.txt 2>/dev/null | wc -l); echo started >> {0}/starts.txt\nif [ \"$n\" -lt 6 ]; then {WORKED}; fi\n{DONE}", s.kh);
+    std::env::set_var("KFK_CLAUDE", fake(&s.kh, &body));
+    let v = vault(&s);
+    for (slot, tok) in [(0, "tok0"), (1, "tok1")] {
+        v.put(slot, tok, "a@b").unwrap();
+        s.put_account(slot, "a@b", "").unwrap();
+    }
+    // (slot 1 is full by its numbers all along: every attempt is on slot 0)
+    s.record_windows(1, &[("seven_day".to_string(), Win { util: Some(99.0), reset: Some(now() + 5000.0), status: None })].into_iter().collect(), "sonnet").unwrap();
+    s.set_cfg("capacity_wait_s", "6").unwrap();
+    let t = task(&s, "worked twice, refused twice", "x", "grep -q good out.txt", "");
+    s.claim(t.id, me()).unwrap();
+    let (kh, id) = (s.kh.clone(), t.id);
+    let later = std::thread::spawn(move || {
+        let s = Store::open(&kh).unwrap();
+        let says = |words: &str| until(words, || s.task(id).unwrap().result.starts_with(words));
+        let room = || s.c.execute("update accounts set windows='{}' where slot=0", []).unwrap();
+        // the first wait: the refusal is over, and the runner goes back
+        says("waiting: ");
+        room();
+        s.c.execute(&format!("update runs set ended=ended-{KEPT_OUT_S}-1 where status='limit'"), []).unwrap();
+        until("the account is tried again", || starts(&s) == 2);
+        // the second wait: the account has room again, and its second refusal is not over
+        says("waiting: ");
+        room();
+        let mut said = vec![];
+        while s.task(id).unwrap().status == "running" {
+            said.push(s.task(id).unwrap().result);
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        said
+    });
+    run_task(&s, t.id).unwrap();
+    let said = later.join().unwrap();
+    assert!(said.len() >= 10 && said.iter().all(|words| !words.contains("earliest retry")), "{said:?}");
+    assert_eq!(runs(&s, t.id), [(0, "limit".to_string()), (0, "limit".to_string())]);
+    let b = s.task(t.id).unwrap();
+    assert_eq!((b.status.as_str(), b.attempts), ("blocked", 0));
+    assert!(b.result.starts_with("slot 0 refused its last attempt for a limit; run it again from "), "{}", b.result);
 }
 
 /// A login that the server will not sign in is left alone for an hour by the task that it refused, and the task
@@ -349,15 +438,19 @@ fn an_attempt_that_worked_and_named_no_window_is_not_repeated_on_its_account() {
 fn with_no_pool_a_refused_sign_in_leaves_the_login_alone_for_an_hour() {
     let _g = env_lock();
     let s = Store::temp();
+    // (refused at its first three starts only, so that a runner which started it again at once would come to an
+    // end too, and be seen by how often it did)
     let refused = r#"echo '{"type":"result","is_error":true,"result":"Failed to authenticate. API Error: 401 OAuth access token is invalid."}'; exit 1"#;
-    std::env::set_var("KFK_CLAUDE", fake(&s.kh, refused));
+    let body = format!("n=$(cat {0}/starts.txt 2>/dev/null | wc -l); echo started >> {0}/starts.txt\nif [ \"$n\" -lt 3 ]; then {refused}; fi\n{DONE}", s.kh);
+    std::env::set_var("KFK_CLAUDE", fake(&s.kh, &body));
     let t = task(&s, "x", "x", "true", "");
     s.claim(t.id, me()).unwrap();
     run_task(&s, t.id).unwrap();
-    assert_eq!(runs(&s, t.id), [(LOGIN, "limit".to_string())]);
+    assert_eq!((runs(&s, t.id), starts(&s)), (vec![(LOGIN, "limit".to_string())], 1));
     let b = s.task(t.id).unwrap();
     assert_eq!((b.status.as_str(), b.attempts), ("blocked", 0));
-    assert!(b.result.starts_with("the saved login refused its last attempt at sign-in; run it again from "), "{}", b.result);
+    // (no time: at none of them is the login signed in again by itself)
+    assert_eq!(b.result, "the saved login refused its last attempt at sign-in; its owner signs in again, then run it again");
     let kept = kept_from(&s, t.id, 0, "sonnet", true, &[]).unwrap();
     let left: Vec<f64> = kept.iter().map(|k| k.until - now()).collect();
     assert!(left.len() == 1 && left[0] > SIGN_IN_OUT_S - 100.0 && left[0] <= SIGN_IN_OUT_S, "{kept:?}");
@@ -401,6 +494,9 @@ fn an_account_that_refused_an_attempt_is_left_alone_for_a_while() {
     s.record_windows(0, &win("five_hour", 100.0, -5.0, Some("rejected")), "sonnet").unwrap();
     let over = vec![(0, -5.0, "for a limit"), auth];
     assert_eq!((kept(0), all(0, false, &[]), all(0, true, &[0])), (vec![auth], over.clone(), over));
+    // (and each says whether its runner goes back to it)
+    let again = |never: &[i64]| kept_from(&s, t.id, 0, "sonnet", false, never).unwrap().into_iter().map(|k| (k.slot, k.again)).collect::<Vec<_>>();
+    assert_eq!((again(&[]), again(&[0])), (vec![(0, true), (LOGIN, true)], vec![(0, false), (LOGIN, true)]));
     // Not a window of another family, nor one that is full by its number only, nor one that was over before the
     // attempt ended, nor one whose end is not known: then it is the quarter of an hour.
     clear();

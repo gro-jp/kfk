@@ -318,7 +318,7 @@ sqlite3 -readonly ~/.kfk/kfk.db \
 8. On a limit or auth error: the run is marked `limit`; the runner does not count the attempt, and step 2
    repeats with that account left out. A runner tries each account once; when none is left and it waits
    (`capacity_wait_s`), it goes back to an account once the refusal there is over (15 minutes where the server
-   named no window, an hour after an auth error), but not to one where the attempt had worked before it was
+   named no window, an hour after an auth error), and only once to one where the attempt had worked before it was
    refused with no window named. The saved login is left out so too, where it is the only account: then the task
    has none, and is set aside or waits.
 9. Otherwise the check runs in the worktree, output to `check.log`. It can use what the agent left running.

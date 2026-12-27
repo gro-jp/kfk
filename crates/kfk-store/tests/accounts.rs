@@ -132,7 +132,7 @@ fn with_no_account_on_the_saved_login_is_the_choice_unless_it_is_left_out() {
     assert_eq!((s.pick_slot("opus", &[0], 97.0, &none).unwrap(), s.pick_slot("opus", &[LOGIN], 97.0, &none).unwrap()), (Some(LOGIN), None));
 }
 
-/// Where the attempts of a task were refused for a limit since a moment: for each slot the last of them.
+/// Where the last attempt of a task was refused for a limit, of its attempts after a run.
 #[test]
 fn where_a_task_was_refused_for_a_limit_after_a_run() {
     let s = temp();
@@ -157,6 +157,11 @@ fn where_a_task_was_refused_for_a_limit_after_a_run() {
     // the run that was begun last, of any task
     assert_eq!(s.last_run().unwrap(), 7);
     assert_eq!(temp().last_run().unwrap(), 0);
+    // A slot that has served an attempt of the task since is not among them: the refusal is not the last thing
+    // that happened there. And a later refusal on a slot is that slot's, whenever it ended.
+    s.c.execute_batch(&format!("insert into runs(task,attempt,slot,model,effort,status,started,ended,note) values ({id},2,3,'m','e','fail',0,400,'served'), ({id},2,4,'m','e','limit',0,20,'again')")).unwrap();
+    assert_eq!(of(id, 0), [(4, 20.0, "again".to_string()), (8, 300.0, String::new())]);
+    assert_eq!(of(id, 2), [(4, 20.0, "again".to_string()), (8, 300.0, String::new())]);
 }
 
 #[test]
