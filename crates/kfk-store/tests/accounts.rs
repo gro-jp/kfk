@@ -114,6 +114,56 @@ fn of_two_accounts_that_are_added_at_once_the_second_waits_and_takes_another_slo
     assert_eq!((first.join().unwrap().unwrap(), second.join().unwrap().unwrap()), (0, 1));
 }
 
+/// With no account in the pool that is on, an agent goes to the login that Claude Code has saved, whatever is on
+/// record for it; unless whoever asks leaves it out, as a task does whose attempt was just refused there.
+#[test]
+fn with_no_account_on_the_saved_login_is_the_choice_unless_it_is_left_out() {
+    let s = temp();
+    let none = HashMap::new();
+    assert_eq!((s.pick_slot("opus", &[], 97.0, &none).unwrap(), s.pick_slot("opus", &[LOGIN], 97.0, &none).unwrap()), (Some(LOGIN), None));
+    // what is on record for it keeps no agent from it
+    let full: Wins = [("five_hour".to_string(), Win { util: Some(100.0), reset: Some(kfk_util::now() + 600.0), status: Some("rejected".into()) })].into_iter().collect();
+    s.record_windows(LOGIN, &full, "opus").unwrap();
+    assert_eq!(s.pick_slot("opus", &[], 97.0, &none).unwrap(), Some(LOGIN));
+    // with an account in the pool it is no choice; with that account turned off, it is again
+    s.put_account(0, "a@b", "").unwrap();
+    assert_eq!((s.pick_slot("opus", &[], 97.0, &none).unwrap(), s.pick_slot("opus", &[0], 97.0, &none).unwrap()), (Some(0), None));
+    s.set_off(0, true).unwrap();
+    assert_eq!((s.pick_slot("opus", &[0], 97.0, &none).unwrap(), s.pick_slot("opus", &[LOGIN], 97.0, &none).unwrap()), (Some(LOGIN), None));
+}
+
+/// Where the last attempt of a task was refused for a limit, of its attempts after a run.
+#[test]
+fn where_a_task_was_refused_for_a_limit_after_a_run() {
+    let s = temp();
+    let id = s.add_task(&t("x", None)).unwrap();
+    let other = s.add_task(&t("y", None)).unwrap();
+    s.c.execute_batch(&format!(
+        "insert into runs(task,attempt,slot,model,effort,status,started,ended,note) values
+           ({id},1,3,'m','e','limit',0,100,'first'), ({id},1,3,'m','e','limit',0,200,'second'), ({id},1,4,'m','e','limit',0,50,'old'),
+           ({id},1,5,'m','e','fail',0,200,'failed'), ({id},1,6,'m','e','running',0,null,null), ({id},1,8,'m','e','limit',0,300,null),
+           ({other},1,7,'m','e','limit',0,200,'another')"
+    ))
+    .unwrap();
+    // (the runs have the ids 1 to 7, in the order they are written above)
+    let of = |tid: i64, after: i64| s.limited_after(tid, after).unwrap();
+    assert_eq!(of(id, 0), [(4, 50.0, "old".to_string()), (3, 200.0, "second".to_string()), (8, 300.0, String::new())]);
+    // After a run, whenever the others ended: the attempt on slot 4 ended before every other and began after the
+    // first, and counts; the first on slot 3 does not, so the second is that slot's, as it was.
+    assert_eq!(of(id, 1), [(4, 50.0, "old".to_string()), (3, 200.0, "second".to_string()), (8, 300.0, String::new())]);
+    assert_eq!(of(id, 2), [(4, 50.0, "old".to_string()), (8, 300.0, String::new())]);
+    assert_eq!(of(id, 3), [(8, 300.0, String::new())]);
+    assert_eq!((of(id, 6), of(other, 0), of(other, 7)), (vec![], vec![(7, 200.0, "another".to_string())], vec![]));
+    // the run that was begun last, of any task
+    assert_eq!(s.last_run().unwrap(), 7);
+    assert_eq!(temp().last_run().unwrap(), 0);
+    // A slot that has served an attempt of the task since is not among them: the refusal is not the last thing
+    // that happened there. And a later refusal on a slot is that slot's, whenever it ended.
+    s.c.execute_batch(&format!("insert into runs(task,attempt,slot,model,effort,status,started,ended,note) values ({id},2,3,'m','e','fail',0,400,'served'), ({id},2,4,'m','e','limit',0,20,'again')")).unwrap();
+    assert_eq!(of(id, 0), [(4, 20.0, "again".to_string()), (8, 300.0, String::new())]);
+    assert_eq!(of(id, 2), [(4, 20.0, "again".to_string()), (8, 300.0, String::new())]);
+}
+
 #[test]
 fn pick_counts_live_load() {
     let s = temp();

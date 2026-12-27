@@ -16,6 +16,17 @@ it is, with one small request each, also while the account is idle ([How usage i
 Add nothing, and everything runs on the login Claude Code already has (`claude` → `/login`). kfk calls this the
 slot `login`. It still tracks that login's usage windows and shows them in `kfk accounts`.
 
+That login is then the only account, and kfk holds no work back from it on its own reading of how full it is: an
+agent is started, and finds out. One that is refused there for a limit is not started again at once. Its task
+leaves the login alone until the refusal is over, is set aside (`blocked`) with that time, or waits for it if you
+set `capacity_wait_s` ([Limits in mid-flight](#limits-in-mid-flight)). The same holds while every account of the
+pool is off.
+
+So with `capacity_wait_s` at its default (`0`), every task that is started while the login refuses is set aside
+after one agent, and none of them is started again by itself when the refusal is over: `kfk run 7` starts one
+again, or `kfk task reopen 7` and `kfk exec <stream>`. To run unattended on one login, set `capacity_wait_s`: to
+`900` at least, and to as long as the limit you mean to sit out (`18000` is the whole of a five-hour window).
+
 ## Adding an account
 
 ```sh
@@ -259,11 +270,32 @@ start once there is one, and stays on the saved login only while no account in t
 ## Limits in mid-flight
 
 - **An agent hits a limit or an auth error.** The attempt is recorded as `limit` and does not count. The account is
-  kept out of the choice (until the window the server named resets; 15 minutes when it named none; an hour after an
-  auth rejection), and the attempt is repeated on another account.
+  kept out of the choice (until the window the server named resets, while that window stands refused on record;
+  15 minutes when it named none; an hour after an auth rejection), and the attempt is repeated on another account.
+  The task's own runner tries each account once: it does not go back to one that refused it, whatever that
+  account says meanwhile, before it has run out of accounts and waits for one (next).
 - **Every account is full.** By default the task becomes `blocked` with the earliest reset time. Set
   `kfk config capacity_wait_s 14400` and the runner instead waits up to that many seconds for a window to reset,
-  which is what you want for runs that last days.
+  which is what you want for runs that last days. A runner that waits goes back to an account that refused its
+  task when that refusal is over: at the reset the server named, or 15 minutes after the attempt where it named
+  none (an hour after a refused sign-in) or the account says meanwhile that it has room. The time is for the
+  whole wait: an attempt that is refused again before it did anything does not start it over; one that worked
+  before it met a limit does. To an account where its attempt had worked and was then refused with no window
+  named, a runner goes back once and no more. kfk cannot tell that from an agent whose output only reads like a
+  refusal, and such attempts are not counted, so each account gets two. Where that leaves no account to go back
+  to, the task becomes `blocked` at once.
+- **The saved login refuses.** With [no pool](#no-pool) there is no other account to go to, and the login's
+  windows keep no agent from it: only the task that was refused leaves it alone. That task becomes `blocked`, or
+  waits, as above, and says so:
+  `the saved login refused its last attempt for a limit; run it again from Sat 14:07`, or
+  `waiting: ...; earliest retry Sat 14:07` while its runner waits for that time. Where the server named no window
+  the time is 15 minutes on, so a `capacity_wait_s` below 900 ends before it. After a refused sign-in a task that
+  is set aside names no time, which would mend nothing: `... at sign-in; its owner signs in again, then run it
+  again`. `kfk run` on the task tries at once, whatever that time; other tasks are given the login all along, and
+  find out by an agent of their own. (A task says the same of an account of the pool, `slot 3 refused its last
+  attempt`, when that account has room again and only the task's own refusal keeps its runner away: a task that
+  is set aside whatever the time, and without one when it is over; a task that waits while its runner goes back
+  to that account at the time it names.)
 - **A node's account reaches `node_max_util` (95%), or its screen shows a limit** ("You've hit your Fable limit"
   and the question after it). Its account is the one it runs on: that of its session, which is not the slot set
   for its next start (`kfk seat set`, `kfk swap -n`) until it starts there. diwan asks that account about the

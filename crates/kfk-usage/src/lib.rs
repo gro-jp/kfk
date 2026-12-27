@@ -65,12 +65,16 @@ pub struct Cand {
     pub wins: Wins,
 }
 
-/// The account with the most headroom for `model`: lowest utilisation, then least load.
-/// `Some(LOGIN)` when the pool is empty; `None` when every account is at its limit.
+/// The account with the most headroom for `model`: lowest utilisation, then least load. `None` when every account
+/// is at its limit or is one of `exclude`.
+///
+/// With no account that is on, it is the saved login (`LOGIN`), whatever is on record for it: that is the one
+/// login Claude Code has, and no reading of kfk's keeps work from it. Whoever asks can leave it out, as any
+/// account: a task whose attempt was just refused there is not given it again at once.
 pub fn pick(cands: &[Cand], model: &str, exclude: &[i64], limit: f64, load: &HashMap<i64, f64>, now: f64) -> Option<i64> {
     let live: Vec<&Cand> = cands.iter().filter(|c| !c.off).collect();
     if live.is_empty() {
-        return Some(LOGIN);
+        return (!exclude.contains(&LOGIN)).then_some(LOGIN);
     }
     let mut best: Option<(f64, i64)> = None;
     for c in live {

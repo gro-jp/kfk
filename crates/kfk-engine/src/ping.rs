@@ -46,12 +46,9 @@ pub struct Answer {
     pub window: i64,
 }
 
-/// how long an account that was refused for a limit, by an answer that named no window, is taken for full
-const BLOCKED_S: f64 = 900.0;
-
 /// What a small call's exit status and its output say (`probe`, which makes the call). `now` dates the `blocked`
 /// mark that stands for a refusal which named no window: as an attempt does, it keeps the account out of the
-/// choice for a quarter of an hour.
+/// choice for a quarter of an hour (`KEPT_OUT_S`).
 ///
 /// It is `full` when a usage window refused the request, or when Claude Code says in words that a usage limit was
 /// hit ("usage limit", "limit reached", "You've hit your ... limit"). An error of the API that says only "rate
@@ -64,7 +61,7 @@ pub fn answer(rc: i32, text: &str, now: f64) -> Answer {
     let state = if rc == 0 && p.result && !p.error { Said::Ok } else if p.auth { Said::Auth } else if full { Said::Full } else { Said::Failed };
     let mut wins = p.wins;
     if state == Said::Full && !wins.values().any(|w| w.status.as_deref() == Some("rejected")) {
-        wins.insert("blocked".to_string(), Win { util: Some(100.0), status: Some("rejected".into()), reset: Some(now + BLOCKED_S) });
+        wins.insert("blocked".to_string(), Win { util: Some(100.0), status: Some("rejected".into()), reset: Some(now + KEPT_OUT_S) });
     }
     // In words: the result's text, as Claude Code words a refusal; of a call that did not get as far as a result,
     // the first thing it printed that is not a line of the stream (an option it does not know, a crash).
