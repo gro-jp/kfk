@@ -57,10 +57,14 @@ pub(crate) fn on_key(s: &Store, vault: &dyn Vault, run: &Run, a: &Account, flags
 pub enum KeyEnd {
     /// nothing: the attempt is judged by its check, as any other
     Served,
-    /// too many requests at once, or a server that does not answer: the key is left alone for a while
+    /// too many requests at once, or a server that is busy or was not reached: the key is left alone for a while
     Busy,
+    /// the key has no such model, or there is none: it is left alone for that one
+    NoModel,
+    /// Claude Code could not get the key from kfk: the next attempt looks itself at what is kept (`on_key`)
+    NotHanded,
     /// anything else that the API said no to: the key was refused, its organization has no credit or is at its own
-    /// limit, it may not use the model; and what kfk does not know
+    /// limit; and what kfk does not know
     Unfit,
 }
 
@@ -68,42 +72,55 @@ pub enum KeyEnd {
 /// agent may write "rate limit" itself. What kfk does not know turns the key off. That can stop work for nothing; the
 /// other way, attempts would fail one after another and climb to dearer models, on a key that is paid by use.
 ///
-/// (Claude Code's own words are read for one error, which it reports as it does a limit of the organization: a prompt
-/// that is too long is the task's fault and not the key's.)
+/// What is wrong with the request is the task's fault and not the key's: the next key would meet the same. (Claude Code's
+/// words are read for one of these, a prompt that is too long, which it reports as it does a limit of the organization.)
 pub fn key_end(o: &Parsed) -> KeyEnd {
-    let too_long = o.api_error == "invalid_request" && o.said().to_lowercase().contains("prompt is too long");
-    match (o.api_error.as_str(), o.api_status) {
-        ("", 0) | ("max_output_tokens", _) => KeyEnd::Served,
-        _ if too_long => KeyEnd::Served,
-        ("rate_limit" | "overloaded" | "server_error", _) | (_, 429 | 500..=599) => KeyEnd::Busy,
+    let too_long = || o.said().to_lowercase().contains("prompt is too long");
+    match (o.api_error.as_str(), o.api_kind.as_str(), o.api_status) {
+        ("", _, 0) | ("max_output_tokens", ..) | ("invalid_request", _, 413) => KeyEnd::Served,
+        ("invalid_request", "request_too_large" | "many_image_dimension_limit" | "tool_history_mismatch", _) => KeyEnd::Served,
+        ("invalid_request", kind, _) if kind.starts_with("pdf_") || too_long() => KeyEnd::Served,
+        ("invalid_request", _, 401) => KeyEnd::NotHanded,
+        ("model_not_found", ..) => KeyEnd::NoModel,
+        ("rate_limit" | "overloaded" | "server_error", ..) | ("unknown", _, 0) | (_, _, 408 | 429 | 500..=599) => KeyEnd::Busy,
+        // (a 403 of something between here and the API: a firewall, or a place it is not served from)
+        (_, "request_forbidden" | "network_edge_blocked", _) => KeyEnd::Busy,
         _ => KeyEnd::Unfit,
     }
 }
 
 impl OnKey {
     /// After the agent has gone: what is kept of the key by how the attempt ended, and the note that the attempt ends with
-    /// if it is not to be judged. An error of the API is never judged by the check: that would be a failed attempt, and
-    /// the next one would run on a dearer model.
+    /// if it is not to be judged. An error of the API is judged by the check only where the task is at fault (`key_end`):
+    /// any other would be a failed attempt, and the next one would run on a dearer model.
     pub fn ended(&self, s: &Store, run: &Run, o: &Parsed) -> Result<Option<String>> {
-        let said: String = self.key.out_of(o.said()).chars().take(160).collect();
         // (a session that had its key from elsewhere was not paid with this one; its work is judged all the same)
-        let elsewhere = !o.key_source.is_empty() && o.key_source != BY_HELPER;
-        if elsewhere {
-            s.stop_paying(run, &format!("Claude Code did not use it: it had a key from {}", o.key_source))?;
-        }
-        match key_end(o) {
-            KeyEnd::Served => Ok(None),
-            KeyEnd::Busy => {
-                let mark = Win { util: Some(100.0), status: Some("rejected".into()), reset: Some(now() + KEPT_OUT_S) };
-                s.record_windows(run.slot, &[("blocked".to_string(), mark)].into_iter().collect(), &run.model)?;
-                let status = if o.api_status > 0 { format!(", status {}", o.api_status) } else { String::new() };
-                Ok(Some(format!("the API key in slot {} was not served ({}{status}); moved to another", run.slot, o.api_error)))
-            }
-            KeyEnd::Unfit => {
-                let why = if said.is_empty() { format!("{}, status {}", o.api_error, o.api_status) } else { said };
-                s.stop_paying(run, &why)?;
-                Ok(Some(off(run.slot, &why)))
-            }
-        }
+        match o.key_source.as_str() {
+            "" | BY_HELPER => false,
+            "none" => s.stop_paying(run, "Claude Code did not use it: it ran on no key, but on a token or a login")?,
+            other => s.stop_paying(run, &format!("Claude Code did not use it: it had a key from {other}"))?,
+        };
+        let status = if o.api_status > 0 { format!(", status {}", o.api_status) } else { String::new() };
+        let later = match key_end(o) {
+            KeyEnd::Served => return Ok(None),
+            KeyEnd::Unfit => return self.unfit(s, run, o, &status).map(Some),
+            KeyEnd::Busy => format!("was not served ({}{status})", o.api_error),
+            KeyEnd::NoModel => format!("has no model {}", run.model),
+            KeyEnd::NotHanded => "was not handed over: Claude Code could not get it from kfk".to_string(),
+        };
+        let mark = Win { util: Some(100.0), status: Some("rejected".into()), reset: Some(now() + KEPT_OUT_S) };
+        s.record_windows(run.slot, &[("blocked".to_string(), mark)].into_iter().collect(), &run.model)?;
+        Ok(Some(format!("the API key in slot {} {later}; moved to another", run.slot)))
+    }
+    /// kfk turns the key off, with Claude Code's words for why. The note says so unless the key is on all the same: its
+    /// owner has said yes again since this attempt began.
+    fn unfit(&self, s: &Store, run: &Run, o: &Parsed, status: &str) -> Result<String> {
+        let said: String = self.key.out_of(o.said()).chars().take(160).collect();
+        let why = if said.is_empty() { format!("{}{status}", o.api_error) } else { said };
+        s.stop_paying(run, &why)?;
+        Ok(match s.account(run.slot)?.is_some_and(|a| a.paid.is_some()) {
+            true => format!("the API key in slot {} was not served ({why}), and its owner has said yes to it again since; moved to another", run.slot),
+            false => off(run.slot, &why),
+        })
     }
 }

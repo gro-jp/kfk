@@ -87,13 +87,16 @@ fn a_run_woken_again_is_counted_whole() {
     ].join("\n");
     let o = parse(&s);
     assert_eq!((o.input, o.cw, o.cr, o.out, o.turns, o.cost, o.text.as_str()), (22, 19205, 245457, 2046, 9, 0.0073, "done"));
+    assert_eq!(o.tail, (0, 0));
     // cut short after its second result: what followed is counted from its message, once
     let cut: Vec<&str> = s.lines().take(7).collect();
     let o = parse(&cut.join("\n"));
     assert_eq!((o.input, o.cw, o.cr, o.out, o.turns, o.text.as_str()), (16 + 6, 18484 + 721, 184135 + 61322, 1742 + 1, 7 + 1, "still waiting"));
+    // (and is told apart, as the cost of the last result does not cover it)
+    assert_eq!((o.cost, o.tail), (0.0064, (kfk_util::weighted(6, 721, 61322, 1), 1)));
     // cut short before its first result: a message counts at the most it was seen to use, not at its last line
     let o = parse(&s.lines().take(3).collect::<Vec<_>>().join("\n"));
-    assert_eq!((o.input, o.cw, o.out, o.turns, o.result), (8, 16980, 9, 1, false));
+    assert_eq!((o.input, o.cw, o.out, o.turns, o.result, o.tail), (8, 16980, 9, 1, false, (0, 0)));
 }
 
 /// Usage of several models (a subagent on another model) is all counted; a stream with no `modelUsage` (an older

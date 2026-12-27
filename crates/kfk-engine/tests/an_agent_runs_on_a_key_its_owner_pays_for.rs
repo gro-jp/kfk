@@ -43,8 +43,8 @@ fn its(s: &Store) -> kfk_store::Account {
 }
 
 /// An agent on a key is given it by the helper that its settings name, last of all flags: the key is in no argument and
-/// no variable. It goes to the address that its owner said yes to, and neither the caller's environment nor the settings
-/// of a repository put another address or another credential in its place.
+/// no variable. The settings name the address that its owner said yes to and empty every other credential, whatever the
+/// caller's environment has. (That they go before a repository's own was measured: `kfk_token::key_settings`.)
 #[test]
 fn an_agent_on_a_key_has_it_from_the_helper_alone_and_sends_it_where_its_owner_said() {
     let _g = env_lock();
@@ -156,7 +156,7 @@ fn a_busy_server_leaves_the_key_on_and_alone_for_a_while() {
         let a = its(&s);
         assert!(a.paid.is_some() && a.unpaid.is_empty());
         let mark = &a.wins["blocked@sonnet"];
-        assert!(mark.reset.unwrap() > now() + 600.0 && mark.status.as_deref() == Some("rejected"));
+        assert!((now() + 600.0..=now() + KEPT_OUT_S).contains(&mark.reset.unwrap()) && mark.status.as_deref() == Some("rejected"));
     }
 }
 
@@ -166,14 +166,19 @@ fn a_busy_server_leaves_the_key_on_and_alone_for_a_while() {
 fn an_error_that_is_not_the_servers_turns_the_key_off_and_is_no_failed_attempt() {
     let _g = env_lock();
     let s = with_a_key();
-    let holds_it = format!("the key {} is refused", key());
-    for (error, status, words) in [("authentication_failed", 401, "Invalid API key"), ("billing_error", 400, "Credit balance too low"), ("invalid_request", 400, "a limit of the workspace"), ("model_not_found", 404, "no such model"), ("something_new", 0, "what is this"), ("authentication_failed", 401, holds_it.as_str()), ("authentication_failed", 401, "")] {
+    // (the address that it was sent to repeats it; the second time where the words are cut off)
+    let (holds_it, cut) = (format!("the key {} is refused", key()), format!("{}{} is refused", "no ".repeat(40), key()));
+    for (error, status, words) in [("authentication_failed", 401, "Invalid API key"), ("billing_error", 400, "Credit balance too low"), ("invalid_request", 400, "a limit of the workspace"), ("something_new", 0, "what is this"), ("authentication_failed", 401, holds_it.as_str()), ("authentication_failed", 401, cut.as_str()), ("authentication_failed", 401, "")] {
         s.pay(1, 20.0, API_AT).unwrap();
         let r = runs_to_its_end(&s, &ends(error, status, words));
+        // (nor in the files of the attempt; what Claude Code printed is as long as it was)
+        let kept = |name: &str| fs::read_to_string(format!("{}/runs/{}/{name}", s.kh, r.id)).unwrap();
+        assert!(!kept("result.md").contains(KEY_PREFIX) && !kept("stream.jsonl").contains(KEY_PREFIX), "{words}");
+        assert_eq!(kept("stream.jsonl").len(), ends(error, status, words).iter().map(|l| l.len() + 1).sum::<usize>());
         let a = its(&s);
         assert_eq!((r.status.as_str(), r.check_rc, &r.note), ("limit", None, &format!("the API key in slot 1 was turned off ({}); moved to another", a.unpaid)));
-        assert!(a.paid.is_none() && a.wins.is_empty() && !a.unpaid.is_empty() && !a.unpaid.contains(&key()), "{error}: {}", a.unpaid);
-        assert!(words == holds_it || words.is_empty() || a.unpaid == words, "{}", a.unpaid);
+        assert!(a.paid.is_none() && a.wins.is_empty() && !a.unpaid.is_empty() && !a.unpaid.contains("sk-ant-"), "{error}: {}", a.unpaid);
+        assert!(words.contains(KEY_PREFIX) || words.is_empty() || a.unpaid == words, "{}", a.unpaid);
     }
     assert_eq!(its(&s).unpaid, "authentication_failed, status 401");
 }
@@ -192,14 +197,98 @@ fn what_is_the_tasks_own_is_judged_by_its_check() {
     }
 }
 
-/// A session that says that it had its key from elsewhere (the settings that a company manages go before kfk's) was not
-/// paid with this one. Its work is judged; the key is off until its owner has seen to it.
+/// A session that says that it had its key from elsewhere (the settings that a company manages go before kfk's), or had
+/// none, was not paid with this one. Its work is judged; the key is off until its owner has seen to it.
 #[test]
-fn a_session_that_had_another_key_is_judged_and_turns_this_one_off() {
+fn a_session_that_had_another_key_or_none_is_judged_and_turns_this_one_off() {
     let _g = env_lock();
     let s = with_a_key();
-    let r = runs_to_its_end(&s, &[r#"{"type":"system","subtype":"init","apiKeySource":"ANTHROPIC_API_KEY"}"#.to_string(), r#"{"type":"result","is_error":false,"result":"done","usage":{}}"#.to_string()]);
-    assert_eq!((r.status.as_str(), its(&s).paid, its(&s).unpaid.as_str()), ("pass", None, "Claude Code did not use it: it had a key from ANTHROPIC_API_KEY"));
+    for (from, why) in [("ANTHROPIC_API_KEY", "it had a key from ANTHROPIC_API_KEY"), ("none", "it ran on no key, but on a token or a login")] {
+        s.pay(1, 20.0, API_AT).unwrap();
+        let r = runs_to_its_end(&s, &[format!(r#"{{"type":"system","subtype":"init","apiKeySource":"{from}"}}"#), r#"{"type":"result","is_error":false,"result":"done","usage":{}}"#.to_string()]);
+        assert_eq!((r.status.as_str(), its(&s).paid, its(&s).unpaid), ("pass", None, format!("Claude Code did not use it: {why}")));
+    }
+}
+
+/// What an end says of the key, by the fields that Claude Code reports: on what it printed when it was recorded, and on
+/// what its list of errors names besides.
+#[test]
+fn what_an_end_says_of_the_key_goes_by_what_claude_code_reports() {
+    let recorded = |name: &str| fs::read_to_string(format!("{}/../kfk-stream/tests/recorded/{name}.jsonl", env!("CARGO_MANIFEST_DIR"))).unwrap();
+    for (name, says) in [("connection-failed", KeyEnd::Busy), ("helper-fails", KeyEnd::NotHanded), ("key-by-helper-refused", KeyEnd::Unfit), ("cut-off-while-retrying", KeyEnd::Unfit), ("not-signed-in", KeyEnd::Unfit)] {
+        assert_eq!(key_end(&kfk_stream::parse(&recorded(name))), says, "{name}");
+    }
+    for (error, kind, status, says) in [
+        ("invalid_request", "", 413, KeyEnd::Served),
+        ("invalid_request", "request_too_large", 400, KeyEnd::Served),
+        ("invalid_request", "pdf_password_protected", 400, KeyEnd::Served),
+        ("invalid_request", "", 400, KeyEnd::Unfit),
+        ("model_not_found", "", 404, KeyEnd::NoModel),
+        ("unknown", "", 0, KeyEnd::Busy),
+        ("unknown", "", 408, KeyEnd::Busy),
+        ("unknown", "", 418, KeyEnd::Unfit),
+        ("authentication_failed", "network_edge_blocked", 403, KeyEnd::Busy),
+        ("authentication_failed", "request_forbidden", 403, KeyEnd::Busy),
+        ("authentication_failed", "", 403, KeyEnd::Unfit),
+        ("billing_error", "", 402, KeyEnd::Unfit),
+    ] {
+        assert_eq!(key_end(&kfk_stream::Parsed { api_error: error.into(), api_kind: kind.into(), api_status: status, ..Default::default() }), says, "{error} {kind} {status}");
+    }
+}
+
+/// A model that the key has not, and a helper that did not hand the key over, leave the yes standing: the key is left
+/// alone for that model for a while.
+#[test]
+fn a_model_that_is_not_there_and_a_helper_that_fails_leave_the_key_on() {
+    let _g = env_lock();
+    let s = with_a_key();
+    for (lines, says) in [(ends("model_not_found", 404, "no such model"), "has no model sonnet"), (ends("invalid_request", 401, "Your apiKeyHelper script is failing"), "was not handed over: Claude Code could not get it from kfk")] {
+        s.c.execute("update accounts set windows='{}' where slot=1", []).unwrap();
+        let r = runs_to_its_end(&s, &lines);
+        assert_eq!((r.status.as_str(), r.check_rc, r.note), ("limit", None, format!("the API key in slot 1 {says}; moved to another")));
+        assert!(its(&s).paid.is_some() && its(&s).wins.contains_key("blocked@sonnet"));
+    }
+}
+
+/// An owner who says yes again while an agent is at work has seen to the key: what that agent ends on takes nothing back.
+#[test]
+fn a_yes_that_was_given_again_stands_and_the_attempt_says_so() {
+    let _g = env_lock();
+    let s = with_a_key();
+    let lines: String = ends("authentication_failed", 401, "Invalid API key").iter().map(|l| format!("echo '{l}'\n")).collect();
+    std::env::set_var("KFK_CLAUDE", fake(&s.kh, &format!("touch {0}/begun; while [ ! -e {0}/go ]; do sleep 0.1; done\n{lines}", s.kh)));
+    let _go = LetGo(format!("{}/go", s.kh));
+    let (_, run) = begun(&s);
+    let store = Store::open(&s.kh).unwrap();
+    let at_work = std::thread::spawn(move || attempt(&store, &vault(&store), run).unwrap());
+    until("the agent is at work", || fs::exists(format!("{}/begun", s.kh)).unwrap());
+    s.pay(1, 5.0, API_AT).unwrap();
+    fs::write(format!("{}/go", s.kh), "").unwrap();
+    at_work.join().unwrap();
+    assert_eq!(s.run(run).unwrap().note, "the API key in slot 1 was not served (Invalid API key), and its owner has said yes to it again since; moved to another");
+    assert_eq!(its(&s).paid.map(|p| p.usd), Some(5.0));
+}
+
+/// What an agent used after its last result is not in the cost that Claude Code gave, and is counted on top; and what
+/// one used whose runner died is read from what it printed.
+#[test]
+fn what_no_cost_was_given_for_counts_against_the_amount() {
+    let _g = env_lock();
+    let s = with_a_key();
+    let more = r#"{"type":"assistant","message":{"id":"m9","usage":{"input_tokens":100000,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":0}}}"#;
+    let first = r#"{"type":"result","is_error":false,"total_cost_usd":0.4,"result":"done","usage":{}}"#;
+    let r = runs_to_its_end(&s, &[first.to_string(), more.to_string()]);
+    assert!((r.cost - (0.4 + 1.0 + 0.05)).abs() < 1e-9, "{}", r.cost);
+    // (a runner and an attempt that are gone, and what the agent had printed until then)
+    s.pay(1, 20.0, API_AT).unwrap();
+    let (id, run) = begun(&s);
+    fs::create_dir_all(format!("{}/runs/{run}", s.kh)).unwrap();
+    fs::write(format!("{}/runs/{run}/stream.jsonl", s.kh), format!("{more}\n")).unwrap();
+    s.c.execute("update runs set runner=99999999, runner_start=1, pid=99999998, pid_start=1, work='99999997:1' where id=?1", [run]).unwrap();
+    s.c.execute("update tasks set runner=99999999, runner_born='99999999:1' where id=?1", [id]).unwrap();
+    recover_within(&s, 0).unwrap();
+    assert_eq!(s.run(run).unwrap().status, "lost");
+    assert!((s.spent(1).unwrap() - 1.05).abs() < 1e-9, "{}", s.spent(1).unwrap());
 }
 
 /// The same store with a subscription in slot 0 that is full: a task goes to the key.

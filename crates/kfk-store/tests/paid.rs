@@ -113,15 +113,19 @@ fn another_key_in_the_slot_starts_without_a_yes() {
 }
 
 /// What a yes has cost: what Claude Code gave as the cost of an attempt; else its tokens, at the price of the dearest
-/// model; and a dollar for one of which nothing is known, at work now or cut off with its runner. An attempt that was
-/// refused, or that started no agent, cost nothing.
+/// model; and a dollar for one of which nothing is known, at work now or cut off before it said anything. An attempt
+/// that was refused, or that started no agent, cost nothing.
 #[test]
 fn what_a_yes_has_cost_counts_results_cut_off_attempts_those_at_work_and_those_whose_runner_died() {
     let (s, id) = with_a_key();
     s.pay(1, 20.0, "https://api.anthropic.com").unwrap();
     for (status, cost, tokens, work, counts) in [
         ("pass", 0.25, 1000, Some("7:7"), 0.25),
-        ("fail", 0.0, 100_000, Some("7:7"), 1.0),
+        ("fail", 0.0, 250_000, Some("7:7"), 2.5),
+        ("lost", 0.0, 250_000, Some("7:7"), 2.5),
+        ("paused", 0.0, 250_000, Some("7:7"), 2.5),
+        ("error", 0.0, 250_000, Some("7:7"), 2.5),
+        ("limit", 0.0, 250_000, Some("7:7"), 2.5),
         ("running", 0.0, 0, None, 1.0),
         ("running", 0.0, 0, Some("7:7"), 1.0),
         ("lost", 0.0, 0, Some("7:7"), 1.0),
@@ -130,8 +134,8 @@ fn what_a_yes_has_cost_counts_results_cut_off_attempts_those_at_work_and_those_w
         ("lost", 0.5, 0, Some("7:7"), 0.5),
         ("error", 0.0, 0, None, 0.0),
         ("lost", 0.0, 0, None, 0.0),
+        ("fail", 0.0, 0, Some("7:7"), 1.0),
         ("limit", 0.0, 0, Some("7:7"), 0.0),
-        ("fail", 0.0, 0, Some("7:7"), 0.0),
     ] {
         let had = s.spent(1).unwrap();
         ran(&s, id, 1, status, cost, tokens, work);
@@ -230,4 +234,35 @@ fn a_second_key_follows_the_first() {
     all_end(&s, 1.0);
     assert_eq!(next(), Err("no account"));
     assert!(s.pool().unwrap().iter().all(|a| a.paid.is_none()));
+}
+
+/// A message is on record as it begins, with next to nothing of what it said: an attempt that was cut off is counted a
+/// thousand output tokens for each.
+#[test]
+fn an_attempt_that_was_cut_off_is_counted_on_the_high_side() {
+    let (s, id) = with_a_key();
+    s.pay(1, 20.0, "https://api.anthropic.com").unwrap();
+    let run = ran(&s, id, 1, "fail", 0.0, 100_000, Some("7:7"));
+    s.c.execute("update runs set turns=30 where id=?1", [run.id]).unwrap();
+    assert!((s.spent(1).unwrap() - (1.0 + 30.0 * 0.05)).abs() < 1e-9, "{}", s.spent(1).unwrap());
+    assert_eq!(priced(0, 0), 0.0);
+}
+
+/// A yes ends with its key, and with its owner's `off`, also where v0.0.48 does either: it knows keys, and not the yes.
+#[test]
+fn a_yes_does_not_outlive_its_key_in_the_hands_of_an_earlier_kfk() {
+    let (s, _) = with_a_key();
+    // (the two statements of v0.0.48, word for word)
+    let another = "insert into accounts(slot,label,minted,kind,off) values(?1,?2,?3,?4,?4='key') on conflict(slot) do update set label=excluded.label, minted=excluded.minted, kind=excluded.kind, off=excluded.off, windows='{}', probed='{}'";
+    s.pay(1, 20.0, "https://api.anthropic.com").unwrap();
+    assert_eq!(s.c.execute(another, rusqlite::params![1, "the next key", "", "key"]).unwrap(), 1);
+    assert_eq!(paid(&s), None);
+    s.pay(1, 20.0, "https://api.anthropic.com").unwrap();
+    assert_eq!(s.c.execute("update accounts set off=?1 where slot=?2", rusqlite::params![1, 1]).unwrap(), 1);
+    assert_eq!(paid(&s), None);
+    // (what else is written of the account ends nothing)
+    s.pay(1, 20.0, "https://api.anthropic.com").unwrap();
+    s.set_label(1, "work").unwrap();
+    s.record_windows(1, &win(5.0), "sonnet").unwrap();
+    assert!(paid(&s).is_some());
 }
