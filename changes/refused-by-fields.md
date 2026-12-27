@@ -9,10 +9,10 @@
   room ([Troubleshooting](docs/troubleshooting.md#accounts)).
 - **With no pool, a Claude Code that is not signed in is tried once, and the task says what to do.** The one
   account is then the login Claude Code has, which kfk gives no token: a session that finds nothing there to sign
-  in with means that login is missing. The task is set aside with `the saved login refused its last attempt
-  (auth rejected: run claude, then /login)`, where it failed after three attempts before. kfk starts its agents
-  without `ANTHROPIC_API_KEY`, so a Claude Code that is signed in by that variable alone is not signed in for
-  them.
+  in with means that login is missing. The task is set aside with
+  `the saved login refused its last attempt at sign-in; its owner signs in (claude, then /login), then run it
+  again`, where it failed after three attempts before. kfk starts its agents without `ANTHROPIC_API_KEY`, so a
+  Claude Code that is signed in by that variable alone is not signed in for them.
 - **Only a refusal of the account's own token is held against the account.** Where kfk handed a session a token
   and no request was sent (Claude Code says `no_credential`: a mode that takes no token from its environment,
   as `--bare` among `agent_flags`), nobody refused the token. And where the session had a key of its own (an

@@ -86,5 +86,5 @@ fn with_no_pool_a_login_that_is_not_signed_in_is_tried_once() {
     assert_eq!(runs.iter().map(|r| (r.slot, r.status.as_str())).collect::<Vec<_>>(), [(LOGIN, "limit")]);
     let set_aside = s.task(t.id).unwrap();
     assert_eq!((set_aside.status.as_str(), set_aside.attempts), ("blocked", 0));
-    assert!(set_aside.result.starts_with("the saved login refused its last attempt (auth rejected: run claude, then /login); earliest retry "), "{}", set_aside.result);
+    assert!(set_aside.result.starts_with("the saved login refused its last attempt at sign-in; its owner signs in (claude, then /login), then run it again"), "{}", set_aside.result);
 }
