@@ -323,10 +323,10 @@ fn the_tasks_that_wait_for_a_place_on_a_key_are_known() {
     s.c.execute("update tasks set result='' where id=?1", [id]).unwrap();
     assert_eq!(s.spoken_tasks().unwrap(), Vec::<i64>::new());
     s.waiting(id, me(), &spoken(1)).unwrap();
-    assert_eq!((s.spoken_tasks().unwrap(), s.task(id).unwrap().result), (vec![id], "waiting: what is left of the amount for the API key in slot 1 is set aside for the agents at work on it".to_string()));
+    assert_eq!((s.spoken_tasks().unwrap(), s.task(id).unwrap().result), (vec![id], "waiting: what is left of the amount for the API key in slot 1, beside what is set aside for the agents at work on it, is less than one may cost".to_string()));
 }
 
-/// A second key takes work as soon as what is left of the first one's amount is set aside, or is less than one may cost.
+/// A second key takes work as soon as less is free of the first one's amount than one may cost.
 /// The task that finds all of them so waits for the first.
 #[test]
 fn a_second_key_follows_the_first() {

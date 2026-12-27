@@ -48,7 +48,7 @@ pub struct Allowed {
 
 /// what a task says that waits for a place on the API key in a slot (`Gate::Spoken`)
 pub fn spoken(slot: i64) -> String {
-    format!("{SPOKEN} for the API key in slot {slot} is set aside for the agents at work on it")
+    format!("{SPOKEN} for the API key in slot {slot}, beside what is set aside for the agents at work on it, is less than one may cost")
 }
 const SPOKEN: &str = "waiting: what is left of the amount";
 
@@ -56,7 +56,8 @@ const SPOKEN: &str = "waiting: what is left of the amount";
 pub(crate) enum Key {
     /// to the API key in this slot, where it may cost so many US dollars
     Slot(i64, f64),
-    /// to the one in this slot, once some of what is at work there has ended: all that is left is set aside for that
+    /// to the one in this slot, once some of what is at work there has ended: beside what is set aside for that, too little
+    /// is left
     Later(i64),
     /// there is none for it
     None,
@@ -162,7 +163,7 @@ impl Store {
             found = match found {
                 _ if left + NOTHING >= each => return Ok(Key::Slot(a.slot, each)),
                 Key::Slot(..) => found,
-                _ if stand.at_work == 0 => Key::Slot(a.slot, left),
+                _ if stand.at_work == 0 && left >= NOTHING => Key::Slot(a.slot, left),
                 Key::None => Key::Later(a.slot),
                 Key::Later(_) => found,
             };

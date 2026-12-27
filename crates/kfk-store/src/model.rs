@@ -345,8 +345,8 @@ pub enum Gate {
     Started { run: i64, slot: i64 },
     Full,
     NoAccount,
-    /// no subscription has room, and what is left of the amount for the API key in this slot is set aside for what is at
-    /// work on it: its runner waits for some of that to end
+    /// no subscription has room, and beside what is set aside for the attempts at work on the API key in this slot, less is
+    /// left of its amount than one may cost: its runner waits for some of them to end
     Spoken(i64),
     /// the task, or a ticket above it, is paused: no new attempt begins; its runner waits to be resumed
     Held,
