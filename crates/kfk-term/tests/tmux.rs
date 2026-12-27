@@ -102,7 +102,10 @@ struct Viewer {
 
 impl Viewer {
     fn open(f: &Fleet, seat: &str, id: &str) -> Viewer {
-        let pty = Pty::spawn("tmux", &attach_args(Some(&f.socket), "fleet", seat, id), 100, 30).unwrap();
+        Viewer::of("fleet", f, seat, id)
+    }
+    fn of(session: &str, f: &Fleet, seat: &str, id: &str) -> Viewer {
+        let pty = Pty::spawn("tmux", &attach_args(Some(&f.socket), session, seat, id), 100, 30).unwrap();
         let mut from = pty.reader().unwrap();
         let v = Viewer { pty, passed: Arc::default(), ended: Arc::default() };
         let (passed, ended, mut shown) = (v.passed.clone(), v.ended.clone(), Shown::new(seat));
@@ -153,7 +156,7 @@ fn a_terminal_shows_its_node_and_types_into_no_other() {
     for (name, set) in sets {
         assert_eq!((f.own("fleet-web-1", "show-options", name), f.own("fleet", "show-options", name)), (set.to_string(), String::new()), "{name}");
     }
-    assert_eq!((f.own("fleet-web-1", "show-hooks", ""), f.own("fleet", "show-hooks", "")), ("session-window-changed[0] kill-session".to_string(), String::new()));
+    assert_eq!((f.own("fleet-web-1", "show-hooks", ""), f.own("fleet", "show-hooks", "")), ("session-window-changed[0] kill-session -t =fleet-web-1".to_string(), String::new()));
     // its node's window has its size, and the other node's window is as it was
     assert_eq!(f.sizes(), "cos 200x50\no1 100x30");
     // a second terminal, closed as the web view closes one (its tmux client is ended): its session goes with it
@@ -215,6 +218,38 @@ fn a_terminal_ends_with_its_node_whatever_tmux_is_told_to_do_with_a_client_whose
     v.types("typed-after-the-end\r");
     assert_eq!(f.clients(), "");
     assert!(!f.screen("cos").contains("typed-after-the-end"));
+}
+
+#[test]
+fn a_node_that_is_stopped_takes_its_own_terminals_with_it_and_no_other() {
+    let f = Fleet::new("");
+    f.tmux(&["new-window", "-d", "-t", "=fleet:", "-n", "o2", "cat"]);
+    // two on the node that is stopped, and one on each of the others, the last of them opened last: a command in
+    // tmux that names no session goes to the one that was used last
+    let open = |seat: &str, id: &str| {
+        let v = Viewer::open(&f, seat, id);
+        until("the terminal is open", || f.clients().contains(&format!("fleet-web-{id} {seat}")));
+        v
+    };
+    let (cos, first, second, o2) = (open("cos", "6"), open("o1", "7"), open("o1", "8"), open("o2", "9"));
+    f.tmux(&["kill-window", "-t", "=fleet:=o1"]);
+    until("the two terminals of o1 are gone, in tmux too", || f.sessions() == "fleet\nfleet-web-6\nfleet-web-9");
+    assert_eq!(f.clients(), "fleet-web-6 cos\nfleet-web-9 o2");
+    until("both are ended", || first.ended() && second.ended());
+    assert!(!first.was_sent("typed-into-cos") && !cos.ended() && !o2.ended());
+    cos.types("typed-into-cos\r");
+    until("the others go on", || f.screen("cos").contains("typed-into-cos"));
+}
+
+#[test]
+fn the_fleets_session_may_have_any_name_that_tmux_takes() {
+    let f = Fleet::new("");
+    let name = "it's a fleet; \"one\" $HOME";
+    f.tmux(&["rename-session", "-t", "=fleet", name]);
+    let v = Viewer::of(name, &f, "o1", "5");
+    until("the terminal shows o1", || f.clients() == format!("{name}-web-5 o1"));
+    f.tmux(&["kill-window", "-t", &format!("={name}:=o1")]);
+    until("the terminal ends with its node, in tmux too", || v.ended() && f.sessions() == name);
 }
 
 #[test]

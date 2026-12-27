@@ -21,6 +21,10 @@ pub fn attach_args(socket: Option<&str>, session: &str, seat: &str, id: &str) ->
     let own = format!("{session}-web-{id}");
     // `=name:` is that session, and no other whose name begins alike
     let (it, window, client) = (format!("={own}:"), format!("={own}:={seat}"), format!("={own}"));
+    // The hook below names the session that it ends. Without a name tmux ends the one that was used last, and with
+    // several terminals open that is another node's: that one ends, and this one stays and shows the next node.
+    // (tmux reads this text as a command line of its own, so the name stands in quotes.)
+    let end = format!("kill-session -t '{}'", client.replace('\'', r"'\''"));
     let mut a: Vec<String> = socket.map(|s| vec!["-L".into(), s.into()]).unwrap_or_default();
     let parts = [
         vec!["new-session", "-d", "-t", session, "-s", &own],
@@ -37,7 +41,7 @@ pub fn attach_args(socket: Option<&str>, session: &str, seat: &str, id: &str) ->
         // from here on the session shows this node only: if its window goes (the node is stopped) or the viewer
         // switches windows, the terminal ends instead of quietly typing into another node. (A viewer who takes it to
         // another session, with the tmux keys for that, takes it out of reach of this hook and of the titles.)
-        vec!["set-hook", "-t", &it, "session-window-changed", "kill-session"],
+        vec!["set-hook", "-t", &it, "session-window-changed", &end],
         vec!["attach-session", "-t", &client],
     ];
     for (n, part) in parts.into_iter().enumerate() {
