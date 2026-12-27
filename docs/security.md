@@ -88,6 +88,10 @@ Using several accounts is your responsibility: make sure it is allowed by the te
 - A terminal is served only when all of this holds: `web_shell` is not `off`; the server listens on a loopback
   address; the request's `Host` names this machine (which defeats DNS rebinding); and its `Origin`, when a browser
   sends one, is the web view itself (which stops other sites' pages). Otherwise the answer is `403` and the reason.
+- A terminal shows the node it was opened for, or it ends. Its tmux session is given that node's window before the
+  browser is attached to it; it ends when the window goes and when the viewer switches windows, whatever the tmux
+  configuration says about a client whose session ends (`detach-on-destroy`). It never goes on with another node's
+  window in front of it.
 - A ticket is paused or resumed only when all of this holds: `web_actions` is not `off`; the server listens on a
   loopback address; the request's `Host` names this machine; its `Origin` is present and is exactly that address;
   and it was made by the page's own script. A request with no `Origin` is refused here, unlike for a terminal: a

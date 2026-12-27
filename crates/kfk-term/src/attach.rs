@@ -6,25 +6,33 @@ pub fn seat_ok(seat: &str) -> bool {
 }
 
 /// a tmux client with a session of its own in the fleet's group: it shares the fleet's windows, but which window
-/// it shows, its size, its mouse setting and its status line are its own, so `kfk attach` is not disturbed.
-/// The session goes away with its client, and when it would show any other window.
+/// it shows, its mouse setting and its status line are its own, so `kfk attach` is not disturbed. (The size is
+/// the window's: a node has one screen, at the size of whoever was active on it last.)
+///
+/// The terminal shows its node or nothing. The session is made apart from any client, is given the node's window,
+/// and only then is the client attached to it: where the window is not there (the node was stopped in that
+/// moment) tmux gives up the rest of the list and the client ends, and the session, which nothing is attached to,
+/// goes with the list. A client attached first would stay, on another node's window, and type into it.
 pub fn attach_args(socket: Option<&str>, session: &str, seat: &str, id: &str) -> Vec<String> {
-    let mut a: Vec<String> = vec![];
-    if let Some(s) = socket {
-        a.extend(["-L".into(), s.into()]);
-    }
     let own = format!("{session}-web-{id}");
-    for part in [
-        vec!["new-session", "-t", session, "-s", &own],
-        vec!["set-option", "destroy-unattached", "on"],
-        vec!["set-option", "mouse", "on"],
-        vec!["set-option", "status", "off"],
-        vec!["select-window", "-t", &format!(":={seat}")],
-        // from here on the session shows this node only: if its window goes (a restart replaces it) or the
-        // viewer switches windows, the terminal ends instead of quietly typing into another node
-        vec!["set-hook", "session-window-changed", "kill-session"],
-    ] {
-        if a.iter().any(|x| x == "new-session") {
+    // `=name:` is that session, and no other whose name begins alike
+    let (it, window, client) = (format!("={own}:"), format!("={own}:={seat}"), format!("={own}"));
+    let mut a: Vec<String> = socket.map(|s| vec!["-L".into(), s.into()]).unwrap_or_default();
+    let parts = [
+        vec!["new-session", "-d", "-t", session, "-s", &own],
+        vec!["set-option", "-t", &it, "destroy-unattached", "on"],
+        // whatever the owner's tmux configuration does with a client whose session ends, this one ends with it
+        vec!["set-option", "-t", &it, "detach-on-destroy", "on"],
+        vec!["set-option", "-t", &it, "mouse", "on"],
+        vec!["set-option", "-t", &it, "status", "off"],
+        vec!["select-window", "-t", &window],
+        // from here on the session shows this node only: if its window goes (the node is stopped) or the viewer
+        // switches windows, the terminal ends instead of quietly typing into another node
+        vec!["set-hook", "-t", &it, "session-window-changed", "kill-session"],
+        vec!["attach-session", "-t", &client],
+    ];
+    for (n, part) in parts.into_iter().enumerate() {
+        if n > 0 {
             a.push(";".into());
         }
         a.extend(part.into_iter().map(String::from));

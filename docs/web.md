@@ -204,8 +204,11 @@ you type goes to it, and what it prints comes back.
 - **Several viewers** can have the same node open, in browsers and in `kfk attach`; they see the same screen, at
   the size of whichever viewer was active last. A web terminal does not change which window `kfk attach` shows,
   nor its mouse or status-line settings.
-- **One terminal, one node.** If diwan restarts or moves the node, its terminal disconnects instead of showing
-  another node; **Connect** opens the new one.
+- **One terminal, one node.** A terminal shows the node it was opened for, and no other. When diwan starts the
+  node again where it is (a new session, a move to another account), the terminal stays and shows what runs there
+  now. When the node is stopped, its terminal disconnects; **Connect** opens it again once the node is up. A
+  terminal that cannot show its node, because the node was stopped in the moment the terminal opened, ends at once.
+  It never goes on with another node in front of it.
 - Closing the page or losing the connection leaves the node running. **Connect** opens the terminal again.
 
 Who may type:

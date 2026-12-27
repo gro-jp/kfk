@@ -31,7 +31,7 @@ fn the_view_of_a_terminal_page_knows_the_node_and_its_state() {
 fn an_admitted_request_gets_the_tmux_command_for_its_node() {
     let (w, p) = (world(), Fake::default());
     let a = shell_open(&w.s, &p, &open("o1", Some("http://localhost:7878"))).unwrap();
-    assert_eq!(a.join(" "), "new-session -t kfk -s kfk-web-9 ; set-option destroy-unattached on ; set-option mouse on ; set-option status off ; select-window -t :=o1 ; set-hook session-window-changed kill-session");
+    assert_eq!(a.join(" "), "new-session -d -t kfk -s kfk-web-9 ; set-option -t =kfk-web-9: destroy-unattached on ; set-option -t =kfk-web-9: detach-on-destroy on ; set-option -t =kfk-web-9: mouse on ; set-option -t =kfk-web-9: status off ; select-window -t =kfk-web-9:=o1 ; set-hook -t =kfk-web-9: session-window-changed kill-session ; attach-session -t =kfk-web-9");
     let b = shell_open(&w.s, &p, &Open { socket: Some("sock"), ..open("cos", None) }).unwrap();
     assert_eq!(b[..2], ["-L", "sock"]);
 }
