@@ -671,6 +671,17 @@ echo '{}' | hook "$N" compact > /dev/null; moved "$N" "$S2"
 ok "a session that was compacted three times in one turn is replaced without waiting for the end of that turn" '[ "$(sid $N)" != "$S2" ] && $K diwan | grep -q "renew $N: new session (it had been compacted 3 times in one turn, which had not ended)"'
 S3=$(sid "$N")
 ok "kfk fresh --now starts the node with a new session at once" '$K fresh $N --now | grep -q "^$N: started again with a new session" && moved $N "$S3"'
+# tmux can refuse to start a window (a machine with no terminal left to give). This one refuses it to cos, the node
+# that a round looks at first.
+mkdir -p "$T/refusing"; printf '#!/bin/bash\ncase " $* " in *" respawn-window "*":=cos "*) echo "respawn window failed: fork failed" >&2; exit 1;; esac\nexec %q "$@"\n' "$(command -v tmux)" > "$T/refusing/tmux"; chmod +x "$T/refusing/tmux"
+$K diwan stop > /dev/null; S3=$(sid "$N"); SC=$(sid cos)
+restarts() { sqlite3 "$KFK_HOME/kfk.db" "select json_array_length(restarts) from seats where seat=\"cos\""; }; R=$(restarts)
+for n in cos "$N"; do echo '{"prompt":"go on"}' | hook "$n" prompt > /dev/null; for i in 1 2 3; do echo '{}' | hook "$n" compact > /dev/null; done; done
+PATH="$T/refusing:$PATH" $K diwan once > "$T/refused.out" 2>&1
+ok "a node that tmux does not start is said, and keeps no other node waiting for its own" 'grep -q "^cos: tmux could not start cos: respawn window failed: fork failed$" "$T/refused.out" && moved $N "$S3" && [ -z "$(sid cos)" ] && [ "$(restarts)" = "$R" ]'
+sqlite3 "$KFK_HOME/kfk.db" "update seats set since=0 where seat=\"cos\""; $K diwan once > "$T/again.out" 2>&1
+ok "a later round starts it, and only that is counted as a restart" 'moved cos "$SC" && grep -q "^restarted cos (dead)" "$T/again.out" && [ "$(restarts)" = $((R + 1)) ]'
+$K diwan start > /dev/null
 # One loop runs the work under a ticket: a second `kfk exec` on it (of the session that came after the one that
 # started the first, say) joins that loop, and starts none of its own.
 MSID=$(sqlite3 "$KFK_HOME/kfk.db" "select id from tasks where label=\"$MS\""); $K exec "$MS" --detach > /dev/null; sleep 1; $K exec "$MS" --detach > /dev/null; sleep 1

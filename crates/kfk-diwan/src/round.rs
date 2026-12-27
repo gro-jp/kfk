@@ -12,11 +12,12 @@ pub fn round(s: &Store, vault: &dyn Vault) -> Result<Vec<String>> {
         for seat in s.seats()? {
             let st = node_state(s, &seat);
             let act = match st {
-                "stopped" => vec![],
-                "up" => tend(s, vault, &seat)?,
-                _ => revive(s, vault, &seat, st)?.into_iter().collect(),
+                "stopped" => Ok(vec![]),
+                "up" => tend(s, vault, &seat),
+                _ => revive(s, vault, &seat, st).map(|act| act.into_iter().collect()),
             };
-            acts.extend(act);
+            // (what went wrong with one node keeps neither the others waiting nor what a round does after them)
+            acts.extend(act.unwrap_or_else(|e| vec![format!("{}: {e}", seat.seat)]));
         }
         // after every node has been seen to: a round in which accounts are asked never holds up a move
         match sweep(s, vault) {
@@ -73,7 +74,6 @@ fn revive(s: &Store, vault: &dyn Vault, seat: &Seat, st: &str) -> Result<Option<
         return Ok(Some(format!("{} ({st}) not restarted: {}", seat.seat, p.why)));
     }
     hist.push(t);
-    s.seat_restarts(&seat.seat, &hist)?;
     // Its session is taken up again, unless it is one that has grown (`spent`) or the node keeps exiting with it: then
     // the node starts a new one, and picks its work up from the store.
     let new = if hist.len() >= 3 { Some("its node had exited three times within the hour".to_string()) } else { spent(s, seat) }.filter(|_| seat.sid.is_some());
@@ -81,6 +81,7 @@ fn revive(s: &Store, vault: &dyn Vault, seat: &Seat, st: &str) -> Result<Option<
         s.seat_renewed(&seat.seat, why)?;
     }
     start_node(s, &seat.seat, if seat.sid.is_some() && new.is_none() { Some("it had exited") } else { None })?;
+    s.seat_restarts(&seat.seat, &hist)?; // (one that tmux refused is none)
     Ok(Some(format!("restarted {} ({st}){}{}", seat.seat, new.map(|why| format!(", with a new session ({why})")).unwrap_or_default(), if p.moved() { format!("; {}", p.why) } else { String::new() })))
 }
 
@@ -116,8 +117,8 @@ fn tend(s: &Store, vault: &dyn Vault, seat: &Seat) -> Result<Vec<String>> {
     acts.extend(off.said);
     let Some((why, p)) = off.moved else { return Ok(acts) };
     hist.push(t);
-    s.seat_restarts(&seat.seat, &hist)?;
     start_node(s, &seat.seat, Some(&why))?;
+    s.seat_restarts(&seat.seat, &hist)?;
     let msg = format!("{} | restarted, session kept ({why})", p.why);
     s.event(None, "rotate", &msg);
     acts.push(format!("rotated {msg}"));
