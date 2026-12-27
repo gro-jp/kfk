@@ -241,7 +241,7 @@ every account is full, the node goes to the one that resets first.
 When no account answers at all (an older Claude Code that does not know the options of the call, a network that
 is down), nothing is moved: a node keeps the account it is on, and a node without one gets one as before, by what
 was known. kfk says why. When every account's token is refused, kfk says that (`every account's token was refused
-(kfk auth 0,1)`): a sign-in is what is missing.
+(kfk auth <slot>: 0, 1)`): a sign-in is what is missing.
 
 When the token store cannot be read (a locked Keychain), nothing is moved and no pin is taken off, and no node is
 started: it would have no token, and would run on the saved login. An agent waits for its token for the same reason,
@@ -249,6 +249,11 @@ and its task says so. `kfk up` says so; start it again once the store can be rea
 then either, and says so in its log. A node whose window starts just as the store becomes unreadable waits there,
 says why, and starts once the store can be read. With every account off, no token is read to place or start a node,
 and nodes start on the saved login as before.
+
+An account that holds no token (its entry in the Keychain is gone) gets no node. While none of the accounts that are on
+holds one, no node is started at all, as while the store cannot be read: `kfk up` says `no account that is on holds a
+token (kfk auth <slot>: 0, 1)`, and leaves the hold on. A node that is up goes on with the token it was started with;
+its session is not replaced until a new one can start. Sign one in, or turn them all off (`kfk off`) to run on the saved login.
 
 `kfk up` says what it asked, and where a node went when that is worth saying (it moved, or it is on an account that
 is not known to have room):
@@ -268,7 +273,7 @@ kfk: every account is full for fable; cos stays on slot 1, the first to reset (S
 ```
 
 The saved login counts only while the pool is empty: a node on it is put on an account of the pool at its next
-start once there is one, and stays on the saved login only while no account in the pool is on and holds a token.
+start once there is one, and stays on the saved login only while every account in the pool is off.
 
 ## Limits in mid-flight
 

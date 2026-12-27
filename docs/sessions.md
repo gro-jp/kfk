@@ -119,7 +119,9 @@ has grown is replaced at the end of the node's next turn, with a hand-off, like 
    waits while someone is typing in that window, with `kfk attach` or in the web view (a key within the last three
    minutes), so that a line you are writing to cos is not lost. A turn that begins before diwan gets there is not
    cut: the session is replaced when that turn ends, and what the node was told and what it answered are kept for
-   the new one.
+   the new one. It waits as well while the new session could not start (the token store cannot be read, or no account
+   that is on holds a token): the node goes on with the one it has. When a turn begins more than ten minutes after the
+   hand-off was written, the node is asked for a new one as that turn ends.
 4. **The new session picks the work up.** Its first prompt says that it takes over from a session that was
    replaced, and why, and tells it to run `kfk brief`.
 

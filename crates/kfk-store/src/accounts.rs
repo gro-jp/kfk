@@ -15,7 +15,7 @@ impl Store {
     }
     /// A new sign-in for a slot. What was known of the account that was there (its windows, what it last said when
     /// it was asked, what each model takes on it, and what a node that is placed there said its model takes) is
-    /// not known of this one.
+    /// not known of this one. A node that found no place at its limit looks again (`seat_stuck`).
     pub fn put_account(&self, slot: i64, label: &str, minted: &str) -> Result<()> {
         self.c.execute(
             "insert into accounts(slot,label,minted) values(?1,?2,?3) on conflict(slot) do update set label=excluded.label, minted=excluded.minted, windows='{}', probed='{}'",
@@ -23,6 +23,7 @@ impl Store {
         )?;
         self.c.execute("delete from model_windows where slot=?1", [slot])?;
         self.c.execute("update seats set window=null where slot=?1", [slot])?;
+        self.c.execute("update seats set stuck=null", [])?;
         Ok(())
     }
     /// An account for a slot that is chosen now. `pick` is given the slots that hold accounts and says which one
@@ -48,7 +49,11 @@ impl Store {
     pub fn set_label(&self, slot: i64, label: &str) -> Result<bool> {
         Ok(self.c.execute("update accounts set label=?1 where slot=?2 and slot>=0", params![label, slot])? == 1)
     }
+    /// An account is turned off, or on again: a node that found no place at its limit then looks again (`seat_stuck`).
     pub fn set_off(&self, slot: i64, off: bool) -> Result<bool> {
+        if !off {
+            self.c.execute("update seats set stuck=null", [])?;
+        }
         Ok(self.c.execute("update accounts set off=?1 where slot=?2 and slot>=0", params![off as i64, slot])? == 1)
     }
     /// Take an account out of the pool. A seat that was pinned to it is pinned no longer: it has to go elsewhere,

@@ -36,7 +36,7 @@ impl Store {
         Ok(())
     }
     /// Since when its node, at its limit, has found no other place when every account was asked (`None`: it is not
-    /// stuck). Taken off as the node starts or is put on another slot.
+    /// stuck). Taken off as the node starts or is put on another slot, and as an account is signed in or turned on.
     pub fn seat_stuck(&self, name: &str, since: Option<f64>) -> Result<()> {
         self.c.execute("update seats set stuck=?1 where seat=?2", params![since, name])?;
         Ok(())

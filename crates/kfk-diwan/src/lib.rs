@@ -25,12 +25,13 @@ pub use spend::*;
 pub use statusline::*;
 pub use tmux::*;
 pub use warm::*;
+pub(crate) use slot::sign_in;
 
 #[allow(unused_imports)]
 mod prelude {
     pub use crate::*;
     pub use kfk_engine::{claude_bin, clean_env, orch_start, spawn_detached};
-    pub use kfk_store::{Seat, Store};
+    pub use kfk_store::{Account, Seat, Store};
     pub use kfk_token::Vault;
     pub use kfk_usage::{Win, Wins};
     pub use kfk_util::{alive, ktok, now, stamp};

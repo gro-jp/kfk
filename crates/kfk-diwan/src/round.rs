@@ -62,14 +62,14 @@ fn recent(seat: &Seat, t: f64) -> Vec<f64> {
 }
 
 /// a node whose claude or window is gone is started again, at most 3 times an hour, on the account that suits it
-/// now (`place`); not while the token store cannot be read, which uses up none of the three
+/// now (`place`); not while nothing can be started on the accounts that are on, which uses up none of the three
 fn revive(s: &Store, vault: &dyn Vault, seat: &Seat, st: &str) -> Result<Option<String>> {
     let (t, mut hist) = (now(), recent(seat, now()));
     if t - seat.since.unwrap_or(0.0) < 20.0 || hist.len() >= 3 {
         return Ok(None);
     }
     let p = place(s, vault, &seat.seat, None)?;
-    if p.unreadable.is_some() {
+    if p.barred.is_some() {
         return Ok(Some(format!("{} ({st}) not restarted: {}", seat.seat, p.why)));
     }
     hist.push(t);
@@ -89,8 +89,11 @@ fn tend(s: &Store, vault: &dyn Vault, seat: &Seat) -> Result<Vec<String>> {
     if let Some(act) = idle(s, seat)? {
         return Ok(vec![act]);
     }
-    if let Some(act) = renewed(s, seat)? {
-        return Ok(vec![act]);
+    let mut acts = vec![];
+    match renewed(s, vault, seat)? {
+        Some(Renewal::Done(act)) => return Ok(vec![act]),
+        Some(Renewal::Kept(why)) => acts.push(why), // (the node goes on, and is looked after as any)
+        None => {}
     }
     let wait = pane_wait(&capture(s, &seat.seat));
     // (no more than three restarts an hour: one that has had them is not asked about either until the oldest of the
@@ -106,11 +109,11 @@ fn tend(s: &Store, vault: &dyn Vault, seat: &Seat) -> Result<Vec<String>> {
         s.seat_note(&seat.seat, &note)?;
     }
     if held.is_some() {
-        return Ok(vec![]);
+        return Ok(acts);
     }
     // (what was asked about it is said, also when it stays)
     let off = off_limit(s, vault, seat, wait == Some(Wait::Limit))?;
-    let mut acts: Vec<String> = off.said.into_iter().collect();
+    acts.extend(off.said);
     let Some((why, p)) = off.moved else { return Ok(acts) };
     hist.push(t);
     s.seat_restarts(&seat.seat, &hist)?;
@@ -121,16 +124,26 @@ fn tend(s: &Store, vault: &dyn Vault, seat: &Seat) -> Result<Vec<String>> {
     Ok(acts)
 }
 
+/// what became of a session that is due for a new one
+enum Renewal {
+    Done(String),
+    Kept(String),
+}
+
 /// A node whose session is due for a new one gets it (`renew_now`): its window is started again without the session
 /// it had, and the new one picks the work up from the store. Not while someone is typing in its window, unless the
-/// session is one that has to go whoever is there.
-fn renewed(s: &Store, seat: &Seat) -> Result<Option<String>> {
+/// session is one that has to go whoever is there; and not while nothing can be started on the accounts that are on:
+/// that would end a node that works, and the new session could not begin.
+fn renewed(s: &Store, vault: &dyn Vault, seat: &Seat) -> Result<Option<Renewal>> {
     // (the seat as it stands now, and not as it stood when the round began: the nodes before it may have taken a
     // while, accounts are asked for them, and a turn may have begun in this one since)
     let Some(seat) = s.seat(&seat.seat)? else { return Ok(None) };
     let Some((why, forced)) = renew_now(&seat, s.cfgi("node_compactions"), s.cfgi("node_fresh")) else { return Ok(None) };
     if !forced && typed_ago(s, &seat.seat).is_some_and(|ago| ago < ATTENDED_S) {
         return Ok(None);
+    }
+    if let Some(b) = barred_for(s, vault, &seat)? {
+        return Ok(Some(Renewal::Kept(format!("{} keeps its session for now ({why}): a new one cannot start: {b}", seat.seat))));
     }
     // (a session whose turn had ended is given up only while that still holds: a turn that begins in this very
     // moment keeps it, and it is replaced when that turn ends)
@@ -142,7 +155,7 @@ fn renewed(s: &Store, seat: &Seat) -> Result<Option<String>> {
     start_node(s, &seat.seat, None)?;
     let msg = format!("{}: new session ({why})", seat.seat);
     s.event(None, "renew", &msg);
-    Ok(Some(msg))
+    Ok(Some(Renewal::Done(msg)))
 }
 
 /// an orchestrator with no open task for `orch_idle_s` is stopped

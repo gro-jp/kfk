@@ -107,8 +107,8 @@ pub fn orch_start(s: &Store, vault: &dyn Vault, model: Option<&str>, effort: Opt
     }
     s.seat_fresh(&name)?; // a fresh context, and a fresh choice of account
     let p = place_asked(s, vault, &name, None, &asked)?;
-    if let Some(e) = p.unreadable {
-        bail!("the token store cannot be read ({e}); {name} is not started without its token");
+    if let Some(why) = p.barred {
+        bail!("{why}; {name} is not started without its token");
     }
     start_node(s, &name, None)?;
     Ok(name)

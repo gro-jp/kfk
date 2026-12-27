@@ -120,10 +120,10 @@ pub struct LabelArgs {
 /// until it expires. Seats on the account are pinned no longer, and are
 /// moved to the account that suits them best among the others, after the
 /// accounts are asked about their models (to the saved login when no other
-/// is left that is on and holds a token); a node that is running is
-/// restarted there with its session kept. When no other account will do,
-/// the account is removed all the same and the command ends with an error:
-/// its seats get an account at their next start.
+/// account is on); a node that is running is restarted there with its
+/// session kept. When no other account will do, the account is removed all
+/// the same and the command ends with an error: its seats get an account at
+/// their next start.
 #[cfg_attr(test, derive(Debug, PartialEq))]
 #[derive(Args)]
 #[command(verbatim_doc_comment)]

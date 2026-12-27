@@ -6,6 +6,14 @@ use anyhow::{anyhow, bail, Result};
 use kfk_diwan as dw;
 use std::os::unix::process::CommandExt;
 
+/// when `kfk up` is worth running again
+fn once(why: &dw::Barred) -> &'static str {
+    match why {
+        dw::Barred::Unread(_) => "the store can be read",
+        dw::Barred::NoToken(_) => "one is signed in",
+    }
+}
+
 pub fn up(c: &Ctx, dir: Option<String>, fresh: bool) -> Result<i32> {
     // While the fleet is held, a node that was told of the hold is stopped below and started again. A node that ran
     // this would so stop its own window, and this command with it, before the hold is lifted.
@@ -48,8 +56,10 @@ pub fn up(c: &Ctx, dir: Option<String>, fresh: bool) -> Result<i32> {
     }
     // A `kfk down` that was interrupted while it waited for a node leaves that node up, told in the middle of its
     // turn that the fleet is being taken down. It is started again with the others, so that it is told that the
-    // fleet is up: nothing else would tell it.
-    if let Some(hold) = c.s.fleet_hold()? {
+    // fleet is up: nothing else would tell it. (Not while nothing can be started on the accounts that are on: it
+    // would not come back, and the hold stays, so what it was told is still so.)
+    let mut bar = dw::barred(c.v.as_ref(), &c.s.pool()?);
+    if let Some(hold) = c.s.fleet_hold()?.filter(|_| bar.is_none()) {
         for seat in c.s.seats()?.into_iter().filter(|s| s.wound == Some(hold.since) && dw::node_state(&c.s, s) == "up") {
             dw::stop_node(&c.s, &seat.seat, "kfk up, after a kfk down that was interrupted")?;
             c.s.seat_state(&seat.seat, "down")?;
@@ -65,35 +75,39 @@ pub fn up(c: &Ctx, dir: Option<String>, fresh: bool) -> Result<i32> {
     for line in asked.lines() {
         println!("kfk: {line}");
     }
-    // The token store is looked at once more for the loops, whose agents take their tokens from it: while it cannot
-    // be read (a Keychain that is still locked after a restart) every agent would only wait for its token.
-    let on: Vec<i64> = c.s.pool()?.iter().filter(|a| !a.off).map(|a| a.slot).collect();
-    let mut unread = kfk_token::unread(c.v.as_ref(), &on).is_some();
-    // whether a node has its place, and can start: not where the token of its account cannot be read
-    let placed = |seat: &kfk_store::Seat| -> Result<bool> {
+    // (`bar` holds back the loops too, whose agents run on the same accounts: while the token store cannot be read (a
+    // Keychain that is still locked after a restart) every agent would only wait for its token, and while no account
+    // that is on holds one, every task would be set aside.)
+    // whether a node has its place, and can start
+    let placed = |seat: &kfk_store::Seat| -> Result<Option<dw::Barred>> {
         let p = dw::place_asked(&c.s, c.v.as_ref(), &seat.seat, None, &asked)?;
-        if p.unreadable.is_some() {
-            // (started now, it would run without its token: on the saved login)
-            println!("kfk: {}. {} is not started without its token: kfk up again once the store can be read", p.why, seat.seat);
+        if let Some(b) = &p.barred {
+            println!("kfk: {}. {} is not started without its token: kfk up again once {}", p.why, seat.seat, once(b));
         } else if p.note {
             println!("kfk: {}", p.why);
         }
-        Ok(p.unreadable.is_none())
+        Ok(p.barred)
     };
     let mut go = vec![];
     for seat in &starting {
-        if placed(seat)? { go.push(seat) } else { unread = true }
+        match placed(seat)? {
+            None => go.push(seat),
+            why => bar = why,
+        }
     }
     // A fleet that `kfk down` took down is held: lifted here. The loops on record whose process is gone are started
     // again where kfk knows what ended them (`kfk down`, a restart of the machine, or whatever took the whole fleet
     // with them), before the nodes: an orchestrator that runs `kfk exec` again then joins the loop that is there.
     //
-    // Not while the token store cannot be read: the hold stays, and no loop is started, until a `kfk up` finds it
-    // readable. Nothing starts an agent meanwhile.
+    // Not while nothing can be started on the accounts that are on: the hold stays, and no loop is started, until a
+    // `kfk up` finds that it can. Nothing starts an agent meanwhile.
     let (mut lifted, mut loops) = (None, vec![]);
-    if unread {
-        let held = c.s.fleet_hold()?.is_some();
-        println!("kfk: the token store cannot be read, so no agent is started: {}. kfk up again once it can be read (after a restart: unlock the Keychain, or log in at the machine itself).", if held { "the fleet stays held, and no loop of kfk exec is started again" } else { "no loop of kfk exec is started again" });
+    if let Some(why) = &bar {
+        let stays = if c.s.fleet_hold()?.is_some() { "the fleet stays held, and no loop of kfk exec is started again" } else { "no loop of kfk exec is started again" };
+        println!("kfk: {}", match why {
+            dw::Barred::Unread(_) => format!("the token store cannot be read, so no agent is started: {stays}. kfk up again once it can be read (after a restart: unlock the Keychain, or log in at the machine itself)."),
+            dw::Barred::NoToken(_) => format!("{why}, so no agent is started: {stays}. kfk up again once {} (with every account off, kfk off <slot>, all runs on the login Claude Code has).", once(why)),
+        });
     } else {
         lifted = c.s.lift_hold()?;
         if let Some(hold) = &lifted {
@@ -127,7 +141,7 @@ pub fn up(c: &Ctx, dir: Option<String>, fresh: bool) -> Result<i32> {
             let stopped = if begun.contains(&seat.seat) { seat.state == "down" } else { !starting.iter().any(|x| x.seat == seat.seat) && dw::node_state(&c.s, &seat) != "up" };
             if stopped {
                 println!("kfk: {} was stopped by the kfk down that was still at work: it is started again", seat.seat);
-                if placed(&seat)? {
+                if placed(&seat)?.is_none() {
                     start(&seat)?;
                 }
             }

@@ -636,7 +636,7 @@ nothing: each node keeps the account it is on. The reason in brackets is what th
 
 A token that is refused (`API Error: 401 ...`) gives no reason in brackets: such an account is counted apart
 (`1 needs a sign-in`) and chosen last. When every account's token is refused, kfk says
-`every account's token was refused (kfk auth 0,1)`; `kfk auth <slot>` signs an account in again.
+`every account's token was refused (kfk auth <slot>: 0, 1)`; `kfk auth <slot>` signs an account in again.
 
 Nothing is lost by it: kfk places nodes as it did before it asked, and asks again at the next start, once the
 answers on record are older than `probe_fresh_s`. `kfk check -m <model>` asks again at once.
@@ -654,6 +654,13 @@ place, and its task says nothing. Where macOS refuses the entry of one account a
 and `kfk off <slot>` lets the task go on on another. Unlock the login keychain (`security unlock-keychain`) and run
 `kfk up` again. With every account off (`kfk off`), kfk reads no token to place or start a node or an agent, and
 they start on the saved login, locked Keychain or not.
+
+**`no account that is on holds a token (kfk auth <slot>: 0, 1)`**
+The accounts are on record, and their entries are gone from the Keychain. kfk starts no node then: it would run on the
+saved login, on record as an account's. `kfk up` leaves the fleet held, `kfk orch start` is refused, and diwan restarts
+no node that is gone. A node that is up goes on, and keeps its session until a new one can start (diwan's log says so).
+`kfk auth <slot>` signs one in, each account with a command of its own; then `kfk up` again. To run on the saved login instead, turn
+every account off (`kfk off <slot>`).
 
 **A node stays on an account that another has more room on**
 That is on purpose. A node that runs is moved only when its account is at `node_max_util` (95%) for its model:

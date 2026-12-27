@@ -347,6 +347,14 @@ fn a_node_whose_session_has_grown_is_asked_for_its_hand_off_once_and_is_ready_wh
     assert_eq!((seat(&s, "o1").renew, seat(&s, "o1").told), (stage::ASKED, "cos: M-1 goes on the branch release/2".to_string()));
     assert_eq!(turn_end(&s, &seat(&s, "o1"), None, "Noted on M-1.", (0, 0), kfk_util::now()).unwrap(), Verdict::Go);
     assert_eq!((seat(&s, "o1").renew, seat(&s, "o1").said), (stage::READY, "Noted on M-1.".to_string()));
+    // diwan does not come for long (someone types, or the new session could not start), and another turn begins: the
+    // hand-off is old by now, so the node is asked for one again as this turn ends, for the same reason
+    s.c.execute("update seats set handoff_at=handoff_at-700 where seat='o1'", []).unwrap();
+    turn_begins(&s, &seat(&s, "o1"), "and now?").unwrap();
+    assert_eq!(seat(&s, "o1").renew, stage::DUE);
+    let Verdict::Ask(again) = turn_end(&s, &seat(&s, "o1"), None, "T-6 is next.", (0, 0), kfk_util::now()).unwrap() else { panic!("not asked again") };
+    assert!(again.starts_with("kfk: this session is replaced by a new one now ("), "{again}");
+    s.seat_said("o1", "Noted on M-1.").unwrap();
     // one that was asked and stops without a hand-off is ready all the same: it is asked once in a turn
     s.seat_started("o1", "sid-2", 2).unwrap();
     s.seat_renew("o1", stage::ASKED, Some("x")).unwrap();

@@ -74,7 +74,7 @@ fn a_seat_leaves_an_account_that_is_full_for_its_family_and_says_where_it_went()
     let p = place(&a.s, &a.v, "cos", None).unwrap();
     let why = format!("cos goes to slot 1 (wk 29%, wk fable 32%); it was on slot 0, which is full for fable until {}", until(Some(later)));
     assert_eq!((p.slot, p.was, p.tier, p.note, p.moved(), p.why.as_str()), (Some(1), Some(0), Some(Tier::Own), true, true, why.as_str()));
-    assert!(p.known && p.unreadable.is_none());
+    assert!(p.known && p.barred.is_none());
     assert_eq!(a.s.seat("cos").unwrap().unwrap().slot, Some(1));
     assert_eq!(a.s.events(None, &["swap"], 5).unwrap().iter().map(|e| e.3.clone()).collect::<Vec<_>>(), [why]);
     // the answers were fresh: nobody is asked again, and it stays where it suits it best, without a word
@@ -128,7 +128,7 @@ fn when_no_account_answers_nothing_is_moved_and_kfk_says_why() {
     a.s.seat_pin("cos", true).unwrap();
     let p = place(&a.s, &a.v, "cos", None).unwrap();
     assert_eq!((p.slot, p.tier, p.note, p.why.as_str()), (Some(1), Some(Tier::Unread), true, "no account answered about fable (error: unknown option '--tools'); cos stays on slot 1; it is pinned there"));
-    assert!(!p.known && p.unreadable.is_none());
+    assert!(!p.known && p.barred.is_none());
     assert!(a.s.seat("cos").unwrap().unwrap().pinned);
     // nor one that is not pinned; and a seat without an account gets one by what was known before. The answers are
     // as fresh as they were: nobody was asked this time
@@ -191,9 +191,9 @@ fn when_every_token_is_refused_kfk_says_that_a_sign_in_is_missing() {
     a.account(1, Some("bad"));
     a.seat("cos", "fable", Some(0), false);
     let p = place(&a.s, &a.v, "cos", None).unwrap();
-    assert_eq!((p.slot, p.moved(), p.tier, p.why.as_str()), (Some(0), false, Some(Tier::SignIn), "every account's token was refused (kfk auth 0,1); cos stays on slot 0"));
+    assert_eq!((p.slot, p.moved(), p.tier, p.why.as_str()), (Some(0), false, Some(Tier::SignIn), "every account's token was refused (kfk auth <slot>: 0, 1); cos stays on slot 0"));
     a.seat("cos", "fable", None, false);
-    assert_eq!(place(&a.s, &a.v, "cos", None).unwrap().why, "every account's token was refused (kfk auth 0,1); cos goes to slot 0, by what was known before (nothing known yet)");
+    assert_eq!(place(&a.s, &a.v, "cos", None).unwrap().why, "every account's token was refused (kfk auth <slot>: 0, 1); cos goes to slot 0, by what was known before (nothing known yet)");
     // one that gave no answer besides: no account answered, and why is said
     a.account(2, Some("old"));
     a.seat("cos", "fable", Some(0), false);
@@ -246,25 +246,32 @@ fn a_seat_that_is_to_leave_its_account_goes_to_another_or_stays_where_it_is() {
 }
 
 #[test]
-fn without_an_account_that_holds_a_token_a_seat_is_placed_as_before() {
+fn without_an_account_that_holds_a_token_a_seat_is_placed_only_where_none_is_on() {
     let a = asking();
     // an empty pool: the saved login, which is nothing to tell the owner of
     a.seat("cos", "fable", None, false);
     let p = place(&a.s, &a.v, "cos", None).unwrap();
-    assert_eq!((p.slot, p.was, p.tier, p.note, p.why.as_str()), (Some(LOGIN), None, None, false, "no account in the pool is on and holds a token; cos goes to the saved login"));
-    assert_eq!(place(&a.s, &a.v, "cos", None).unwrap().why, "no account in the pool is on and holds a token; cos stays on the saved login");
-    // accounts, none of them on and with a token: that is said
+    assert_eq!((p.slot, p.was, p.tier, p.note, p.why.as_str()), (Some(LOGIN), None, None, false, "no account in the pool is on; cos goes to the saved login"));
+    assert_eq!(place(&a.s, &a.v, "cos", None).unwrap().why, "no account in the pool is on; cos stays on the saved login");
+    // Accounts, and of those that are on none holds a token: no node is to be started, and nothing is changed. (On
+    // slot 0 it would run on the saved login, on record as slot 0's.)
     a.account(0, None);
     a.account(1, Some("room"));
     a.s.set_off(1, true).unwrap();
     let p = place(&a.s, &a.v, "cos", None).unwrap();
-    assert!(p.note && p.why.starts_with("no account in the pool is on and holds a token; cos "), "{p:?}");
-    // to leave the account it is on, there has to be another; a seat whose account was removed gets one
+    assert_eq!((p.slot, p.note, p.barred.clone(), p.why.as_str()), (Some(LOGIN), true, Some(Barred::NoToken(vec![0])), "no account that is on holds a token (kfk auth 0); cos stays on the saved login"));
+    // all of them off: the saved login, which is said
+    a.s.set_off(0, true).unwrap();
+    let p = place(&a.s, &a.v, "cos", None).unwrap();
+    assert_eq!((p.slot, p.note, p.barred, p.why.as_str()), (Some(LOGIN), true, None, "no account in the pool is on; cos stays on the saved login"));
+    a.s.set_off(0, false).unwrap();
+    // to leave the account it is on, there has to be another; a seat whose account was removed has none to leave
     a.seat("cos", "fable", Some(0), false);
     let p = place(&a.s, &a.v, "cos", Some(Tier::Unread)).unwrap();
     assert_eq!((p.slot, p.why.as_str()), (Some(0), "no other account is on and holds a token; cos stays on slot 0"));
     a.seat("cos", "fable", Some(7), false);
-    assert_eq!(place(&a.s, &a.v, "cos", Some(Tier::Unread)).unwrap().slot, Some(0));
+    let p = place(&a.s, &a.v, "cos", Some(Tier::Unread)).unwrap();
+    assert!(p.barred.is_some() && p.why.ends_with("; cos was on slot 7, which holds no account any more; it gets one as it starts"), "{p:?}");
 }
 
 #[test]
@@ -276,7 +283,7 @@ fn a_token_store_that_cannot_be_read_moves_nobody() {
     std::fs::write(&a.v.0, "not json").unwrap();
     let p = place(&a.s, &a.v, "cos", None).unwrap();
     assert!(!p.moved() && p.note && !p.known && p.tier.is_none() && p.why.starts_with("the token store cannot be read (") && p.why.ends_with("); cos stays on slot 0"), "{p:?}");
-    assert_eq!(p.unreadable.map(|e| format!("the token store cannot be read ({e}); cos stays on slot 0")), Some(p.why));
+    assert!(matches!(&p.barred, Some(b @ Barred::Unread(_)) if format!("{b}; cos stays on slot 0") == p.why), "{p:?}");
     a.seat("cos", "fable", None, false);
     assert!(place(&a.s, &a.v, "cos", None).unwrap().why.ends_with("); cos gets an account as it starts"));
     assert!(place(&a.s, &a.v, "nobody", None).unwrap_err().to_string().contains("no seat nobody"));
@@ -780,4 +787,46 @@ fn after_an_upgrade_each_seat_keeps_its_slot_until_an_account_answers() {
     assert_eq!(place(&s, &v, "cos", None).unwrap().slot, Some(1));
     assert_eq!(place(&s, &v, "o1", None).unwrap().why, "o1 stays on slot 1 (wk 29%)");
     drop(a);
+}
+
+/// A node at its limit, and no account that is on holds a token: there is no place for it. That is said once, and the
+/// seat is marked, so that its owner hears of it; an account that is signed in, or turned on, takes the mark off.
+#[test]
+fn a_node_at_its_limit_is_stuck_where_no_account_holds_a_token_until_one_is_signed_in() {
+    // the account it runs on was removed; or another was set for its next start; or it is on its own as before
+    for (state, whose) in [("removed", "kfk auth 1"), ("set", "kfk auth 1"), ("own", "kfk auth <slot>: 0, 1")] {
+        let a = asking();
+        a.account(0, None);
+        a.account(1, None);
+        running(&a, "cos", 0);
+        if state == "removed" {
+            a.s.del_account(0).unwrap();
+        } else if state == "set" {
+            a.s.set_off(0, true).unwrap();
+            a.s.seat_slot("cos", 1).unwrap();
+        }
+        let cos = || a.s.seat("cos").unwrap().unwrap();
+        let off = off_limit(&a.s, &a.v, &cos(), true).unwrap();
+        assert_eq!((off.said, off.moved), (Some(format!("no account that is on holds a token ({whose}); cos stays on slot 0 (for cos, whose screen shows a usage limit)")), None), "{state}");
+        assert!(cos().stuck.is_some(), "{state}");
+        a.s.seat_note("cos", Wait::Limit.note()).unwrap();
+        assert_eq!(off_limit(&a.s, &a.v, &cos(), true).unwrap(), OffLimit::default(), "{state}: said once");
+        // (off and on again is a reason to look again, as a sign-in is)
+        a.s.set_off(1, true).unwrap();
+        assert!(cos().stuck.is_some(), "{state}");
+        a.s.set_off(1, false).unwrap();
+        assert!(cos().stuck.is_none(), "{state}");
+        a.s.seat_stuck("cos", Some(kfk_util::now())).unwrap();
+        a.account(1, Some("room"));
+        let moved = off_limit(&a.s, &a.v, &cos(), true).unwrap().moved;
+        assert_eq!(moved.map(|x| x.1.slot), Some(Some(1)), "{state}");
+    }
+    // a store that cannot be read says nothing of the accounts: no mark, so that it is looked at again at once
+    let a = asking();
+    a.account(0, Some("fable-full"));
+    a.account(1, Some("room"));
+    running(&a, "cos", 0);
+    std::fs::write(&a.v.0, "not json").unwrap();
+    assert_eq!(off_limit(&a.s, &a.v, &a.s.seat("cos").unwrap().unwrap(), true).unwrap().moved, None);
+    assert!(a.s.seat("cos").unwrap().unwrap().stuck.is_none());
 }

@@ -10,23 +10,73 @@ pub fn usable(s: &Store, vault: &dyn Vault, slot: Option<i64>) -> bool {
     }
 }
 
-/// Give the seat an account if it has none it can use; returns its slot. A seat that is moved is pinned no longer:
-/// it is not on the slot its owner named. A token store that cannot be read, where the seat's slot is an account
-/// that is on, is an error, and the seat is not moved: that is not a slot without a token (and a node started now
-/// would have no token). The token of an account that is off is not read here: no node is started on it.
-pub fn ensure_slot(s: &Store, vault: &dyn Vault, seat: &Seat) -> Result<i64> {
-    if let Some(n) = seat.slot.filter(|n| *n != LOGIN) {
-        if s.account(n)?.is_some_and(|a| !a.off) {
-            vault.read(n).map_err(|e| anyhow!("the token store cannot be read ({e}); {} is not started", seat.seat))?;
+/// What signs these in again. Not all in one command: `kfk auth 0,1` puts one account into both.
+pub(crate) fn sign_in(slots: &[i64]) -> String {
+    match slots {
+        [one] => format!("kfk auth {one}"),
+        more => format!("kfk auth <slot>: {}", more.iter().map(i64::to_string).collect::<Vec<_>>().join(", ")),
+    }
+}
+
+/// Why nothing can be started on the accounts that are on. (Started all the same, it would have no token, and run on
+/// the saved login, on record as one of theirs.)
+#[derive(Debug, Clone, PartialEq)]
+pub enum Barred {
+    /// the token store cannot be read, and why
+    Unread(String),
+    /// none of these holds a token
+    NoToken(Vec<i64>),
+}
+
+impl std::fmt::Display for Barred {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Barred::Unread(why) => write!(f, "the token store cannot be read ({why})"),
+            Barred::NoToken(on) => write!(f, "no account that is on holds a token ({})", sign_in(on)),
         }
+    }
+}
+
+/// Whether nothing can be started on the accounts of `pool` that are on. `None` as well where none is on: then all
+/// runs on the saved login, and no token is read.
+pub fn barred(vault: &dyn Vault, pool: &[Account]) -> Option<Barred> {
+    let on: Vec<i64> = pool.iter().filter(|a| !a.off).map(|a| a.slot).collect();
+    match kfk_token::unread(vault, &on) {
+        Some(e) => Some(Barred::Unread(e.to_string())),
+        None => (!on.is_empty() && on.iter().all(|slot| vault.get(*slot).is_none())).then_some(Barred::NoToken(on)),
+    }
+}
+
+/// Whether the node of `seat` could not start now. It starts on the account the seat has, where that is on and holds a
+/// token, whatever is to be said of the others; and not while the token of that one alone cannot be read.
+pub fn barred_for(s: &Store, vault: &dyn Vault, seat: &Seat) -> Result<Option<Barred>> {
+    let pool = s.pool()?;
+    if let Some(own) = pool.iter().find(|a| !a.off && Some(a.slot) == seat.slot) {
+        match vault.read(own.slot) {
+            Ok(Some(_)) => return Ok(None),
+            Ok(None) => {}
+            Err(e) => return Ok(Some(Barred::Unread(e.to_string()))),
+        }
+    }
+    Ok(barred(vault, &pool))
+}
+
+/// Give the seat an account if it has none it can use; returns its slot. A seat that is moved is pinned no longer:
+/// it is not on the slot its owner named. It is put on no account without a token. Where its node could not start
+/// (`barred_for`), that is an error, and the seat is not moved. The token of an account that is off is not read here:
+/// no node is started on it.
+pub fn ensure_slot(s: &Store, vault: &dyn Vault, seat: &Seat) -> Result<i64> {
+    if let Some(why) = barred_for(s, vault, seat)? {
+        bail!("{why}; {} is not started", seat.seat);
     }
     if usable(s, vault, seat.slot) {
         return Ok(seat.slot.unwrap());
     }
+    let bare: Vec<i64> = s.pool()?.iter().filter(|a| !a.off && vault.get(a.slot).is_none()).map(|a| a.slot).collect();
     let none = HashMap::new();
-    let slot = match s.pick_slot(&seat.model, &[], s.cfgi("node_max_util") as f64, &none)? {
+    let slot = match s.pick_slot(&seat.model, &bare, s.cfgi("node_max_util") as f64, &none)? {
         Some(x) => x,
-        None => s.pick_slot(&seat.model, &[], 101.0, &none)?.ok_or_else(|| anyhow!("no account to put {} on", seat.seat))?,
+        None => s.pick_slot(&seat.model, &bare, 101.0, &none)?.ok_or_else(|| anyhow!("no account to put {} on", seat.seat))?,
     };
     s.seat_slot(&seat.seat, slot)?;
     if seat.pinned && Some(slot) != seat.slot {
