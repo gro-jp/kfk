@@ -190,21 +190,3 @@ echo '{"type":"result","is_error":false,"result":"ok","usage":{}}'"#.replace("ME
         assert_eq!(s.task(t.id).unwrap().result, says);
     }
 }
-
-/// An agent on an account of the pool whose token cannot be read runs on the login Claude Code has. A refusal there is
-/// that login's: it is not held against the account, and the attempt's note says what happened.
-#[test]
-fn a_refusal_of_the_saved_login_is_not_held_against_an_account_whose_token_cannot_be_read() {
-    let _g = env_lock();
-    let s = Store::temp();
-    always(&s, SIGNED_OUT);
-    fs::write(format!("{}/tok.json", s.kh), "not json").unwrap();
-    s.put_account(0, "a@b", "").unwrap();
-    let t = task(&s, "x", "x", "false", "");
-    s.claim(t.id, me()).unwrap();
-    run_task(&s, t.id).unwrap();
-    let runs = s.runs_of(t.id).unwrap();
-    assert!(!runs.is_empty() && runs.iter().all(|r| (r.slot, r.status.as_str()) == (0, "fail")), "{:?}", runs.iter().map(|r| (r.slot, r.status.as_str())).collect::<Vec<_>>());
-    assert!(runs[0].note.starts_with("the token of slot 0 could not be read: the agent ran on the login Claude Code has, which was refused; "), "{}", runs[0].note);
-    assert!(s.account(0).unwrap().unwrap().wins.is_empty());
-}

@@ -545,7 +545,8 @@ account's plan or organization does not allow this sign-in, a new one changes no
 **An attempt's note says "auth rejected on this account (...); moved to another"**
 The server refused the credential of the agent's session: a token that has run out or was taken back, or an
 account whose plan or organization does not allow its sign-in (another sign-in to the same one does not mend
-that: `kfk off <slot>`, and another account). On the saved login, which kfk gives no token, it is also what a
+that: `kfk off <slot>`, and another account). `(it holds no token)`: the Keychain has no entry for the account, and
+no agent was started; `kfk auth <slot>`. (Such an account is not kept out: the next task finds out by itself.) On the saved login, which kfk gives no token, it is also what a
 Claude Code that is not signed in ends as. kfk knows this by the kind of error that Claude Code reports; what it
 said is in the brackets. A 403 from a firewall, a proxy or a network that is not served is no such refusal, though
 Claude Code gives it the same kind: that attempt is judged like any other, and no account is kept out for it. (One
@@ -563,11 +564,6 @@ sign in with. That is a Claude Code in a mode that takes no token from its envir
 `agent_flags`, for one). Nobody refused the token, so the account is not kept out, and the attempt is judged by
 the task's check like any other. Take the flag out. `kfk check -m <model> <slot>` does not use `agent_flags`: when
 it says ok and the attempts still carry this note, the flags are the cause.
-
-**An attempt's note says "the token of slot 3 could not be read"**
-The Keychain was locked, or holds no token for that slot, when the agent was started. Claude Code then ran on the
-login it has itself, and that was refused. The account is not kept out for it. `kfk check 3` says whether the token
-can be read; `kfk auth 3` puts one there.
 
 **An attempt's note says "Claude Code used a key of its own in place of the token it was given"**
 The settings that the agent's session read name a key: an `apiKeyHelper` in your Claude Code settings or in the
@@ -646,14 +642,18 @@ Nothing is lost by it: kfk places nodes as it did before it asked, and asks agai
 answers on record are older than `probe_fresh_s`. `kfk check -m <model>` asks again at once.
 
 **`the token store cannot be read`**
-The Keychain is locked (over SSH it usually is). kfk asked no account, moved no seat and took no pin off, because
-a Keychain it cannot read is not one without tokens. It also starts no node: a node started now would have no
-token, and would run on the saved login. `kfk up` says `cos is not started without its token`, `kfk orch start`
-is refused, and diwan restarts no node that is gone (its log says so each round). A node whose window started
-just as the Keychain locked waits in it, says `the token store cannot be read (...)`, and starts by itself once
-the store can be read. Unlock the login keychain (`security unlock-keychain`) and run `kfk up` again. With every
-account off (`kfk off`), kfk reads no token to place or start a node, and nodes start on the saved login, locked
-Keychain or not.
+The Keychain is locked (over SSH it usually is). kfk asked no account, moved no seat and took no pin off, because a
+Keychain it cannot read is not one without tokens. It also starts no node: a node started now would have no token,
+and would run on the saved login. `kfk up` says `cos is not started without its token`, `kfk orch start` is refused,
+and diwan restarts no node that is gone (its log says so each round). A node whose window started just as the
+Keychain locked waits in it, says `the token store cannot be read (...)`, and starts by itself once the store can be
+read. No agent starts without its token either: a task whose turn has come says `waiting: the token store cannot be
+read (...)`, holds no agent's place, and goes on by itself within a minute of the store being readable again. Where
+macOS puts up its password dialog, kfk hears nothing before that is answered: until then the attempt keeps its
+place, and its task says nothing. Where macOS refuses the entry of one account alone, the message names its slot,
+and `kfk off <slot>` lets the task go on on another. Unlock the login keychain (`security unlock-keychain`) and run
+`kfk up` again. With every account off (`kfk off`), kfk reads no token to place or start a node or an agent, and
+they start on the saved login, locked Keychain or not.
 
 **A node stays on an account that another has more room on**
 That is on purpose. A node that runs is moved only when its account is at `node_max_util` (95%) for its model:

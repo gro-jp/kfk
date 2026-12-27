@@ -60,6 +60,12 @@ pub const NOT_YET: i64 = 75;
 /// What a check exits with to say that what it needs is not there (git, on a Mac whose Xcode licence is not accepted).
 pub const UNUSABLE: i64 = kfk_store::SET_ASIDE;
 
+/// How the note of an attempt begins that started no agent, as the token of its account could not be read (a Keychain
+/// that is locked). Its runner waits for the token store then, and the attempt is not counted.
+pub(crate) const UNREAD: &str = "the token store cannot be read";
+/// What is said of an account of the pool for which no token is kept, where a refused sign-in has Claude Code's words.
+pub(crate) const NO_TOKEN: &str = "it holds no token";
+
 /// How the note of an attempt begins whose account's credential was refused, before Claude Code's own words for it
 const REJECTED: &str = "auth rejected on this account";
 
@@ -94,7 +100,14 @@ pub fn attempt(s: &Store, vault: &dyn Vault, rid: i64) -> Result<()> {
     fs::create_dir_all(&rdir)?;
     fs::write(format!("{rdir}/prompt.md"), prompt(s, &t, rid, &wd))?;
     let timeout = t.timeout_s.unwrap_or_else(|| s.goes_by("timeout_s")).max(1) as u64; // (a task's own limit too is no less than a second)
-    let tok = vault.get(slot);
+    // No agent of an account of the pool is started without its token: it would run on the login Claude Code has,
+    // outside the choice of accounts. An account that holds none is left for another, as after a refused sign-in,
+    // which its owner mends as well. (With no mark on it: a node that runs there has the token it was started with.)
+    let tok = match vault.read(slot) {
+        _ if slot == LOGIN => None,
+        Ok(None) => return s.run_end(rid, "limit", None, &rejected(NO_TOKEN)),
+        read => read.map_err(|e| anyhow!("{UNREAD} ({e})"))?,
+    };
     // (what the settings give it: its flags, and with what its session starts)
     let (flags, set) = agent_start(s);
     let mut extra = vec![("KFK_TASK", t.env_id().to_string()), ("KFK_SLOT", slot.to_string()), (MARK, mark.clone())];
@@ -139,10 +152,7 @@ pub fn attempt(s: &Store, vault: &dyn Vault, rid: i64) -> Result<()> {
     if over(s, rid) {
         return Ok(());
     }
-    // (An agent on an account of the pool whose token could not be read ran on the login Claude Code has: a refusal
-    // there is that login's.)
-    let elsewhere = tok.is_none() && slot != LOGIN;
-    let refused = !elsewhere && o.refused(tok.is_some());
+    let refused = o.refused(tok.is_some());
     if refused || (o.limited && (o.error || !o.result)) {
         if !o.wins.values().any(|w| w.status.as_deref() == Some("rejected")) {
             // nothing said which window is full: keep this account out of the choice for a while
@@ -155,7 +165,7 @@ pub fn attempt(s: &Store, vault: &dyn Vault, rid: i64) -> Result<()> {
         // A refusal that is not the token's (`Parsed::refused`): the session did not read the token, or had a key
         // of its own. That says nothing of the account, which is not marked: the attempt is judged as any other,
         // and its note says what happened.
-        note.push_str(&if elsewhere { format!("the token of slot {slot} could not be read: the agent ran on the login Claude Code has, which was refused; ") } else { format!("{}; ", o.not_the_token()) });
+        note.push_str(&format!("{}; ", o.not_the_token()));
     }
     let (log, runner) = (format!("{rdir}/check.log"), run.runner.unwrap_or_default());
     let mut rc = check_with(s, &t, &wd, &log, Some((rid, &mark)))?;

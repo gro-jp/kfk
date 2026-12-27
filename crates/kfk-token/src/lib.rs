@@ -79,6 +79,14 @@ pub trait Vault {
     fn del(&self, slot: i64);
 }
 
+/// Why the token store cannot be read, by the first of these slots that says something of it: a slot for which no token
+/// is kept says nothing (a Keychain that is locked answers for an entry that is not there as ever). `None` where a token
+/// was read, and where none of them has one. No slot is asked after the first that says something: on a Mac each
+/// question may put up a dialog.
+pub fn unread(vault: &dyn Vault, slots: &[i64]) -> Option<anyhow::Error> {
+    slots.iter().find_map(|slot| vault.read(*slot).transpose()).and_then(Result::err)
+}
+
 /// tests only (KFK_TOKEN_FILE): a JSON file in place of the Keychain. The labels are in a file of their own beside
 /// it (`<file>.labels`), so that a test sees what a command gave the vault, and the file of the tokens is only
 /// written when a token is.

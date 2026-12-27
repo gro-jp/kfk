@@ -286,6 +286,11 @@ sqlite3 -readonly ~/.kfk/kfk.db \
    runner while it cannot read the file: what is ready stays `todo` and nobody's, no death is counted against it,
    and the loop does not end over it.
 
+   Nor while the token store cannot be read, once an attempt of the task found it so: that attempt started no
+   agent, is on record as `error`, and is not counted. The runner holds no agent's place meanwhile, and the task
+   says `waiting: the token store cannot be read (...)`. The store is looked at again after two seconds, then after
+   twice as long each time, up to a minute. With every account off no token is needed, and it goes on at once.
+
    What cannot be worked in is left as it is, and the task is given another: `kfk task new-worktree` counts up which
    worktree of its own the task is on (`tasks.tree`); the next attempt makes that one (`T<n>-2`), on a branch of its
    own (`kfk/T<n>-2`). Where the work of an earlier attempt is still there (as below: its branch, or what its worktree is
@@ -337,7 +342,7 @@ sqlite3 -readonly ~/.kfk/kfk.db \
    windows are stored on the account. A session that was woken again prints one result per turn: the last one's
    `modelUsage` and cost cover the whole session, per model, and the turns add up; what followed the last result
    (a session that was cut short) is counted from its messages, once each, its output as a lower bound.
-8. On a limit or auth error: the run is marked `limit`; the runner does not count the attempt, and step 2
+8. On a limit or auth error (or before step 5, where the account holds no token): the run is marked `limit`; the runner does not count the attempt, and step 2
    repeats with that account left out. A runner tries each account once; when none is left and it waits
    (`capacity_wait_s`), it goes back to an account once the refusal there is over (15 minutes where the server
    named no window, an hour after an auth error), and only once to one where the attempt had worked before it was
@@ -357,7 +362,8 @@ sqlite3 -readonly ~/.kfk/kfk.db \
 
 The attempt's process gives the verdict itself, and the runner reads from the store what became of it. One that
 ends without a verdict (it was killed, or could not start the agent) is cleared up by its runner: what it left at
-work is stopped, the run is marked `error` with the reason, and the task is set `blocked`. One that ended before
+work is stopped, the run is marked `error` with the reason, and the task is set `blocked` (but it waits where the
+token store could not be read: step 3). One that ended before
 it had put itself on record started no agent and left nothing at work. Its run is marked `error` with the last
 lines of what it said (five at most, from `runs/<id>/kfk.log`, which the reason names), the attempt is not
 counted, so that the next one is on the same rung of the ladder, and the task is set `blocked` with those lines.

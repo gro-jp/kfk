@@ -47,6 +47,11 @@ impl Drop for With {
     }
 }
 
+/// the runner of a task, with the tokens of the test's own store (`vault`)
+pub fn run_task(s: &Store, tid: i64) -> anyhow::Result<()> {
+    kfk_engine::run_task(s, &vault(s), tid)
+}
+
 /// An attempt is a process of its own, which the task's runner starts: in the product, `kfk _attempt <run>`. Here it
 /// is this test binary run again, as `attempt_process` below; this says so to `run_task` and `start_attempt`.
 pub fn attempts_are_this_binary() {

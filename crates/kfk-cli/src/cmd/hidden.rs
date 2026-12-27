@@ -63,7 +63,7 @@ pub fn diwan_loop(c: &Ctx) -> Result<i32> {
 /// claimed the task in its name and opened the gate, or is gone; then it runs the task if the task is its own.
 pub fn runner(c: &Ctx, id: i64) -> Result<i32> {
     let _ = std::io::stdin().read_to_end(&mut vec![]);
-    kfk_engine::run_task(&c.s, id)?;
+    kfk_engine::run_task(&c.s, c.v.as_ref(), id)?;
     Ok(0)
 }
 
