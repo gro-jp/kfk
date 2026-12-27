@@ -1,5 +1,6 @@
 //! one attempt: a process of its own that launches the agent, accounts for it, has it judged and gives the verdict
 use crate::prelude::*;
+use kfk_util::dollars;
 use std::os::unix::fs::FileExt;
 
 /// The command that runs kfk as one attempt: this binary with `_attempt`; or what `KFK_ATTEMPT_CMD` names, its
@@ -128,7 +129,7 @@ pub fn attempt(s: &Store, vault: &dyn Vault, rid: i64) -> Result<()> {
     extra.extend(set);
     let mut env = clean_env(tok.as_ref(), &extra);
     if let Some(k) = &on_key {
-        flags.extend(["--settings".to_string(), k.settings.clone()]); // (the last flag: see `names_settings`)
+        flags.extend(k.flags());
         env = for_a_key(env, Some(&k.to));
     }
     let out = File::create(format!("{rdir}/stream.jsonl"))?;
@@ -170,8 +171,15 @@ pub fn attempt(s: &Store, vault: &dyn Vault, rid: i64) -> Result<()> {
     if over(s, rid) {
         return Ok(());
     }
-    if let Some(note) = on_key.as_ref().map(|k| k.ended(s, &run, &o)).transpose()?.flatten() {
-        return s.run_end(rid, "limit", None, &note);
+    if let Some(k) = &on_key {
+        let ended = k.ended(s, &run, &o)?;
+        s.settle(slot, t.id)?; // (after that: what the API said against the key is the better reason to turn it off)
+        if let Some(note) = ended {
+            return s.run_end(rid, "limit", None, &note);
+        }
+    }
+    if let Some(k) = on_key.as_ref().filter(|_| o.over_budget) {
+        note.push_str(&format!("Claude Code ended it at {}, its limit on an API key (key_run_usd); ", dollars(k.allowed.usd)));
     }
     // (what follows reads words as well, for the token of a subscription and its windows)
     let refused = on_key.is_none() && o.refused(tok.is_some());
@@ -294,6 +302,9 @@ fn cover(file: &str, said: &mut [u8]) -> Result<()> {
 pub fn account_late(s: &Store, run: &kfk_store::Run) -> Result<()> {
     if fs::metadata(format!("{}/runs/{}/stream.jsonl", s.kh, run.id)).map(|m| m.len() > 0).unwrap_or(false) {
         account(s, run)?;
+        if run.on_key() {
+            s.settle(run.slot, run.task)?;
+        }
     }
     Ok(())
 }

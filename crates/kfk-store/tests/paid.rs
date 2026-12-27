@@ -1,6 +1,6 @@
 mod common;
 use common::*;
-use kfk_store::{Paid, Run, Store};
+use kfk_store::{Allowed, Paid, Run, Stand, Store};
 
 /// A store with a subscription in slot 0, an API key in slot 1, and a task.
 fn with_a_key() -> (Store, i64) {
@@ -21,23 +21,31 @@ fn paid(s: &Store) -> Option<Paid> {
     s.account(1).unwrap().unwrap().paid
 }
 
+/// how the yes to the key in slot 1 stands
+fn stand(s: &Store) -> Stand {
+    s.stand(&s.account(1).unwrap().unwrap()).unwrap()
+}
+fn spent(s: &Store) -> f64 {
+    stand(s).spent
+}
+
 /// A yes is for one key, up to an amount, and what is spent counts from the run it was given at.
 #[test]
 fn a_yes_is_for_one_key_up_to_an_amount_and_counts_from_the_run_it_was_given_at() {
     let (s, id) = with_a_key();
     let before = ran(&s, id, 1, "pass", 9.0, 0, None);
-    assert_eq!((paid(&s), s.spent(1).unwrap()), (None, 0.0));
+    assert_eq!((paid(&s), spent(&s)), (None, 0.0));
     assert!(s.pay(1, 20.0, "https://api.anthropic.com").unwrap());
     assert_eq!(paid(&s), Some(Paid { after: before.id, usd: 20.0, to: "https://api.anthropic.com".into() }));
     ran(&s, id, 1, "pass", 1.5, 0, None);
     ran(&s, id, 0, "pass", 4.0, 0, None);
-    assert_eq!(s.spent(1).unwrap(), 1.5);
+    assert_eq!(spent(&s), 1.5);
     // given again, the amount begins anew
     assert!(s.pay(1, 5.0, "https://gate.example.com").unwrap());
-    assert_eq!((paid(&s).map(|p| (p.usd, p.to)), s.spent(1).unwrap()), (Some((5.0, "https://gate.example.com".to_string())), 0.0));
+    assert_eq!((paid(&s).map(|p| (p.usd, p.to)), spent(&s)), (Some((5.0, "https://gate.example.com".to_string())), 0.0));
     // taken back by its owner; a subscription, a slot without an account and the saved login take none
     assert!(s.set_off(1, true).unwrap());
-    assert_eq!((paid(&s), s.spent(1).unwrap(), s.account(1).unwrap().unwrap().unpaid.as_str()), (None, 0.0, ""));
+    assert_eq!((paid(&s), spent(&s), s.account(1).unwrap().unwrap().unpaid.as_str()), (None, 0.0, ""));
     for slot in [0, 5, kfk_usage::LOGIN] {
         assert!(!s.pay(slot, 5.0, "https://api.anthropic.com").unwrap() && !s.unpay(slot).unwrap(), "{slot}");
     }
@@ -113,34 +121,44 @@ fn another_key_in_the_slot_starts_without_a_yes() {
 }
 
 /// What a yes has cost: what Claude Code gave as the cost of an attempt; else its tokens, at the price of the dearest
-/// model; and a dollar for one of which nothing is known, at work now or cut off before it said anything. An attempt
-/// that was refused, or that started no agent, cost nothing.
+/// model; and a dollar for one that was cut off before it said anything. An attempt that was refused, or that started no
+/// agent, cost nothing. For one whose cost nobody knows yet as much is set aside as it may cost: one at work, and one that
+/// was stopped a moment ago, as what it used is read once its agent has gone.
 #[test]
-fn what_a_yes_has_cost_counts_results_cut_off_attempts_those_at_work_and_those_whose_runner_died() {
+fn what_a_yes_has_cost_and_what_is_set_aside_for_what_is_not_known_yet() {
     let (s, id) = with_a_key();
-    s.pay(1, 20.0, "https://api.anthropic.com").unwrap();
-    for (status, cost, tokens, work, counts) in [
-        ("pass", 0.25, 1000, Some("7:7"), 0.25),
-        ("fail", 0.0, 250_000, Some("7:7"), 2.5),
-        ("lost", 0.0, 250_000, Some("7:7"), 2.5),
-        ("paused", 0.0, 250_000, Some("7:7"), 2.5),
-        ("error", 0.0, 250_000, Some("7:7"), 2.5),
-        ("limit", 0.0, 250_000, Some("7:7"), 2.5),
-        ("running", 0.0, 0, None, 1.0),
-        ("running", 0.0, 0, Some("7:7"), 1.0),
-        ("lost", 0.0, 0, Some("7:7"), 1.0),
-        ("paused", 0.0, 0, Some("7:7"), 1.0),
-        ("error", 0.0, 0, Some("7:7"), 1.0),
-        ("lost", 0.5, 0, Some("7:7"), 0.5),
-        ("error", 0.0, 0, None, 0.0),
-        ("lost", 0.0, 0, None, 0.0),
-        ("fail", 0.0, 0, Some("7:7"), 1.0),
-        ("limit", 0.0, 0, Some("7:7"), 0.0),
+    s.set_cfg("key_run_usd", "7").unwrap();
+    s.pay(1, 90.0, "https://api.anthropic.com").unwrap();
+    let (long_ago, just_now) = (Some(kfk_util::now() - 100.0), Some(kfk_util::now() - 5.0));
+    for (status, cost, tokens, work, ended, counts, aside) in [
+        ("pass", 0.25, 1000, Some("7:7"), just_now, 0.25, 0.0),
+        ("fail", 0.0, 250_000, Some("7:7"), just_now, 2.5, 0.0),
+        ("lost", 0.0, 250_000, Some("7:7"), long_ago, 2.5, 0.0),
+        ("paused", 0.0, 250_000, Some("7:7"), just_now, 2.5, 0.0),
+        ("error", 0.0, 250_000, Some("7:7"), long_ago, 2.5, 0.0),
+        ("limit", 0.0, 250_000, Some("7:7"), just_now, 2.5, 0.0),
+        ("running", 0.0, 0, None, None, 0.0, 7.0),
+        ("running", 0.0, 0, Some("7:7"), None, 0.0, 7.0),
+        ("running", 0.5, 0, Some("7:7"), None, 0.5, 0.0),
+        ("paused", 0.0, 0, Some("7:7"), just_now, 0.0, 7.0),
+        ("lost", 0.0, 0, Some("7:7"), long_ago, 1.0, 0.0),
+        ("paused", 0.0, 0, Some("7:7"), long_ago, 1.0, 0.0),
+        ("error", 0.0, 0, Some("7:7"), None, 1.0, 0.0),
+        ("lost", 0.5, 0, Some("7:7"), just_now, 0.5, 0.0),
+        ("error", 0.0, 0, None, just_now, 0.0, 0.0),
+        ("lost", 0.0, 0, None, just_now, 0.0, 0.0),
+        ("fail", 0.0, 0, Some("7:7"), long_ago, 1.0, 0.0),
+        ("limit", 0.0, 0, Some("7:7"), just_now, 0.0, 0.0),
     ] {
-        let had = s.spent(1).unwrap();
-        ran(&s, id, 1, status, cost, tokens, work);
-        assert!((s.spent(1).unwrap() - had - counts).abs() < 1e-9, "{status} {cost} {tokens} {work:?}: {}", s.spent(1).unwrap() - had);
+        let had = stand(&s);
+        let run = ran(&s, id, 1, status, cost, tokens, work);
+        s.c.execute("update runs set ended=?1 where id=?2", rusqlite::params![ended, run.id]).unwrap();
+        let has = stand(&s);
+        assert!((has.spent - had.spent - counts).abs() < 1e-9, "{status} {cost} {tokens} {work:?}: {}", has.spent - had.spent);
+        assert_eq!((has.aside - had.aside, has.at_work - had.at_work), (aside, (aside / 7.0) as usize), "{status} {cost} {tokens} {work:?}");
     }
+    // (a yes that is not there has nothing)
+    assert_eq!(s.stand(&s.account(0).unwrap().unwrap()).unwrap(), Stand { spent: 0.0, at_work: 0, aside: 0.0 });
 }
 
 const API: &str = "https://api.anthropic.com";
@@ -150,7 +168,7 @@ fn goes(s: &Store, exclude: &[i64]) -> Result<i64, &'static str> {
     s.claim(id, me()).unwrap();
     match s.begin_run(id, me(), 1, "sonnet", "medium", exclude).unwrap() {
         Gate::Started { slot, .. } => Ok(slot),
-        Gate::Full => Err("full"),
+        Gate::Spoken(slot) => Err(["", "spoken for", "the second is spoken for"][slot as usize]),
         Gate::NoAccount => Err("no account"),
         _ => panic!("the task is its runner's, and is not held"),
     }
@@ -166,6 +184,7 @@ fn all_end(s: &Store, cost: f64) {
 fn a_key_takes_work_only_where_no_subscription_has_room() {
     let (s, _) = with_a_key();
     s.set_cfg("agent_max_util", "95").unwrap();
+    s.set_cfg("key_run_usd", "1").unwrap();
     s.record_windows(0, &win(96.0), "sonnet").unwrap();
     assert_eq!(goes(&s, &[]), Err("no account"));
     s.pay(1, 20.0, API).unwrap();
@@ -198,40 +217,105 @@ fn with_no_subscription_on_the_saved_login_goes_before_the_key() {
     assert_eq!(for_agents(s.pool().unwrap()).iter().map(|a| a.slot).collect::<Vec<_>>(), [0]);
 }
 
-/// No more begin at once on a key than its amount has dollars left. The next waits for a place: what is at work has
-/// spent nothing that is known yet, so the yes stands. Once the amount is spent, the yes is over, and says why.
+/// For each attempt at work as much of the amount is set aside as it may cost, and it is ended there: so what is at work
+/// together does not come to more than the amount. The next waits: what is at work may cost less, so the yes stands. Once
+/// the amount is used, the yes is over, and says why.
 #[test]
-fn an_amount_bounds_what_begins_at_once_and_ends_the_yes_once_it_is_spent() {
+fn an_amount_bounds_what_begins_at_once_and_ends_the_yes_once_it_is_used() {
     let (s, _) = with_a_key();
     s.set_off(0, true).unwrap();
-    s.pay(1, 3.0, API).unwrap();
-    assert_eq!(format!("{:.2}", s.spent(1).unwrap()), "0.00", "nothing yet, and no minus before it");
+    s.set_cfg("key_run_usd", "2").unwrap();
+    s.pay(1, 5.0, API).unwrap();
+    assert_eq!(format!("{:.2}", spent(&s)), "0.00", "nothing yet, and no minus before it");
     let next = || goes(&s, &[LOGIN]);
-    assert_eq!([next(), next(), next(), next()], [Ok(1), Ok(1), Ok(1), Err("full")]);
-    assert_eq!((s.spent(1).unwrap(), paid(&s).is_some()), (3.0, true));
+    let allowed = || {
+        let last = s.run(s.last_run().unwrap()).unwrap();
+        s.allowed(&last, &paid(&s).unwrap()).unwrap()
+    };
+    assert_eq!((next(), allowed()), (Ok(1), Allowed { usd: 2.0, rest: false }));
+    assert_eq!((next(), allowed()), (Ok(1), Allowed { usd: 2.0, rest: false }));
+    assert_eq!((next(), allowed()), (Ok(1), Allowed { usd: 1.0, rest: true }), "what is left of the amount");
+    assert_eq!((next(), stand(&s), paid(&s).is_some()), (Err("spoken for"), Stand { spent: 0.0, at_work: 3, aside: 6.0 }, true));
+    // (each has a limit of its own, whichever asks first, and never none)
+    let first = s.run(s.last_run().unwrap() - 2).unwrap();
+    assert_eq!(s.allowed(&first, &paid(&s).unwrap()).unwrap(), Allowed { usd: 2.0, rest: false });
+    assert_eq!(s.allowed(&first, &Paid { usd: 0.001, ..paid(&s).unwrap() }).unwrap(), Allowed { usd: 0.01, rest: true });
     all_end(&s, 0.5);
-    assert_eq!((next(), next(), next()), (Ok(1), Ok(1), Err("full")), "1.50 are spent, and two more at a dollar");
-    all_end(&s, 1.0);
+    assert_eq!((next(), next(), next()), (Ok(1), Ok(1), Err("spoken for")), "1.50 are spent, and 4 set aside");
+    all_end(&s, 2.0);
     assert_eq!((next(), paid(&s)), (Err("no account"), None));
-    assert_eq!(s.account(1).unwrap().unwrap().unpaid, "the $3 of its owner's yes are spent");
+    assert_eq!(s.account(1).unwrap().unwrap().unpaid, "the $5 that its owner said yes to are used up");
     let said: Vec<String> = s.events(None, &["off"], 9).unwrap().into_iter().map(|e| e.3).collect();
-    assert_eq!(said, ["slot 1, an API key, by kfk: the $3 of its owner's yes are spent"]);
-    // given again, it begins anew
+    assert_eq!(said, ["slot 1, an API key, by kfk: the $5 that its owner said yes to are used up"]);
+    // given again, it begins anew; an amount below what one may cost is for one at a time, up to that
     s.pay(1, 0.5, API).unwrap();
-    assert_eq!((next(), next()), (Ok(1), Err("full")), "below a dollar, one at a time");
+    assert_eq!((next(), allowed(), next()), (Ok(1), Allowed { usd: 0.5, rest: true }, Err("spoken for")));
 }
 
-/// Of two keys the first is used up before the second is touched.
+/// The yes ends where an attempt has used up its amount, and not only once another task asks for the key. One that its
+/// owner has given anew meanwhile is another yes.
+#[test]
+fn a_yes_whose_amount_is_used_ends_at_once() {
+    let (s, id) = with_a_key();
+    assert!(!s.settle(1, id).unwrap() && !s.settle(9, id).unwrap(), "there is none");
+    s.pay(1, 5.0, API).unwrap();
+    ran(&s, id, 1, "pass", 4.99, 0, None);
+    assert!(!s.settle(1, id).unwrap() && paid(&s).is_some());
+    ran(&s, id, 1, "pass", 0.01, 0, None);
+    assert!(s.settle(1, id).unwrap() && paid(&s).is_none());
+    s.pay(1, 5.0, API).unwrap();
+    assert!(!s.settle(1, id).unwrap() && paid(&s).is_some());
+}
+
+/// A subscription that refused the task, where that is over, is gone back to before the task costs money on a key, and
+/// also where the key's amount is spoken for: the runner that leaves it alone says so. Without a key nothing changes: then
+/// it is its runner that decides when it goes back.
+#[test]
+fn a_subscription_whose_refusal_is_over_goes_before_a_key() {
+    let (s, _) = with_a_key();
+    let goes = |rested: &[i64]| {
+        let id = s.add_task(&t("another", None)).unwrap();
+        s.claim(id, me()).unwrap();
+        match s.begin_run_or(id, me(), 1, "sonnet", "medium", &[0], rested).unwrap() {
+            Gate::Started { slot, .. } => slot,
+            Gate::Spoken(slot) => -10 - slot,
+            Gate::NoAccount => -9,
+            _ => panic!("the task is its runner's, and is not held"),
+        }
+    };
+    assert_eq!((goes(&[]), goes(&[0])), (-9, -9));
+    s.pay(1, 5.0, API).unwrap();
+    assert_eq!((goes(&[0]), goes(&[])), (0, 1));
+    assert_eq!((goes(&[]), goes(&[0])), (-11, 0));
+    // (one that is full by now is no place to go back to)
+    s.record_windows(0, &win(99.0), "sonnet").unwrap();
+    assert_eq!(goes(&[0]), -11);
+}
+
+/// The tasks that wait for a place on a key are known by what they say.
+#[test]
+fn the_tasks_that_wait_for_a_place_on_a_key_are_known() {
+    let (s, id) = with_a_key();
+    s.claim(id, me()).unwrap();
+    s.waiting(id, me(), "waiting: something else").unwrap();
+    assert_eq!(s.spoken_tasks().unwrap(), Vec::<i64>::new());
+    s.waiting(id, me(), &spoken(1)).unwrap();
+    assert_eq!((s.spoken_tasks().unwrap(), s.task(id).unwrap().result), (vec![id], "waiting: what is left of the amount for the API key in slot 1 is set aside for the agents at work on it".to_string()));
+}
+
+/// A second key takes work as soon as what is left of the first one's amount is set aside, and the task that finds all of
+/// them so waits for the first.
 #[test]
 fn a_second_key_follows_the_first() {
     let (s, _) = with_a_key();
     s.set_off(0, true).unwrap();
+    s.set_cfg("key_run_usd", "1").unwrap();
     s.put_key(2, "the other key", "").unwrap();
     s.pay(1, 1.0, API).unwrap();
     s.pay(2, 1.5, API).unwrap();
     let next = || goes(&s, &[LOGIN]);
     assert_eq!([next(), next(), next()], [Ok(1), Ok(2), Ok(2)]);
-    assert_eq!(next(), Err("full"));
+    assert_eq!(next(), Err("spoken for"));
     all_end(&s, 1.0);
     assert_eq!(next(), Err("no account"));
     assert!(s.pool().unwrap().iter().all(|a| a.paid.is_none()));
@@ -245,7 +329,7 @@ fn an_attempt_that_was_cut_off_is_counted_on_the_high_side() {
     s.pay(1, 20.0, "https://api.anthropic.com").unwrap();
     let run = ran(&s, id, 1, "fail", 0.0, 100_000, Some("7:7"));
     s.c.execute("update runs set turns=30 where id=?1", [run.id]).unwrap();
-    assert!((s.spent(1).unwrap() - (1.0 + 30.0 * 0.05)).abs() < 1e-9, "{}", s.spent(1).unwrap());
+    assert!((spent(&s) - (1.0 + 30.0 * 0.05)).abs() < 1e-9, "{}", spent(&s));
     assert_eq!(priced(0, 0), 0.0);
 }
 

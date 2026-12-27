@@ -30,6 +30,7 @@ pub const DEFAULTS: &[(&str, &str)] = &[
     ("agent_tools", "Bash,Read,Edit,Write,WebFetch,WebSearch,Skill"),
     ("agent_max_util", "97"),
     ("capacity_wait_s", "0"),
+    ("key_run_usd", "10"),
     ("worktree_wait_s", "600"),
     ("node_max_util", "95"),
     ("probe_fresh_s", "600"),

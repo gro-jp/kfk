@@ -214,7 +214,7 @@ rows (`schema::RENAMED`); see [Development](development.md#conventions).
 | Table | Rows | Notes |
 | --- | --- | --- |
 | `config` | `k`, `v` | Not where settings are any more: those are in [the settings file](#the-settings-file). The table holds the rows an earlier version wrote (the keys that were changed then), kept as they were but for a row under a name that a setting had before, which is renamed (`schema::RENAMED`), and the row `_carried_to_settings_json`, the mark that they were carried into the file (its value is the file's path). A data home that this kfk made has the mark alone. |
-| `accounts` | `slot`, `label`, `minted`, `off`, `windows` (JSON), `asof`, `probed` (JSON), `kind`, `paid_after`, `paid_usd`, `paid_to`, `unpaid` | Slot `-1` is the saved login. No tokens. `kind` is `sub` (a subscription's token); `key` is an account on an API key (`kfk auth --api-key`), on which kfk starts nothing: it counts as off whatever `off` says, and `off` is 1 for it too, so that a kfk from before, which does not know the column `kind`, chooses it for no agent and no node either (its `kfk check`, `kfk as`, `kfk on` and `kfk auth <slot>` do not know the kind: before you go back to one, take the account out with `kfk rm`). A window of one model family is kept as `<name>@<family>`. `probed` is what the account said when it was last asked about each model family: `{"fable": {"at": <time>, "state": "ok", "util": 32}}`, the state one of `ok`, `full`, `auth` (its token was refused) and `failed` (no answer), and `util` how full the account was for the family when it answered (its fullest window that binds the model, in per cent; not there for `auth` and `failed`, nor where a kfk from before wrote it). A new sign-in forgets both. The last four are for a key: its owner's yes to paying for what agents do on it (the last run there was when it was given, up to how many dollars, and the address that the key may be sent to), and why kfk took that yes back. No command gives one yet, and no agent is given a key. |
+| `accounts` | `slot`, `label`, `minted`, `off`, `windows` (JSON), `asof`, `probed` (JSON), `kind`, `paid_after`, `paid_usd`, `paid_to`, `unpaid` | Slot `-1` is the saved login. No tokens. `kind` is `sub` (a subscription's token); `key` is an account on an API key (`kfk auth --api-key`): it counts as off whatever `off` says, which keeps nodes and questions from it, and agents go to it by its owner's yes alone (`paid_after`, `paid_usd`, `paid_to`), which ends whenever `off` is written; `off` is 1 for it too, so that a kfk from before, which does not know the column `kind`, chooses it for no agent and no node either (its `kfk check`, `kfk as`, `kfk on` and `kfk auth <slot>` do not know the kind: before you go back to one, take the account out with `kfk rm`). A window of one model family is kept as `<name>@<family>`. `probed` is what the account said when it was last asked about each model family: `{"fable": {"at": <time>, "state": "ok", "util": 32}}`, the state one of `ok`, `full`, `auth` (its token was refused) and `failed` (no answer), and `util` how full the account was for the family when it answered (its fullest window that binds the model, in per cent; not there for `auth` and `failed`, nor where a kfk from before wrote it). A new sign-in forgets both. The last four are for a key: its owner's yes to paying for what agents do on it (the last run there was when it was given, up to how many dollars, and the address that the key may be sent to), and why kfk took that yes back. No command gives one yet. |
 | `seats` | `seat`, `role`, `slot`, `sid`, `pid`, `since`, `ctx`, `model`, `effort`, `state`, `restarts`, `idle_since`, `note`, `pinned`, `stuck`, `compactions`, `compactions_seen`, `renew`, `renew_why`, `handoff`, `handoff_at`, `handoff_sid`, `handoff_old`, `said`, `said_at`, `told`, `told_at`, `turn`, `wound` | One per node name ever used. `state` is `up`, `stopped`, or `down` for a node that `kfk down` stopped (`kfk up` starts it again if it owns open work). `compactions` counts how often the session the seat has now was compacted, and `compactions_seen` how often it had been when a turn of its node last began or ended (the difference is the turn's own); `renew` is where the replacement of that session stands (0 none, 1 due, 2 the node was asked for its hand-off, 3 it wrote it, 4 its turn has ended and diwan starts the new session) and `renew_why` the reason, which the new session is told; `handoff` is what the last session left for the next (`kfk handoff`), `handoff_sid` the session it was written in, and `handoff_old` 1 once a session was replaced that wrote none; `said` and `told` are the last thing the node said as a turn ended and was told as one began ([Sessions](sessions.md)); `turn` is since when the node has been in the middle of a turn, by what its hooks say (empty between turns), and `wound` the hold on the fleet that the node was told of in the middle of a turn ([Taking the fleet down](shutdown.md)). `slot` is the account for the node's next start; the one it runs on is that of its open session. `pinned` is 1 when its owner named the slot (`kfk swap <seat> <slot>`, `kfk seat set`); `kfk seat auto`, a fresh orchestrator and the removal of its account set it back to 0. `stuck` is when diwan last asked every account for the node at its limit and found no place for it; it is cleared when the node starts or is put on a slot, and when its account answers that it is below the limit. |
 | `tasks` | `id`, `parent`, `owner`, `title`, `spec`, `dod`, `chk`, `repo`, `base`, `class`, `model`, `effort`, `timeout_s`, `max_attempts`, `deps`, `status`, `attempts`, `runner`, `result`, `said`, `created`, `updated`, `kind`, `num`, `label`, `old`, `tests`, `eval`, `paused`, `tree`, `reviews` | One row per ticket of any kind. `id` is the store's own key and is never shown; `label` (`G-1`, `M-2`, `T-3`, `T-3.1`) is what people and nodes use, and `old` is the label a v0.0.1 stream had. `deps` holds keys. `tree` counts which worktree of its own the task is on (0: `T3`, 1: `T3-2`). |
 | `runs` | `id`, `task`, `attempt`, `slot`, `model`, `effort`, `pid`, `pid_start`, `work`, `runner`, `runner_start`, `mark`, `status`, `started`, `ended`, `dir`, `wd`, `check_rc`, `pending_since`, token counts, `cost`, `turns`, `note`, `kind`, `src` | One per attempt. `kind` is the kind of the account it began on, and `src` where Claude Code said that its session had its key from (`none`: from no key, it ran on a token or a login); empty where that is not known. `pid` is the attempt's own process (`kfk _attempt`) and `work` what it has at work, its agent and then its check; each with when it started. Status: `running`, `pass`, `fail`, `limit`, `error`, `lost`, `paused` (stopped when its ticket was paused). |
@@ -247,18 +247,23 @@ sqlite3 -readonly ~/.kfk/kfk.db \
    login, where it is the only account, is given as it is), a `runs` row is inserted and the slot returned, in one
    transaction. The row says which account, model and effort.
 
-   Only where no subscription has room, an account on an API key is looked at, in the same transaction: the first
-   that its owner said yes to (`accounts.paid_after`), that this task's runner does not leave alone, and that has
-   something left of its amount. What is spent is the cost that Claude Code gave for each attempt since the yes; for
-   one that was cut off before it gave any, its tokens at 10 dollars a million; and a dollar for one of which nothing
-   is known, because it is at work or was stopped with its runner. So no more begin at once than the amount has dollars
-   left, and the next waits as it does for a free place among `max_agents`. Where the amount is spent, the yes is
-   over, and the store keeps why. `capacity_wait_s` does not hold a task back from a key. No command gives a yes yet.
-3. The runner decides where the attempt works, from the task as it is now, and puts that on record with the
-   attempt: the task's worktree, which it creates if it is not there, or a plain directory. This comes before the
-   attempt has a process, and the attempt's process makes no worktree itself: a stop reaches that process and all
-   it has started, and a `git worktree add` that is stopped half-way leaves half a worktree. A stop does not reach
-   the runner, so git is left to finish.
+   Only where no subscription has room, an account on an API key is looked at, in the same transaction: the first that
+   its owner said yes to (`accounts.paid_after`), that this task's runner does not leave alone, and that has something
+   left of its amount that is not set aside. What is spent is the cost that Claude Code gave for each attempt since
+   the yes. For one that was cut off before it gave any, it is its tokens, as input-token equivalents at 10 dollars a
+   million and with 1000 output tokens added for each message; and a dollar where it had said nothing. For each
+   attempt at work `key_run_usd` is set aside, which is where Claude Code ends it (step 5); for one that was stopped,
+   until a minute after that, by when what it used is read. The next key takes the task where the rest of the first
+   one's amount is set aside; where that holds for all of them, the task says `waiting: what is left of the amount
+   ...`, whatever `capacity_wait_s` is, and holds none of `kfk exec`'s places, up to `max_agents` such tasks. Where
+   the amount is used, the yes is over, and the store keeps why: at the end of the attempt that used it up, or here.
+   Before a task goes to a key, or waits for one, it goes back to an account that had refused it and has room again,
+   which a runner that does not wait would not do otherwise (step 8). No command gives a yes yet.
+3. The runner decides where the attempt works, from the task as it is now, and puts that on record with the attempt:
+   the task's worktree, which it creates if it is not there, or a plain directory. This comes before the attempt has a
+   process, and the attempt's process makes no worktree itself: a stop reaches that process and all it has started,
+   and a `git worktree add` that is stopped half-way leaves half a worktree. A stop does not reach the runner, so git
+   is left to finish.
 
    A worktree that is not whole is not worked in. Git keeps a lock on a worktree while it makes it (a file
    `locked` among the worktree's administrative files, which the `.git` in the worktree names), from before the
@@ -347,33 +352,39 @@ sqlite3 -readonly ~/.kfk/kfk.db \
    On an account that is on an API key, `--settings` comes last, with the helper that hands over the key (`kfk _key
    <slot>`) and the address that its owner said yes to. The same settings name as empty every other credential that
    the settings of a repository could put beside the key (`ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`,
-   `ANTHROPIC_CUSTOM_HEADERS`), so an agent on a key sends no header of its owner's either. No agent is started there without a yes that was given before its attempt began, nor
-   where `agent_flags` name `--settings` (Claude Code reads the last one only) or no key is kept: the run is marked
-   `limit`, uncounted, and in the last two cases kfk takes the yes back.
-6. If it runs past the time limit, it is stopped, with everything it has started (an agent's tools run in
-   sessions of their own) and with what has come into the attempt's process group since it started (what a
-   script that has ended left in the background has no starter to be found through). They are asked, given ten
-   seconds, and then made to. A check that runs past its own limit (step 9) is stopped the same way.
+   `ANTHROPIC_CUSTOM_HEADERS`), so an agent on a key sends no header of its owner's either. Before it comes
+   `--max-budget-usd`: `key_run_usd`, or what is left of the amount where that is less, or a smaller one that
+   `agent_flags` name. Claude Code ends the session after the step that reaches it. No agent is started there without
+   a yes, nor where `agent_flags` name `--settings` (Claude Code reads the last one only) or no key is kept: the run
+   is marked `limit`, uncounted, and in the last two cases kfk takes the yes back. Where the yes was given anew after
+   the attempt had begun, the run ends as an `error`, uncounted, and the next one begins at once under the new yes.
+6. If it runs past the time limit, it is stopped, with everything it has started (an agent's tools run in sessions of
+   their own) and with what has come into the attempt's process group since it started (what a script that has ended
+   left in the background has no starter to be found through). They are asked, given ten seconds, and then made to. A
+   check that runs past its own limit (step 9) is stopped the same way.
 7. The stream is parsed: tokens, cost, turns, usage windows, and whether it ended on a limit or an auth error. The
    windows are stored on the account. A session that was woken again prints one result per turn: the last one's
-   `modelUsage` and cost cover the whole session, per model, and the turns add up; what followed the last result
-   (a session that was cut short) is counted from its messages, once each, its output as a lower bound.
-8. On a limit or auth error (or before step 5, where the account holds no token): the run is marked `limit`; the runner does not count the attempt, and step 2
-   repeats with that account left out. A runner tries each account once. When none is left and it waits
-   (`capacity_wait_s`), or when another attempt of the task has failed its check since, it goes back to an account
-   once the refusal there is over (15 minutes where the server named no window, an hour after an auth error for a
-   model of the same family), and only once to one where the attempt had worked before it was refused with no window named. The saved login is
-   left out so too, where it is the only account: then the task has none, and is set aside or waits.
+   `modelUsage` and cost cover the whole session, per model, and the turns add up; what followed the last result (a
+   session that was cut short) is counted from its messages, once each, its output as a lower bound.
+8. On a limit or auth error (or before step 5, where the account holds no token): the run is marked `limit`; the
+   runner does not count the attempt, and step 2 repeats with that account left out. A runner tries each account once.
+   When none is left and it waits (`capacity_wait_s`), or when another attempt of the task has failed its check since,
+   it goes back to an account once the refusal there is over (15 minutes where the server named no window, an hour
+   after an auth error for a model of the same family), and only once to one where the attempt had worked before it
+   was refused with no window named. The saved login is left out so too, where it is the only account: then the task
+   has none, and is set aside or waits.
 
    On an API key the end is read from what Claude Code reports of the error (its kind and its status), and not from
    words, but for one: a prompt that is too long, which it reports as it does a limit of the organization. What is the
-   task's own goes on to the check: that one, an answer that is too long, a request that is too large. No other error of
-   the API does, since the next attempt would run on a dearer model: the run is marked `limit`. After too many requests,
-   a server that is busy or is not reached, a model that the key has not, or a key that could not be read or handed over, the key
-   is left alone for 15 minutes for models of that family. Anything else (a refused key, no credit, a limit of its
-   organization, an error that kfk does not know) turns it off: kfk takes the yes back and keeps why. A key has no usage
-   windows; the only one that is kept for it is that mark. A key that is repeated in what the attempt printed is
-   covered in its files, and what a run used is read from them also where its runner has died.
+   task's own goes on to the check: that one, an answer that is too long, a request that is too large, and a session
+   that reached `key_run_usd` (one that was given less, because no more was left of the amount, is marked `limit`,
+   uncounted). No other error of the API does, since the next attempt would run on a dearer model: the run is marked
+   `limit`. After too many requests, a server that is busy or is not reached, a model that the key has not, or a key
+   that could not be read or handed over, the key is left alone for 15 minutes for models of that family. Anything
+   else (a refused key, no credit, a limit of its organization, an error that kfk does not know) turns it off: kfk
+   takes the yes back and keeps why. A key has no usage windows; the only one that is kept for it is that mark. A key
+   that is repeated in what the attempt printed is covered in its files, and what a run used is read from them also
+   where its runner has died.
 9. Otherwise the check runs in the worktree, output to `check.log`. It can use what the agent left running.
 10. Exit 0: the run is `pass` and the task `done`, in one write, so that a process that dies at this point leaves
     either both or neither. Exit 75, "not yet": the run is marked as waiting (`runs.pending_since`), which frees its

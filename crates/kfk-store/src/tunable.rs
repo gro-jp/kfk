@@ -47,6 +47,8 @@ pub enum Unit {
     Hours,
     Days,
     Percent,
+    /// US dollars
+    Dollars,
     Count,
 }
 
@@ -91,6 +93,7 @@ pub const TUNABLES: &[Tunable] = &[
     t!("probe_fresh_s", Accounts, Seconds, 60, 3600),
     t!("probe_every_s", Accounts, Seconds, 600, 86400),
     t!("capacity_wait_s", Accounts, Seconds, 0, 604800),
+    t!("key_run_usd", Accounts, Dollars, 1, 1000),
     t!("worktree_wait_s", Worktrees, Seconds, 60, 86400),
     t!("diwan_every", Diwan, Seconds, 5, 120),
     t!("orch_idle_s", Diwan, Seconds, 900, 86400),
@@ -106,10 +109,10 @@ pub const GROUPS: [Group; 7] = [Group::Fleet, Group::Attempts, Group::Context, G
 
 /// The least kfk goes by for a setting, where it takes no less than that whatever is written: a second for an
 /// agent's time limit, for a check's, for the pause between two runs of a check and for the keeper's wait between
-/// two rounds; no time at all for how long a check may go on saying "not yet". The code that reads one of these
+/// two rounds; no time at all for how long a check may go on saying "not yet"; a dollar for a run on an API key. The code that reads one of these
 /// asks `Store::goes_by`, and so does the Settings page: the page cannot say another number than the one that is
 /// gone by. Any other setting is gone by as the whole number it comes to.
-pub const LEAST: [(&str, i64); 5] = [("timeout_s", 1), ("check_timeout_s", 1), ("check_retry_s", 1), ("check_wait_s", 0), ("diwan_every", 1)];
+pub const LEAST: [(&str, i64); 6] = [("timeout_s", 1), ("check_timeout_s", 1), ("check_retry_s", 1), ("check_wait_s", 0), ("diwan_every", 1), ("key_run_usd", 1)];
 
 /// what kfk goes by for the setting `key`, of the whole number `n` that its value comes to (`Store::cfgi`)
 pub fn goes_by(key: &str, n: i64) -> i64 {

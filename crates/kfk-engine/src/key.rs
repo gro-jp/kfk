@@ -1,4 +1,5 @@
 //! one small question on an API key, which is paid by use: is it one that works
+use crate::paid::BUDGET;
 use crate::ping::{call, first_words, own_dir, small};
 use crate::prelude::*;
 use kfk_token::{host_of, key_settings, Key};
@@ -28,7 +29,8 @@ pub fn ask_key(key: &Key, helper: Option<(&str, i64)>, limit: Duration) -> (Said
     args.push("--strict-mcp-config");
     let mut extra = vec![("CLAUDE_CONFIG_DIR", d.to_string_lossy().into_owned()), ("CLAUDE_CODE_MAX_RETRIES", "0".to_string())];
     match &settings {
-        Some(settings) => args.extend(["--settings", settings]),
+        // (with a limit too, as an agent's session has one: a Claude Code that does not know the flag says so here)
+        Some(settings) => args.extend([BUDGET, "1", "--settings", settings]),
         None => extra.extend([(IN_ENV, key.secret().to_string()), ("CLAUDE_CODE_SUBPROCESS_ENV_SCRUB", "1".to_string())]),
     }
     let got = match call(&d, &args, for_a_key(clean_env(None, &extra), None), Instant::now() + limit) {

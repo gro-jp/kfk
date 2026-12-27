@@ -69,8 +69,9 @@ fn a_key_that_is_kept_is_handed_over_by_the_helper_alone() {
     assert_eq!(asks(), (Said::Ok, String::new()));
     let (args, env) = (read(&s, "args"), read(&s, "env"));
     let args: Vec<&str> = args.lines().collect();
-    assert_eq!((&args[..CALL.len()], args[CALL.len()], args.len()), (CALL.as_slice(), "--settings", CALL.len() + 2));
-    assert!(args[CALL.len() + 1].starts_with("{\"apiKeyHelper\":\"'") && args[CALL.len() + 1].contains(" _key 3 '"), "{args:?}");
+    let own = &args[CALL.len()..];
+    assert_eq!((&args[..CALL.len()], &own[..3], own.len()), (CALL.as_slice(), ["--max-budget-usd", "1", "--settings"].as_slice(), 4));
+    assert!(own[3].starts_with("{\"apiKeyHelper\":\"'") && own[3].contains(" _key 3 '"), "{args:?}");
     assert!(!env.lines().any(|l| l.starts_with("ANTHROPIC_API_KEY=") || l.starts_with("CLAUDE_CODE_OAUTH_TOKEN=")) && env.contains("CLAUDE_CODE_MAX_RETRIES=0"));
     assert!(!args.concat().contains(key().secret()) && !env.contains(key().secret()));
     real(&format!("{} haiku refused\n* * signed-out\n", key().secret()));

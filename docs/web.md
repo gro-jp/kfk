@@ -381,6 +381,7 @@ still asked), and with it the placing again of a node at its limit that found no
 | `probe_fresh_s` | 60 to 3600 seconds |
 | `probe_every_s` | 600 to 86400 seconds |
 | `capacity_wait_s` | 0 to 604800 seconds |
+| `key_run_usd` | 1 to 1000 US dollars |
 | `worktree_wait_s` | 60 to 86400 seconds |
 | `diwan_every` | 5 to 120 seconds |
 | `orch_idle_s` | 900 to 86400 seconds |
