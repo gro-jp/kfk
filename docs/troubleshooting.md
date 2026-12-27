@@ -615,7 +615,7 @@ hands a key to no session. `kfk auth <slot>`.
 **`kfk check`: "slot N: not asked: an API key is paid by use, and is asked only by itself"**
 A key is asked by `kfk check N`, without another slot and without `--model`. Where that says "is for its owner to
 ask", the command was run by a node, an agent or a session of Claude Code (or in a shell that one of them started, which
-has `CLAUDECODE` set): run it in a terminal of your own. The same goes for `kfk auth --api-key`.
+has `CLAUDECODE` or `KFK_IN_SESSION` set): run it in a terminal of your own. The same goes for `kfk auth --api-key`.
 
 **`kfk check`: "slot N: REJECTED (...): kfk auth --api-key N takes another key"**
 The server refused the key: it was revoked or has run out. Make another in the Claude Console and enter it into the same

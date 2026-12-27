@@ -459,7 +459,8 @@ kfk as 0 claude --version
 The first argument is the slot number of an account in the pool (`kfk accounts`) or a seat name; any other number
 is refused. The command gets the account's token (`CLAUDE_CODE_OAUTH_TOKEN`)
 and its slot (`KFK_SLOT`) in its environment and nothing else from kfk, so treat anything you run this way as
-holding that account. The Claude Code settings and keys of the shell you call it from (`CLAUDE_CODE_*`,
+holding that account. (Run from a node, an agent or a session of Claude Code, it also gets `KFK_IN_SESSION=1`, by which
+kfk knows not to give it [an API key](#an-api-key).) The Claude Code settings and keys of the shell you call it from (`CLAUDE_CODE_*`,
 `ANTHROPIC_API_KEY`) are not passed on. A seat on the saved login gives the command no token: it runs on that login.
 Everything after the name of the command is the command's own, options included, and its exit status is that of
 `kfk as`.

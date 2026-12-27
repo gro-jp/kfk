@@ -145,8 +145,9 @@ fn add(c: &Ctx, kind: &str, to: &To, label: &str, store: &dyn Fn(i64) -> Result<
 /// key is left that belongs to no account, which kfk would neither show nor take out: an account whose key is not there
 /// harms nothing, and takes one (`kfk auth --api-key <slot>`), or goes (`kfk rm <slot>`).
 pub fn keep_key(c: &Ctx, to: &To, key: &str, label: &str) -> Result<i64> {
-    if !to.free && to.held {
-        let slot = to.slots[0];
+    let slot = to.slots[0];
+    // (in place of another: where an account was there at first, and still is)
+    if !to.free && to.held && c.s.account(slot)?.is_some() {
         all_take(c, KEY, &[slot]).map_err(|e| anyhow!("{e}; nothing stored"))?;
         c.v.put(slot, key, label).and_then(|_| c.s.put_key(slot, label, &stamp(now(), "%Y-%m-%d")))?;
         return Ok(slot);

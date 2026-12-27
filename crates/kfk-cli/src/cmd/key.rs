@@ -104,7 +104,7 @@ pub fn enter(c: &Ctx, slots: Option<String>, label: Option<String>) -> Result<i3
     println!("kfk: this kfk starts no agent and no node on it. It asks the key one small question now, and one at each kfk check {slot}.");
     say_host();
     if let Some(its) = &held {
-        println!("kfk: slot {slot} ({its}) holds a key: the new one takes its place once it has been tried, and until then the old one stays");
+        println!("kfk: slot {slot} ({its}) is an account on an API key: this key takes its place once it has been tried, and until then nothing changes");
     }
     let given = ask::secret("the API key (it is not shown): ")?;
     let Some(key) = Key::of(&given) else { bail!("{}; nothing stored", not_a_key(&given)) };

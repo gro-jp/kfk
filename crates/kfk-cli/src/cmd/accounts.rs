@@ -2,7 +2,7 @@
 use crate::cmd::key;
 use crate::ctx::{slot_name, Ctx};
 use anyhow::{anyhow, bail, Result};
-use kfk_token::{enter, holds_token, label_ok, no_label, token_of, KEY};
+use kfk_token::{enter, holds_token, kind_of, label_ok, no_label, token_of, KEY};
 use kfk_usage::{fmt, util, LOGIN};
 use kfk_util::{ago, now, parse_slots, table, until};
 use std::collections::HashMap;
@@ -53,7 +53,7 @@ pub fn say_none_on(c: &Ctx) -> Result<()> {
 }
 
 pub fn check(c: &Ctx, slots: Option<String>, model: Option<String>) -> Result<i32> {
-    let mut list = match slots.as_deref() {
+    let mut list: Vec<i64> = match slots.as_deref() {
         None | Some("all") => c.s.pool()?.iter().map(|a| a.slot).collect(),
         Some(s) => parse_slots(s)?,
     };
@@ -70,6 +70,17 @@ pub fn check(c: &Ctx, slots: Option<String>, model: Option<String>) -> Result<i3
         println!("slot {slot}: not asked: an API key is paid by use, and is asked only by itself (kfk check {slot})");
     }
     let mut bad = if named { keys.len() } else { 0 };
+    // (An API key that is kept for a number without an account here is nobody's here to ask, or to sign in over.)
+    let mut asked = vec![];
+    for slot in list {
+        if c.s.account(slot)?.is_none() && c.v.get(slot).is_some_and(|kept| kind_of(&kept) == KEY) {
+            println!("slot {slot}: not asked: it holds no account here, and what is kept for it is an API key");
+            bad += 1;
+        } else {
+            asked.push(slot);
+        }
+    }
+    let mut list = asked;
     if list.is_empty() && !named {
         list.push(LOGIN);
     }
@@ -83,7 +94,6 @@ pub fn check(c: &Ctx, slots: Option<String>, model: Option<String>) -> Result<i3
     for slot in list {
         // (an account whose token is not there or cannot be read is not asked: the saved login would answer for it)
         let tok = match token_of(c.v.as_ref(), slot) {
-            Ok(None) if slot != LOGIN && c.s.account(slot)?.is_none() && c.v.get(slot).is_some() => Err("it holds no account here, and what is kept for it is no token".to_string()),
             Ok(None) if slot != LOGIN => Err(format!("it holds no token (kfk auth {slot})")),
             read => read.map_err(|e| format!("the token store cannot be read ({e})")),
         };
