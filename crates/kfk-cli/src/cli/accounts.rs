@@ -92,6 +92,9 @@ pub struct CheckArgs {
 /// A node that runs on it stays there until its next start. kfk on <slot>
 /// puts the account back. With every account off, new agents and nodes run
 /// on the login that Claude Code itself has saved.
+///
+/// An account on an API key: no agent is started on it from now on. Those at
+/// work there go on to their end, and are paid for.
 #[cfg_attr(test, derive(Debug, PartialEq))]
 #[derive(Args)]
 #[command(verbatim_doc_comment)]
@@ -102,12 +105,27 @@ pub struct OffArgs {
 
 /// choose this account again for new agents and seats
 ///
-/// For an account that kfk off took out of the choice.
+/// For an account that kfk off took out of the choice, and for one on an API
+/// key, which is off until you turn it on with an amount:
+///
+///   kfk on 3 --usd 20
+///
+/// Agents then run on the key of slot 3 when no subscription that is on has
+/// room, and you pay for what they use. kfk counts it by Claude Code's own
+/// estimate, and turns the key off once the amount is spent; agents that are
+/// at work then go on to their end, so it can come to more. The spend limit
+/// that you set in the Claude Console is the one that holds. No node runs on
+/// a key. The key is asked one small question first, which is paid for too.
+/// Given again, the amount begins anew. Only for you, in a terminal of your
+/// own: a node, an agent or a session of Claude Code is refused.
 #[cfg_attr(test, derive(Debug, PartialEq))]
 #[derive(Args)]
+#[command(verbatim_doc_comment)]
 pub struct OnArgs {
     /// the slot of the account: its number in the pool (kfk accounts)
     pub slot: i64,
+    /// an API key only: how many US dollars agents may spend
+    #[arg(short, long, value_name = "DOLLARS")] pub usd: Option<f64>,
 }
 
 /// give the account in a slot another label (its email)

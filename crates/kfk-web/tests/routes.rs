@@ -115,7 +115,17 @@ async fn every_page_renders_and_drills_down() {
     w.s.c.execute("update accounts set kind='key' where slot=1", []).unwrap();
     let (_, acc) = get(&app, "/accounts").await;
     assert_eq!((acc.matches("<td class=\"nowrap\">subscription</td>").count(), acc.contains("<td class=\"nowrap\">API key</td>"), acc.contains(NONE_ON)), (1, true, true));
-    w.s.c.execute("update accounts set kind='sub' where slot=1", []).unwrap();
+    // what a key may cost and has cost, or why it is off; and no way to turn it on from here
+    const OFF: &str = "No agent uses it until it is turned on with an amount (kfk on).";
+    assert!(acc.contains(OFF) && !acc.contains("agents use the API key"));
+    assert!(w.s.pay(1, 20.0, "https://gate.example.com").unwrap());
+    let (_, acc) = get(&app, "/accounts").await;
+    assert!(acc.contains("$0.00 of $20.00 used, by Claude Code&#39;s estimate") || acc.contains("$0.00 of $20.00 used, by Claude Code's estimate"), "{acc}");
+    assert!(!acc.contains(OFF) && acc.contains("When that login refuses, agents use the API key that is on.") && !acc.contains("gate.example.com") && !acc.contains("<button") && !acc.contains("<form"));
+    w.s.c.execute("update accounts set paid_after=null, unpaid='Credit balance too low' where slot=1", []).unwrap();
+    let (_, acc) = get(&app, "/accounts").await;
+    assert!(acc.contains("kfk turned it off: Credit balance too low") && !acc.contains("agents use the API key"));
+    w.s.c.execute("update accounts set kind='sub', unpaid=null where slot=1", []).unwrap();
     let (st, h) = get(&app, "/history?days=7").await;
     assert!(st == StatusCode::OK && h.contains("Events, newest first") && h.contains("Agent runs by class and model") && h.contains("Node spend") && h.contains("Milestones touched") && h.contains("href=\"/task/M-1\""));
     assert_eq!(get(&app, "/history?days=junk").await.0, StatusCode::OK);

@@ -8,6 +8,10 @@ The pool is empty. All work uses the saved login. Add accounts with kfk auth.	�
 No account in the pool is on. All new work uses the saved login.	有効なアカウントがプールにありません。新しい処理には保存済みのログインを使います。	Havuzda açık hesap yok. Tüm yeni işler kayıtlı oturumu kullanır.
 subscription	サブスクリプション	abonelik
 API key	API キー	API anahtarı
+When that login refuses, agents use the API key that is on.	そのログインが拒否された場合、エージェントは有効な API キーを使います。	O oturum reddedildiğinde ajanlar açık olan API anahtarını kullanır.
+{used} of {amount} used, by Claude Code's estimate	{amount}のうち{used}を使用済み(Claude Code の推定)	{amount} tutarın {used} kadarı kullanıldı (Claude Code'un tahmini)
+kfk turned it off: {why}	kfk が無効にしました: {why}	kfk kapattı: {why}
+No agent uses it until it is turned on with an amount (kfk on).	上限額を指定して有効にする(kfk on)まで、エージェントは使いません。	Bir tutarla açılana (kfk on) kadar hiçbir ajan kullanmaz.
 Slot	スロット	Yuva
 In the pool	プールでの利用	Havuzda kullanım
 Usage windows	期間別の使用量	Kullanım dönemleri

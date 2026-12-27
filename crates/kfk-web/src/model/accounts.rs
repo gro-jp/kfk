@@ -17,6 +17,8 @@ pub struct AccountRow {
     pub windows: Vec<Window>,
     pub seats: Vec<String>,
     pub agents: usize,
+    /// what agents have cost on it since its owner's yes, in US dollars (an API key only: `Store::spent`)
+    pub spent: f64,
 }
 
 /// A window's name as people say it: `week`, `5 hours`, and for a window of one model family `week · fable`. The
@@ -33,13 +35,14 @@ pub fn window_name(key: &str) -> String {
 
 pub fn accounts(s: &Store) -> Result<Vec<AccountRow>> {
     let (t, seats, running) = (now(), s.seats()?, s.running()?);
-    Ok(s.pool()?
+    s.pool()?
         .into_iter()
-        .map(|a| AccountRow {
+        .map(|a| Ok(AccountRow {
             windows: a.wins.iter().filter(|(_, w)| !w.reset.map(|r| r < t).unwrap_or(false)).map(|(k, w)| Window { name: window_name(k), util: w.util, reset: w.reset, full: w.status.as_deref() == Some("rejected") }).collect(),
             seats: seats.iter().filter(|x| x.state == "up" && x.slot == Some(a.slot)).map(|x| x.seat.clone()).collect(),
             agents: running.iter().filter(|r| r.slot == a.slot).count(),
+            spent: s.spent(a.slot)?,
             account: a,
-        })
-        .collect())
+        }))
+        .collect()
 }

@@ -55,25 +55,28 @@ pub fn check(c: &Ctx, slot: i64) -> Result<i32> {
         println!("slot {slot}: not asked: a question to an API key is paid by use, and is for its owner to ask, in a terminal of their own");
         return Ok(1);
     }
+    let said = asked(c, slot)?;
+    println!("slot {slot}: {}", said.as_ref().err().map_or("ok", String::as_str));
+    Ok(said.is_err() as i32)
+}
+
+/// Asks the key in a slot as `check` says, for its owner: whether it was served, or what was the matter.
+pub fn asked(c: &Ctx, slot: i64) -> Result<Result<(), String>> {
     let key = match c.v.read(slot) {
         Err(e) => Err(format!("the token store cannot be read ({e})")),
         Ok(kept) => kept.as_deref().and_then(Key::of).ok_or_else(|| format!("no API key is kept for it ({} takes one)", enters(KEY, slot))),
     };
-    let said = match key {
-        Err(why) => Err(format!("not asked: {why}")),
-        Ok(key) => {
-            say_host();
-            let kfk = std::env::current_exe().map_err(|e| anyhow!("kfk does not know its own path: {e}"))?;
-            match kfk_engine::ask_key(&key, Some((&kfk.to_string_lossy(), slot)), EACH) {
-                (Said::Ok, _) => Ok("ok"),
-                (Said::Auth, why) => Err(format!("REJECTED ({why}): {} takes another key", enters(KEY, slot))),
-                (_, why) => Err(format!("call failed ({why})")),
-            }
-        }
+    let key = match key {
+        Err(why) => return Ok(Err(format!("not asked: {why}"))),
+        Ok(key) => key,
     };
-    let line: &str = match &said { Ok(ok) => ok, Err(why) => why };
-    println!("slot {slot}: {line}");
-    Ok(said.is_err() as i32)
+    say_host();
+    let kfk = std::env::current_exe().map_err(|e| anyhow!("kfk does not know its own path: {e}"))?;
+    Ok(match kfk_engine::ask_key(&key, Some((&kfk.to_string_lossy(), slot)), EACH) {
+        (Said::Ok, _) => Ok(()),
+        (Said::Auth, why) => Err(format!("REJECTED ({why}): {} takes another key", enters(KEY, slot))),
+        (_, why) => Err(format!("call failed ({why})")),
+    })
 }
 
 /// One key goes into one slot. (`slot`: the one that was named, whose key is entered again. A slot that was only said to
@@ -100,8 +103,8 @@ pub fn enter(c: &Ctx, slots: Option<String>, label: Option<String>) -> Result<i3
     let named = (!to.free).then_some(slot);
     let label_there = || anyhow::Ok(named.map(|slot| c.s.account(slot)).transpose()?.flatten().map(|a| a.label));
     let held = label_there()?;
-    println!("kfk: an API key is billed by use, to the organization in the Claude Console that it belongs to. The limit that is set there bounds what is spent on it: kfk sets none.");
-    println!("kfk: this kfk starts no agent and no node on it. It asks the key one small question now, and one at each kfk check {slot}.");
+    println!("kfk: an API key is billed by use, to the organization in the Claude Console that it belongs to. The spend limit that is set there is the one that holds.");
+    println!("kfk: no agent runs on it until you turn it on with an amount, and no node ever does. It is asked one small question now, and one at each kfk check {slot} and kfk on {slot}, which are paid for.");
     say_host();
     if let Some(its) = &held {
         println!("kfk: slot {slot} ({its}) is an account on an API key: this key takes its place once it has been tried, and until then nothing changes");
@@ -119,7 +122,7 @@ pub fn enter(c: &Ctx, slots: Option<String>, label: Option<String>) -> Result<i3
     let label = label.or(label_there()?).unwrap_or_else(|| "api-key".into());
     let slot = auth::keep_key(c, &to, key.secret(), &label)?;
     c.s.event(None, "auth", &format!("slot {slot} = {label}, an API key"));
-    println!("slot {slot} = {label}, an API key, verified ok. Nothing runs on it");
+    println!("slot {slot} = {label}, an API key, verified ok. It is off: no agent runs on it until you turn it on (kfk on {slot} --usd 20)");
     if held.is_some() {
         println!("kfk: note - a key that was there before stays valid until it is revoked in the Claude Console");
     }

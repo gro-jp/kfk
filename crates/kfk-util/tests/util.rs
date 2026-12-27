@@ -10,6 +10,7 @@ fn ktok_scales() {
 
 #[test]
 fn ago_units() {
+    assert_eq!([0.0, 0.004, 0.5, 4.1, 20.0, 19.999].map(dollars), ["$0", "under $0.01", "$0.50", "$4.10", "$20", "$20.00"]);
     assert_eq!(ago(None, 100.0), "-");
     assert_eq!(ago(Some(95.0), 100.0), "5s");
     assert_eq!(ago(Some(0.0), 120.0), "2m");

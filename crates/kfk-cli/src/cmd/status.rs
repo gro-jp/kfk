@@ -55,6 +55,9 @@ pub fn status(c: &Ctx, json: bool) -> Result<i32> {
         let title: String = c.s.task(r.task).map(|t| t.title).unwrap_or_default().chars().take(60).collect();
         println!("  {} run {} | {}/{} slot {} | {} | {title}", label(r.task), r.id, r.model, r.effort, ran_on(r), ago(Some(r.started), now()));
     }
+    for line in super::paid::lines(&c.s)? {
+        println!("{line}");
+    }
     // What waits for the owner, each with what it asks. Of the rest that is blocked only how much, by the node that
     // owns it: that is the node's to mend or to ask about, and can be a great deal (every task a check set aside).
     let (asks, rest): (Vec<_>, Vec<_>) = blocked(c, 5000)?.into_iter().partition(|t| t.asks_owner());

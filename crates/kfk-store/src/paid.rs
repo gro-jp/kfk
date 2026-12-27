@@ -5,7 +5,7 @@ use crate::{
 };
 use anyhow::{bail, Result};
 use kfk_usage as usage;
-use kfk_util::now;
+use kfk_util::{dollars, now};
 use rusqlite::params;
 
 /// What a token costs where Claude Code gave no cost, in US dollars for each input-token equivalent (`Run::weighted`): 10
@@ -36,7 +36,7 @@ impl Store {
         if !(usd.is_finite() && usd > 0.0) {
             bail!("an amount in US dollars above 0 is needed");
         }
-        if !(to.starts_with("https://") || to.starts_with("http://")) || to.contains(['@', '?', '#']) || to.contains(char::is_whitespace) {
+        if !is_plain(to) {
             bail!("the address that a key is sent to is http(s)://<host>, with no user, password or query in it");
         }
         let yes = "update accounts set paid_after=(select coalesce(max(id),0) from runs), paid_usd=?2, paid_to=?3, unpaid=null where slot=?1 and kind='key'";
@@ -88,7 +88,7 @@ impl Store {
             let Some(paid) = &a.paid else { continue };
             let (over, at_work) = self.used(a.slot, paid)?;
             if over >= paid.usd {
-                self.take_back(a.slot, i64::MAX, task, &format!("the ${} of its owner's yes are spent", paid.usd))?;
+                self.take_back(a.slot, i64::MAX, task, &format!("the {} of its owner's yes are spent", dollars(paid.usd)))?;
             } else if exclude.contains(&a.slot) || usage::util(&a.wins, model, now()).0.is_some_and(|u| u >= 100.0) {
                 continue;
             } else if over + at_work < paid.usd {
@@ -99,6 +99,11 @@ impl Store {
         }
         Ok(found)
     }
+}
+
+/// Whether an address is one that kfk may keep and show: http(s), with no user, password or query in it.
+pub fn is_plain(to: &str) -> bool {
+    (to.starts_with("https://") || to.starts_with("http://")) && !to.contains(['@', '?', '#']) && !to.contains(char::is_whitespace)
 }
 
 /// The accounts of the pool that agents may run on: the subscriptions that are on, and the API keys that their owner said
