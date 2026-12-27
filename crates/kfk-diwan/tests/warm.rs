@@ -790,25 +790,43 @@ fn after_an_upgrade_each_seat_keeps_its_slot_until_an_account_answers() {
 }
 
 /// A node at its limit, and no account that is on holds a token: there is no place for it. That is said once, and the
-/// seat is marked, so that its owner hears of it.
+/// seat is marked, so that its owner hears of it; an account that is signed in, or turned on, takes the mark off.
 #[test]
-fn a_node_at_its_limit_is_stuck_where_no_account_holds_a_token() {
-    let says = "no account that is on holds a token (kfk auth 1); cos ";
-    // the account it runs on was removed; or it runs on one, and another was set for its next start
-    for removed in [true, false] {
+fn a_node_at_its_limit_is_stuck_where_no_account_holds_a_token_until_one_is_signed_in() {
+    // the account it runs on was removed; or another was set for its next start; or it is on its own as before
+    for (state, whose) in [("removed", "kfk auth 1"), ("set", "kfk auth 1"), ("own", "kfk auth <slot>: 0, 1")] {
         let a = asking();
         a.account(0, None);
         a.account(1, None);
         running(&a, "cos", 0);
-        if removed {
+        if state == "removed" {
             a.s.del_account(0).unwrap();
-        } else {
+        } else if state == "set" {
             a.s.set_off(0, true).unwrap();
             a.s.seat_slot("cos", 1).unwrap();
         }
         let cos = || a.s.seat("cos").unwrap().unwrap();
         let off = off_limit(&a.s, &a.v, &cos(), true).unwrap();
-        assert!(off.moved.is_none() && off.said.as_ref().is_some_and(|x| x.contains(says)), "{removed}: {off:?}");
-        assert!(cos().stuck.is_some(), "{removed}");
+        assert_eq!((off.said, off.moved), (Some(format!("no account that is on holds a token ({whose}); cos stays on slot 0 (for cos, whose screen shows a usage limit)")), None), "{state}");
+        assert!(cos().stuck.is_some(), "{state}");
+        a.s.seat_note("cos", Wait::Limit.note()).unwrap();
+        assert_eq!(off_limit(&a.s, &a.v, &cos(), true).unwrap(), OffLimit::default(), "{state}: said once");
+        // (off and on again is a reason to look again, as a sign-in is)
+        a.s.set_off(1, true).unwrap();
+        assert!(cos().stuck.is_some(), "{state}");
+        a.s.set_off(1, false).unwrap();
+        assert!(cos().stuck.is_none(), "{state}");
+        a.s.seat_stuck("cos", Some(kfk_util::now())).unwrap();
+        a.account(1, Some("room"));
+        let moved = off_limit(&a.s, &a.v, &cos(), true).unwrap().moved;
+        assert_eq!(moved.map(|x| x.1.slot), Some(Some(1)), "{state}");
     }
+    // a store that cannot be read says nothing of the accounts: no mark, so that it is looked at again at once
+    let a = asking();
+    a.account(0, Some("fable-full"));
+    a.account(1, Some("room"));
+    running(&a, "cos", 0);
+    std::fs::write(&a.v.0, "not json").unwrap();
+    assert_eq!(off_limit(&a.s, &a.v, &a.s.seat("cos").unwrap().unwrap(), true).unwrap().moved, None);
+    assert!(a.s.seat("cos").unwrap().unwrap().stuck.is_none());
 }

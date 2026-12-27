@@ -37,7 +37,7 @@ pub fn troubles(session: bool, held: bool, seats: &[(Seat, &str)], t: f64) -> Ve
     let mut found = vec![];
     let stuck: Vec<&(Seat, &str)> = wanted.iter().copied().filter(|(seat, st)| *st == "up" && seat.stuck.is_some()).collect();
     if !stuck.is_empty() {
-        found.push(("limit".into(), format!("at a usage limit, and no other account has room: {}. kfk accounts says when one resets.", names(&stuck))));
+        found.push(("limit".into(), format!("at a usage limit, and no other account has room: {}. kfk accounts says when one resets, or has to be signed in.", names(&stuck))));
     }
     for (seat, st) in wanted {
         let name = &seat.seat;

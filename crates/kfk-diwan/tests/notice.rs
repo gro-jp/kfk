@@ -44,7 +44,7 @@ fn what_is_wrong_with_the_fleet_is_told_by_its_seats() {
     assert!(troubles(false, false, &[(o2.clone(), "stopped")], t).is_empty() && troubles(false, false, &[], t).is_empty());
     // A node at a usage limit that no other account has room for: one line for all of them.
     let stuck = |seat: &Seat| Seat { stuck: Some(t - 60.0), ..seat.clone() };
-    assert_eq!(troubles(true, false, &[(stuck(&cos), "up"), (o1.clone(), "up"), (stuck(&o2), "up")], t), [("limit".to_string(), "at a usage limit, and no other account has room: cos, o2. kfk accounts says when one resets.".to_string())]);
+    assert_eq!(troubles(true, false, &[(stuck(&cos), "up"), (o1.clone(), "up"), (stuck(&o2), "up")], t), [("limit".to_string(), "at a usage limit, and no other account has room: cos, o2. kfk accounts says when one resets, or has to be signed in.".to_string())]);
     // A node that is to run and is not up: with how often diwan started it within the hour, where it did.
     let tried = Seat { restarts: vec![t - 4000.0, t - 900.0, t - 600.0, t - 300.0], ..o1.clone() };
     assert_eq!(

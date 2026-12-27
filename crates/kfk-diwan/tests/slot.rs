@@ -269,3 +269,41 @@ fn a_node_whose_token_is_taken_away_as_it_starts_does_not_start_without() {
     let (_, slot, tok) = slot_and_token(&s, &Goes(Default::default()), "cos", &|| waited.set(waited.get() + 1)).unwrap();
     assert_eq!((slot, tok.as_deref(), waited.get()), (0, Some("tok"), 1));
 }
+
+/// macOS can refuse the entry of one account alone: a node on that one could not start, and one on another could.
+#[test]
+fn whether_a_node_could_start_is_asked_of_its_own_account_first() {
+    /// 0 holds a token, 1 is refused, 2 holds none
+    struct Some1;
+    impl Vault for Some1 {
+        fn read(&self, slot: i64) -> anyhow::Result<Option<String>> {
+            match slot {
+                1 => Err(anyhow::anyhow!("refused")),
+                n => Ok((n == 0).then(|| "tok".to_string())),
+            }
+        }
+        fn put(&self, _: i64, _: &str, _: &str) -> anyhow::Result<()> {
+            unreachable!()
+        }
+        fn relabel(&self, _: i64, _: &str) -> anyhow::Result<bool> {
+            unreachable!()
+        }
+        fn del(&self, _: i64) {}
+    }
+    let s = Store::temp();
+    for slot in 0..3 {
+        s.put_account(slot, "a@b", "").unwrap();
+    }
+    s.put_seat("cos", "cos", "fable", "high").unwrap();
+    let on = |slot: i64| {
+        s.seat_slot("cos", slot).unwrap();
+        barred_for(&s, &Some1, &s.seat("cos").unwrap().unwrap()).unwrap().map(|b| b.to_string())
+    };
+    assert_eq!(on(0), None);
+    assert_eq!(on(1).as_deref(), Some("the token store cannot be read (refused)"));
+    assert_eq!(on(2), None); // (it moves to 0)
+    s.set_off(0, true).unwrap();
+    assert_eq!(on(2).as_deref(), Some("the token store cannot be read (refused)"));
+    s.set_off(1, true).unwrap();
+    assert_eq!(on(1).as_deref(), Some("no account that is on holds a token (kfk auth 2)"));
+}

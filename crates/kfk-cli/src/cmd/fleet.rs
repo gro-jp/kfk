@@ -56,8 +56,10 @@ pub fn up(c: &Ctx, dir: Option<String>, fresh: bool) -> Result<i32> {
     }
     // A `kfk down` that was interrupted while it waited for a node leaves that node up, told in the middle of its
     // turn that the fleet is being taken down. It is started again with the others, so that it is told that the
-    // fleet is up: nothing else would tell it.
-    if let Some(hold) = c.s.fleet_hold()? {
+    // fleet is up: nothing else would tell it. (Not while nothing can be started on the accounts that are on: it
+    // would not come back, and the hold stays, so what it was told is still so.)
+    let mut bar = dw::barred(c.v.as_ref(), &c.s.pool()?);
+    if let Some(hold) = c.s.fleet_hold()?.filter(|_| bar.is_none()) {
         for seat in c.s.seats()?.into_iter().filter(|s| s.wound == Some(hold.since) && dw::node_state(&c.s, s) == "up") {
             dw::stop_node(&c.s, &seat.seat, "kfk up, after a kfk down that was interrupted")?;
             c.s.seat_state(&seat.seat, "down")?;
@@ -73,10 +75,9 @@ pub fn up(c: &Ctx, dir: Option<String>, fresh: bool) -> Result<i32> {
     for line in asked.lines() {
         println!("kfk: {line}");
     }
-    // The accounts are looked at once more for the loops, whose agents run on them: while the token store cannot be
-    // read (a Keychain that is still locked after a restart) every agent would only wait for its token, and while no
-    // account that is on holds one, every task would be set aside.
-    let mut bar = dw::barred(c.v.as_ref(), &c.s.pool()?);
+    // (`bar` holds back the loops too, whose agents run on the same accounts: while the token store cannot be read (a
+    // Keychain that is still locked after a restart) every agent would only wait for its token, and while no account
+    // that is on holds one, every task would be set aside.)
     // whether a node has its place, and can start
     let placed = |seat: &kfk_store::Seat| -> Result<Option<dw::Barred>> {
         let p = dw::place_asked(&c.s, c.v.as_ref(), &seat.seat, None, &asked)?;

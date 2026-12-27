@@ -41,7 +41,9 @@ pub struct FreshArgs {
     /// The new session has what the store holds, and the last hand-off
     /// that was written, if there is one. A node that is not running
     /// is given its new session when it is next started, with or
-    /// without this.
+    /// without this. Refused for a node that is up while a new session
+    /// could not start: the token store cannot be read, or no account
+    /// that is on holds a token.
     #[arg(short, long, verbatim_doc_comment)] pub now: bool,
 }
 

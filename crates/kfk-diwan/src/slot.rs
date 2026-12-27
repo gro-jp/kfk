@@ -47,24 +47,32 @@ pub fn barred(vault: &dyn Vault, pool: &[Account]) -> Option<Barred> {
     }
 }
 
-/// Give the seat an account if it has none it can use; returns its slot. A seat that is moved is pinned no longer:
-/// it is not on the slot its owner named. It is put on no account without a token. Where nothing can be started on
-/// the accounts that are on (`barred`), or the token of the seat's own cannot be read, that is an error, and the
-/// seat is not moved. The token of an account that is off is not read here: no node is started on it.
-pub fn ensure_slot(s: &Store, vault: &dyn Vault, seat: &Seat) -> Result<i64> {
-    if let Some(n) = seat.slot.filter(|n| *n != LOGIN) {
-        if s.account(n)?.is_some_and(|a| !a.off) {
-            vault.read(n).map_err(|e| anyhow!("the token store cannot be read ({e}); {} is not started", seat.seat))?;
+/// Whether the node of `seat` could not start now. It starts on the account the seat has, where that is on and holds a
+/// token, whatever is to be said of the others; and not while the token of that one alone cannot be read.
+pub fn barred_for(s: &Store, vault: &dyn Vault, seat: &Seat) -> Result<Option<Barred>> {
+    let pool = s.pool()?;
+    if let Some(own) = pool.iter().find(|a| !a.off && Some(a.slot) == seat.slot) {
+        match vault.read(own.slot) {
+            Ok(Some(_)) => return Ok(None),
+            Ok(None) => {}
+            Err(e) => return Ok(Some(Barred::Unread(e.to_string()))),
         }
+    }
+    Ok(barred(vault, &pool))
+}
+
+/// Give the seat an account if it has none it can use; returns its slot. A seat that is moved is pinned no longer:
+/// it is not on the slot its owner named. It is put on no account without a token. Where its node could not start
+/// (`barred_for`), that is an error, and the seat is not moved. The token of an account that is off is not read here:
+/// no node is started on it.
+pub fn ensure_slot(s: &Store, vault: &dyn Vault, seat: &Seat) -> Result<i64> {
+    if let Some(why) = barred_for(s, vault, seat)? {
+        bail!("{why}; {} is not started", seat.seat);
     }
     if usable(s, vault, seat.slot) {
         return Ok(seat.slot.unwrap());
     }
-    let pool = s.pool()?;
-    if let Some(why) = barred(vault, &pool) {
-        bail!("{why}; {} is not started", seat.seat);
-    }
-    let bare: Vec<i64> = pool.iter().filter(|a| !a.off && vault.get(a.slot).is_none()).map(|a| a.slot).collect();
+    let bare: Vec<i64> = s.pool()?.iter().filter(|a| !a.off && vault.get(a.slot).is_none()).map(|a| a.slot).collect();
     let none = HashMap::new();
     let slot = match s.pick_slot(&seat.model, &bare, s.cfgi("node_max_util") as f64, &none)? {
         Some(x) => x,

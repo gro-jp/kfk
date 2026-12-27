@@ -8,6 +8,7 @@
 - **A node that works is not ended for a session that cannot start.** While the token store cannot be read (a Keychain
   that has locked itself), or no account that is on holds a token, a node whose session was due for a new one was
   stopped, and waited in its window. Now it goes on with the session it has, diwan's log says why, and the new one
-  comes once it can start; `kfk fresh <seat> --now` is refused meanwhile.
+  comes once it can start; `kfk fresh <seat> --now` is refused meanwhile. A node whose hand-off is more than ten
+  minutes old when a turn begins in it is asked for a new one, so that the next session is not given an old one.
 - `every account's token was refused` no longer names one command for several slots: `kfk auth 0,1` puts one account
   into both.

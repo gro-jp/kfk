@@ -452,17 +452,17 @@ pub fn off_limit_within(s: &Store, vault: &dyn Vault, seat: &Seat, screen: bool,
         Ok(OffLimit { said: said(lines), moved: None })
     };
     // (a store that cannot be read says nothing of the accounts; where none of them holds a token, there is no place)
-    let barred = |why: &Barred, line: &str, mut lines: Vec<String>| match why {
+    let nowhere = |why: &Barred, mut lines: Vec<String>| match why {
         Barred::Unread(_) => Ok(OffLimit { said: said(&lines), moved: None }),
         Barred::NoToken(_) => {
-            lines.push(line.to_string());
+            lines.push(format!("{why}; {name} stays on {}", on(slot)));
             stuck(&lines)
         }
     };
     if run != seat.slot {
         let p = put(s, vault, name, None, &asked)?;
         if let Some(b) = &p.barred {
-            return barred(b, &p.why, lines);
+            return nowhere(b, lines);
         }
         let Some(new) = p.slot.filter(|x| Some(*x) != run) else { return stuck(&lines) };
         let ran = match u {
@@ -483,11 +483,12 @@ pub fn off_limit_within(s: &Store, vault: &dyn Vault, seat: &Seat, screen: bool,
         return Ok(OffLimit { said: said(&lines), moved: Some((why, Placed { slot: Some(new), was: run, why: line, note: true, ..p })) });
     }
     let p = place_asked(s, vault, name, Some(Tier::Shared), &asked)?;
-    if let Some(b) = &p.barred {
-        return barred(b, &p.why, lines);
-    }
     if p.moved() {
         return Ok(OffLimit { said: said(&lines), moved: Some((why, p)) });
+    }
+    // (a seat whose account is in the pool stays there, whatever is to be said of the others: `place_asked`)
+    if let Some(b) = p.barred.clone().or_else(|| barred(vault, &s.pool().ok()?).filter(|b| matches!(b, Barred::NoToken(_)))) {
+        return nowhere(&b, lines);
     }
     if answered || !screen || p.known {
         return stuck(&lines);

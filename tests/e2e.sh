@@ -723,6 +723,10 @@ $K down --stop > "$T/down-cut.out" 2>&1 & DOWN=$!
 for i in $(seq 80); do grep -q "waiting for $N" "$T/down-cut.out" && break; sleep 0.25; done
 echo '{"tool_name":"Bash"}' | hook "$N" tool > "$T/down-cut-told.out"; kill $DOWN; wait $DOWN 2>/dev/null; NODE=$(db "select pid from seats where seat=\"$N\"")
 ok "a kfk down that is interrupted leaves the fleet held, the node it waited for up and the agent at work" 'grep -q "the fleet is being taken down" "$T/down-cut-told.out" && [ "$(db "select count(*) from hold")" = 1 ] && $K status | grep -qE "^$N +up" && [ "$(at_work "$SLOW")" = 1 ] && [ "$(pgrep -f "$K _exec $MSID " | wc -l | tr -d " ")" = 1 ]'
+# (while no account holds a token, that node would not come back: it is left as it is)
+cp "$KFK_TOKEN_FILE" "$T/tok.cut"; echo '{}' > "$KFK_TOKEN_FILE"; ($K up > "$T/up-cut-bare.out" 2>&1 < /dev/null) & drawn $!
+cp "$T/tok.cut" "$KFK_TOKEN_FILE"
+ok "kfk up leaves that node at work while no account holds a token: the fleet stays held" 'grep -q "^kfk: no account that is on holds a token (.*), so no agent is started: the fleet stays held, " "$T/up-cut-bare.out" && [ "$(db "select count(*) from hold")" = 1 ] && [ "$(db "select pid from seats where seat=\"$N\"")" = "$NODE" ] && kill -0 "$NODE"'
 ($K up > "$T/up-cut.out" 2>&1 < /dev/null) & drawn $!
 ok "kfk up lifts the hold and starts the node that was told again, on its session; the agent works on" 'grep -q "(kfk down); the hold is lifted$" "$T/up-cut.out" && ! grep -q "goes on: " "$T/up-cut.out" && [ "$(db "select count(*) from hold")" = 0 ] && $K diwan | grep -q "node-stop $N: kfk up, after a kfk down that was interrupted$" && { for i in $(seq 40); do [ "$(db "select pid from seats where seat=\"$N\"")" != "$NODE" ] && $K status | grep -qE "^$N +up" && break; sleep 0.25; done; [ "$(db "select pid from seats where seat=\"$N\"")" != "$NODE" ]; } && $K status | grep -qE "^$N +up" && [ "$(sid $N)" = "$S5" ] && [ "$(at_work "$SLOW")" = 1 ] && [ "$(pgrep -f "$K _exec $MSID " | wc -l | tr -d " ")" = 1 ]'
 # --finish: the attempt in flight runs to its end, and nothing new begins. The task that waits for it is not started:
@@ -1073,6 +1077,7 @@ cp "$T/tok.aside" "$KFK_TOKEN_FILE"; answers "* * room"; forget
 ok "kfk up lifts the hold once the store can be read" 'grep -q "(kfk down); the hold is lifted$" "$T/up-readable.out" && [ "$(db "select count(*) from hold")" = 0 ]'
 # While cos is up and no account holds a token, what runs stays: no loop is started, no orchestrator, and cos keeps its
 # session, also one that is due for a new one, as the new one could not start.
+for i in $(seq 240); do $K status 2>/dev/null | grep -qE "^cos +up +1 pinned " && win cos | grep -q "fake node: cos slot=1 token=set" && break; sleep 0.5; done
 echo '{}' > "$KFK_TOKEN_FILE"; NODE=$(db "select pid||' '||sid from seats where seat='cos'"); LOGN=$(wc -l < "$KFK_HOME/log/diwan.log"); NONE="no account that is on holds a token (kfk auth <slot>: "
 $K up > "$T/up-bare.out" 2>&1 < /dev/null
 ok "with cos up and no token, kfk up says that no loop is started, and kfk orch start is refused" 'grep -F "kfk: $NONE" "$T/up-bare.out" | grep -q "), so no agent is started: no loop of kfk exec is started again. kfk up again once one is signed in " && ! $K orch start > "$T/orch-bare.out" 2>&1 && grep -qF "kfk: $NONE" "$T/orch-bare.out"'
@@ -1085,7 +1090,10 @@ sqlite3 -cmd ".timeout 5000" "$KFK_HOME/kfk.db" "update seats set renew=0, renew
 # not what this is about, so its count starts again here)
 sqlite3 -cmd ".timeout 5000" "$KFK_HOME/kfk.db" "update seats set restarts='[]' where seat='cos'"
 RESTARTS=$(sqlite3 "$KFK_HOME/kfk.db" "select restarts from seats where seat='cos'"); LOGN=$(wc -l < "$KFK_HOME/log/diwan.log")
-echo "not json" > "$KFK_TOKEN_FILE"; kill "$(sqlite3 "$KFK_HOME/kfk.db" "select pid from seats where seat='cos'")"
+echo '{}' > "$KFK_TOKEN_FILE"; kill "$(sqlite3 "$KFK_HOME/kfk.db" "select pid from seats where seat='cos'")"
+for i in $(seq 240); do tail -n +$((LOGN + 1)) "$KFK_HOME/log/diwan.log" | grep -q " cos (dead) not restarted: " && break; sleep 0.5; done
+ok "diwan does not restart a node while no account holds a token, which uses none of its restarts" 'tail -n +$((LOGN + 1)) "$KFK_HOME/log/diwan.log" | grep -qF " cos (dead) not restarted: $NONE" && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select restarts from seats where seat=\"cos\"")" = "$RESTARTS" ]'
+echo "not json" > "$KFK_TOKEN_FILE"; LOGN=$(wc -l < "$KFK_HOME/log/diwan.log")
 # (a task whose turn comes meanwhile)
 WAITS=$($K task add "waits for its token" --parent $MS --class mech --spec "write good" --dod d --check 'grep -q good out.txt' | cut -d' ' -f1); $K run $WAITS --detach > /dev/null
 for i in $(seq 240); do tail -n +$((LOGN + 1)) "$KFK_HOME/log/diwan.log" | grep -q " cos (dead) not restarted: " && break; sleep 0.5; done

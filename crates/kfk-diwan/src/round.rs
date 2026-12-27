@@ -142,7 +142,7 @@ fn renewed(s: &Store, vault: &dyn Vault, seat: &Seat) -> Result<Option<Renewal>>
     if !forced && typed_ago(s, &seat.seat).is_some_and(|ago| ago < ATTENDED_S) {
         return Ok(None);
     }
-    if let Some(b) = barred(vault, &s.pool()?) {
+    if let Some(b) = barred_for(s, vault, &seat)? {
         return Ok(Some(Renewal::Kept(format!("{} keeps its session for now ({why}): a new one cannot start: {b}", seat.seat))));
     }
     // (a session whose turn had ended is given up only while that still holds: a turn that begins in this very

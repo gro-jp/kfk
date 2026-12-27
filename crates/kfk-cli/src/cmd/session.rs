@@ -68,7 +68,7 @@ pub fn fresh(c: &Ctx, name: &str, at_once: bool) -> Result<i32> {
     let (up, why) = (kfk_diwan::node_state(&c.s, &seat) == "up", "asked for with kfk fresh");
     if at_once || !up {
         // (a node that works is not ended for a session that cannot start)
-        if let Some(b) = kfk_diwan::barred(c.v.as_ref(), &c.s.pool()?).filter(|_| up) {
+        if let Some(b) = kfk_diwan::barred_for(&c.s, c.v.as_ref(), &seat)?.filter(|_| up) {
             bail!("{b}: {name} keeps its session, as a new one cannot start");
         }
         c.s.seat_renewed(name, why)?;

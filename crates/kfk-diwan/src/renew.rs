@@ -281,10 +281,14 @@ pub fn heard(prompt: &str) -> String {
     message().unwrap_or_else(|| prompt.to_string())
 }
 
+/// how old a hand-off may be when a turn begins after it, in seconds, before the node is asked for a new one
+const HANDOFF_OLD_S: f64 = 600.0;
+
 /// A turn begins in the seat's node, with `prompt`. What the node is told is kept (`heard`): a prompt of its owner,
 /// a message of another node; not what kfk tells it as it starts, nor the notice that a background command has
 /// ended. One whose last turn had ended ready for a new session, and which diwan has not replaced yet, is at work
-/// again: it is replaced when this turn ends, and not in the middle of it. One that was asked for its hand-off in a
+/// again: it is replaced when this turn ends, and not in the middle of it; where the new session has been waiting (for
+/// someone who types, or for a token) and the hand-off is old by now, the node is asked for one again. One that was asked for its hand-off in a
 /// turn that never ended (it was interrupted) is asked again when this one ends.
 pub fn turn_begins(s: &Store, seat: &Seat, prompt: &str) -> Result<()> {
     s.seat_turn(&seat.seat)?;
@@ -293,6 +297,7 @@ pub fn turn_begins(s: &Store, seat: &Seat, prompt: &str) -> Result<()> {
         s.seat_told(&seat.seat, &heard(prompt))?;
     }
     match seat.renew {
+        stage::READY if seat.handoff_at.is_some_and(|at| now() - at > HANDOFF_OLD_S) => s.seat_renew(&seat.seat, stage::DUE, None),
         stage::READY => s.seat_renew(&seat.seat, stage::ASKED, None),
         stage::ASKED => s.seat_renew(&seat.seat, stage::DUE, None),
         _ => Ok(()),
