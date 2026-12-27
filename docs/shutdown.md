@@ -89,8 +89,7 @@ there and runs it again.
 
 **While the token store cannot be read** (after a restart: a Keychain that is still locked, as it is over SSH
 before anyone has logged in at the machine), `kfk up` starts no node that would run without its token, leaves the
-hold on and starts no loop: an agent that started then would run on the saved login, outside the choice of
-accounts. It says so; run `kfk up` again once the store can be read.
+hold on and starts no loop: every agent would only wait for its token. It says so; run `kfk up` again once the store can be read.
 
 ```
 kfk: the token store cannot be read, so no agent is started: the fleet stays held, and no loop of kfk exec is

@@ -65,9 +65,9 @@ pub fn up(c: &Ctx, dir: Option<String>, fresh: bool) -> Result<i32> {
     for line in asked.lines() {
         println!("kfk: {line}");
     }
-    // The token store is looked at once more for the loops, whose agents take their tokens from it: an agent that
-    // is started while it cannot be read (a Keychain that is still locked after a restart) would run without its
-    // token, on the saved login. One account that is on says it.
+    // The token store is looked at once more for the loops, whose agents take their tokens from it: while it cannot
+    // be read (a Keychain that is still locked after a restart) every agent would only wait for its token. One
+    // account that is on says it.
     let mut unread = c.s.pool()?.iter().find(|a| !a.off && a.slot != kfk_usage::LOGIN).and_then(|a| c.v.read(a.slot).err()).is_some();
     // whether a node has its place, and can start: not where the token of its account cannot be read
     let placed = |seat: &kfk_store::Seat| -> Result<bool> {

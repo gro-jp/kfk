@@ -244,10 +244,11 @@ was known. kfk says why. When every account's token is refused, kfk says that (`
 (kfk auth 0,1)`): a sign-in is what is missing.
 
 When the token store cannot be read (a locked Keychain), nothing is moved and no pin is taken off, and no node is
-started: it would have no token, and would run on the saved login. `kfk up` says so; start it again once the
-store can be read. diwan does not restart a node then either, and says so in its log. A node whose window starts
-just as the store becomes unreadable waits there, says why, and starts once the store can be read. With every
-account off, no token is read to place or start a node, and nodes start on the saved login as before.
+started: it would have no token, and would run on the saved login. An agent waits for its token for the same reason,
+and its task says so. `kfk up` says so; start it again once the store can be read. diwan does not restart a node
+then either, and says so in its log. A node whose window starts just as the store becomes unreadable waits there,
+says why, and starts once the store can be read. With every account off, no token is read to place or start a node,
+and nodes start on the saved login as before.
 
 `kfk up` says what it asked, and where a node went when that is worth saying (it moved, or it is on an account that
 is not known to have room):
