@@ -148,7 +148,7 @@ fn runners_that_wait_for_a_place_on_a_key_do_not_keep_the_next_task_back() {
         exec_stream(&s, m.id, jobs, &mut |_| {}, &mut |id| {
             if id != last {
                 let db = |sql: &str| format!("sqlite3 -cmd '.timeout 60000' '{}/kfk.db' \"{sql}\" > /dev/null", s.kh);
-                let says = db(&format!("update tasks set said='{}' where id={id} and runner=$$", kfk_store::spoken(1)));
+                let says = db(&format!("update tasks set result='{0}', said='{0}' where id={id} and runner=$$", kfk_store::spoken(1)));
                 let done = db(&format!("update tasks set status='done', said=null, runner=null where id={id} and runner=$$"));
                 return Ok(std::process::Command::new("sh").args(["-c", &format!("cat > /dev/null; {says}; i=0; while [ ! -e {go} ] && [ $i -lt 40 ]; do sleep 0.1; i=$((i+1)); done; {done}")]).stdin(std::process::Stdio::piped()).spawn()?);
             }

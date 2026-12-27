@@ -140,11 +140,12 @@ if that fails. From then on:
 - **One agent costs up to 10 dollars at the most**, the setting [`key_run_usd`](configuration.md#accounts-and-limits):
   Claude Code ends its session there, and the attempt is judged by its check. As much of your amount is set aside for
   each agent while it is at work. So with 20 dollars two run at once, and the next task waits until one has ended and
-  what it did not use is free again. Where less than that is left, an agent is given what is left. For many small tasks
-  at once, set a smaller `key_run_usd`.
+  what it did not use is free again. The last of the amount, where it is less, goes to one agent alone; and an amount
+  below that limit is for one agent at a time. For many small tasks at once, set a smaller `key_run_usd`: it is for
+  agents that start from then on.
 - **kfk turns the key off once your amount is used.** It counts what Claude Code gives as the cost at the end of a
   session, which is its own estimate at list price. An agent that was cut off before it gave one is counted by its
-  tokens, on the high side.
+  tokens, at the price of the dearest model: mostly more than it cost, and less where its last steps were long.
 - **It can come to more than the amount all the same**: an agent is ended after the step that reaches its limit, not
   before it, and an estimate is not a bill. The bill stands in the Console, and only the spend limit there holds.
 - Given again, the amount begins anew. What is at work at that moment is not counted in the new one.
@@ -363,8 +364,8 @@ while it lasts: `no account in the pool is on: new work runs on the login that C
   minutes when it named none; an hour after an auth rejection, for requests of that model family), and the attempt
   is repeated on another account that is on and has room. The task's own runner tries each account once: it does not
   go back to one that refused it, whatever that account says meanwhile, before it has run out of accounts and waits
-  for one (next), or before another attempt of the task has failed its check. After either it goes back once the
-  refusal is over. An auth error is the account's token refused by the server, and on the saved login also a Claude
+  for one (next), or before another attempt of the task has failed its check, or before the task would go to an [API
+  key](#what-agents-may-spend-on-it). After any of these it goes back once the refusal is over. An auth error is the account's token refused by the server, and on the saved login also a Claude
   Code that is not signed in, or a key of its settings that was refused. A token that the agent's session did not
   read, a key of the session's own that was refused in its place, and a 403 from a firewall or a proxy are none, and
   are not held against the account ([Troubleshooting](troubleshooting.md#accounts)). An account of the pool that

@@ -624,18 +624,19 @@ blocked meanwhile.
 Agents go there only when no subscription has room for them, and the saved login goes first where no subscription is on.
 After too many requests, a server that is busy, or a model that the key has not, the key is left alone for 15 minutes for
 models of that family: `kfk accounts` shows it as `blocked@<family> FULL` and until when, and the attempt's note says why
-(`kfk task show <task>`). A runner that was already at work when you upgraded from a kfk without `kfk on --usd` does not
-know of it: that holds for the task it has, and the next task gets a runner that does.
+(`kfk task show <task>`). A runner that was already at work when you upgraded from v0.0.49 or earlier does not know of
+it: that holds for the task it has, and the next task gets a runner that does.
 
 **A task says "waiting: what is left of the amount for the API key in slot N is set aside for the agents at work on it"**
 As much is set aside for each agent on the key as one may cost (`kfk config key_run_usd`), so your amount says how many
 run at once. The task goes on when one of them has ended, or a subscription has room again. To let more run at once, give
 a larger amount (`kfk on N --usd 100`, in a terminal of your own; it begins anew), or let one agent cost less
-(`kfk config key_run_usd 5`).
+(`kfk config key_run_usd 5`: for those that start from then on, as one at work keeps the limit that it has).
 
 **An attempt's note says "Claude Code ended it at $10, its limit on an API key (key_run_usd)"**
 The agent had used as much as one may on a key, and its work was judged as it stood. If the task is worth more, raise the
-limit (`kfk config key_run_usd 20`) before it runs again; or cut the task into smaller ones.
+limit (`kfk config key_run_usd 20`) before it runs again; or cut the task into smaller ones. Where the note names
+`--max-budget-usd in agent_flags` instead, that is the limit to raise.
 
 **`kfk check`: "slot N: not asked: an API key is paid by use, and is asked only by itself"**
 A key is asked by `kfk check N`, without another slot and without `--model`. Where that says "is for its owner to

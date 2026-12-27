@@ -177,5 +177,6 @@ pub(crate) fn run(r: &Row) -> rusqlite::Result<Run> {
         note: r.get("note")?,
         kind: r.get("kind")?,
         src: r.get("src")?,
+        allowed: r.get("allowed")?,
     })
 }

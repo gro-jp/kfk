@@ -18,11 +18,16 @@ fn with_a_key() -> Store {
     s
 }
 
-/// A task, and an attempt of it that has been begun on the key. (Nothing chooses a key yet: the store is told.)
+/// A task, and an attempt of it that has been begun on the key: as the store has it where no subscription is on and the
+/// saved login refused the task. (Where the store would begin none there, as the key is off or left alone, it is told.)
 fn begun(s: &Store) -> (i64, i64) {
     let id = task(s, "x", "x", "grep -q good out.txt", "").id;
     assert!(s.claim(id, me()).unwrap());
-    let kfk_store::Gate::Started { run, .. } = s.begin_run(id, me(), 1, "sonnet", "medium", &[]).unwrap() else { panic!() };
+    let begin = |exclude: &[i64]| match s.begin_run(id, me(), 1, "sonnet", "medium", exclude).unwrap() {
+        kfk_store::Gate::Started { run, .. } => Some(run),
+        _ => None,
+    };
+    let run = begin(&[LOGIN]).or_else(|| begin(&[])).unwrap();
     let wd = format!("{}/work-{run}", s.kh);
     fs::create_dir_all(&wd).unwrap();
     s.run_place(run, &format!("{}/runs/{run}", s.kh), &wd).unwrap();
@@ -331,6 +336,7 @@ fn an_agent_that_reaches_the_limit_of_its_cost_is_judged_unless_the_amount_gave_
     assert_eq!((r.status.as_str(), r.note.as_str()), ("pass", "Claude Code ended it at $10, its limit on an API key (key_run_usd); check passed"));
     assert!(its(&s).paid.is_some() && its(&s).wins.is_empty());
     let r = runs_to_its_end(&s, &over_budget(9.9));
+    assert_eq!(r.allowed.map(|usd| format!("{usd:.2}")), Some("9.80".to_string()));
     assert_eq!((r.status.as_str(), r.check_rc, r.note.as_str()), ("limit", None, "the $9.80 that were left of the amount for the API key in slot 1 are used; moved to another"));
     assert_eq!((its(&s).paid, its(&s).unpaid.as_str()), (None, "the $20 that its owner said yes to are used up"));
     // (what the API said against the key is the better reason, where both hold)
@@ -347,7 +353,8 @@ fn a_smaller_limit_of_the_owners_own_holds() {
     let s = with_a_key();
     let out: String = over_budget(0.5).iter().map(|l| format!("echo '{l}'\n")).collect();
     std::env::set_var("KFK_CLAUDE", fake(&s.kh, &format!("printf '%s\\n' \"$@\" > {}/args\necho good > out.txt\n{out}", s.kh)));
-    for (flags, holds, says) in [("--max-budget-usd 2.5", "2.50", "$2.50"), ("--max-budget-usd 1 --max-budget-usd=3", "3.00", "$3"), ("--max-budget-usd=50", "10.00", "$10"), ("--max-budget-usd", "10.00", "$10"), ("--max-budget-usdx 1", "10.00", "$10")] {
+    let (own, kfks) = ("--max-budget-usd in agent_flags", "key_run_usd");
+    for (flags, holds, says, by) in [("--max-budget-usd 2.5", "2.50", "$2.50", own), ("--max-budget-usd 1 --max-budget-usd=3", "3.00", "$3", own), ("--max-budget-usd=50", "10.00", "$10", kfks), ("--max-budget-usd", "10.00", "$10", kfks), ("--max-budget-usdx 1", "10.00", "$10", kfks)] {
         s.pay(1, 20.0, API_AT).unwrap();
         s.set_cfg("agent_flags", flags).unwrap();
         let (_, run) = begun(&s);
@@ -355,8 +362,14 @@ fn a_smaller_limit_of_the_owners_own_holds() {
         let args = fs::read_to_string(format!("{}/args", s.kh)).unwrap();
         let args: Vec<&str> = args.lines().collect();
         assert_eq!(args[args.len() - 4..args.len() - 2], ["--max-budget-usd", holds], "{flags}");
-        assert_eq!(s.run(run).unwrap().note, format!("Claude Code ended it at {says}, its limit on an API key (key_run_usd); check passed"), "{flags}");
+        assert_eq!(s.run(run).unwrap().note, format!("Claude Code ended it at {says}, its limit on an API key ({by}); check passed"), "{flags}");
     }
+    // where less than either is left of the amount, that is the limit that Claude Code is given
+    s.pay(1, 1.25, API_AT).unwrap();
+    s.set_cfg("agent_flags", "--max-budget-usd 2.5").unwrap();
+    let (_, run) = begun(&s);
+    attempt(&s, &vault(&s), run).unwrap();
+    assert!(fs::read_to_string(format!("{}/args", s.kh)).unwrap().contains("\n--max-budget-usd\n1.25\n--settings\n"));
 }
 
 /// The same store with a subscription in slot 0 that is full: a task goes to the key.
@@ -597,6 +610,31 @@ fn a_task_waits_for_its_place_on_a_key_and_goes_where_there_is_room_first() {
     }
 }
 const DONE_AND_OUT: &str = "echo good > out.txt; echo '{\"type\":\"result\",\"is_error\":false,\"result\":\"done\",\"total_cost_usd\":0.1,\"usage\":{}}'; exit 0";
+
+/// A task whose agents have used up the amount of a key twice goes there a third time where its owner gives another: the
+/// key refused nothing.
+#[test]
+fn a_task_that_used_up_an_amount_twice_goes_on_with_the_next() {
+    let _g = env_lock();
+    let s = with_a_full_subscription();
+    s.set_cfg("capacity_wait_s", "600").unwrap();
+    let out: String = over_budget(5.1).iter().map(|l| format!("echo '{l}'\n")).collect();
+    std::env::set_var("KFK_CLAUDE", fake(&s.kh, &format!("if [ -e {0}/enough ]; then {DONE}\nelse {out} exit 1; fi", s.kh)));
+    s.pay(1, 5.0, API_AT).unwrap();
+    let id = task(&s, "x", "x", "grep -q good out.txt", "").id;
+    s.claim(id, me()).unwrap();
+    let store = Store::open(&s.kh).unwrap();
+    let runner = std::thread::spawn(move || run_task(&store, id).unwrap());
+    let used_up = |times: usize| until("the amount is used up, and it waits", || s.runs_of(id).unwrap().iter().filter(|r| r.status == "limit").count() == times && its(&s).paid.is_none() && s.task(id).unwrap().result.starts_with("waiting: no account has headroom for "));
+    used_up(1);
+    s.pay(1, 5.0, API_AT).unwrap();
+    used_up(2);
+    fs::write(format!("{}/enough", s.kh), "").unwrap();
+    s.pay(1, 5.0, API_AT).unwrap();
+    until("the runner is done", || runner.is_finished());
+    runner.join().unwrap();
+    assert_eq!(s.runs_of(id).unwrap().into_iter().map(|r| (r.slot, r.status, r.attempt)).collect::<Vec<_>>(), [(1, "limit".to_string(), 1), (1, "limit".to_string(), 1), (1, "pass".to_string(), 1)]);
+}
 
 /// A subscription that a runner has given up, after two agents that worked and were then refused with no window named, does
 /// not end the wait where a key may still take the task.

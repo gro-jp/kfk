@@ -20,7 +20,7 @@ fn address(named: Option<String>, slot: i64, usd: f64) -> Result<String> {
 fn amount(usd: Option<f64>, slot: i64) -> Result<f64> {
     match usd {
         None => bail!("say up to how much agents may spend on the API key in slot {slot} before kfk turns it off, in US dollars: kfk on {slot} --usd 20"),
-        Some(usd) if !(usd.is_finite() && usd > 0.0) => bail!("--usd takes an amount in US dollars above 0"),
+        Some(usd) if !(usd.is_finite() && usd >= 0.01) => bail!("--usd takes an amount in US dollars, of 0.01 at the least"),
         Some(usd) => Ok(usd),
     }
 }
@@ -46,9 +46,9 @@ pub fn on(c: &Ctx, slot: i64, usd: Option<f64>) -> Result<i32> {
     // there meanwhile, or turned this one off. (The key is compared, and once more after the yes: the account's row does
     // not tell one key from the next. The Keychain is not asked in the middle of a write, which its dialog would hold up.)
     let there = || c.v.read(slot).ok().flatten().is_some_and(|kept| kept == key.secret());
-    let other = || anyhow!("slot {slot} holds another key by now than the one that was asked, or it cannot be read: it is not turned on. kfk on {slot} --usd {usd} asks the one that is there");
+    let other = |so: &str| anyhow!("slot {slot} holds another key by now than the one that was asked, or it cannot be read: {so}. kfk on {slot} --usd {usd} asks the one that is there");
     if !there() {
-        return Err(other());
+        return Err(other("it stays as it was"));
     }
     let is = c.s.account(slot)?;
     if on_before(&was) && is.as_ref().is_some_and(|a| a.paid.is_none() && a.unpaid.is_empty()) {
@@ -65,12 +65,16 @@ pub fn on(c: &Ctx, slot: i64, usd: Option<f64>) -> Result<i32> {
     }
     if !there() {
         c.s.unpay(slot)?;
-        return Err(other());
+        return Err(other("it is off"));
     }
     c.s.event(None, "on", &format!("slot {slot}, an API key: up to {}, sent to {}", dollars(usd), host_of(&to)));
-    let each = dollars(c.s.goes_by("key_run_usd") as f64);
+    let each = c.s.goes_by("key_run_usd") as f64;
+    let bounds = match usd < each {
+        true => format!("it ends an agent at {0}, which is all of the amount, so one runs at a time, and turns the key off at {0}", dollars(usd)),
+        false => format!("it ends one agent at {} (key_run_usd), sets as much aside for each that is at work, and turns the key off at {}", dollars(each), dollars(usd)),
+    };
     println!("slot {slot} is ON for agents, up to {}: they run on its API key when no subscription that is on has room, or can be used (its sign-in is refused, or it holds no token)", dollars(usd));
-    println!("kfk: it is billed by use, to the organization in the Claude Console that the key belongs to. kfk goes by Claude Code's own estimate: it ends one agent at {each} (key_run_usd), sets as much aside for each that is at work, and turns the key off at {}. The last step of an agent can go past that, and an estimate is no bill: the spend limit that you set in the Console is the one that holds.", dollars(usd));
+    println!("kfk: it is billed by use, to the organization in the Claude Console that the key belongs to. kfk goes by Claude Code's own estimate: {bounds}. The last step of an agent can go past that, and an estimate is no bill: the spend limit that you set in the Console is the one that holds.");
     println!("kfk: no node runs on it. kfk off {slot} stops new agents");
     accounts::say_none_on(c)?;
     Ok(0)
@@ -141,7 +145,7 @@ mod tests {
     fn a_key_is_turned_on_only_with_an_amount() {
         assert_eq!(amount(None, 3).unwrap_err().to_string(), "say up to how much agents may spend on the API key in slot 3 before kfk turns it off, in US dollars: kfk on 3 --usd 20");
         for usd in [0.0, -5.0, f64::NAN, f64::INFINITY] {
-            assert_eq!(amount(Some(usd), 3).unwrap_err().to_string(), "--usd takes an amount in US dollars above 0");
+            assert_eq!(amount(Some(usd), 3).unwrap_err().to_string(), "--usd takes an amount in US dollars, of 0.01 at the least");
         }
         assert_eq!(amount(Some(0.5), 3).unwrap(), 0.5);
     }

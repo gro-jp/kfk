@@ -257,6 +257,8 @@ pub struct Run {
     pub kind: Option<String>,
     /// where its session said it had its key from (`apiKeySource` of Claude Code's first line); none where it did not say
     pub src: Option<String>,
+    /// on an API key: up to how many US dollars it may cost, as it was found when it began (`Store::allowed`)
+    pub allowed: Option<f64>,
 }
 
 /// An attempt that was cut short, and the process it had at work: to be stopped.
