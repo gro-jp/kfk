@@ -47,9 +47,10 @@ impl Store {
     /// The process that is an attempt puts itself on record, with when it started: `kfk _attempt`, which stays from
     /// before the agent starts until the verdict is given. Only an attempt that is still running and has no process
     /// yet takes one: so one process is the attempt, another that tries leaves, and an attempt that was ended
-    /// meanwhile (paused, lost) is not begun. True when this process is now the attempt.
+    /// meanwhile (paused, lost) is not begun. The kind of its account is put on record with it. True when this process
+    /// is now the attempt.
     pub fn admit(&self, id: i64, pid: i64) -> Result<bool> {
-        Ok(self.c.execute("update runs set pid=?1, pid_start=?3 where id=?2 and status='running' and pid is null", params![pid, id, kfk_util::started(pid)])? == 1)
+        Ok(self.c.execute("update runs set pid=?1, pid_start=?3, kind=(select a.kind from accounts a where a.slot=runs.slot) where id=?2 and status='running' and pid is null", params![pid, id, kfk_util::started(pid)])? == 1)
     }
     /// What a running attempt has at work now (its agent, then its check): that process's id and when it started,
     /// in one value. Nothing is put on record for a process whose start cannot be told, or for an attempt that has
@@ -84,8 +85,12 @@ impl Store {
             self.finish(tid, runner, "blocked", result)
         })
     }
+    /// what an attempt's agent spent, and where its session said it had its key from (nothing, where it did not say)
     pub fn run_usage(&self, id: i64, p: &kfk_stream::Parsed) -> Result<()> {
-        self.c.execute("update runs set in_tok=?1, cw_tok=?2, cr_tok=?3, out_tok=?4, cost=?5, turns=?6, compactions=?7 where id=?8", params![p.input, p.cw, p.cr, p.out, p.cost, p.turns, p.compactions, id])?;
+        self.c.execute(
+            "update runs set in_tok=?1, cw_tok=?2, cr_tok=?3, out_tok=?4, cost=?5, turns=?6, compactions=?7, src=nullif(?8,'') where id=?9",
+            params![p.input, p.cw, p.cr, p.out, p.cost, p.turns, p.compactions, p.key_source, id],
+        )?;
         Ok(())
     }
     /// the end of an attempt; one that has already ended (paused, lost) keeps the end it has

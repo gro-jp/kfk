@@ -89,3 +89,37 @@ fn an_attempt_that_waits_holds_no_place() {
     assert_eq!(s.last_failed(b, run + 9).unwrap(), None);
     assert!(s.pending_tasks().unwrap().is_empty());
 }
+
+/// Of what kind the account of an attempt was is put on record as its process is, and stays; and where its session
+/// said it had its key from, once what it spent is counted.
+#[test]
+fn an_attempt_keeps_the_kind_of_account_it_began_on_and_where_its_key_came_from() {
+    let s = temp();
+    s.put_account(1, "a@b", "").unwrap();
+    let of = |run: i64| s.c.query_row("select kind, src from runs where id=?1", [run], |r| Ok((r.get::<_, Option<String>>(0)?, r.get::<_, Option<String>>(1)?))).unwrap();
+    let begin = |title: &str| {
+        let id = s.add_task(&t(title, None)).unwrap();
+        assert!(s.claim(id, me()).unwrap());
+        let Gate::Started { run, slot } = s.begin_run(id, me(), 1, "opus", "high", &[]).unwrap() else { panic!() };
+        assert_eq!(slot, 1);
+        run
+    };
+    let run = begin("x");
+    assert_eq!(of(run), (None, None));
+    assert!(s.admit(run, 55).unwrap());
+    assert_eq!(of(run), (Some("sub".into()), None));
+    s.c.execute("update accounts set kind='key' where slot=1", []).unwrap();
+    assert!(!s.admit(run, 56).unwrap());
+    for (says, kept) in [("none", Some("none")), ("apiKeyHelper", Some("apiKeyHelper")), ("", None)] {
+        s.run_usage(run, &kfk_stream::Parsed { key_source: says.into(), ..Default::default() }).unwrap();
+        assert_eq!(of(run), (Some("sub".into()), kept.map(String::from)));
+    }
+    // an account of the other kind; and one that was removed before the process came: it runs all the same
+    let run = begin("y");
+    assert!(s.admit(run, 55).unwrap());
+    assert_eq!(of(run), (Some("key".into()), None));
+    let run = begin("z");
+    s.del_account(1).unwrap();
+    assert!(s.admit(run, 55).unwrap());
+    assert_eq!(of(run), (None, None));
+}

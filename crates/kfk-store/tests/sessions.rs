@@ -71,3 +71,49 @@ fn an_older_database_gains_the_new_columns() {
     drop(s);
     kfk_store::Store::open(d.to_str().unwrap()).unwrap(); // a second open: the column is there already
 }
+
+/// A session has the kind of the account it began on, also when it is taken up again on another account.
+#[test]
+fn a_session_keeps_the_kind_of_account_it_began_on() {
+    let s = temp();
+    s.put_account(3, "a@b", "").unwrap();
+    s.put_account(4, "c@d", "").unwrap();
+    s.c.execute("update accounts set kind='key' where slot=4", []).unwrap();
+    let of = |sid: &str| s.c.query_row("select slot, kind from sessions where sid=?1", [sid], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, Option<String>>(1)?))).unwrap();
+    let open = |sid: &str, slot: i64| s.session_open(sid, "cos", "cos", slot, "fable", "high").unwrap();
+    open("a", 3);
+    open("b", 4);
+    open("c", kfk_usage::LOGIN);
+    open("d", 9); // (a slot without an account)
+    assert_eq!([of("a"), of("b"), of("c"), of("d")], [(3, Some("sub".into())), (4, Some("key".into())), (-1, Some("sub".into())), (9, None)]);
+    s.session_end("a").unwrap();
+    open("a", 4);
+    open("d", 4);
+    assert_eq!([of("a"), of("d")], [(4, Some("sub".into())), (4, None)]);
+}
+
+/// A database of v0.0.45, which knows no kinds: its accounts are subscriptions; of its attempts and sessions nothing
+/// is said. That kfk goes on working on it, beside this one.
+#[test]
+fn a_database_from_before_the_kinds_of_account_opens() {
+    let kh = std::env::temp_dir().join(format!("kfk-t-{}", uuid::Uuid::new_v4())).to_string_lossy().into_owned();
+    std::fs::create_dir_all(&kh).unwrap();
+    let before = rusqlite::Connection::open(format!("{kh}/kfk.db")).unwrap();
+    before.execute_batch(kfk_store::schema::SCHEMA).unwrap();
+    for sql in kfk_store::schema::ADDED.iter().take_while(|sql| !sql.starts_with("alter table accounts add column kind")) {
+        let _ = before.execute(sql, []);
+    }
+    before.execute_batch("insert into accounts(slot,label) values(2,'a@b'); insert into runs(id,task,attempt,slot,model,effort,status,started) values(7,1,1,2,'opus','high','running',1); insert into sessions(sid,seat,role,slot,model,effort,started) values('s','cos','cos',2,'fable','high',1)").unwrap();
+    let opened = Store::open(&kh).unwrap();
+    let words = |sql: &str| opened.c.prepare(sql).unwrap().query_map([], |r| r.get::<_, Option<String>>(0)).unwrap().collect::<Result<Vec<_>, _>>().unwrap();
+    assert_eq!(words("select kind from accounts order by slot"), [Some("sub".to_string()), Some("sub".to_string())]);
+    assert_eq!((words("select kind from runs"), words("select src from runs"), words("select kind from sessions")), (vec![None], vec![None], vec![None]));
+    // what that kfk writes
+    before.execute("update runs set pid=5, pid_start=6 where id=7 and status='running' and pid is null", []).unwrap();
+    before.execute("insert into sessions(sid,seat,role,slot,model,effort,started) values('t','cos','cos',2,'fable','high',1) on conflict(sid) do update set slot=excluded.slot, ended=null", []).unwrap();
+    before.execute("insert into accounts(slot,label,minted) values(3,'c@d','')", []).unwrap();
+    drop(Store::open(&kh).unwrap()); // (opened once more, it changes nothing)
+    assert_eq!(words("select kind from accounts order by slot").len(), 3);
+    assert_eq!((opened.account(3).unwrap().unwrap().label, opened.session("t").unwrap().unwrap().slot, opened.run(7).unwrap().pid), ("c@d".to_string(), Some(2), Some(5)));
+    let _ = std::fs::remove_dir_all(&kh);
+}
