@@ -361,8 +361,8 @@ sqlite3 -readonly ~/.kfk/kfk.db \
    words, but for one: a prompt that is too long, which it reports as it does a limit of the organization. What is the
    task's own goes on to the check: that one, an answer that is too long, a request that is too large. No other error of
    the API does, since the next attempt would run on a dearer model: the run is marked `limit`. After too many requests,
-   a server that is busy or is not reached, a model that the key has not, or a helper that did not hand the key over, the
-   key is left alone for 15 minutes for models of that family. Anything else (a refused key, no credit, a limit of its
+   a server that is busy or is not reached, a model that the key has not, or a key that could not be read or handed over, the key
+   is left alone for 15 minutes for models of that family. Anything else (a refused key, no credit, a limit of its
    organization, an error that kfk does not know) turns it off: kfk takes the yes back and keeps why. A key has no usage
    windows; the only one that is kept for it is that mark. A key that is repeated in what the attempt printed is
    covered in its files, and what a run used is read from them also where its runner has died.

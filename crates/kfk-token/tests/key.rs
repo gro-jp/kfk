@@ -132,12 +132,15 @@ fn the_settings_of_a_session_pin_the_address_and_every_other_credential() {
     }));
 }
 
-/// Any API key is found in a text by its shape, and taken out; words about keys are left.
+/// Any API key is found by its shape in what a program printed: next to words in any script, one right after another, at
+/// the very end, and beside a byte that is no text. Words about keys are left.
 #[test]
-fn api_keys_are_taken_out_of_a_text_whichever_they_are() {
+fn api_keys_are_found_in_what_was_printed_whichever_they_are() {
     let (one, two) = (key(), format!("{KEY_PREFIX}{}", "x_-9".repeat(8)));
-    let text = format!("refused: \"{}\", and {two}. A key begins with {KEY_PREFIX}... \u{30ad}\u{30fc}", one);
-    assert_eq!(keys_in(&text).into_iter().map(|at| text[at].to_string()).collect::<Vec<_>>(), [one, two]);
-    assert_eq!(without_keys(&text), format!("refused: \"(the key)\", and (the key). A key begins with {KEY_PREFIX}... \u{30ad}\u{30fc}"));
-    assert_eq!(without_keys("nothing here"), "nothing here");
+    let mut said = format!("refused: \"{one}\"\u{30ad}{two}. A key begins with {KEY_PREFIX}... {one}{two}\u{30fc}").into_bytes();
+    said.push(0xff);
+    said.extend(two.bytes());
+    let found: Vec<String> = keys_in(&said).into_iter().map(|at| String::from_utf8(said[at].to_vec()).unwrap()).collect();
+    assert_eq!(found, [one.clone(), two.clone(), format!("{one}{two}"), two]);
+    assert!(keys_in(b"nothing here").is_empty());
 }

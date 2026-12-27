@@ -159,13 +159,17 @@ fn an_attempt_that_was_cut_off_is_counted_on_the_high_side() {
 #[test]
 fn a_yes_does_not_outlive_its_key_in_the_hands_of_an_earlier_kfk() {
     let (s, _) = with_a_key();
-    // (the two statements of v0.0.48, word for word)
-    let another = "insert into accounts(slot,label,minted,kind,off) values(?1,?2,?3,?4,?4='key') on conflict(slot) do update set label=excluded.label, minted=excluded.minted, kind=excluded.kind, off=excluded.off, windows='{}', probed='{}'";
+    // (the two statements of v0.0.48, as they are there)
+    let another = "insert into accounts(slot,label,minted,kind,off) values(?1,?2,?3,?4,?4='key') on conflict(slot) do update set label=excluded.label, minted=excluded.minted, off=max(off, excluded.off), windows='{}', probed='{}'";
     s.pay(1, 20.0, "https://api.anthropic.com").unwrap();
     assert_eq!(s.c.execute(another, rusqlite::params![1, "the next key", "", "key"]).unwrap(), 1);
     assert_eq!(paid(&s), None);
+    // (nor does the reason why the key before it was turned off)
+    s.c.execute("update accounts set unpaid='Invalid API key' where slot=1", []).unwrap();
+    assert_eq!(s.c.execute(another, rusqlite::params![1, "the next key", "", "key"]).unwrap(), 1);
+    assert_eq!(s.account(1).unwrap().unwrap().unpaid, "");
     s.pay(1, 20.0, "https://api.anthropic.com").unwrap();
-    assert_eq!(s.c.execute("update accounts set off=?1 where slot=?2", rusqlite::params![1, 1]).unwrap(), 1);
+    assert_eq!(s.c.execute("update accounts set off=?1 where slot=?2 and slot>=0", rusqlite::params![1, 1]).unwrap(), 1);
     assert_eq!(paid(&s), None);
     // (what else is written of the account ends nothing)
     s.pay(1, 20.0, "https://api.anthropic.com").unwrap();
