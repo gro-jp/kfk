@@ -448,8 +448,8 @@ fn saved_by_renaming(kh: &str, now: Option<&str>) -> std::thread::JoinHandle<()>
 }
 /// A scene that turns on how soon another thread runs, played until it holds, five times at most: a machine that is
 /// loaded can be late to put the file back, later than the last look of the reading. (Without the looks again it
-/// never holds.) What the last play gave. A scene that writes sets its own beginning at each play: a play that
-/// went wrong may have left another file than it found.
+/// never holds.) What the last play gave. A scene that can write in a play that goes wrong sets its own beginning
+/// at each play: such a play may have left another file than it found.
 fn until_it_holds<T>(play: impl Fn() -> T, held: impl Fn(&T) -> bool) -> T {
     let mut got = play();
     for _ in 1..5 {
@@ -521,6 +521,8 @@ fn a_write_while_the_file_is_away_for_a_moment_keeps_every_other_setting() {
     };
     let got = until_it_holds(play, |got| *got == (Ok(()), all.to_string()));
     assert_eq!(got, (Ok(()), all.to_string()));
+    // This scene needs no beginning of its own: it writes only after a look that read the file. Where its play goes
+    // wrong the reading fails, nothing is written, and the thread puts the file back as the play found it.
     let got = until_it_holds(|| { let back = saved_by_renaming(&s.kh, Some("")); let set = s.unset_cfg("tmux_session").map_err(|e| e.to_string()); back.join().unwrap(); (set, file(&s)) }, |got| got.1 == "{\n  \"agent_flags\": \"--permission-mode acceptEdits\",\n  \"max_agents\": 3\n}\n");
     assert_eq!(got, (Ok(()), "{\n  \"agent_flags\": \"--permission-mode acceptEdits\",\n  \"max_agents\": 3\n}\n".to_string()));
     assert_eq!((s.cfg("agent_flags"), s.cfgi("max_agents"), s.cfg("tmux_session")), ("--permission-mode acceptEdits".to_string(), 3, "kfk".to_string()));
