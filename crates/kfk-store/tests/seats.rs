@@ -25,7 +25,7 @@ fn seats_lifecycle() {
     assert_eq!(s.seat("o1").unwrap().unwrap().pid, Some(4242));
     s.seat_exited("o1", 4242).unwrap();
     assert_eq!(s.seat("o1").unwrap().unwrap().pid, None);
-    s.seat_starting("o1").unwrap();
+    s.seat_starting("o1", None).unwrap();
     let o = s.seat("o1").unwrap().unwrap();
     assert_eq!((o.state.as_str(), o.pid), ("up", None));
     assert!(kfk_util::now() - o.since.unwrap() < 5.0);
@@ -247,4 +247,24 @@ fn a_lowered_limit_leaves_out_an_orchestrator_that_is_up_under_a_higher_name() {
     s.seat_state("o1", "stopped").unwrap();
     assert_eq!((s.free_orch(2).unwrap().as_deref(), s.free_orch(1).unwrap().as_deref()), (Some("o1"), Some("o1")));
     assert_eq!(s.seats().unwrap().iter().filter(|x| x.role == "orch" && x.state == "up").count(), 2);
+}
+
+/// A node can have its process on record before the one who asked tmux for its window has said that it starts.
+#[test]
+fn a_node_that_is_up_already_is_not_marked_as_one_that_starts() {
+    let s = Store::temp();
+    s.put_seat("o1", "orch", "fable", "high").unwrap();
+    let pid = || s.seat("o1").unwrap().unwrap().pid;
+    s.seat_started("o1", "s-1", 11).unwrap();
+    s.seat_starting("o1", Some(11)).unwrap();
+    assert_eq!(pid(), None, "the process it had is gone with the window");
+    s.seat_started("o1", "s-1", 12).unwrap();
+    s.seat_starting("o1", Some(11)).unwrap();
+    s.seat_starting("o1", None).unwrap();
+    assert_eq!(pid(), Some(12), "it was quicker");
+    // (the process before it may have signed off by then: the time to come up counts from now all the same)
+    s.seat_exited("o1", 12).unwrap();
+    s.c.execute("update seats set since=1", []).unwrap();
+    s.seat_starting("o1", Some(12)).unwrap();
+    assert!(s.seat("o1").unwrap().unwrap().since.unwrap() > 1.0);
 }

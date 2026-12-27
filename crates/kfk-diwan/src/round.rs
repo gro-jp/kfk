@@ -82,17 +82,15 @@ fn revive(s: &Store, vault: &dyn Vault, seat: &Seat, st: &str) -> Result<Option<
     hist.push(t);
     // Its session is taken up again, unless it is one that has grown (`spent`) or the node keeps exiting with it: then
     // the node starts a new one, and picks its work up from the store.
-    let new = if hist.len() >= 3 { Some("its node had exited three times within the hour".to_string()) } else { spent(s, seat) }.filter(|_| seat.sid.is_some());
+    let new = if hist.len() >= 3 { Some("its node had exited three times within the hour".to_string()) } else { spent(s, seat) }.filter(|_| may_renew(seat));
     if let Some(why) = &new {
         s.seat_renewed(&seat.seat, why)?;
+        s.event(None, "renew", &format!("{}: new session ({why})", seat.seat));
     }
     // (or its session was given up before, and tmux did not start the node with the new one)
     let new = new.or_else(|| seat.renew_why.clone().filter(|_| seat.sid.is_none()));
     start_node(s, &seat.seat, if new.is_none() && seat.sid.is_some() { Some("it had exited") } else { None })?;
     s.seat_restarts(&seat.seat, &hist)?; // (a start that tmux refused is none)
-    if let Some(why) = &new {
-        s.event(None, "renew", &format!("{}: new session ({why})", seat.seat));
-    }
     Ok(Some(format!("restarted {} ({st}){}{}", seat.seat, new.map(|why| format!(", with a new session ({why})")).unwrap_or_default(), if p.moved() { format!("; {}", p.why) } else { String::new() })))
 }
 
@@ -167,9 +165,9 @@ fn renewed(s: &Store, vault: &dyn Vault, seat: &Seat) -> Result<Option<Renewal>>
     } else if !s.seat_renewed_from(&seat.seat, &why, kfk_store::stage::READY)? {
         return Ok(None);
     }
-    start_node(s, &seat.seat, None)?;
     let msg = format!("{}: new session ({why})", seat.seat);
     s.event(None, "renew", &msg);
+    start_node(s, &seat.seat, None)?;
     Ok(Some(Renewal::Done(msg)))
 }
 

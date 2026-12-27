@@ -66,16 +66,19 @@ pub fn fresh(c: &Ctx, name: &str, at_once: bool) -> Result<i32> {
         bail!("{name} has no session to replace: it starts with a new one (kfk seat ls)");
     }
     let (up, why) = (kfk_diwan::node_state(&c.s, &seat) == "up", "asked for with kfk fresh");
+    if !up && seat.state == "up" && !kfk_diwan::may_renew(&seat) {
+        bail!("tmux shows no window of {name}, whose process is alive: nothing was changed (is tmux on the PATH here?)");
+    }
     if at_once || !up {
         // (a node that works is not ended for a session that cannot start)
         if let Some(b) = kfk_diwan::barred_for(&c.s, c.v.as_ref(), &seat)?.filter(|_| up) {
             bail!("{b}: {name} keeps its session, as a new one cannot start");
         }
         c.s.seat_renewed(name, why)?;
+        c.s.event(None, "renew", &format!("{name}: new session ({why})"));
         if up {
             kfk_diwan::start_node(&c.s, name, None)?;
         }
-        c.s.event(None, "renew", &format!("{name}: new session ({why})"));
         println!("{name}: {}", if up { "started again with a new session; it picks its work up from kfk brief" } else { "not running; it starts with a new session when it is next started" });
     } else if seat.renew >= stage::DUE {
         println!("{name}: a new session is on its way already (it comes as the turn ends; kfk fresh {name} --now does not wait)");

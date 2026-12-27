@@ -100,7 +100,8 @@ itself).
 
 Where tmux refuses to start the window of one node (a machine with no terminal left to give), `kfk up` says what tmux
 said (`kfk: tmux could not start o2: ...; diwan tries it again`), starts the rest of the fleet, and ends with 1. diwan
-starts that node in one of its next rounds. Where tmux starts no window at all, `kfk up` ends with what tmux said.
+starts that node in one of its next rounds. Where tmux starts no window at all, `kfk up` ends with what tmux said; the
+hold is off by then, and the loops are started: run it again once tmux answers.
 
 ## What a node is told
 

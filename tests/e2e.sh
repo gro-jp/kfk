@@ -678,16 +678,18 @@ printf '#!/bin/bash\nw=$(cat %q)\ncase " $* " in *" respawn-window "*":=$w "*|*"
 seat_db() { sqlite3 -cmd ".timeout 5000" "$KFK_HOME/kfk.db" "$1"; }
 restarts() { seat_db "select json_array_length(restarts) from seats where seat='cos'"; }
 refusing() { echo "$1" > "$T/refusing/seat"; shift; PATH="$T/refusing:$PATH" "$@"; local rc=$?; echo none > "$T/refusing/seat"; return $rc; }
-$K diwan stop > /dev/null; S3=$(sid "$N"); SC=$(sid cos); R=$(restarts); P=$(seat_db "select seat, pid from seats where state='up' order by seat")
-PATH=/usr/bin:/bin $K up > "$T/no-tmux.out" 2>&1; RC=$?
-ok "where tmux cannot be run kfk up says so, and the nodes that are at work stay on record as they are" '[ "$RC" != 0 ] && grep -q "could not start .*: tmux could not be run: " "$T/no-tmux.out" && [ -n "$P" ] && [ "$(seat_db "select seat, pid from seats where state=\"up\" order by seat")" = "$P" ]'
+$K diwan stop > /dev/null; S3=$(sid "$N"); SC=$(sid cos); seat_db "update seats set restarts='[]' where seat='cos'; update seats set ctx=460000 where seat='$N'"; R=$(restarts)
+at_work() { seat_db "select seat, pid, sid from seats where state='up' order by seat"; }; P=$(at_work)
+PATH=/usr/bin:/bin $K up > "$T/no-tmux.out" 2>&1; RC=$?; PATH=/usr/bin:/bin $K fresh "$N" > "$T/no-tmux-fresh.out" 2>&1; RF=$?
+ok "where tmux cannot be run kfk up and kfk fresh say so, and the nodes at work stay on record as they are, one that has grown too" '[ "$RC$RF" = 11 ] && grep -q "could not start .*: tmux could not be run: " "$T/no-tmux.out" && grep -q "^kfk: tmux shows no window of $N, whose process is alive: nothing was changed" "$T/no-tmux-fresh.out" && [ -n "$P" ] && [ "$(at_work)" = "$P" ]'
+seat_db "update seats set ctx=null where seat='$N'"
 for n in cos "$N"; do echo '{"prompt":"go on"}' | hook "$n" prompt > /dev/null; for i in 1 2 3; do echo '{}' | hook "$n" compact > /dev/null; done; done
 refusing cos $K diwan once > "$T/refused.out" 2>&1
 ok "a node that tmux does not start is said, and keeps no other node waiting for its own" 'grep -q "^cos: tmux could not start cos: fork failed: no terminal$" "$T/refused.out" && moved $N "$S3" && [ -z "$(sid cos)" ]'
 seat_db "update seats set since=0 where seat='cos'"; refusing cos $K diwan once > "$T/refused.out" 2>&1
 ok "a later round tries it again, and a start that tmux refused is not counted as a restart" 'grep -q "^cos: tmux could not start cos: fork failed: no terminal$" "$T/refused.out" && [ "$(restarts)" = "$R" ]'
 seat_db "update seats set since=0 where seat='cos'"; $K diwan once > "$T/again.out" 2>&1
-ok "once tmux takes it the node starts with its new session, and what that is for is on record" 'moved cos "$SC" && grep -q "^restarted cos (dead), with a new session (it had been compacted 3 times in one turn, which had not ended)" "$T/again.out" && $K diwan | grep -q "renew cos: new session (it had been compacted 3 times in one turn" && [ "$(restarts)" = $((R + 1)) ]'
+ok "once tmux takes it the node starts with its new session, and what that is for is on record" 'moved cos "$SC" && grep -q "^restarted cos (dead), with a new session (it had been compacted 3 times in one turn, which had not ended)" "$T/again.out" && [ "$(seat_db "select count(*) from events where kind=\"renew\" and data like \"cos: new session (it had been compacted 3 times%\"")" = 1 ] && [ "$(restarts)" = $((R + 1)) ]'
 $K diwan start > /dev/null; $K down --nodes > /dev/null
 refusing cos $K up > "$T/up-refused.out" 2>&1 < /dev/null; RC=$?
 ok "kfk up starts the other nodes where tmux refuses one, and leaves that one to diwan" '[ "$RC" = 1 ] && grep -q "^kfk: tmux could not start cos: fork failed: no terminal; diwan tries it again$" "$T/up-refused.out" && $K status | grep -qE "^$N +up" && { for i in $(seq 180); do $K status | grep -qE "^cos +up" && break; sleep 0.5; done; $K status | grep -qE "^cos +up"; }'
