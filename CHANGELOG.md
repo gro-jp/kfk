@@ -3,6 +3,19 @@
 Versions are `v<0-99>.<0-99>.<0-99>`, counting up by one with every release. Newest first. The release job writes
 this file, from what the pull requests say under [`changes/`](changes/README.md).
 
+## v0.0.49 (2026-12-27)
+
+- **A task goes back to an account that has room again.** An account that refused one attempt of a task for a limit was
+  left alone for the rest of that task, also after the limit was over, unless the task had come to wait for an account
+  (`capacity_wait_s`). Now, once another attempt of the task has failed its check, the next one may go there again when
+  the refusal is over.
+- **kfk says which agent runs were on an API key, and what they cost.** `kfk status` and `kfk task show` name the account as
+  `3 (API key)`, and the web (the Agents page, and the pages of a task and of an attempt) as `3 · API key`; `kfk report`
+  gives the number of such runs and their cost, by Claude Code's estimate at list price. No agent runs on a key yet: that
+  comes with a later release. Until then only `--json` looks different: each attempt there now has `kind` (`sub`, `key` or
+  null: the kind of its account, not of the ticket) and `src` (where Claude Code said its session had its key from, or
+  null).
+
 ## v0.0.48 (2026-12-27)
 
 - **`kfk auth --api-key` takes an API key of the Claude Console**, for a pool that is not on subscriptions alone. kfk
