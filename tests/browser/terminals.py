@@ -41,10 +41,19 @@ def terminal(path):
     js("window.__sock.says('\\x1b[?1000h\\x1b[?1006hprinted-by-the-node'); 1")
     wait("it shows what the node prints", "document.querySelector('.xterm-rows').textContent.includes('printed-by-the-node')")
 
-def wheel(dx, dy):
+OVER = "!!document.querySelector('.term-screen.term-over')"
+
+def fits(f):
+    """no part of the terminal is cut off, and there is no room for one more column or row"""
+    return all(-0.6 <= spare < cell + 1 for spare, cell in zip(f["spare"], f["cell"])) and f["scrolls"] == [False, False]
+
+def at_the_prompt(f):
+    return f["at"][0] == 0 and abs(f["at"][1] - f["end"]) <= 1
+
+def wheel(dx, dy, keys=0):
     """a turn of the wheel over the middle of the terminal's box: what was typed by it, and how far the box went"""
     before = js("(() => { const b = document.querySelector('.term-screen'), r = b.getBoundingClientRect(); window.__sock.typed = []; return [r.x + r.width / 2, r.y + r.height / 2, b.scrollLeft, b.scrollTop]; })()")
-    call("Input.dispatchMouseEvent", type="mouseWheel", x=before[0], y=before[1], deltaX=dx, deltaY=dy)
+    call("Input.dispatchMouseEvent", type="mouseWheel", x=before[0], y=before[1], deltaX=dx, deltaY=dy, modifiers=keys)
     time.sleep(0.5)
     typed, left, top = js("(() => { const b = document.querySelector('.term-screen'); return [window.__sock.typed.length, b.scrollLeft, b.scrollTop]; })()")
     return typed, (left - before[2], top - before[3])
@@ -61,45 +70,88 @@ try:
         f = js(FIT)
         print("  ", path, json.dumps(f))
         check(f"{path}: a terminal takes the columns and rows its box has room for, and no part of it is cut off",
-              f["cols"] > 80 and f["rows"] > 24 and all(-0.6 <= spare < cell + 1 for spare, cell in zip(f["spare"], f["cell"])) and f["scrolls"] == [False, False] and f["tab"] is None and f["role"] is None)
+              f["cols"] > 80 and f["rows"] > 24 and fits(f) and f["tab"] is None and f["role"] is None)
         typed, moved = wheel(0, -120)
         check(f"{path}: the wheel goes to the node", typed > 0 and moved == (0, 0))
 
-    # ---- a window that is dragged takes its box through many sizes: the node is given the one it ends with
+    # ---- Full screen: the box is laid out by other rules
+    before = f
+    click("[data-term-full]")
+    wait("the terminal has the whole window", f"document.querySelector('.term-max') && window.__sock.sizes.at(-1).rows > {before['rows']}")
+    f = js(FIT)
+    print("   /node/cos in full screen", json.dumps(f))
+    check("in full screen it has the size of that box", fits(f) and f["cols"] >= before["cols"])
+    click("[data-term-full]")
+    wait("and its own size again", f"!document.querySelector('.term-max') && window.__sock.sizes.at(-1).rows === {before['rows']}")
+
+    # ---- a window that is dragged takes its box through many sizes: the node is given the one it stays at
     terminal("/shell/cos")
+    before = js("window.__sock.sizes.length")
     js("""(async () => {
         const box = document.querySelector('.term-screen'), wide = box.clientWidth;
-        window.__sock.sizes = [];
         for (let step = 1; step <= 12; step++) { box.style.width = (wide - 30 * step) + 'px'; await new Promise(requestAnimationFrame); }
     })()""")
-    time.sleep(0.6)
-    f = js("window.__sock.sizes")
-    print("   dragged through twelve sizes, the node was given", json.dumps(f))
-    # (one; a machine that stalls between two frames may make it two or three)
-    check("a box that is dragged through twelve sizes gives the node the one it stays at", 1 <= len(f) <= 3 and 80 < f[-1]["cols"] < 120)
+    wait("the terminal is as wide as the box that is left", f"(f => window.__sock.sizes.length > {before} && f.spare[0] >= -0.6 && f.spare[0] < f.cell[0] + 1)({FIT})")
+    given = js("window.__sock.sizes")[before:]
+    print("   dragged through twelve sizes, the node was given", json.dumps(given))
+    # (one; a machine that stalls between two frames may make it a few)
+    check("a box that is dragged through twelve sizes gives the node the one it stays at", len(given) <= 6 and 80 < given[-1]["cols"])
     js("document.querySelector('.term-screen').style.width = ''; 1")
     check("what the node printed is still shown after it", js("document.querySelector('.xterm-rows').textContent.includes('printed-by-the-node')"))
 
-    # ---- a window with less room than a terminal needs
+    # ---- a window that has room for the rows, and not for the columns
+    window(600, 1000)
+    wait("the box scrolls", OVER)
+    f = js(FIT)
+    print("   /shell/cos in a narrow window", json.dumps(f))
+    check("in a narrow window a terminal keeps 80 columns, and its box scrolls sideways only", f["cols"] == 80 and f["rows"] > 24 and f["scrolls"] == [True, False])
+    js("document.activeElement.blur(); 1")
+    typed, moved = wheel(0, -120)
+    check("the wheel goes to the node there: the box cannot move that way", typed > 0 and moved == (0, 0))
+    window(600, 400)
+    wait("it has 24 rows now", "window.__sock.sizes.at(-1).rows === 24")
+    f = js(FIT)
+    check("a box that scrolled and is made lower shows the prompt again", f["scrolls"] == [True, True] and f["end"] > 0 and at_the_prompt(f))
+
+    # ---- a small window
+    window(1500, 1000)
+    wait("the box has room again", "!" + OVER)
     window(320, 650)
-    time.sleep(0.6)
+    wait("the box scrolls", OVER)
     f = js(FIT)
     print("   /shell/cos in a small window", json.dumps(f))
     check("in a small window a terminal keeps 80 columns and 24 rows, and its box scrolls", f["cols"] == 80 and f["rows"] >= 24 and f["scrolls"][0])
     check("a box that scrolls can be reached with the keyboard and has a name", (f["tab"], f["role"], f["name"]) == ("0", "region", "Terminal screen of cos"))
-    check("it begins at the bottom left, where the prompt is", f["at"][0] == 0 and abs(f["at"][1] - f["end"]) <= 1)
-    # (the terminal has had the keyboard since it was connected)
+    check("it is at the bottom left, where the prompt is", at_the_prompt(f))
+    js("document.querySelector('.term-screen textarea').focus(); 1")
     typed, moved = wheel(120, 0)
     check("a sideways turn of the wheel moves the box, also while the terminal has the keyboard", typed == 0 and moved[0] > 0 and moved[1] == 0)
+    typed, moved = wheel(0, 120, keys=8)
+    check("so does one with Shift held, as far as the node is concerned: it hears nothing", typed == 0)
     typed, moved = wheel(0, -120)
     check("one up or down goes to the node then", typed > 0 and moved == (0, 0))
-    js("document.activeElement.blur(); 1")
+    outline = "getComputedStyle(document.querySelector('.term-screen')).outlineStyle"
+    # (its padding on the left, which is in sight where the box is not moved sideways)
+    edge = js("(() => { const b = document.querySelector('.term-screen'), r = b.getBoundingClientRect(); b.scrollTo(0, b.scrollHeight); return [r.x + 4, r.y + r.height / 2]; })()")
+    seen = [js(outline)]
+    for kind in ("mousePressed", "mouseReleased"):
+        call("Input.dispatchMouseEvent", type=kind, x=edge[0], y=edge[1], button="left", clickCount=1)
+    seen += [js("document.activeElement.className.includes('term-screen')"), js(outline)]
+    check("a click beside the terminal takes the keyboard from it, and the outline goes too", seen == ["solid", True, "none"])
     typed, moved = wheel(0, -30)
-    check("and moves the box when the terminal has not the keyboard: the node hears nothing of it", typed == 0 and moved[0] == 0 and moved[1] < 0)
+    check("the wheel moves the box when the terminal has not the keyboard: the node hears nothing of it", typed == 0 and moved[0] == 0 and moved[1] < 0)
     window(1500, 1000)
-    time.sleep(0.6)
+    wait("the box has room again", "!" + OVER)
     f = js(FIT)
-    check("a window that has room again: the terminal fills its box, which does not scroll any more", f["cols"] > 80 and f["scrolls"] == [False, False] and (f["tab"], f["role"], f["name"]) == (None, None, None))
+    check("a window that has room again: the terminal fills its box, which does not scroll any more", f["cols"] > 80 and fits(f) and (f["tab"], f["role"], f["name"]) == (None, None, None))
+
+    # ---- a page that is opened in a small window: the size in the address, too
+    window(320, 650)
+    terminal("/node/cos")
+    f, sizes = js(FIT), js("window.__sock.sizes")
+    print("   /node/cos opened in a small window", json.dumps(sizes), json.dumps(f))
+    check("a page opened in a small window asks for no fewer than 80 columns and 24 rows, from the first", all(a["cols"] == 80 and a["rows"] >= 24 for a in sizes))
+    check("and its box scrolls, with its name, at the prompt", f["scrolls"][0] and (f["tab"], f["role"], f["name"]) == ("0", "region", "Terminal screen of cos") and at_the_prompt(f))
     terminal_errors = [e for e in events if e.get("method") == "Runtime.exceptionThrown"]
     check("no script error", not terminal_errors)
     for e in terminal_errors[:5]:
