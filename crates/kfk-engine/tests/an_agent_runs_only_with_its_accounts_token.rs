@@ -120,13 +120,13 @@ fn an_account_that_holds_no_token_is_left_for_another() {
     assert_eq!(started(&s), "tok1: \n", "no agent was started without a token");
 }
 
-/// A Keychain that is locked, in which slot 0 has no entry: it says so of slot 0 all the same, and cannot be asked for
-/// the token of slot 1.
-struct Locked;
+/// A Keychain that says this of slot 0, and cannot be asked for the token of slot 1: it is locked, and slot 0 has no
+/// entry in it (it says so all the same); or it refuses the entry of slot 1 alone.
+struct Locked(Option<&'static str>);
 impl Vault for Locked {
     fn read(&self, slot: i64) -> anyhow::Result<Option<String>> {
         anyhow::ensure!(slot == 0, "locked");
-        Ok(None)
+        Ok(self.0.map(String::from))
     }
     fn put(&self, _: i64, _: &str, _: &str) -> anyhow::Result<()> {
         unreachable!()
@@ -137,27 +137,51 @@ impl Vault for Locked {
     fn del(&self, _: i64) {}
 }
 
-/// That an account holds no token does not make the store one that can be read: the runner goes by the account whose
-/// token it could not read. (By the other, it would start one attempt after another, each to fail at once.)
-#[test]
-fn a_runner_that_waits_for_the_store_is_not_misled_by_an_account_without_a_token() {
-    let _g = env_lock();
-    let s = Store::temp();
-    pool(&s, &[0, 1]);
+/// A task that is given slot 1 (it looks emptier than slot 0), whose token no attempt can read, and its runner in a
+/// thread, which looks at `vault`.
+fn meets_slot_1(s: &Store, vault: Locked) -> (i64, JoinHandle<()>) {
+    pool(s, &[0, 1]);
     fs::write(format!("{}/tok.json", s.kh), "not json").unwrap();
     let w: Wins = [("seven_day".to_string(), Win { util: Some(50.0), ..Default::default() })].into_iter().collect();
-    s.record_windows(0, &w, "sonnet").unwrap(); // slot 1 looks emptier, so it is tried first
-    let t = task(&s, "x", "x", "grep -q good out.txt", "");
-    assert!(s.claim(t.id, me()).unwrap());
-    let (store, id) = (Store::open(&s.kh).unwrap(), t.id);
-    let runner = std::thread::spawn(move || kfk_engine::run_task(&store, &Locked, id).unwrap());
-    until("the task says what it waits for", || s.task(id).unwrap().result.starts_with(WAITS));
-    until("the runner has looked at the store", || s.task(id).unwrap().result == format!("{WAITS}locked)"));
-    std::thread::sleep(std::time::Duration::from_millis(1500));
-    assert_eq!((s.runs_of(id).unwrap().len(), s.task(id).unwrap().result), (1, format!("{WAITS}locked)")));
-    [0, 1].iter().for_each(|slot| assert!(s.set_off(*slot, true).unwrap()));
+    s.record_windows(0, &w, "sonnet").unwrap();
+    let id = task(s, "x", "x", "grep -q good out.txt", "").id;
+    assert!(s.claim(id, me()).unwrap());
+    let store = Store::open(&s.kh).unwrap();
+    (id, std::thread::spawn(move || kfk_engine::run_task(&store, &vault, id).unwrap()))
+}
+
+/// The runner goes by the account whose token could not be read. (By the other, it would start one attempt after
+/// another, each to fail at once.)
+#[test]
+fn a_runner_that_waits_for_the_store_is_not_misled_by_another_account() {
+    let _g = env_lock();
+    for slot_0 in [None, Some("tok0")] {
+        let s = Store::temp();
+        let (id, runner) = meets_slot_1(&s, Locked(slot_0));
+        until("the runner has looked at the store", || s.task(id).unwrap().result == format!("{WAITS}locked)"));
+        std::thread::sleep(std::time::Duration::from_millis(1500));
+        assert_eq!((s.runs_of(id).unwrap().len(), s.task(id).unwrap().result), (1, format!("{WAITS}locked)")), "{slot_0:?}");
+        [0, 1].iter().for_each(|slot| assert!(s.set_off(*slot, true).unwrap()));
+        done(runner);
+        assert_eq!(s.runs_of(id).unwrap().iter().map(|r| (r.slot, r.status.as_str())).collect::<Vec<_>>(), [(1, "error"), (LOGIN, "pass")]);
+    }
+}
+
+/// Where the store can be read at each look and fails each attempt all the same, the attempts come further and further
+/// apart: a look alone does not begin the pauses anew.
+#[test]
+fn attempts_that_cannot_read_the_store_come_further_and_further_apart() {
+    let _g = env_lock();
+    let s = Store::temp();
+    let (id, runner) = meets_slot_1(&s, Locked(Some("tok0")));
+    until("the first attempt has ended", || s.task(id).unwrap().result.starts_with(WAITS));
+    s.set_off(1, true).unwrap(); // (so the runner looks at slot 0, and its attempts go there)
+    until("there are three attempts", || s.runs_of(id).unwrap().len() == 3);
+    let at: Vec<f64> = s.runs_of(id).unwrap().iter().map(|r| r.started).collect();
+    assert!(at[1] - at[0] >= 2.0 && at[2] - at[1] >= 4.0, "{at:?}");
+    s.set_off(0, true).unwrap();
     done(runner);
-    assert_eq!(s.runs_of(id).unwrap().iter().map(|r| (r.slot, r.status.as_str())).collect::<Vec<_>>(), [(1, "error"), (LOGIN, "pass")]);
+    assert_eq!(s.runs_of(id).unwrap().iter().map(|r| (r.slot, r.status.as_str())).collect::<Vec<_>>(), [(1, "error"), (0, "error"), (0, "error"), (LOGIN, "pass")]);
 }
 
 /// "Within a minute of the store being readable again": the pauses between two looks grow, and no further than that.
@@ -176,9 +200,14 @@ fn an_account_without_a_token_is_named_beside_those_that_are_full() {
     let s = Store::temp();
     pool(&s, &[0, 1]);
     vault(&s).put(1, "tok1", "a@b").unwrap();
-    let w: Wins = [("five_hour".to_string(), Win { util: Some(100.0), reset: Some(now() + 5000.0), ..Default::default() })].into_iter().collect();
-    s.record_windows(1, &w, "sonnet").unwrap();
-    let says = |x: &Task| x.result.contains("no account has headroom for sonnet; earliest reset ") && !x.result.contains("earliest reset unknown") && x.result.ends_with("; slot 0 holds no token, which its owner mends");
+    // (what is on record of slot 0 ends sooner, which frees nothing)
+    let free = now() + 50_000.0;
+    for (slot, util, reset) in [(0, 30.0, now() + 5000.0), (1, 100.0, free)] {
+        let w: Wins = [("five_hour".to_string(), Win { util: Some(util), reset: Some(reset), ..Default::default() })].into_iter().collect();
+        s.record_windows(slot, &w, "sonnet").unwrap();
+    }
+    let words = format!("no account has headroom for sonnet; earliest reset {}; slot 0 holds no token, which its owner mends", kfk_util::until(Some(free)));
+    let says = |x: &Task| x.result.ends_with(&words);
     let t = task(&s, "x", "x", "grep -q good out.txt", "");
     s.claim(t.id, me()).unwrap();
     run_task(&s, t.id).unwrap();

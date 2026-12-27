@@ -38,6 +38,7 @@ pub fn run_task(s: &Store, vault: &dyn Vault, tid: i64) -> Result<()> {
     let mut unread = false; // the task says that it waits for the settings file to be put right
     let mut locked: Option<Locked> = None; // the token store could not be read
     let mut pause = LOOK; // how long before it is looked at next
+    let mut signed_in: Vec<i64> = vec![]; // the accounts that held no token when an attempt was there, and hold one since
     loop {
         let t = s.task(tid)?;
         let attempt_no = t.attempts + 1;
@@ -124,7 +125,7 @@ pub fn run_task(s: &Store, vault: &dyn Vault, tid: i64) -> Result<()> {
         // refusal is over (`kept_from` says which runner goes back, and when). What the task met before this
         // runner had it does not count: a runner that is started by hand tries at once, as its owner means it to.
         let never = given_up(&spent);
-        let kept = left_alone(s, vault, tid, seen, &model, dry.is_some(), &never)?;
+        let kept = still_kept(vault, kept_from(s, tid, seen, &model, dry.is_some(), &never)?, &mut signed_in);
         let rid = match s.begin_run(tid, me, attempt_no, &model, &effort, &kept.iter().map(|k| k.slot).collect::<Vec<_>>())? {
             Gate::Started { run, .. } => run,
             Gate::Full => {
@@ -191,13 +192,14 @@ pub fn run_task(s: &Store, vault: &dyn Vault, tid: i64) -> Result<()> {
             // for each account, and at one where the runner does not wait, as they always were.
             (Ok(_), "limit") => {
                 s.unattempt(tid, me)?;
+                signed_in.retain(|slot| *slot != run.slot); // (what it held then, it does not hold now)
                 if run.weighted() == 0 {
                     dry = waited;
                     // The time waited is looked at here too. Where the accounts refuse in turn, and each only
                     // after a while, the refusal of the one before is over by then: an account is free at every
                     // look, and the look without one, which ends the wait, would never come again.
                     if dry.is_some_and(|since| now() - since >= s.cfgi("capacity_wait_s") as f64) {
-                        return last("blocked", &no_account(s, &model, &left_alone(s, vault, tid, seen, &model, false, &never)?, false)?);
+                        return last("blocked", &no_account(s, &model, &still_kept(vault, kept_from(s, tid, seen, &model, false, &never)?, &mut signed_in), false)?);
                     }
                 } else if !named(s, &run)? {
                     spent.push(run.slot);
@@ -338,12 +340,17 @@ pub fn kept_from(s: &Store, tid: i64, after: i64, model: &str, waits: bool, neve
     Ok(kept)
 }
 
-/// The accounts that a runner leaves alone now (`kept_from`). One that held no token is not among them once it holds one,
-/// or once that cannot be told: its owner has signed it in, and the task goes on there at once.
-fn left_alone(s: &Store, vault: &dyn Vault, tid: i64, after: i64, model: &str, waits: bool, never: &[i64]) -> Result<Vec<Kept>> {
-    let mut kept = kept_from(s, tid, after, model, waits, never)?;
-    kept.retain(|k| k.sign_in.as_deref() != Some(NO_TOKEN) || matches!(vault.read(k.slot), Ok(None)));
-    Ok(kept)
+/// Of the accounts to leave alone (`kept_from`), those that are to be left alone still. One that held no token is not
+/// among them once it holds one, or once that cannot be told: its owner has signed it in, and the task goes on there at
+/// once. `signed_in` keeps it, so that it is asked no more after that: on a Mac each question may put up a dialog.
+fn still_kept(vault: &dyn Vault, mut kept: Vec<Kept>, signed_in: &mut Vec<i64>) -> Vec<Kept> {
+    for k in kept.iter().filter(|k| k.sign_in.as_deref() == Some(NO_TOKEN)) {
+        if !signed_in.contains(&k.slot) && !matches!(vault.read(k.slot), Ok(None)) {
+            signed_in.push(k.slot);
+        }
+    }
+    kept.retain(|k| k.sign_in.as_deref() != Some(NO_TOKEN) || !signed_in.contains(&k.slot));
+    kept
 }
 
 /// The accounts that a runner goes back to no more: those where two of its attempts worked and were then refused
@@ -399,7 +406,8 @@ fn no_account(s: &Store, model: &str, kept: &[Kept], waits: bool) -> Result<Stri
         }
     }
     let tokenless = |slot: i64| kept.iter().any(|k| k.slot == slot && k.sign_in.as_deref() == Some(NO_TOKEN));
-    let others = on.iter().any(|a| !tokenless(a.slot));
+    // (one that this runner has given up takes the task no sooner)
+    let others = on.iter().any(|a| !tokenless(a.slot) && !(waits && kept.iter().any(|k| k.slot == a.slot && !k.again)));
     Ok(match kept.iter().filter(|k| has_room(k.slot) && (!waits || k.again) && !(others && tokenless(k.slot))).min_by(|a, b| a.until.total_cmp(&b.until)) {
         Some(k) => {
             let who = if k.slot == LOGIN { "the saved login".to_string() } else { format!("slot {}", k.slot) };
@@ -429,7 +437,7 @@ fn no_account(s: &Store, model: &str, kept: &[Kept], waits: bool) -> Result<Stri
             format!("{who} refused its last attempt {why}; {then}")
         }
         None => {
-            let reset = on.iter().filter_map(|a| kfk_usage::util(&a.wins, model, now()).1).fold(None, |m: Option<f64>, r| Some(m.map_or(r, |m| m.min(r))));
+            let reset = on.iter().filter(|a| !(others && tokenless(a.slot))).filter_map(|a| kfk_usage::util(&a.wins, model, now()).1).fold(None, |m: Option<f64>, r| Some(m.map_or(r, |m| m.min(r))));
             let mut out: Vec<String> = unmended.iter().map(|slot| format!("; slot {slot} was refused at sign-in, which its owner mends")).collect();
             out.extend(on.iter().filter(|a| tokenless(a.slot) && !unmended.contains(&a.slot)).map(|a| format!("; slot {} holds no token, which its owner mends", a.slot)));
             format!("no account has headroom for {model}; earliest reset {}{}", until(reset), out.concat())
