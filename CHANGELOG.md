@@ -3,6 +3,24 @@
 Versions are `v<0-99>.<0-99>.<0-99>`, counting up by one with every release. Newest first. The release job writes
 this file, from what the pull requests say under [`changes/`](changes/README.md).
 
+## v0.0.40 (2026-12-27)
+
+- **A node that is stopped takes its own web terminals with it, and no other.** With terminals of several nodes
+  open, in tabs or windows, stopping one of the nodes could end the terminal of another one, while its own stayed
+  and went on with a node that was still running, cos as a rule: what was typed there went to that node. The tmux
+  command that ends a terminal did not say whose, and tmux then takes the session that was used last. It names the
+  terminal's own session now.
+- **A web terminal has at least 80 columns and 24 rows.** A node has one screen, at the size of whoever was active
+  on it last, and keeps that size when they leave. So a terminal in a small window made the node itself small, down
+  to 20 by 5, where Claude Code has no room and diwan can miss what it reads the screen for. Where a window has no
+  room for 80 by 24, the terminal's box scrolls. A terminal page that was open before this update asks for the old
+  sizes: load it again.
+- **The edges of a web terminal are in sight.** Every terminal had two columns and most of a row more than its
+  box: the right edge and the last line, where Claude Code writes its status, were cut off. A terminal now takes
+  what its box has room for.
+- While a window is being dragged, its terminals no longer resize their nodes at every step, only when the window
+  stays at one size.
+
 ## v0.0.39 (2026-12-27)
 
 - **A terminal in the web view shows its node or ends.** Three rare cases let a terminal type into another node, cos
