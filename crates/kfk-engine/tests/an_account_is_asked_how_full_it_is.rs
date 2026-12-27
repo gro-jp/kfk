@@ -111,7 +111,7 @@ fn an_answer_that_says_nothing_of_the_account_says_why() {
     let own_key = include_str!("../../kfk-stream/tests/recorded/key-by-helper-refused.jsonl");
     assert_eq!(failed(1, own_key), (Said::Failed, "Claude Code used a key of its own in place of the token it was given (apiKeyHelper), and that key was refused (Invalid API key · Fix external API key)".to_string()));
     let a = answer(1, own_key, 0.0, false);
-    assert_eq!((a.state, a.why.as_str()), (Said::Auth, "Invalid API key · Fix external API key"));
+    assert_eq!((a.state, a.why.as_str()), (Said::Auth, "the key from apiKeyHelper: Invalid API key · Fix external API key"));
     // a helper that gives no key says nothing of the account
     let a = failed(1, include_str!("../../kfk-stream/tests/recorded/helper-fails.jsonl"));
     assert!(a.0 == Said::Failed && a.1.starts_with("Your apiKeyHelper script is failing"), "{a:?}");

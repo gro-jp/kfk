@@ -103,6 +103,10 @@ impl Store {
                     and not exists (select 1 from runs where task=r.task and slot=r.slot and id>r.id) order by 2, 1";
         self.list(last, params![tid, after], |r| Ok((r.get(0)?, r.get(1)?, r.get::<_, Option<String>>(2)?.unwrap_or_default())))
     }
+    /// the note of the last attempt on a slot, of any task, that ended at the account's limit or was refused there
+    pub fn last_limit(&self, slot: i64) -> Result<Option<String>> {
+        Ok(self.c.query_row("select coalesce(note,'') from runs where slot=?1 and status='limit' order by id desc limit 1", [slot], |r| r.get(0)).optional()?)
+    }
     /// the run that was begun last, of any task; 0 where there is none yet
     pub fn last_run(&self) -> Result<i64> {
         Ok(self.c.query_row("select coalesce(max(id),0) from runs", [], |r| r.get(0))?)

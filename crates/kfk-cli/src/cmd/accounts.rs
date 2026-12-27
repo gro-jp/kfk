@@ -61,7 +61,7 @@ pub fn check(c: &Ctx, slots: Option<String>, model: Option<String>) -> Result<i3
                 c.s.record_windows(slot, &o.wins, "haiku")?;
                 (rc, match rc {
                     0 => "ok".to_string(),
-                    1 => kfk_usage::refused(slot, o.said()),
+                    1 => kfk_usage::refused(slot, &o.refusal()),
                     _ if o.auth => format!("call failed ({} ({}))", o.not_the_token(), o.said()),
                     _ => "call failed (not an auth error)".to_string(),
                 })

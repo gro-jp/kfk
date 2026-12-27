@@ -5,11 +5,19 @@ use std::collections::{BTreeMap, HashMap};
 pub const LOGIN: i64 = -1; // pseudo-slot: the login saved in ~/.claude (no token injected)
 pub const GENERAL: [&str; 2] = ["seven_day", "five_hour"]; // these bind every model; any other window is model-scoped
 
+/// How the words for a refused credential begin where no new sign-in mends it (`kfk_stream::Parsed::refusal`): a key
+/// that Claude Code's settings give it was refused,
+pub const OWN_KEY: &str = "the key from ";
+/// or the account's plan or organization does not allow the sign-in it has.
+pub const NOT_ALLOWED: &str = "its plan or organization does not allow this sign-in";
+
 /// What to say of an account whose credential was refused, with what puts it right: a new token for an account of
-/// the pool. The login Claude Code has is not kfk's to mend: for it, what Claude Code said of it (`said`), which
-/// names what to do ("Please run /login", "Fix external API key"); where it said nothing, its sign-in.
+/// the pool. The login Claude Code has is not kfk's to mend: for it, what is known of the refusal (`said`), which
+/// names what to do ("Please run /login", "Fix external API key"); where nothing is, its sign-in. Where the account
+/// may not sign in this way at all, no new sign-in is asked for.
 pub fn refused(slot: i64, said: &str) -> String {
     match slot {
+        _ if said.starts_with(NOT_ALLOWED) => format!("REJECTED ({said})"),
         LOGIN if said.is_empty() => "REJECTED (sign in: run claude, then /login)".to_string(),
         LOGIN => format!("REJECTED ({said})"),
         _ => format!("REJECTED (mint again: kfk auth {slot})"),

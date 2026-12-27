@@ -80,6 +80,20 @@ impl Parsed {
         }
     }
 
+    /// What is known of a refused credential, in words: what Claude Code said, and before it what its words do not
+    /// always tell and its fields do, that a key of its settings was refused, or that the account may not sign in
+    /// this way. (By that it is known who mends it: `kfk_usage::OWN_KEY`, `NOT_ALLOWED`.) Empty: nothing.
+    pub fn refusal(&self) -> String {
+        let what = if self.api_error == "oauth_org_not_allowed" || self.api_kind == "oauth_org_not_allowed" {
+            kfk_usage::NOT_ALLOWED.to_string()
+        } else if self.own_key() {
+            format!("{}{}", kfk_usage::OWN_KEY, self.key_source)
+        } else {
+            String::new()
+        };
+        [what.as_str(), self.said()].into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join(": ")
+    }
+
     /// what Claude Code said at the end of the run, in its first line; empty where there is no result
     pub fn said(&self) -> &str {
         if self.result { self.text.lines().next().unwrap_or_default().trim() } else { "" }

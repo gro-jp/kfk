@@ -190,6 +190,10 @@ fn a_refused_credential_is_known_by_what_claude_code_reports() {
         assert_eq!((o.unsent, o.key_source.as_str()), (status == 0, source), "{what}");
         assert_eq!((o.refused(true), o.refused(false)), (status != 0 && source == "none", true), "{what}");
     }
+    // what is known of a refusal: that a key was refused is said where Claude Code's words are missing too
+    assert_eq!((parse(REFUSED[1].1).refusal().as_str(), parse(REFUSED[6].1).refusal().as_str()), ("the key from apiKeyHelper: Invalid API key · Fix external API key", "Not logged in · Please run /login"));
+    let cut: Vec<&str> = REFUSED[1].1.lines().filter(|l| !l.contains(r#""type":"result""#)).collect();
+    assert_eq!(parse(&cut.join("\n")).refusal(), "the key from apiKeyHelper");
     // what a refusal that is not the token's says of itself
     assert_eq!(parse(REFUSED[5].1).not_the_token(), "Claude Code sent no request: it did not read the token it was given");
     assert_eq!(parse(REFUSED[1].1).not_the_token(), "Claude Code used a key of its own in place of the token it was given (apiKeyHelper), and that key was refused");
@@ -266,6 +270,7 @@ fn a_403_that_is_no_answer_to_the_credential_is_no_refusal() {
         let o = parse(&[line("assistant", &format!(r#","message":{{"id":"m","usage":{{}}}},"error":"{error}""#)), line("result", &format!(r#","is_error":true,"result":"{words}""#))].join("\n"));
         assert_eq!((o.api_error.as_str(), o.api_kind.as_str(), o.api_status, o.said()), (error, kind, status, words));
         assert_eq!(o.auth, o.refused(true), "{words}");
+        assert_eq!(o.refusal(), if [error, kind].contains(&"oauth_org_not_allowed") { format!("its plan or organization does not allow this sign-in: {words}") } else { words.to_string() });
         o.auth
     };
     assert!(!ends("authentication_failed", "request_forbidden", 403, "API Error: 403 Blocked by your network. Token of the page: 1"));

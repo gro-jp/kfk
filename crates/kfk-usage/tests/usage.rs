@@ -140,6 +140,10 @@ fn what_puts_a_refused_credential_right_goes_by_whose_it_is() {
     assert_eq!(refused(LOGIN, "Not logged in · Please run /login"), "REJECTED (Not logged in · Please run /login)");
     assert_eq!(refused(LOGIN, "Invalid API key · Fix external API key"), "REJECTED (Invalid API key · Fix external API key)");
     assert_eq!(refused(LOGIN, ""), "REJECTED (sign in: run claude, then /login)");
+    // no new sign-in is asked for where the account may not sign in this way at all
+    for slot in [2, LOGIN] {
+        assert_eq!(refused(slot, &format!("{NOT_ALLOWED}: no access")), "REJECTED (its plan or organization does not allow this sign-in: no access)");
+    }
 }
 
 #[test]

@@ -270,7 +270,7 @@ for on every turn of every node. After a change, rebuild, install, and start nod
 - without `-p` it is a node: it prints its seat, slot and arguments and then sleeps;
 - `$KFK_FAKE_ANSWERS` may name a file of lines `<token> <model> <answer>` (`*` for any, `-` for no token), read
   at every call: how the small call that asks an account how full it is (`-p ... --no-session-persistence`) is
-  answered (`room [<week> [<own>]]`, `full`, `refused`, `unknown`, `slow`), and `screen-limit` for a node that
+  answered (`room [<week> [<own>]]`, `full`, `refused`, `signed-out`, `unknown`, `slow`), and `screen-limit` for a node that
   shows that its account hit fable's limit. The first line that fits counts; with none, or without the file, it
   answers as above. The end-to-end test names the file from the start and writes it where it needs it.
 

@@ -74,6 +74,7 @@ pub fn answer(rc: i32, text: &str, now: f64, given: bool) -> Answer {
     let why = match state {
         Said::Ok => String::new(),
         _ if p.result && !p.error => format!("it answered, and ended with status {rc}"),
+        Said::Auth if p.result => p.refusal(),
         Said::Failed if p.auth => format!("{} ({})", p.not_the_token(), line.unwrap_or_default()),
         _ => line.unwrap_or_else(|| format!("it ended with status {rc} and gave no answer")),
     };

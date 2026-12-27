@@ -76,19 +76,25 @@ fn always(s: &Store, said: &str) {
     std::env::set_var("KFK_CLAUDE", fake(&s.kh, &format!("cat {}/said.jsonl; exit 1", s.kh)));
 }
 
+/// an account whose plan or organization does not allow its sign-in, as Claude Code 2.1.358 describes its fields
+const NOT_ALLOWED: &str = r#"{"type":"assistant","message":{"id":"m","usage":{}},"error":"oauth_org_not_allowed","api_error_status":403}
+{"type":"result","is_error":true,"result":"no access","api_error_status":403}"#;
+
 const SIGNED_OUT: &str = include_str!("../../kfk-stream/tests/recorded/not-signed-in.jsonl");
 
 /// With no pool, the one account is the login Claude Code has, which kfk hands no token. A session that finds
 /// nothing there to sign in with says that the login is missing: the attempt does not count, the task is not
 /// started on the login again at once, and it says what puts it right. Where the login is a key that a helper
-/// gives, it is the key that its owner mends: no sign-in would.
+/// gives, it is the key that its owner mends, and where the account may not sign in this way, another account is
+/// what helps: no sign-in would.
 #[test]
 fn with_no_pool_a_login_that_is_not_signed_in_is_tried_once() {
     let _g = env_lock();
     let key = include_str!("../../kfk-stream/tests/recorded/key-by-helper-refused.jsonl");
     for (said, says) in [
         (SIGNED_OUT, "the saved login refused its last attempt at sign-in (Not logged in · Please run /login); its owner signs in (claude, then /login), then run it again"),
-        (key, "the saved login refused its last attempt at sign-in (Invalid API key · Fix external API key); its owner mends that key, then run it again"),
+        (key, "the saved login refused its last attempt at sign-in (the key from apiKeyHelper: Invalid API key · Fix external API key); its owner mends that key, then run it again"),
+        (NOT_ALLOWED, "the saved login refused its last attempt at sign-in (its plan or organization does not allow this sign-in: no access); its owner puts another account in its place, then run it again"),
         (r#"{"type":"assistant","message":{"id":"m","usage":{}},"error":"authentication_failed","api_error_status":401}"#, "the saved login refused its last attempt at sign-in; its owner signs in (claude, then /login), then run it again"),
     ] {
         let s = Store::temp();
@@ -135,6 +141,18 @@ fn a_task_names_the_account_of_the_pool_that_was_refused_at_sign_in() {
     run_task(&s, t.id).unwrap();
     let says = || s.task(t.id).unwrap().result;
     assert!(says().starts_with("no account has headroom for sonnet; earliest reset ") && says().ends_with("; slot 0 was refused at sign-in, which its owner mends"), "{}", says());
+    // so does a task that finds the account kept out already, and never met the refusal itself
+    let after = || {
+        let t = task(&s, "y", "x", "true", "");
+        s.claim(t.id, me()).unwrap();
+        run_task(&s, t.id).unwrap();
+        assert!(s.runs_of(t.id).unwrap().is_empty());
+        s.task(t.id).unwrap().result
+    };
+    assert!(after().ends_with("; slot 0 was refused at sign-in, which its owner mends"), "{}", after());
+    // The owner has signed it in, and it has met a limit since: that is no work for its owner.
+    s.c.execute(&format!("insert into runs(task,attempt,slot,model,effort,status,started,ended,note) values({},1,0,'sonnet','e','limit',0,{},'usage limit on this account; moved to another')", t.id, now()), []).unwrap();
+    assert!(after().starts_with("no account has headroom for sonnet; earliest reset ") && !after().contains("sign-in"), "{}", after());
 }
 
 /// The mark of a refused sign-in keeps the account from one family of models, and the task's next rung may be of

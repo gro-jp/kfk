@@ -15,7 +15,7 @@
   Please run /login); its owner signs in (claude, then /login), then run it again`, where it failed after three
   attempts before. A task that finds no account names those of the pool that wait for their owner: `no account
   has headroom for opus; earliest reset Sat 14:07; slot 3 was refused at sign-in, which its owner mends`.
-- **What is not the account's is not held against it.** Where kfk handed a session a token and no request was
+- **A refusal that Claude Code says is another's is not held against the account.** Where kfk handed a session a token and no request was
   sent (a mode that takes no token from its environment, as `--bare` among `agent_flags`), nobody refused the
   token. Where the session had a key of its own (an `apiKeyHelper` in the settings it reads, which Claude Code puts
   before the token), it was that key the server refused. Where the account's token could not be read, the agent
@@ -25,7 +25,8 @@
 - `kfk check` says `REJECTED` for a login that is not signed in, where it said "call failed (not an auth
   error)", and gives Claude Code's own words: `slot login: REJECTED (Not logged in · Please run /login)`. It no
   longer asks the saved login in place of an account whose token is not there or cannot be read. `kfk auth` stores
-  no token that the server refused, in whatever words.
+  no token that the server refused, in whatever words. For an account whose plan or organization does not allow its
+  sign-in neither asks for a new one, which would be refused as well.
 - With no pool, a runner that was started by v0.0.41 or earlier starts such an attempt over and over until its
   owner signs in: `kfk down --finish` and then `kfk up` puts every runner on the installed kfk.
 - Measured with Claude Code 2.1.358 and made-up credentials; the recordings are among the tests. The 403s and the

@@ -172,6 +172,8 @@ slot 0: ok
 slot 2: REJECTED (mint again: kfk auth 2)
 ```
 
+A slot that holds no token, or whose token cannot be read, is not asked, and the line says so.
+
 `kfk check -m <model>` (`--model`) asks the way kfk asks before it places a node, and keeps the answer:
 
 ```sh

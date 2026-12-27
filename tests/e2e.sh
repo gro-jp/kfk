@@ -1107,6 +1107,9 @@ ok "two accounts that are added at once take two slots" 'grep -q "= m@x, verifie
 ok "a token that is no token is refused, and the command to repeat names no slot" '! echo short | $K auth --paste --label i@x > "$T/auth-bad.out" 2>&1 && grep -q "nothing stored" "$T/auth-bad.out" && ! $K accounts | grep -q "i@x" && echo nothing > "$T/empty.log" && ! $K auth --from-log "$T/empty.log" --label i@x > "$T/auth-log.out" 2>&1 && grep -q "sign in again: kfk auth$" "$T/auth-log.out"'
 # the label is asked for: a slot that is signed in again has its own on offer
 ok "a slot that is signed in again keeps its label when none is given" 'echo "$TOK" | $K auth 1 --paste > "$T/auth-keep.out" 2>&1 && grep -qF "account label (its email) [e@x]: " "$T/auth-keep.out" && grep -q "slot(s) 1 = e@x, verified ok" "$T/auth-keep.out"'
+answers "* * signed-out"
+ok "kfk auth says of a token that its call did not try that it is stored untried" 'echo "$TOK" | KFK_HOME="$T/untried" KFK_TOKEN_FILE="$T/untried.json" $K auth --paste --label u@x > "$T/auth-untried.out" 2>&1; grep -qF "the verification call did not try this token: Claude Code sent no request: it did not read the token it was given (Not logged in · Please run /login); storing anyway" "$T/auth-untried.out"'
+answers "* * room"
 ok "and takes the one that is typed" 'printf "%s\\n%s\\n" "$TOK" j@x | $K auth 1 --paste | grep -q "slot(s) 1 = j@x, verified ok" && $K accounts | grep -qE "^1 +j@x"'
 # A new account has none on offer, also when its slot holds an account by the time the label is asked for: here
 # slot 10 is given another's while kfk waits for the token. Without a label nothing is stored.

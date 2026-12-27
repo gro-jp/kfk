@@ -305,7 +305,8 @@ After a refused sign-in the message carries Claude Code's own words in brackets 
 waiting does not. For the saved login: `its owner signs in (claude, then /login)`; or `its owner mends that key`,
 where a key was refused that an `apiKeyHelper` in your settings gives, which no sign-in changes. For an account of
 the pool: `its owner signs it in again`, which is `kfk auth 3`; an account that was signed in again since, or whose
-hour is over, is only to be tried again. Then `kfk run 7`. With no pool, a Claude Code that is not signed in gives
+hour is over, is only to be tried again. `Its owner puts another account in its place`: the account's plan or
+organization does not allow the sign-in it has, and a new one would be refused as well. Then `kfk run 7`. With no pool, a Claude Code that is not signed in gives
 every task this message at its first attempt. Two ways to get it on a machine that is signed in:
 
 - kfk starts its agents without `ANTHROPIC_API_KEY` ([Security](security.md)), so a Claude Code that is signed in
@@ -538,7 +539,8 @@ The sign-in did not finish, or the terminal was resized while it ran. Run it aga
 not resize.
 
 **`kfk auth`: "the server rejected this token"**
-The token was cut or belongs to an account that cannot use it. Sign in again.
+The token was cut or belongs to an account that cannot use it. Sign in again. Where the message says that the
+account's plan or organization does not allow this sign-in, a new one changes nothing: take another account.
 
 **An attempt's note says "auth rejected on this account (...); moved to another"**
 The server refused the credential of the agent's session: a token that has run out or was taken back, or an
@@ -546,8 +548,10 @@ account whose plan or organization does not allow its sign-in (another sign-in t
 that: `kfk off <slot>`, and another account). On the saved login, which kfk gives no token, it is also what a
 Claude Code that is not signed in ends as. kfk knows this by the kind of error that Claude Code reports; what it
 said is in the brackets. A 403 from a firewall, a proxy or a network that is not served is no such refusal, though
-Claude Code gives it the same kind: that attempt is judged like any other, and no account is kept out for it. The
-attempt with a refused credential does not count. The
+Claude Code gives it the same kind: that attempt is judged like any other, and no account is kept out for it. (One
+thing kfk cannot tell: a bearer token that the settings give the agent's session, `ANTHROPIC_AUTH_TOKEN` in an
+`env` block, goes before the account's token, and Claude Code does not name it. Its refusal reads like the
+account's own: take it out of the settings that agents read.) The attempt with a refused credential does not count. The
 account is kept out of the choice for an hour, for requests of that model family, and the work goes on on
 another account that is on and has room. When there is none the task is `blocked`, and its message says which
 (see [Tasks](#tasks) above: "no account has headroom", "refused its last attempt"). `kfk check <slot>` says
@@ -569,10 +573,7 @@ can be read; `kfk auth 3` puts one there.
 The settings that the agent's session read name a key: an `apiKeyHelper` in your Claude Code settings or in the
 repository's `.claude/settings.json`. Claude Code puts such a key before the token, so the agent ran on that
 key and not on its account, and the server refused the key. That says nothing of the account, which is not kept
-out; the attempt is judged like any other. Mend the key or take the helper out of those settings. (A bearer token
-that those settings give, `ANTHROPIC_AUTH_TOKEN` in an `env` block, goes before the account's token as well, and
-Claude Code does not name it: its refusal reads like the account's own. Take it out of the settings that agents
-read.)
+out; the attempt is judged like any other. Mend the key or take the helper out of those settings.
 
 **`kfk check`: "slot login: REJECTED (...)"**
 The login Claude Code has was refused, or there is none on this machine. The words in brackets are Claude

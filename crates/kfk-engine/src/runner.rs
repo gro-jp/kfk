@@ -230,8 +230,8 @@ pub struct Kept {
     pub slot: i64,
     /// When the refusal is over. (Past, where the runner leaves the account alone all the same.)
     pub until: f64,
-    /// what Claude Code said where the refusal was one of the account's sign-in (it may have said nothing); `None`:
-    /// the account refused for a limit
+    /// what is known of the refusal where it was one of the account's sign-in (it may be nothing); `None`: the account
+    /// refused for a limit
     pub sign_in: Option<String>,
     /// whether the runner goes back to it when the refusal is over, if it waits for an account
     pub again: bool,
@@ -324,9 +324,15 @@ fn no_account(s: &Store, model: &str, kept: &[Kept], waits: bool) -> Result<Stri
         true => slot == LOGIN,
         false => on.iter().any(|a| a.slot == slot && kfk_usage::util(&a.wins, model, now()).0.is_none_or(|u| u < limit)),
     };
-    // the mark of a refused sign-in stands on the account, whichever family of models it was refused for
+    // The accounts that wait for their owner: the mark of a refusal stands on them, whichever family of models it was
+    // for, and what refused last there, whichever task it was, was the sign-in. (A new sign-in takes the mark off.)
     let marked = |wins: &Wins| wins.iter().any(|(k, w)| k.starts_with("blocked") && w.status.as_deref() == Some("rejected") && w.reset.is_some_and(|end| end > now()));
-    let unmended = |k: &Kept| k.sign_in.is_some() && on.iter().any(|a| a.slot == k.slot && marked(&a.wins));
+    let mut unmended = vec![];
+    for a in on.iter().filter(|a| marked(&a.wins)) {
+        if s.last_limit(a.slot)?.as_deref().and_then(was_rejected).is_some() {
+            unmended.push(a.slot);
+        }
+    }
     Ok(match kept.iter().filter(|k| has_room(k.slot) && (!waits || k.again)).min_by(|a, b| a.until.total_cmp(&b.until)) {
         Some(k) => {
             let who = if k.slot == LOGIN { "the saved login".to_string() } else { format!("slot {}", k.slot) };
@@ -337,11 +343,12 @@ fn no_account(s: &Store, model: &str, kept: &[Kept], waits: bool) -> Result<Stri
                 Some("") => "at sign-in".to_string(),
                 Some(said) => format!("at sign-in ({said})"),
             };
-            let mend = match k.sign_in.as_deref() {
-                Some(said) if k.slot == LOGIN && said.contains("API key") => Some("its owner mends that key"),
+            let mend = match k.sign_in.as_deref().filter(|_| k.slot == LOGIN || unmended.contains(&k.slot)) {
+                None => None,
+                Some(what) if what.starts_with(kfk_usage::NOT_ALLOWED) => Some("its owner puts another account in its place"),
+                Some(what) if what.starts_with(kfk_usage::OWN_KEY) => Some("its owner mends that key"),
                 Some(_) if k.slot == LOGIN => Some("its owner signs in (claude, then /login)"),
-                Some(_) if unmended(k) => Some("its owner signs it in again"),
-                _ => None,
+                Some(_) => Some("its owner signs it in again"),
             };
             let at = until(Some(k.until));
             let then = match (mend, waits) {
@@ -355,7 +362,7 @@ fn no_account(s: &Store, model: &str, kept: &[Kept], waits: bool) -> Result<Stri
         }
         None => {
             let reset = on.iter().filter_map(|a| kfk_usage::util(&a.wins, model, now()).1).fold(None, |m: Option<f64>, r| Some(m.map_or(r, |m| m.min(r))));
-            let out: Vec<String> = kept.iter().filter(|k| unmended(k)).map(|k| format!("; slot {} was refused at sign-in, which its owner mends", k.slot)).collect();
+            let out: Vec<String> = unmended.iter().map(|slot| format!("; slot {slot} was refused at sign-in, which its owner mends")).collect();
             format!("no account has headroom for {model}; earliest reset {}{}", until(reset), out.concat())
         }
     })

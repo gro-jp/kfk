@@ -63,15 +63,15 @@ pub const UNUSABLE: i64 = kfk_store::SET_ASIDE;
 /// How the note of an attempt begins whose account's credential was refused, before Claude Code's own words for it
 const REJECTED: &str = "auth rejected on this account";
 
-/// The note of an attempt whose account's credential was refused, with what Claude Code said of it (`said`; empty:
-/// nothing), which names what to do: `auth rejected on this account (Not logged in · Please run /login); moved to
+/// The note of an attempt whose account's credential was refused, with what is known of it (`Parsed::refusal`; it may
+/// be nothing), which names what to do: `auth rejected on this account (Not logged in · Please run /login); moved to
 /// another`.
 fn rejected(said: &str) -> String {
     let said: String = said.chars().take(160).collect();
     format!("{REJECTED}{}; moved to another", if said.is_empty() { said } else { format!(" ({said})") })
 }
 
-/// Whether an attempt's note is one of `rejected`, and what Claude Code said by it.
+/// Whether an attempt's note is one of `rejected`, and what it says of the refusal.
 pub(crate) fn was_rejected(note: &str) -> Option<&str> {
     let rest = note.strip_prefix(REJECTED)?;
     Some(rest.strip_prefix(" (").and_then(|r| r.strip_suffix("); moved to another")).unwrap_or_default())
@@ -149,7 +149,7 @@ pub fn attempt(s: &Store, vault: &dyn Vault, rid: i64) -> Result<()> {
             let w: Wins = [("blocked".to_string(), Win { util: Some(100.0), status: Some("rejected".into()), reset: Some(now() + if refused { SIGN_IN_OUT_S } else { KEPT_OUT_S }) })].into_iter().collect();
             s.record_windows(slot, &w, &run.model)?;
         }
-        return s.run_end(rid, "limit", None, &if refused { rejected(o.said()) } else { "usage limit on this account; moved to another".to_string() });
+        return s.run_end(rid, "limit", None, &if refused { rejected(&o.refusal()) } else { "usage limit on this account; moved to another".to_string() });
     }
     if o.auth {
         // A refusal that is not the token's (`Parsed::refused`): the session did not read the token, or had a key
