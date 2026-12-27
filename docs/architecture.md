@@ -344,11 +344,11 @@ sqlite3 -readonly ~/.kfk/kfk.db \
    `modelUsage` and cost cover the whole session, per model, and the turns add up; what followed the last result
    (a session that was cut short) is counted from its messages, once each, its output as a lower bound.
 8. On a limit or auth error (or before step 5, where the account holds no token): the run is marked `limit`; the runner does not count the attempt, and step 2
-   repeats with that account left out. A runner tries each account once; when none is left and it waits
-   (`capacity_wait_s`), it goes back to an account once the refusal there is over (15 minutes where the server
-   named no window, an hour after an auth error), and only once to one where the attempt had worked before it was
-   refused with no window named. The saved login is left out so too, where it is the only account: then the task
-   has none, and is set aside or waits.
+   repeats with that account left out. A runner tries each account once. When none is left and it waits
+   (`capacity_wait_s`), or when another attempt of the task has failed its check since, it goes back to an account
+   once the refusal there is over (15 minutes where the server named no window, an hour after an auth error for a
+   model of the same family), and only once to one where the attempt had worked before it was refused with no window named. The saved login is
+   left out so too, where it is the only account: then the task has none, and is set aside or waits.
 9. Otherwise the check runs in the worktree, output to `check.log`. It can use what the agent left running.
 10. Exit 0: the run is `pass` and the task `done`, in one write, so that a process that dies at this point leaves
     either both or neither. Exit 75, "not yet": the run is marked as waiting (`runs.pending_since`), which frees its

@@ -147,21 +147,28 @@ fn where_a_task_was_refused_for_a_limit_after_a_run() {
     .unwrap();
     // (the runs have the ids 1 to 7, in the order they are written above)
     let of = |tid: i64, after: i64| s.limited_after(tid, after).unwrap();
-    assert_eq!(of(id, 0), [(4, 50.0, "old".to_string()), (3, 200.0, "second".to_string()), (8, 300.0, String::new())]);
+    let run = |slot: i64, ended: f64, note: &str, judged: bool| (slot, ended, note.to_string(), judged);
+    // (the attempt on slot 5 was judged after the refusals on the slots 3 and 4, and before the one on slot 8)
+    assert_eq!(of(id, 0), [run(4, 50.0, "old", true), run(3, 200.0, "second", true), run(8, 300.0, "", false)]);
     // After a run, whenever the others ended: the attempt on slot 4 ended before every other and began after the
     // first, and counts; the first on slot 3 does not, so the second is that slot's, as it was.
-    assert_eq!(of(id, 1), [(4, 50.0, "old".to_string()), (3, 200.0, "second".to_string()), (8, 300.0, String::new())]);
-    assert_eq!(of(id, 2), [(4, 50.0, "old".to_string()), (8, 300.0, String::new())]);
-    assert_eq!(of(id, 3), [(8, 300.0, String::new())]);
-    assert_eq!((of(id, 6), of(other, 0), of(other, 7)), (vec![], vec![(7, 200.0, "another".to_string())], vec![]));
+    assert_eq!(of(id, 1), [run(4, 50.0, "old", true), run(3, 200.0, "second", true), run(8, 300.0, "", false)]);
+    assert_eq!(of(id, 2), [run(4, 50.0, "old", true), run(8, 300.0, "", false)]);
+    assert_eq!(of(id, 3), [run(8, 300.0, "", false)]);
+    assert_eq!((of(id, 6), of(other, 0), of(other, 7)), (vec![], vec![run(7, 200.0, "another", false)], vec![]));
     // the run that was begun last, of any task
     assert_eq!(s.last_run().unwrap(), 7);
     assert_eq!(temp().last_run().unwrap(), 0);
     // A slot that has served an attempt of the task since is not among them: the refusal is not the last thing
     // that happened there. And a later refusal on a slot is that slot's, whenever it ended.
     s.c.execute_batch(&format!("insert into runs(task,attempt,slot,model,effort,status,started,ended,note) values ({id},2,3,'m','e','fail',0,400,'served'), ({id},2,4,'m','e','limit',0,20,'again')")).unwrap();
-    assert_eq!(of(id, 0), [(4, 20.0, "again".to_string()), (8, 300.0, String::new())]);
-    assert_eq!(of(id, 2), [(4, 20.0, "again".to_string()), (8, 300.0, String::new())]);
+    assert_eq!(of(id, 0), [run(4, 20.0, "again", false), run(8, 300.0, "", true)]);
+    assert_eq!(of(id, 2), [run(4, 20.0, "again", false), run(8, 300.0, "", true)]);
+    // (what another task's attempts came to judges nothing here)
+    assert_eq!(of(other, 0), [run(7, 200.0, "another", false)]);
+    // Only an attempt that failed its check was judged: not one that was lost, paused, or could not begin.
+    s.c.execute_batch(&format!("insert into runs(task,attempt,slot,model,effort,status,started,ended) values ({id},3,5,'m','e','lost',0,500), ({id},3,5,'m','e','paused',0,500), ({id},3,5,'m','e','error',0,500)")).unwrap();
+    assert_eq!(of(id, 0), [run(4, 20.0, "again", false), run(8, 300.0, "", true)]);
 }
 
 #[test]
