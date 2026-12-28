@@ -217,7 +217,7 @@ in a directory of its own, with the account's token and nothing else from kfk.
   `node_max_util` or above (a served request costs tokens); and a minute after any other answer: a refusal (which
   costs nothing), no answer, or one served below the limit on an account that a node's status line has put at the
   limit since. When the limit stays on the screen and the account has answered that it has room (the window has
-  reset since, or the node quotes the words), the question on the screen is one nobody has answered; diwan's log
+  reset since), the question on the screen is one nobody has answered; diwan's log
   says what it asked. Answer the question on the screen, or restart the node, to end it. And every other account is
   asked for a node at its limit at once, and again at most every `probe_every_s` while it finds no place to go
   (never by itself when that is 0). An account that was not asked in time, or gave no answer, is asked again
@@ -402,10 +402,12 @@ while it lasts: `no account in the pool is on: new work runs on the login that C
   node's model, and moves the node when the account is at the limit after that. It asks always when the limit
   first shows on the screen; after that, when the answer it has is older than `probe_fresh_s` if it was served
   while the limit was on the screen, or served at `node_max_util` or above (a served request costs tokens), and
-  older than a minute if it was anything else (a refusal costs nothing). The words on a screen are no proof (a node
-  may quote them): they move the node only when its account gives no answer. A limit counts only while it is the
-  last thing on the screen, or the question after it stands below it before anything else: a node that is resumed
-  draws its old conversation again, an old limit included, and goes on below it. The node goes to an account that
+  older than a minute if it was anything else (a refusal costs nothing). The words on a screen are no proof:
+  they move the node only when its account gives no answer. A limit counts only as Claude Code draws it, a line of
+  its own, not where a node prints, writes or is sent the same words; and only while it is the last thing on the
+  screen, or the question after it stands there, or Claude Code says below the input box that it waits for the reset
+  (`⚠ Usage limit reached · limit resets 1:24pm`): a node that is resumed draws its old conversation again, an old
+  limit included, and goes on below it. The node goes to an account that
   answered with room (tier 1 or 2) and is restarted there with `claude --resume`, so its session continues.
   When there is none (every other account is full, for one), it stays, and the question on its screen stays until
   you answer it (option 2 waits for the reset and goes on) or move it with `kfk swap <seat> <slot>`. Every account

@@ -348,7 +348,7 @@ fn a_node_that_shows_a_limit_is_moved_on_what_its_account_answers() {
     // nothing on the screen, and nothing on record that says the account is full: nobody is asked
     assert_eq!(off_limit(&a.s, &a.v, &cos(), false).unwrap().moved, None);
     assert_eq!(a.said(0, "fable"), None);
-    // the screen says it, and the account, asked, says it has room: the node is not moved (it may quote the words);
+    // the screen says it, and the account, asked, says it has room: the node is not moved;
     // what was asked is said, for diwan's log
     let room = OffLimit { said: Some("asked 1 account about fable: 1 has room (for cos, whose screen shows a usage limit)".into()), moved: None };
     assert_eq!(off_limit(&a.s, &a.v, &cos(), true).unwrap(), room);

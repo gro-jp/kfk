@@ -5,7 +5,7 @@ pub const DEFAULT: (u16, u16) = (120, 32);
 /// The fewest columns and rows a terminal has. A node has one screen, at the size of whoever was active on it last,
 /// and keeps that size when they leave: a terminal in a small window would make the node itself small. diwan reads
 /// that screen for what Claude Code waits for, and finds a phrase only where it stands whole on one line. In the
-/// screens that were measured, the longest line that holds one has 67 columns.
+/// screens that were measured, the longest line that holds one has 75 columns.
 pub const LEAST: (u16, u16) = (80, 24);
 
 /// columns and rows a terminal can sensibly have

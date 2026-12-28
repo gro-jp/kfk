@@ -367,7 +367,7 @@ pub fn running_slot(s: &Store, seat: &Seat) -> Result<Option<i64>> {
 /// one), and after that when its last answer is older than `RECHECK_S`, or older than the setting probe_fresh_s
 /// when it was served while the limit was on the screen, or served at node_max_util or above. The node is moved
 /// when the account is at the limit after that, and on the screen alone only when the account gave no answer (the
-/// words on a screen are no proof: a node may quote them). A limit that stays on the screen after its account
+/// words on a screen are no proof). A limit that stays on the screen after its account
 /// answered that it has room is a question on the screen that nobody has answered.
 ///
 /// It goes to an account that answered with room and has no other node on it, or other nodes (tiers 1 and 2);

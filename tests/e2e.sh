@@ -1029,7 +1029,7 @@ UP_TOOK=$((SECONDS - UP_AT))
 ok "a seat is not moved when no account answers, and kfk says why, after no more than the time a question has" 'grep -qxF "kfk: asked 3 accounts about fable: 3 gave no answer (error: unknown option '"'--tools'"')" "$T/up-unanswered.out" && grep -qxF "kfk: no account answered about fable (error: unknown option '"'--tools'"'); cos stays on slot $CS; it is pinned there" "$T/up-unanswered.out" && [ "$(seat_slot)" = "$CS pinned" ] && $K status | grep -qE "^cos +up +$CS pinned " && [ "$UP_TOOK" -lt 120 ] && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select json_extract(probed, \"\$.fable.state\") from accounts where slot=2")" = failed ]'
 ok "kfk seat auto takes the pin off, and kfk chooses the account of cos again from its next start" '$K seat auto cos > "$T/auto.out" && grep -qxF "cos: not pinned any more; kfk chooses its account from its next start (it is on slot $CS now)" "$T/auto.out" && grep -qE "^cos +up +$CS +" "$T/auto.out" && [ "$(seat_slot)" = "$CS" ] && $K seat auto cos | grep -qxF "cos: was not pinned; kfk chooses its account from its next start (it is on slot $CS now)" && ! $K seat auto o9 2>/dev/null'
 # The screen of a node says that its account hit fable's limit (as Claude Code 2.1.337 draws it), and the account,
-# asked, says that it has room: the node is not moved. (A node may quote those words; an answer is what counts.)
+# asked, says that it has room: the node is not moved. (An answer is what counts.)
 answers "$(tok $CS) fable screen-limit" "* * room"
 $K down >/dev/null; forget
 # (the restarts that diwan made of cos so far this hour are not what this is about: their count starts again here)
