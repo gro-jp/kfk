@@ -3,6 +3,12 @@
 Versions are `v<0-99>.<0-99>.<0-99>`, counting up by one with every release. Newest first. The release job writes
 this file, from what the pull requests say under [`changes/`](changes/README.md).
 
+## v0.0.58 (2026-12-28)
+
+- **Pause and Resume say when the web view gives no answer.** Pressed while the web view was stopped, or in the seconds
+  in which it starts again after an upgrade, the buttons of a ticket did nothing and said nothing. They say now that the
+  web view is not answering, in the drawer and on the ticket's own page, until the page gets its next refresh.
+
 ## v0.0.57 (2026-12-28)
 
 - **`kfk status --json` says how each node is.** A seat there had only `state`, what kfk has on record: `up` for each node
