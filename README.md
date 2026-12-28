@@ -263,6 +263,7 @@ for each argument and option, `--help` what values each one takes, its default a
 | `kfk run <ID> [-d\|--detach]` | Run one task or sub task until it settles: an agent per attempt, the check decides |
 | `kfk exec <ID> [-j\|--jobs <N>] [-d\|--detach]` | Run every todo task under a ticket, in dependency order, in parallel |
 | `kfk wait <ID>` | Wait until a task settles, and say how it ended |
+| `kfk land [ID] [-j\|--json]` | Which finished milestones are ready to go to the main branch, and what speaks against the others; it sends nothing |
 
 The options of `kfk task add`:
 

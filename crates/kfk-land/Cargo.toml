@@ -1,0 +1,15 @@
+[package]
+name = "kfk-land"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+description = "kfk: which finished work is ready to go to the main branch of its repository"
+
+[dependencies]
+anyhow = "1"
+serde = { version = "1", features = ["derive"] }
+kfk-engine = { path = "../kfk-engine" }
+kfk-store = { path = "../kfk-store" }
+kfk-util = { path = "../kfk-util" }

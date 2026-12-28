@@ -55,14 +55,14 @@ fn work<'a>(s: &Store, below: &'a [Task]) -> Result<Vec<&'a Task>> {
 }
 
 /// a repository in which tasks beneath a milestone left commits that are not in what the work lands on there
-pub(crate) struct Place<'a> {
+pub struct Place<'a> {
     pub repo: String,
     pub top: String,
     pub tasks: Vec<&'a Task>,
 }
 
 /// Those repositories, by where they are found. A directory that is gone, or a plain one, has nothing to integrate.
-pub(crate) fn places<'a>(s: &Store, m: &Task, below: &'a [Task]) -> Result<Vec<Place<'a>>> {
+pub fn places<'a>(s: &Store, m: &Task, below: &'a [Task]) -> Result<Vec<Place<'a>>> {
     let mut at: BTreeMap<&str, Vec<&Task>> = BTreeMap::new();
     work(s, below)?.into_iter().for_each(|t| at.entry(&t.repo).or_default().push(t));
     let mut all: BTreeMap<String, Place> = BTreeMap::new();
@@ -90,10 +90,15 @@ pub(crate) fn missing<'a>(p: &Place<'a>, sha: &str) -> Vec<&'a Task> {
     p.tasks.iter().filter(|t| out(t)).copied().collect()
 }
 
+/// whether that is the milestone's own repository, and not another one its tasks worked in
+pub fn is_own(s: &Store, m: &Task, repo: &str) -> bool {
+    repository(s, m).ok().flatten().and_then(|top| known_by(&top).ok()).is_some_and(|k| k == repo)
+}
+
 /// The branches that the milestone's work goes to in the end, and is not integrated on: the repository's main one, and,
 /// in the milestone's own repository, the one it starts from.
 pub(crate) fn lands_on(s: &Store, m: &Task, repo: &str) -> Vec<String> {
-    let own = repository(s, m).ok().flatten().and_then(|top| known_by(&top).ok()).is_some_and(|k| k == repo);
+    let own = is_own(s, m, repo);
     let default = git_says(repo, &["symbolic-ref", "--short", "refs/remotes/origin/HEAD"]).unwrap_or_default();
     [if own { m.base.as_str() } else { "" }, &default, "main", "master"].iter().map(|b| b.strip_prefix("origin/").unwrap_or(b).to_string()).collect()
 }

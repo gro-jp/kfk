@@ -7,6 +7,7 @@ mod down;
 mod fleet;
 mod hidden;
 pub mod key;
+mod land;
 pub mod paid;
 mod logs;
 mod notify;
@@ -71,6 +72,7 @@ pub fn dispatch(c: &Ctx, cmd: Cmd) -> Result<i32> {
         Cmd::Run(a) => run::run(c, &a.id, a.detach),
         Cmd::Exec(a) => run::exec(c, &a.id, a.jobs, a.detach),
         Cmd::Wait(a) => run::wait(c, &a.id),
+        Cmd::Land(a) => land::land(c, a),
         Cmd::Logs(a) => logs::logs(c, &a.action, a.path.as_deref()),
         Cmd::Web(a) => web::web(c, &a.action),
         Cmd::WebLoop => web::web(c, "run"),

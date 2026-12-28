@@ -135,7 +135,7 @@ sub task, `T<n>.<m>`), cut
 from the task's `base` (default: the repository's `HEAD`). Agents commit there. Parallel agents never share a
 working directory. The orchestrator integrates the task branches the way the stream's spec says (merge, rebase), on
 a branch it does not push, and puts it on record (`kfk task branch`): landing (push, PR, merge) is yours until kfk
-lands branches itself.
+lands branches itself. `kfk land` lists what is ready ([Landing](tasks-and-checks.md#landing)).
 
 kfk does not work in a worktree that is not whole (its `git worktree add` is still at work, or was killed in the
 middle) or not this task's (of another repository, a copy): the task waits for it where that can help, and is then

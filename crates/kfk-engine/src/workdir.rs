@@ -19,6 +19,14 @@ pub fn git_ran(bin: &str, repo: &str, args: &[&str]) -> std::io::Result<(Option<
     Ok((o.status.code(), String::from_utf8_lossy(&o.stdout).trim().to_string(), String::from_utf8_lossy(&o.stderr).trim().to_string()))
 }
 
+/// The same, asked in the git directory that a repository's worktrees share, of a git that has to write objects to
+/// answer: they go into the directory `aside`, and not into the repository.
+pub fn git_aside(aside: &str, repo: &str, args: &[&str]) -> std::io::Result<(Option<i32>, String, String)> {
+    let mut c = command("git", repo, args);
+    let o = c.env("GIT_OBJECT_DIRECTORY", aside).env("GIT_ALTERNATE_OBJECT_DIRECTORIES", format!("{repo}/objects")).output()?;
+    Ok((o.status.code(), String::from_utf8_lossy(&o.stdout).trim().to_string(), String::from_utf8_lossy(&o.stderr).trim().to_string()))
+}
+
 /// what git answers, where it succeeds and has an answer (and not what it has to say beside it)
 pub fn git_says(repo: &str, args: &[&str]) -> Option<String> {
     git_ran("git", repo, args).ok().filter(|(code, out, _)| *code == Some(0) && !out.is_empty()).map(|(_, out, _)| out)
@@ -87,6 +95,11 @@ pub fn tree_name(t: &Task, tree: i64) -> String {
 /// the branch of that worktree
 pub fn branch_of(t: &Task, tree: i64) -> String {
     format!("kfk/{}", tree_name(t, tree))
+}
+
+/// the branches of all the worktrees a task has had
+pub fn branches_of(t: &Task) -> Vec<String> {
+    (0..=t.tree).map(|n| branch_of(t, n)).collect()
 }
 
 /// where that worktree is or will be
