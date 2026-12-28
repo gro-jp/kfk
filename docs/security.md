@@ -177,10 +177,18 @@ Using several accounts is your responsibility: make sure it is allowed by the te
 
 ## What leaves your machine
 
-kfk itself makes no network requests, with one exception that is off until you turn it on: once you have given it
-a Slack webhook (`kfk notify slack`), diwan posts a line there when the fleet as a whole is in trouble
-([Notices](diwan.md#notices)). Such a line names seats and what stands in the way, and never a ticket. The webhook
-is kept in the Keychain like a token, and is given to `curl` on its standard input.
+kfk itself makes no network requests, with two exceptions that wait for you:
+
+- Once you have given it a Slack webhook (`kfk notify slack`), diwan posts a line there when the fleet as a whole is in
+  trouble ([Notices](diwan.md#notices)). Such a line names seats and what stands in the way, and never a ticket. The
+  webhook is kept in the Keychain like a token, and is given to `curl` on its standard input.
+- `kfk land --github` asks GitHub about your repositories, through `gh`, each time you run it and at no other. What
+  goes there are the names of the repository, the branches that work lands on and those on record, the ids of commits,
+  and the names of the repositories that `land_as` keeps out, to learn what they are called now. Every question is a
+  GET, and `gh` is told not to report on its use. The token is the one `gh` keeps for the login that you name in
+  [`land_as`](configuration.md#landing): kfk asks `gh` for it, hands it back in the environment of the process that
+  asks, and keeps it nowhere. Of your own environment `gh` is given only what it needs to find its logins and the
+  network.
 
 The Claude Code sessions kfk starts talk to Anthropic's service exactly as
 they would if you ran them by hand, and whatever tools an agent runs can reach whatever your network allows. To

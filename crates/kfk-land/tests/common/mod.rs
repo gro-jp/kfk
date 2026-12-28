@@ -78,10 +78,10 @@ pub fn close(s: &Store, m: &Task, branch: &str) {
     s.set_status(m.id, "done", None).unwrap();
 }
 pub fn all(s: &Store) -> List {
-    list(s, None, false, &|_, _| false).unwrap()
+    list(s, None, false, None, &|_, _| false).unwrap()
 }
 pub fn one(s: &Store, m: &Task) -> List {
-    list(s, Some(&s.task(m.id).unwrap()), false, &|_, _| false).unwrap()
+    list(s, Some(&s.task(m.id).unwrap()), false, None, &|_, _| false).unwrap()
 }
 /// how a milestone stands, and what is said of it; the same whether it is asked for by name or with all
 pub fn stands(s: &Store, m: &Task) -> (State, Vec<String>) {

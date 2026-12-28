@@ -391,6 +391,40 @@ the upgrade; a value in `settings.json` stays as it is.
 | `tidy_after_days` | `3` | How long a task has to be closed (done or cancelled), in days, before `kfk tidy` takes its worktrees for due. Less than a day is not advised where diwan tidies: an orchestrator may still be reading the worktree of a task that has just passed. |
 | `down_wait_s` | `120` | How long `kfk down` waits for a node that is in the middle of a turn to end it, in seconds, before it stops the node as it is. `0`: every node is stopped at once ([Taking the fleet down](shutdown.md)). |
 
+### Landing
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `land_as` | *(empty)* | As which GitHub login the work of a repository is to go to GitHub, and what stays out: `owner=login`, `owner/name=login`, `owner=no` and `owner/name=no`, with a space between them. A repository goes before its owner; what is not named is not sent. |
+
+kfk pushes nothing yet. `land_as` says beforehand who would, so that [`kfk land`](tasks-and-checks.md#landing) can show it
+beside each repository, and it is the login that `kfk land --github` asks as:
+
+```
+$ kfk config land_as 'acme=me acme/secret=no'
+land_as = acme=me acme/secret=no
+  acme/app     sent as me
+  acme/secret  stays out
+```
+
+- The login is one that `gh` is signed in to on this machine (`gh auth status` lists them). kfk names it in every
+  question, so it does not matter which one `gh` is switched to, and it never switches.
+- With `kfk config`, a name is refused that is no repository, or owner of one, that a ticket of this fleet names or has
+  work on record in and that goes to github.com: `acme/secert=no` would keep nothing out. In the file any name stands, so
+  look at `kfk land` after an edit by hand. What cannot be understood there lets nothing go, and `kfk land` says so.
+- A repository that is kept out by its name stays out when it is renamed or moved to another owner: `kfk land --github`
+  asks GitHub what became of `acme/secret`, and says so where the repository at hand is what that is called now. Where
+  GitHub has none of that name, only what is named by itself goes. Say the new name all the same: once another repository
+  is given the old one, GitHub cannot tell any more. Nor does kfk follow what moves away from an owner that is kept out as
+  a whole (`acme=no`). Plain `kfk land` does not ask, and goes by the names.
+- A public repository goes only where it is named by itself, `acme/site=me`. kfk learns that it is public when it asks
+  GitHub, too.
+- cos, an orchestrator, an agent or a session of Claude Code can keep more out, and can empty the setting. A login that
+  lets more go than before is refused there, and so is naming a repository by itself or taking one off that is kept out:
+  that is yours to say, in a terminal of your own. This is a bar to a slip, no wall: what runs as you can write the file.
+- Where the repository's address for a push is not one of github.com, nothing goes there. A host that only your ssh
+  configuration knows as GitHub counts as another one, and so does an address in an unusual form.
+
 ### Flags passed to Claude Code
 
 | Key | Default | Meaning |
@@ -491,6 +525,7 @@ if you had narrowed them.
 | `XDG_CONFIG_HOME` | Where the installer records the data home (`$XDG_CONFIG_HOME/kfk/home`) and keeps the settings file (`$XDG_CONFIG_HOME/kfk/settings.json`). Default `~/.config`. kfk itself reads only the first of the two there: it finds the settings through the link in the data home. |
 | `KFK_TOKEN_FILE` | **Tests only.** Keeps tokens in this JSON file, in clear text, instead of the Keychain. |
 | `KFK_TMUX_SOCKET` | **Tests only.** Uses a separate tmux server with this socket name. |
+| `KFK_GH` | The `gh` that `kfk land --github` asks GitHub through. Default `gh` on `PATH`. |
 
 Where the data home comes from, in order: `$KFK_HOME`; the path in `~/.config/kfk/home`; `~/.kfk`.
 

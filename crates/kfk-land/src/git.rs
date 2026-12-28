@@ -25,8 +25,10 @@ pub struct Git {
     pub logs: Logs,
     /// `owner/name` of the repository work is sent to; none where there is none
     pub origin: Option<String>,
+    /// the addresses that a push there goes to
+    pub(crate) to: Vec<String>,
     /// and of the one it is fetched from, which can be another
-    from: String,
+    pub(crate) from: String,
     /// the default branch of that, where it is known
     default: String,
     /// what `base` said, by what it was asked for
@@ -47,11 +49,12 @@ impl Git {
         if !Path::new(repo).is_dir() {
             return Err(anyhow!("the repository is not there: {repo}"));
         }
-        let origin = git_says(repo, &["remote", "get-url", "--push", "origin"]).map(|url| slug(&url));
-        let from = git_says(repo, &["remote", "get-url", "origin"]).map(|url| slug(&url)).unwrap_or_default();
+        let to = sent_to(repo);
+        let origin = to.first().map(|url| slug(url));
+        let from = git_says(repo, &["remote", "get-url", "origin"]).unwrap_or_default();
         let default = git_says(repo, &["symbolic-ref", "--short", "refs/remotes/origin/HEAD"]).unwrap_or_default().trim_start_matches("origin/").to_string();
         let mut g = Git {
-            repo: repo.into(), aside: aside.into(), heads: HashMap::new(), remotes: vec![], gone: HashSet::new(), refs: HashSet::new(), histories: Default::default(), logs: Logs::default(), origin, from, default,
+            repo: repo.into(), aside: aside.into(), heads: HashMap::new(), remotes: vec![], gone: HashSet::new(), refs: HashSet::new(), histories: Default::default(), logs: Logs::default(), origin, to, from, default,
             bases: Default::default(), hooks: Default::default(),
         };
         for l in g.lines(&["for-each-ref", "--format=%(objectname) %(refname)", "refs/heads/", "refs/remotes/origin/"])? {
@@ -131,7 +134,7 @@ impl Git {
         let trees = std::fs::read_dir(format!("{}/worktrees", self.repo)).into_iter().flatten().flatten().map(|e| e.path());
         let notes = trees.chain([Path::new(&self.repo).to_path_buf()]).map(|d| d.join("FETCH_HEAD"));
         let line = format!("branch '{base}' of ");
-        let is_it = |text: String| text.lines().filter_map(|l| l.split_once(&line)).any(|(_, of)| slug(of) == self.from);
+        let is_it = |text: String| text.lines().filter_map(|l| l.split_once(&line)).any(|(_, of)| slug(of) == slug(&self.from));
         let of_it = notes.filter(|n| std::fs::read_to_string(n).is_ok_and(is_it));
         let times = of_it.filter_map(|n| std::fs::metadata(n).ok()?.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok());
         times.map(|d| d.as_secs_f64()).reduce(f64::max)
@@ -149,6 +152,33 @@ impl Git {
 /// a branch of `origin`, as it was fetched last
 pub fn of_origin(branch: &str) -> String {
     format!("refs/remotes/origin/{branch}")
+}
+
+/// the addresses that a push to `origin` from there goes to: each of them
+pub(crate) fn sent_to(dir: &str) -> Vec<String> {
+    git_says(dir, &["remote", "get-url", "--push", "--all", "origin"]).map(|all| all.lines().map(String::from).collect()).unwrap_or_default()
+}
+
+/// `owner/name`, where an address is one of github.com beyond doubt: in one of the forms that GitHub gives, with
+/// nothing in it that git could read in another way. A host that ssh knows by another name is none.
+pub fn on_github(url: &str) -> Option<String> {
+    let (host, at) = match url.split_once("://") {
+        Some(("https" | "ssh", rest)) => rest.split_once('/')?,
+        Some(_) => return None,
+        None => url.split_once(':')?,
+    };
+    let (user, host) = host.rsplit_once('@').unwrap_or(("", host));
+    let (host, port) = host.split_once(':').unwrap_or((host, ""));
+    let is_plain = user.chars().all(|c| c.is_ascii_alphanumeric() || "-_.:".contains(c)) && port.chars().all(|c| c.is_ascii_digit());
+    let at = at.strip_suffix('/').unwrap_or(at);
+    let (owner, name) = at.strip_suffix(".git").unwrap_or(at).split_once('/')?;
+    let is_it = is_plain && ["github.com", "ssh.github.com"].contains(&host.to_lowercase().as_str()) && is_name(owner, "") && is_name(name, ".");
+    is_it.then(|| format!("{owner}/{name}"))
+}
+
+/// the name of an owner or a login, or that of a repository with a dot as well, as GitHub has them
+pub(crate) fn is_name(name: &str, more: &str) -> bool {
+    !name.is_empty() && !name.starts_with('-') && name.chars().all(|c| c.is_ascii_alphanumeric() || "-_".contains(c) || more.contains(c)) && name.chars().any(|c| c != '.')
 }
 
 /// `owner/name` of a repository's address. The rest is not to be shown: it can hold a user and a password.

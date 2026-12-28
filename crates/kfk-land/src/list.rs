@@ -2,9 +2,12 @@
 use crate::aside::Aside;
 use crate::judge::judge;
 use crate::along::hold_for_others;
+use crate::whom::{whom, LandAs};
 use crate::whose::Owners;
 use crate::git::{of_origin, Git};
+use crate::hub::Hub;
 use crate::loose::Loose;
+use crate::there::There;
 use crate::{git_is_enough, Row, State, Unrecorded};
 use anyhow::{anyhow, Result};
 use kfk_engine::{branches_of, git_says, repository_at, standing, to_record, Stand};
@@ -21,10 +24,16 @@ pub struct Repo {
     pub top: String,
     /// `owner/name` of where it is sent to; none where it has no `origin`
     pub name: Option<String>,
+    /// the login that its work would be sent there as, by the setting `land_as`
+    pub login: Option<String>,
+    /// or why it would not be sent; neither where that is not set
+    pub out: Option<String>,
     /// its main branch there
     pub base: Option<String>,
     /// when that was fetched last, where that is known
     pub fetched: Option<f64>,
+    /// what else GitHub says of it, where that was asked
+    pub notes: Vec<String>,
     pub rows: Vec<Row>,
 }
 
@@ -65,14 +74,17 @@ pub(crate) struct Asked<'a> {
     /// and how it went when a ticket was to be closed last
     pub closed: HashMap<i64, Closing>,
     aside: Aside,
+    /// GitHub, where it is to be asked as well
+    hub: Option<&'a Hub>,
     /// the repositories, each asked once
     gits: RefCell<HashMap<String, Result<Rc<Git>, String>>>,
     places: Places,
 }
 
 /// The list; of one milestone alone, with its commits, where one is named. Of those without a branch on record also the
-/// `older` ones, where they are asked for. `alive` as in `standing`.
-pub fn list(s: &Store, only: Option<&Task>, older: bool, alive: &dyn Fn(i64, Option<i64>) -> bool) -> Result<List> {
+/// `older` ones, where they are asked for. With `hub` GitHub is asked too about what is to go there. `alive` as in
+/// `standing`.
+pub fn list(s: &Store, only: Option<&Task>, older: bool, hub: Option<&Hub>, alive: &dyn Fn(i64, Option<i64>) -> bool) -> Result<List> {
     git_is_enough(&git_says("/", &["version"]).unwrap_or_default())?;
     let all = s.landings()?;
     let places = Places::default();
@@ -81,7 +93,7 @@ pub fn list(s: &Store, only: Option<&Task>, older: bool, alive: &dyn Fn(i64, Opt
     let on_record: BTreeSet<i64> = all.iter().map(|l| l.task).collect();
     all.into_iter().for_each(|l| records.entry(l.repo.clone()).or_default().push(l));
     let stands = standing(s, alive)?.miles.into_iter().map(|m| (m.task.id, m.stand)).collect();
-    let asked = Asked { s, owners, records, only: only.map(|m| m.id), stands, closed: s.closings()?, aside: Aside::new(s)?, gits: Default::default(), places };
+    let asked = Asked { s, owners, records, only: only.map(|m| m.id), stands, closed: s.closings()?, aside: Aside::new(s)?, hub, gits: Default::default(), places };
     let mut out = List::default();
     for (repo, records) in &asked.records {
         out.repos.extend(asked.repo(repo, records)?);
@@ -203,12 +215,19 @@ impl Asked<'_> {
         let mut rows: BTreeMap<i64, Row> = BTreeMap::new();
         // (of one milestone the others are looked at whose work is on it: whether it can land depends on them)
         let mut todo: Vec<i64> = records.iter().map(|l| l.task).filter(|id| self.only.is_none_or(|only| only == *id)).collect();
+        // (and on GitHub it may have been merged with that of any of them)
+        if self.hub.is_some() && !todo.is_empty() {
+            todo.extend(records.iter().map(|l| l.task));
+        }
         while let Some(id) = todo.pop() {
             let Some(l) = records.iter().find(|l| l.task == id && !rows.contains_key(&id)) else { continue };
             let r = self.row(g.as_deref(), l)?;
             todo.extend(r.records.iter().copied().chain(r.others.iter().filter_map(|o| o.mile)));
             rows.insert(id, r);
         }
+        let top = self.top(repo);
+        let said = g.as_ref().map_or(Ok(Default::default()), |g| self.whom(g, &top, &mut rows));
+        let (login, out, notes) = said.unwrap_or_else(|why| (None, Some(why.to_string()), vec![]));
         let mut rows: Vec<Row> = rows.into_values().collect();
         if let Ok(g) = &g {
             hold_for_others(self, g, &mut rows)?;
@@ -217,7 +236,22 @@ impl Asked<'_> {
         rows.sort_by_key(|r| (r.state, r.id));
         let base = g.as_ref().ok().and_then(|g| g.base(""));
         let fetched = g.as_ref().ok().zip(base.as_ref()).and_then(|(g, b)| g.fetched(b));
-        Ok((!rows.is_empty()).then(|| Repo { top: self.top(repo), name: g.ok().and_then(|g| g.origin.clone()), base, fetched, rows }))
+        Ok((!rows.is_empty()).then(|| Repo { top, name: g.ok().and_then(|g| g.origin.clone()), login, out, base, fetched, notes, rows }))
+    }
+    /// As whom work would be sent, or why it would not be; and what else GitHub says of the repository, where it is
+    /// asked. What it says of a row is put there.
+    fn whom(&self, g: &Git, top: &str, rows: &mut BTreeMap<i64, Row>) -> Result<(Option<String>, Option<String>, Vec<String>)> {
+        let said = self.s.cfg("land_as");
+        if said.trim().is_empty() || g.to.is_empty() {
+            return Ok(Default::default());
+        }
+        let who = LandAs::parse(&said).map_err(|e| anyhow!("not sent: {e}"))?;
+        let (login, name) = whom(&who, g)?;
+        let to_ask = rows.values().any(|r| matches!(r.state, State::Ready | State::Held));
+        let Some(hub) = self.hub.filter(|_| to_ask) else { return Ok((Some(login), None, vec![])) };
+        let mut there = There::open(hub, &who, said.trim(), (&login, &name), g, top)?;
+        there.look(g, top, rows);
+        Ok((Some(login.clone()), None, there.notes))
     }
 
     /// (Whatever git cannot answer about a row is said in that row: the others are listed all the same.)

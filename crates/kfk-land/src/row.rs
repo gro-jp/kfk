@@ -30,6 +30,12 @@ pub struct Row {
     pub notes: Vec<String>,
     /// the commits, where the milestone was asked for by name: `3f2a91c who@wrote.it its subject`
     pub log: Vec<String>,
+    /// it is held for something that a merge does not settle
+    #[serde(skip)]
+    pub(crate) lacks: bool,
+    /// what it has on record is merged into its base on GitHub
+    #[serde(skip)]
+    pub(crate) merged: bool,
     /// the work of others that is on it
     #[serde(skip)]
     pub(crate) others: Vec<Other>,
@@ -53,15 +59,28 @@ impl Row {
     pub(crate) fn new(l: &Landing, m: &Task, (state, why): (State, Option<String>)) -> Row {
         Row {
             id: m.id, milestone: m.label.clone(), title: m.title.clone(), owner: m.owner.clone(), branch: l.branch.clone(), commit: l.sha.clone(), state,
-            base: None, commits: 0, conflicts: false, notes: why.into_iter().collect(), log: vec![], others: vec![], records: vec![], keys: HashMap::new(),
+            base: None, commits: 0, conflicts: false, notes: why.into_iter().collect(), log: vec![], lacks: state == State::Held, merged: false, others: vec![], records: vec![], keys: HashMap::new(),
         }
     }
     /// something that a person is to look at first: what is ready is so no longer
     pub(crate) fn hold(&mut self, why: String) {
-        if matches!(self.state, State::Ready | State::InMain) {
+        self.lacks = true;
+        self.hold_till_merged(why);
+    }
+    /// the same for what is on it, and not for what it lacks: who merges it has decided about that
+    fn hold_till_merged(&mut self, why: String) {
+        if matches!(self.state, State::Ready | State::InReview | State::InMain) {
             self.state = State::Held;
         }
         self.notes.retain(|n| *n != why);
+        self.notes.push(why);
+    }
+    /// How it stands on GitHub: what is held here stays so, unless it is merged there and that settles it.
+    pub(crate) fn is_there(&mut self, state: State, why: String) {
+        self.merged |= state == State::InMain;
+        if self.state == State::Ready || (state == State::InMain && !self.lacks) {
+            self.state = state;
+        }
         self.notes.push(why);
     }
 }
@@ -128,12 +147,12 @@ impl Asked<'_> {
         if !gone.is_empty() {
             let by_hand = |c: &&Commit| { let who = self.owners.of(g, c); !who.is_empty() && who.iter().all(|o| !o.is_task) };
             let why = format!("the branch of {} is gone", some_labels(&gone));
-            if on_it.iter().any(by_hand) { r.hold(format!("{why}, so what else a squash of it brought cannot be told")) } else { r.notes.push(format!("{why}, so whether its work is on it cannot be told")) }
+            if on_it.iter().any(by_hand) { r.hold_till_merged(format!("{why}, so what else a squash of it brought cannot be told")) } else { r.notes.push(format!("{why}, so whether its work is on it cannot be told")) }
         }
         // (each task by itself, and what was made on the branch: then the rest is most likely what main changed since)
         let each: Vec<&str> = tips.iter().map(|(_, tip)| tip.as_str()).chain(on_it.iter().map(|c| c.sha.as_str())).collect();
         if r.state == State::Ready && g.left(&base, &each)?.iter().all(|l| *l == Left::Nothing) {
-            r.hold(format!("every part of it is in {name} by itself: look whether anything is left to land"));
+            r.hold_till_merged(format!("every part of it is in {name} by itself: look whether anything is left to land"));
         }
         let (shas, on) = self.records[&l.repo].iter().filter(|o| o.task != m.id && all.iter().any(|c| c.sha == o.sha)).map(|o| (o.sha.as_str(), o.task)).unzip::<_, _, Vec<_>, Vec<_>>();
         r.records = on.into_iter().zip(g.left(&base, &shas)?).filter(|(_, left)| *left != Left::Nothing).map(|(m, _)| m).collect();
@@ -171,7 +190,7 @@ impl Asked<'_> {
         let shas: Vec<&str> = nobody.iter().map(|c| c.sha.as_str()).collect();
         let private = g.commits(base, &shas, &g.remotes.iter().map(String::as_str).collect::<Vec<_>>())?;
         let known = if nobody.iter().any(|c| private.contains(c)) { "" } else { " (origin has them on another branch)" };
-        r.hold(format!("{} on it that none of its tasks made{known}: {}", commits(nobody.len()), first(&nobody)));
+        r.hold_till_merged(format!("{} on it that none of its tasks made{known}: {}", commits(nobody.len()), first(&nobody)));
         Ok(())
     }
 

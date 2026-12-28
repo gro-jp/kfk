@@ -195,7 +195,7 @@ fn milestones_from_before_kfk_noted_where_tasks_begin_are_counted_and_listed_whe
     let l = all(&s);
     assert_eq!((l.unrecorded.len(), l.older), (0, 2));
     assert_eq!(said(&l), format!("no finished work is waiting to land\nnot looked at: 2 milestones without a branch on record, finished before kfk noted where tasks begin (kfk land --all)\n{YOURS}"));
-    let older = list(&s, None, true, &|_, _| false).unwrap();
+    let older = list(&s, None, true, None, &|_, _| false).unwrap();
     assert_eq!((older.unrecorded.len(), older.older, said(&older).contains("not looked at")), (2, 0, false));
     assert_eq!(one(&s, &old).unrecorded.len(), 1);
     s.set_status(open.id, "cancelled", None).unwrap();

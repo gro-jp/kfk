@@ -66,8 +66,10 @@ pub fn config(c: &Ctx, key: Option<String>, value: Option<String>, unset: bool, 
                 let here = std::env::current_dir().ok().map(|p| p.to_string_lossy().into_owned());
                 v = tidy_path(&abs_dir(&v, here.as_deref(), &std::env::var("HOME").unwrap_or_default())?);
             }
-            c.s.set_cfg(&k, &v)?;
+            // (what is kept out by a name that is none is not kept out: this one is asked about first)
+            let means = if k == "land_as" { kfk_land::set_land_as(&c.s, &v, crate::cmd::key::in_a_session())? } else { c.s.set_cfg(&k, &v)?; vec![] };
             println!("{k} = {}", c.s.cfg(&k));
+            means.iter().for_each(|l| println!("{l}"));
             // it is kept all the same (the owner may make it afterwards), and not without a word: `kfk up` asks then
             if dir && !std::path::Path::new(&v).is_dir() {
                 println!("kfk: note - {v} is not a directory now; kfk up will ask where to start until it is");

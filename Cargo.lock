@@ -731,6 +731,7 @@ dependencies = [
  "kfk-store",
  "kfk-util",
  "serde",
+ "serde_json",
 ]
 
 [[package]]

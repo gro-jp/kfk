@@ -1,5 +1,6 @@
 //! the list in lines, as `kfk land` prints it
 use crate::list::commits;
+use crate::whom::Sent;
 use crate::{List, Repo, Row, State};
 use kfk_util::ago;
 use std::collections::BTreeMap;
@@ -34,7 +35,12 @@ impl Repo {
     fn lines(&self, now: f64) -> Vec<String> {
         let fetched = self.fetched.map(|at| format!("as fetched {} ago", ago(Some(at), now))).unwrap_or("and when it was fetched is not known".into());
         let main = self.base.as_ref().map(|b| format!(" ({b} {fetched})")).unwrap_or_default();
-        let mut out = vec![format!("{}{}{main}", self.top, self.name.as_ref().map(|n| format!(" -> {n}")).unwrap_or_default())];
+        let whom = self.login.as_ref().map(|login| Sent::As(login).words()).or_else(|| self.out.clone()).unwrap_or_default();
+        // (a reason of some length has a line of its own)
+        let (whom, why) = if whom.contains(": ") { (String::new(), Some(whom)) } else { (whom, None) };
+        let whom = if whom.is_empty() { whom } else { format!(", {whom}") };
+        let mut out = vec![format!("{}{}{main}{whom}", self.top, self.name.as_ref().map(|n| format!(" -> {n}")).unwrap_or_default())];
+        out.extend(why.iter().chain(&self.notes).map(|n| format!("             {n}")));
         // (what is in the main branch is only named)
         let mut landed: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
         for r in &self.rows {

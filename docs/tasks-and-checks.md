@@ -365,7 +365,7 @@ that is there, the command holds it. Those that were finished before kfk noted a
 begins are only counted, and `kfk land --all` lists them too, which takes minutes where there are many. Of these a good
 part may have landed: work that was changed on its way into the main branch looks like work that never got there. `kfk
 land M-12` says the same of one milestone, with its commits and who wrote them. With `--json` the states are `ready`,
-`held`, `not-yet`, `no-remote` and `in-main`; the milestones without a record are under `unrecorded`, the number of
+`held`, `in-review`, `not-yet`, `no-remote` and `in-main`; the milestones without a record are under `unrecorded`, the number of
 those that were not looked at is `older`, and what git could not be asked about is under `unasked`.
 
 **Look at the commits before you push all the same.** Git keeps no record of where a line came from, so some things
@@ -384,6 +384,42 @@ cannot be seen:
   after 500 other commits that changed each of its files.
 - In a partial clone (`git clone --filter`) git fetches the files it lacks from `origin` to answer. Without a network the
   rows it cannot answer are held.
+
+### What GitHub has of it
+
+`kfk land --github` asks GitHub as well, about what is ready or held. Say first as whom, by the owner of the
+repositories; a repository that is to stay out is named by itself ([Configuration](configuration.md#landing)):
+
+```text
+$ kfk config land_as 'acme=me acme/secret=no'
+$ kfk land --github
+/code/app -> acme/app (main as fetched 3h ago), sent as me
+             main has moved on GitHub since it was fetched here: git -C /code/app fetch origin
+  ready      M-12  feat/currency at 3f2a91c, 4 commits | Invoices in any currency
+             GitHub: the branch is not there yet
+  held       M-15  feat/tax at 88aa010, 9 commits | Tax per line
+             GitHub: pull request 41 was closed without a merge: https://github.com/acme/app/pull/41
+  in review  M-17  feat/rounding at 5c1d2e3, 1 commit | Round half to even
+             GitHub: pull request 43 waits for your merge: https://github.com/acme/app/pull/43
+  in main    M-9, M-11
+```
+
+- **ready** stays what has no pull request, where the branch is not there, or is at the commit on record or at that of
+  another milestone on the same branch.
+- **in review**: a pull request into the right branch is open and has the commit on record.
+- **in main** is also what was merged with a pull request, its own or that of a milestone it went in with, before you
+  fetch. That settles commits that none of the milestone's tasks made. It does not settle what is missing: where the work
+  of a task is not on the branch, or a ticket beneath the milestone failed, it stays held, with the merge beside it.
+- **held** is, besides what is held already, a milestone whose pull request was closed, is open into another branch or
+  does not have the commit on record; whose branch is there at another commit; or whose branch is the main one there. What
+  holds one milestone holds those that its work is on.
+- A repository says why nothing could be sent there: it was renamed or archived, the login may not push or does not see
+  it, it is what a repository that `land_as` keeps out is called now, or it is public and is named there only by its
+  owner. A public repository is to be named by itself. So does one whose `origin` is fetched from one repository and
+  pushed to another, as with a fork, or pushed to several.
+
+kfk asks through [`gh`](https://cli.github.com), only with questions that change nothing, and sends nothing. Where GitHub
+cannot be asked, the repository or the row says why.
 
 ## Listing
 
