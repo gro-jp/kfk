@@ -313,6 +313,15 @@ impl Git {
         Ok(out)
     }
 
+    /// The files that some commits changed themselves, each since the commit of a line that it has last: not what a merge
+    /// of the line brought, nor what they took back. Of one that has none of the line, what its commits changed.
+    fn own(&self, h: &History, of: &[(&str, Option<&Step>)]) -> Result<Vec<HashSet<String>>> {
+        let trees: Vec<(&str, &str)> = of.iter().filter_map(|(sha, on)| Some(((*on)?.tree.as_str(), h.commits.get(*sha)?.step.tree.as_str()))).collect();
+        let mut since = self.differ(&trees)?.into_iter();
+        let all = |sha: &str| h.reach(&[sha]).into_iter().filter_map(|c| h.commits.get(c)).filter(|n| !n.commit.merge).flat_map(|n| n.step.files.clone()).collect();
+        Ok(of.iter().map(|(sha, on)| on.and_then(|_| since.next()).unwrap_or_else(|| all(sha))).collect())
+    }
+
     fn left_of(&self, h: &History, line: &[&Step], shas: &[&str]) -> Result<Vec<Open>> {
         let mut out: Vec<Open> = vec![(Left::Nothing, HashSet::new()); shas.len()];
         let Some(newest) = line.first() else { return Ok(vec![(Left::Some, HashSet::new()); shas.len()]) };
@@ -336,20 +345,24 @@ impl Git {
             let all = touched.get(f).map(Vec::as_slice).unwrap_or_default();
             &all[all.partition_point(|n| *n < from)..all.partition_point(|n| *n < to)]
         };
-        let later: HashMap<usize, (usize, bool)> = rest.iter().map(|i| { let (n, at) = h.later(line, shas[*i]); (*i, (n, at.is_none())) }).collect();
+        let later: HashMap<usize, (usize, Option<&Step>)> = rest.iter().map(|i| (*i, h.later(line, shas[*i]))).collect();
+        let own = self.own(h, &rest.iter().map(|i| (shas[*i], later[i].1)).collect::<Vec<_>>())?;
         let mut tries: Vec<(usize, usize, usize, &str)> = vec![];
-        for i in &rest {
+        for (i, own) in rest.iter().zip(&own) {
             let n = later[i].0;
-            let open: BTreeSet<_> = out[*i].1.iter().map(|f| (times(f, 0, n).len(), f.as_str())).collect();
-            // (one that never was: it is not there)
-            let Some(rare) = open.first().filter(|(times, _)| *times > 0) else { continue };
-            // (git says a file by the name it has now: one that was renamed since is looked for by the names that the
-            // work itself has for its files)
-            let own: BTreeSet<_> = h.reach(&[shas[*i]]).into_iter().filter_map(|sha| h.commits.get(sha)).flat_map(|n| &n.step.files).map(|f| (times(f, 0, n).len(), f.as_str())).collect();
-            let renamed = !open.is_subset(&own);
-            for (_, rare) in BTreeSet::from_iter([rare].into_iter().chain(own.iter().find(|(times, _)| renamed && *times > 0))) {
+            let open = &out[*i].1;
+            // (a file of its own that never was changed since: it is not there)
+            if open.iter().any(|f| own.contains(f) && times(f, 0, n).is_empty()) {
+                continue;
+            }
+            // (git says a file by the name it has now, or by one it makes up: what was renamed since is looked for by
+            // the names that the work itself has for its files)
+            let renamed = !open.is_subset(own);
+            let of = [Some(open), renamed.then_some(own)].into_iter().flatten();
+            let rare: BTreeSet<_> = of.filter_map(|of| of.iter().map(|f| (times(f, 0, n).len(), f.as_str())).filter(|(times, _)| *times > 0).min()).collect();
+            for (_, rare) in rare {
                 let at = times(rare, 0, n);
-                tries.extend((0..at.len()).rev().take(TRIED).map(|k| (*i, at[k], if k == 0 { 0 } else { at[k - 1] + 1 }, *rare)));
+                tries.extend((0..at.len()).rev().take(TRIED).map(|k| (*i, at[k], if k == 0 { 0 } else { at[k - 1] + 1 }, rare)));
             }
         }
         let open = self.would_change(&tries.iter().map(|(i, n, _, _)| (shas[*i], line[*n])).collect::<Vec<_>>())?;
@@ -369,7 +382,7 @@ impl Git {
 
         // (work that began beside the line may take something back that came to it later: what it began on is to be
         // there as well)
-        let on: Vec<(usize, usize, &str)> = hits.iter().filter(|(i, _)| later[i].1).flat_map(|(i, n)| h.comes_after(shas[*i]).into_iter().map(|b| (*i, *n, b))).collect();
+        let on: Vec<(usize, usize, &str)> = hits.iter().filter(|(i, _)| later[i].1.is_none()).flat_map(|(i, n)| h.comes_after(shas[*i]).into_iter().map(|b| (*i, *n, b))).collect();
         let open = self.would_change(&on.iter().map(|(_, n, b)| (*b, line[*n])).collect::<Vec<_>>())?;
         let not: HashSet<(usize, usize)> = on.iter().zip(open).filter(|(_, (clean, open))| !(*clean && open.is_empty())).map(|((i, n, _), _)| (*i, *n)).collect();
         for (i, _) in hits.iter().filter(|hit| !not.contains(hit)) {

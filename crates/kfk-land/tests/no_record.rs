@@ -176,29 +176,63 @@ fn what_a_named_branch_has_of_nobodys_is_not_hidden_by_tasks_that_landed() {
     assert_eq!(listed(&s), [row(&m, "feat/kept", &r, &[])]);
 }
 
+/// kfk notes where tasks begin from now on, and what there is was finished before
+fn upgraded_now(s: &Store) {
+    s.c.execute("delete from starts", []).unwrap();
+    s.c.execute("update config set v=?1 where k='_starts_noted_since'", [kfk_util::now()]).unwrap();
+    a_second_later();
+}
+
 #[test]
 fn milestones_from_before_kfk_noted_where_tasks_begin_are_counted_and_listed_where_that_is_asked_for() {
     let s = Store::temp();
     let r = checkout(&s, "app");
     let (old, _) = finished(&s, &r, "");
-    let (recorded, t) = finished(&s, &r, "");
-    branch_on_record(&s, &recorded, &of(&t), None).unwrap();
-    s.c.execute("delete from starts", []).unwrap();
-    let count = "not looked at: 1 finished milestone without a branch on record, from before kfk noted where tasks begin (kfk land --all)";
+    // (one that is not closed, but has nothing left to do)
+    let open = milestone(&s, &r);
+    done(&s, &open, &r);
+    upgraded_now(&s);
     let l = all(&s);
-    assert_eq!((l.unrecorded.len(), l.older), (0, 1));
-    assert!(said(&l).ends_with(&format!("\n{count}\n{YOURS}")), "{}", said(&l));
-    // another old one, and one whose tasks have it on record
-    finished(&s, &r, "");
-    s.c.execute("delete from starts", []).unwrap();
-    let (new, _) = finished(&s, &r, "");
-    assert_eq!(listed(&s), [row(&new, "<branch>", &r, &[])]);
-    assert!(said(&all(&s)).contains("\nnot looked at: 2 finished milestones without"));
+    assert_eq!((l.unrecorded.len(), l.older), (0, 2));
+    assert_eq!(said(&l), format!("no finished work is waiting to land\nnot looked at: 2 milestones without a branch on record, finished before kfk noted where tasks begin (kfk land --all)\n{YOURS}"));
     let older = list(&s, None, true, &|_, _| false).unwrap();
-    assert_eq!((older.unrecorded.len(), older.older, said(&older).contains("not looked at")), (3, 0, false));
+    assert_eq!((older.unrecorded.len(), older.older, said(&older).contains("not looked at")), (2, 0, false));
     assert_eq!(one(&s, &old).unrecorded.len(), 1);
-    // (where there is nothing else to say, that is said as well)
+    s.set_status(open.id, "cancelled", None).unwrap();
+    assert!(said(&all(&s)).contains("\nnot looked at: 1 milestone without a branch"));
+    // one that has nothing to do with a repository is not counted
+    let plain = format!("{}/plain", s.kh);
+    fs::create_dir_all(&plain).unwrap();
+    s.c.execute("update tasks set repo=?1 where kind='milestone'", [&plain]).unwrap();
+    s.c.execute("update tasks set repo='' where kind='task'", []).unwrap();
+    assert_eq!(all(&s), List::default());
+}
+
+#[test]
+fn what_is_finished_since_is_listed_with_or_without_a_start_on_record() {
+    let s = Store::temp();
+    let (r, other) = (checkout(&s, "app"), checkout(&s, "api"));
+    // a branch on record in one of its two repositories: the other one is asked for
+    let m = milestone(&s, &r);
+    let t = done(&s, &m, &r);
+    done(&s, &m, &other);
+    ran(&r, &["branch", "feat/x", &of(&t)]);
+    close(&s, &m, "feat/x");
+    // under way when kfk was upgraded: its worktree was there already
+    let late = milestone(&s, &r);
+    done(&s, &late, &r);
+    let open = milestone(&s, &r);
+    done(&s, &open, &r);
+    upgraded_now(&s);
+    s.set_status(late.id, "done", None).unwrap();
+    s.c.execute("update tasks set updated=?1 where parent=?2", (kfk_util::now(), open.id)).unwrap();
+    let want = |s: &Store| all(s).unrecorded.into_iter().map(|u| u.command).collect::<Vec<_>>();
+    assert_eq!(want(&s), [format!("kfk task branch {} <branch> --repo {other}", m.label), format!("kfk task branch {} <branch> --repo {r}", late.label), format!("kfk task branch {} <branch> --repo {r}", open.label)]);
+    assert_eq!(all(&s).older, 0);
+    // finished before, and a task of it has its start on record all the same
+    upgraded_now(&s);
     s.c.execute("delete from landings", []).unwrap();
-    s.c.execute("delete from starts", []).unwrap();
-    assert!(said(&all(&s)).starts_with("no finished work is waiting to land\nnot looked at: 4 finished milestones"));
+    assert_eq!((all(&s).unrecorded.len(), all(&s).older), (0, 3));
+    s.start_put(&kfk_store::Start { task: t.id, repo: "x".into(), branch: "x".into(), sha: "x".into(), at: 1.0 }).unwrap();
+    assert_eq!((want(&s).len(), all(&s).older), (2, 2));
 }

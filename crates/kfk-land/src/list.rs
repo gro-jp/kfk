@@ -32,8 +32,8 @@ pub struct Repo {
 pub struct List {
     pub repos: Vec<Repo>,
     pub unrecorded: Vec<Unrecorded>,
-    /// how many finished milestones without a branch on record were not looked at: they are from before kfk noted where
-    /// the branches of tasks begin
+    /// how many finished milestones without a branch on record were not looked at: they were finished before kfk noted
+    /// where the branches of tasks begin
     pub older: usize,
     /// where git could not be asked, by milestone
     pub unasked: Vec<String>,
@@ -90,15 +90,16 @@ pub fn list(s: &Store, only: Option<&Task>, older: bool, alive: &dyn Fn(i64, Opt
         Some(m) => vec![m.clone()],
         None => s.tasks(&TaskFilter { kind: Some("milestone".into()), limit: i64::MAX, ..Default::default() })?,
     };
-    let (mut loose, started) = (vec![], s.started()?);
+    let (mut loose, started, since) = (vec![], s.started()?, s.starts_since()?);
     for m in miles {
         let l = Loose { below: s.descendants(m.id)?, above: s.ancestors(m.id)?, mile: m };
         if !asked.is_over(&l)? {
             continue;
         }
-        if older || only.is_some() || l.below.iter().any(|t| started.contains(&t.id)) {
+        let current = || on_record.contains(&l.mile.id) || l.below.iter().any(|t| started.contains(&t.id)) || asked.finished_at(&l) >= since;
+        if older || only.is_some() || current() {
             loose.push(l);
-        } else if !on_record.contains(&l.mile.id) {
+        } else if asked.has_a_repository(&l)? {
             out.older += 1;
         }
     }
@@ -144,6 +145,16 @@ impl Asked<'_> {
     }
     fn judge(&self, m: &Task, below: &[Task], above: &[Task]) -> Result<(State, Option<String>)> {
         judge(self.s, m, below, above, self.stands.get(&m.id).copied(), self.closed.get(&m.id))
+    }
+    /// when a milestone was closed; or the last ticket beneath it was changed that is done, where it is open still
+    fn finished_at(&self, l: &Loose) -> f64 {
+        let closed = self.closed.get(&l.mile.id).filter(|_| l.mile.status == "done").map(|c| c.at);
+        closed.unwrap_or_else(|| l.below.iter().filter(|t| t.status == "done").map(|t| t.updated).fold(0.0, f64::max))
+    }
+    /// whether there may be a branch to put on record (in a directory that is gone there may have been)
+    fn has_a_repository(&self, l: &Loose) -> Result<bool> {
+        let work = self.s.work_beneath(&l.below)?;
+        Ok(work.iter().map(|t| &t.repo).chain([&l.mile.repo]).any(|dir| !dir.is_empty() && !matches!(self.places.of(dir), Ok(None))))
     }
     /// what speaks against a milestone, by its tickets
     pub(crate) fn against(&self, l: &Loose) -> Result<Option<String>> {

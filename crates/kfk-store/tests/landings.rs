@@ -92,3 +92,12 @@ fn a_task_has_the_start_of_each_of_its_branches_on_record_and_the_last_one_of_a_
     s.start_drop(t.id, "/code/api/.git", "kfk/T1-2").unwrap();
     assert_eq!((s.starts_of(t.id).unwrap(), s.starts_of(other.id).unwrap().len()), (vec![two], 1));
 }
+
+#[test]
+fn since_when_starts_are_noted_is_said_once_and_stays() {
+    let s = temp();
+    let since = s.starts_since().unwrap();
+    assert!((kfk_util::now() - since).abs() < 60.0);
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    assert_eq!(Store::open(&s.kh).unwrap().starts_since().unwrap(), since);
+}

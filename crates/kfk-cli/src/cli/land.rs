@@ -3,7 +3,7 @@ use clap::Args;
 
 const EX_LAND: &str = "\
 Examples:
-  kfk land          # every finished milestone whose work is not in main yet
+  kfk land          # the finished milestones whose work is not in main yet
   kfk land M-12     # one of them, with the commits a push would send
   kfk land --all    # the older ones without a branch on record as well";
 
@@ -21,7 +21,7 @@ Examples:
 ///
 /// Then the finished milestones whose work is in no main branch and which
 /// have no branch on record, each with the command that puts it there. Those
-/// from before kfk noted where the branches of tasks begin are only counted;
+/// finished before kfk noted where the branches of tasks begin are only counted;
 /// --all lists them too. Many of them may have landed: work that was changed
 /// on its way into the main branch looks like work that never got there.
 ///

@@ -339,7 +339,7 @@ that a ticket that is to do does not look as if it still waited for you. Any oth
 no branch on record, and work that is not in the main branch: 1
   M-21  Search (o2)
              kfk task branch M-21 feat/search --repo /code/app
-not looked at: 14 finished milestones without a branch on record, from before kfk noted where tasks begin (kfk land --all)
+not looked at: 14 milestones without a branch on record, finished before kfk noted where tasks begin (kfk land --all)
 kfk sends nothing: the push, the pull request and the merge are yours.
 ```
 
@@ -361,12 +361,12 @@ What is judged is the commit on record. Where the branch has moved since, or is 
 conflicts with the main branch and a pre-push hook that a push would run. The main branch is the one `origin` had when
 you fetched last, so `git fetch` first where that is long ago; a milestone that starts from another branch of `origin`
 (its `base`) lands there. The milestones at the end have no branch on record; where a milestone's result names a branch
-that is there, the command holds it. Those from before kfk noted at which commit the branch of a task begins are only
-counted, and `kfk land --all` lists them too, which takes minutes where there are many. Of these a good part may have
-landed: work that was changed on its way into the main branch looks like work that never got there. `kfk land M-12` says the same of one milestone, with its commits and who wrote them.
-With `--json` the states are `ready`, `held`, `not-yet`, `no-remote` and `in-main`; the milestones without a record are
-under `unrecorded`, the number of those that were not looked at is `older`, and what git could not be asked about is
-under `unasked`.
+that is there, the command holds it. Those that were finished before kfk noted at which commit the branch of a task
+begins are only counted, and `kfk land --all` lists them too, which takes minutes where there are many. Of these a good
+part may have landed: work that was changed on its way into the main branch looks like work that never got there. `kfk
+land M-12` says the same of one milestone, with its commits and who wrote them. With `--json` the states are `ready`,
+`held`, `not-yet`, `no-remote` and `in-main`; the milestones without a record are under `unrecorded`, the number of
+those that were not looked at is `older`, and what git could not be asked about is under `unasked`.
 
 **Look at the commits before you push all the same.** Git keeps no record of where a line came from, so some things
 cannot be seen:
