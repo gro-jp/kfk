@@ -221,7 +221,7 @@ pub fn rm(c: &Ctx, slot: i64, yes: bool) -> Result<i32> {
         match kfk_diwan::move_seat(&c.s, c.v.as_ref(), &s, None, true, "its account was removed") {
             Ok(said) => println!("{said}"),
             Err(e) => {
-                eprintln!("kfk: {s} was not moved off slot {slot}: {e}. kfk swap {s} moves it");
+                eprintln!("kfk: {s} was not moved off slot {slot}: {e}. kfk swap {s} tries it again");
                 code = 1;
             }
         }

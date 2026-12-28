@@ -50,7 +50,7 @@ fn a_refused_request_gets_a_status_and_a_reason() {
     assert!(status == 409 && why.contains("o2 is stopped"));
     // (nor on one whose window tmux does not show: that it is started again is no advice for a node that is at work)
     let hidden = Fake { unseen: true, ..Fake::default() };
-    assert_eq!(shell_open(&w.s, &hidden, &open("o1", None)).unwrap_err(), (409, "tmux shows no window of o1, but its process is alive: no terminal can be opened on it now.".to_string()));
+    assert_eq!(shell_open(&w.s, &hidden, &open("o1", None)).unwrap_err(), (409, "tmux does not show this node.".to_string()));
     w.s.set_cfg("web_shell", "off").unwrap();
     assert_eq!(code(&open("cos", None)), (403, "Terminals are turned off (kfk config web_shell on).".to_string()));
 }

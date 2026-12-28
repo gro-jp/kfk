@@ -732,8 +732,8 @@ ok "a tmux that does not answer is given 10 seconds, once, by whoever asks it" '
 ok "nothing is started, stopped, moved or changed then, and each command says why" '[ "$(cat "$T"/silent/{up,down,attach,start,stop,swap,fresh} | grep -c "^exit 1$")" = 7 ] && [ "$(at_work)" = "$P" ] && ! $K status | grep -q "^held since" && [ "$(grep -l "tmux did not answer within 10s" "$T"/silent/{up,down,attach,start,stop,swap,fresh} | wc -l | tr -d " ")" = 7 ] && ! grep -q "tmux shows no window" "$T"/silent/{swap,fresh} && grep -q "^tmux did not answer within 10s: the nodes were not looked at$" "$T/silent/once" && ! grep -q "restarted\|renew\|rotated" "$T/silent/once"'
 touch "$T/silent/late"; D=$(PATH="$T/silent:$PATH" $K orch start 2> "$T/silent/ordered"); RC=$?
 ok "a tmux that hangs over a window it was told to open is not told again: the node counts as one that starts" '[ "$RC" = 0 ] && [ -n "$D" ] && grep -q "^kfk: tmux did not answer within 30s: $D starts once it does$" "$T/silent/ordered" && $K status | grep -qE "^$D +up" && [ "$(tmux -L $KFK_TMUX_SOCKET list-windows -t "=kfk" -F "#{window_name}" | grep -cx "$D")" = 1 ]'
-# So is the order to start a node again on another session or account: until tmux gets to it the node works on, and its
-# process stays on record. An orchestrator that was to be stopped as idle, and whose window closed later, is not started.
+# The order to close a window is carried out late as well: an orchestrator that was to be stopped as idle works on until
+# then, with its process on record, and is not started again once its window is closed.
 for i in $(seq 40); do [ -n "$(pid_of "$D")" ] && break; sleep 0.25; done; P=$(pid_of "$D")
 printf '#!/bin/bash\ncase " $* " in *" kill-window "*) ;; *) exec %q "$@";; esac\nexec sleep 600\n' "$(command -v tmux)" > "$T/silent/tmux"
 seat_db "update seats set since=1, idle_since=1 where seat='$D'"; PATH="$T/silent:$PATH" $K diwan once > "$T/silent/idle" 2>&1; PS=$(pid_of "$D")

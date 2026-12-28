@@ -58,7 +58,7 @@ fn one_question_waits_for_a_tmux_that_hangs_and_what_it_opens_then_is_given_time
     // a command that ends takes the question that still waits with it
     hangs(true);
     assert_eq!(session_there(&s), late());
-    let waiting = || std::process::Command::new("/usr/bin/pgrep").args(["-f", &bin.join("tmux").to_string_lossy()]).output().unwrap().status.success();
+    let waiting = || std::process::Command::new("/usr/bin/pgrep").args(["-f", &bin.join("tmux").to_string_lossy()]).env("LC_ALL", "C").output().unwrap().status.success();
     assert!(waiting());
     hang_up();
     assert!(!waiting());

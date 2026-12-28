@@ -82,7 +82,7 @@ pub fn shell_open(s: &Store, p: &dyn Probe, o: &Open) -> Result<Vec<String>, (u1
     let seat = Some(o.seat).filter(|n| seat_ok(n)).and_then(|n| s.seat(n).ok().flatten()).ok_or_else(|| (404, msg("There is no node {seat}.", &[("seat", o.seat)])))?;
     match p.node_state(s, &seat).as_str() {
         state if has_window(state) => Ok(attach_args(o.socket, &s.cfg("tmux_session"), &seat.seat, o.id)),
-        "unknown" => Err((409, msg("tmux shows no window of {seat}, but its process is alive: no terminal can be opened on it now.", &[("seat", &seat.seat)]))),
+        "unknown" => Err((409, tr(no_terminal("unknown")).to_string())),
         state => Err((409, msg("{seat} is {state}, so it has no terminal. Start the fleet with kfk up. cos starts orchestrators.", &[("seat", &seat.seat), ("state", tr(state))]))),
     }
 }

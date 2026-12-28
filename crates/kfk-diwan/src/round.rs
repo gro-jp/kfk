@@ -91,12 +91,15 @@ fn recent(seat: &Seat, t: f64) -> Vec<f64> {
 /// now (`place`); not while nothing can be started on the accounts that are on, which uses up none of the three, and
 /// not in the moment in which a tmux that hung goes on: a window that it was told to open before is only coming up
 fn revive(s: &Store, vault: &dyn Vault, seat: &Seat, st: &str) -> Result<Option<String>> {
+    if just_back() {
+        return Ok(None);
+    }
     // (one that was to be stopped as idle: tmux gave no answer to that, and closed the window later)
     if let Some(act) = idle(s, seat)? {
         return Ok(Some(act));
     }
     let (t, mut hist) = (now(), recent(seat, now()));
-    if just_back() || t - seat.since.unwrap_or(0.0) < 20.0 || hist.len() >= 3 {
+    if t - seat.since.unwrap_or(0.0) < 20.0 || hist.len() >= 3 {
         return Ok(None);
     }
     let p = place(s, vault, &seat.seat, None)?;

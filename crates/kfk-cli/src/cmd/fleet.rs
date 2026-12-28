@@ -193,7 +193,7 @@ pub fn up(c: &Ctx, dir: Option<String>, fresh: bool) -> Result<i32> {
 /// A node that tmux did not start for `kfk up`: it is to be up like the others, so diwan starts it in a later round.
 fn left_to_diwan(c: &Ctx, seat: &kfk_store::Seat, e: &anyhow::Error) -> Result<()> {
     println!("kfk: {e}; diwan tries it again");
-    // (not one that has a process on record: diwan sees by itself whether that is alive, or it has just started it)
+    // (a process on record stays there: diwan sees by itself whether that is alive, or it has just started it)
     c.s.seat_starting(&seat.seat, None)
 }
 
