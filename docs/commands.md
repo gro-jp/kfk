@@ -114,7 +114,7 @@ The options of `kfk task add`:
 | `-t, --tests <TEXT>` | Optional: test cases, in words. Given to the agent. |
 | `-E, --eval <TEXT>` | Optional: what the result is judged on. Given to the agent. |
 | `-r, --repo <DIR>` | A directory that is there. Default: the parent's repository, else the default directory (the setting `project_dir`); with neither, the agent works in `<data home>/work/T<n>`. |
-| `-b, --base <REF>` | Where the task's branch starts. Default: the repository's `HEAD`. |
+| `-b, --base <REF>` | Where the task's branch starts: a branch, a tag or a commit. A branch that is not here is taken from the remote that has it, as it was fetched last: the one in git's setting `checkout.defaultRemote`, then `origin`, and another only where no two of them have it. Default: the repository's `HEAD`. |
 | `-C, --class <CLASS>` | `mech`, `impl`, `hard` or `deep`. Default `impl`. |
 | `-m, --model <MODEL>` | The model of every attempt, instead of the class ladder's. |
 | `-e, --effort <EFFORT>` | The effort of every attempt, instead of the class ladder's. |

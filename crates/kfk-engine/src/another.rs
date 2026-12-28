@@ -35,7 +35,23 @@ pub fn begins_at(s: &Store, t: &Task, top: &str) -> Result<(String, String)> {
             return Ok((head.clone(), format!("{head}, where {wt} is")));
         }
     }
-    Ok((base(t).to_string(), format!("its base, {}", base(t))))
+    Ok((as_git_knows(top, base(t)), format!("its base, {}", base(t))))
+}
+
+/// A task's base as git is to be told it. A branch that only remotes have is said by its full name: the one that
+/// `checkout.defaultRemote` names comes first, as for git, then `origin`, then the only one that has it. A name that
+/// nobody has is said in full as well, and git refuses it: of a short one it would make a branch here, from a remote
+/// that it guesses, and put the worktree on that and not on the task's own.
+pub(crate) fn as_git_knows(top: &str, base: &str) -> String {
+    let is_a_name = || !["HEAD", "-"].contains(&base) && git(top, &["check-ref-format", &format!("refs/heads/{base}")]).0;
+    if commit_at(top, base).is_some() || !is_a_name() {
+        return base.into();
+    }
+    let (first, remotes) = (git_says(top, &["config", "--get", "checkout.defaultRemote"]).unwrap_or_default(), git_says(top, &["remote"]).unwrap_or_default());
+    let has = |remote: &&str| commit_at(top, &format!("refs/remotes/{remote}/{base}")).is_some();
+    let all: Vec<&str> = remotes.lines().filter(has).collect();
+    let one = [first.as_str(), "origin"].into_iter().find(|r| all.contains(r)).or(all.first().copied().filter(|_| all.len() == 1));
+    one.map_or(format!("refs/heads/{base}"), |remote| format!("refs/remotes/{remote}/{base}"))
 }
 
 /// The open tasks that are to begin where the task's branch was, in the same repository: those that would begin there

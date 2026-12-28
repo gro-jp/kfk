@@ -375,7 +375,7 @@ fn a_worktree_that_cannot_be_made_says_why() {
     let r = repo(&s);
     let bad = Task { base: "no-such-base".into(), ..task(&s, "bad base", "x", "true", &r) };
     let why = workdir(&s, &bad).unwrap_err().to_string();
-    assert_eq!(why, format!("git worktree add failed: fatal: invalid reference: no-such-base. Its base, no-such-base, is not there: kfk task set {0} base=<a branch or a commit>; then kfk task reopen {0}", bad.label));
+    assert_eq!(why, format!("git worktree add failed: fatal: invalid reference: refs/heads/no-such-base. Its base, no-such-base, is not there: kfk task set {0} base=<a branch or a commit>; then kfk task reopen {0}", bad.label));
     // What git advises is about its own records, and can cost other worktrees: it is left out.
     let gone = task(&s, "its worktree was deleted by hand", "x", "true", &r);
     let at = workdir(&s, &gone).unwrap();

@@ -222,7 +222,7 @@ fn advice(t: &Task, wt: &str, top: &str) -> String {
     if taken(t, wt, top).unwrap_or(false) {
         return format!(". {}", another(t));
     }
-    if there(&format!("{}^{{commit}}", base(t))) || there(&format!("refs/heads/{}", branch_of(t, t.tree))) {
+    if there(&format!("{}^{{commit}}", as_git_knows(top, base(t)))) || there(&format!("refs/heads/{}", branch_of(t, t.tree))) {
         return String::new();
     }
     match git_says(top, &["for-each-ref", "--count=1"]) {
