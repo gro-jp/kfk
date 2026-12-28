@@ -52,10 +52,10 @@ fn a_branch_that_kfk_did_not_make_has_none() {
     assert_eq!(starts(&s, &t), []);
     // nor one that another git made at another commit, in the moment before kfk's
     commit(&r);
-    note_start(&s, &t, &r, "kfk/T1", at(&r, "HEAD")).unwrap();
-    note_start(&s, &t, &r, "kfk/none", first.clone()).unwrap();
+    note_start(&s, &t, &r, "kfk/T1", Some(at(&r, "HEAD"))).unwrap();
+    note_start(&s, &t, &r, "kfk/none", Some(first.clone())).unwrap();
     assert_eq!(starts(&s, &t), []);
-    note_start(&s, &t, &r, "kfk/T1", first.clone()).unwrap();
+    note_start(&s, &t, &r, "kfk/T1", Some(first.clone())).unwrap();
     assert_eq!(starts(&s, &t), [("kfk/T1".to_string(), first)]);
 }
 

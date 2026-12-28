@@ -196,9 +196,7 @@ fn add(s: &Store, t: &Task, top: &str, wt: &str) -> Result<String> {
     let how: &[&str] = match &begin { None => &[wt, &br], Some(begin) => &["--no-track", "-b", &br, wt, begin] };
     let out = File::create(&log)?;
     command("git", top, &[&["worktree", "add"], how].concat()).stdin(Stdio::null()).stdout(out.try_clone()?).stderr(out).status()?;
-    if let Some(sha) = sha {
-        note_start(s, t, top, &br, sha)?;
-    }
+    note_start(s, t, top, &br, sha)?;
     Ok(String::from_utf8_lossy(&fs::read(&log)?).into_owned())
 }
 

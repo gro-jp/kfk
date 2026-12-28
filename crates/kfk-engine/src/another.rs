@@ -87,9 +87,7 @@ pub fn new_worktree(s: &Store, t: &Task) -> Result<String> {
         if !ok {
             return Err(anyhow!("git could not make the branch {branch} at {words}: {}", why(&said)));
         }
-        if let Some(sha) = sha {
-            note_start(s, &t, &top, &branch, sha)?;
-        }
+        note_start(s, &t, &top, &branch, sha)?;
     }
     if !s.next_tree(&t, next, &movable, &branch)? {
         return Err(anyhow!("{l} was given another worktree, or an attempt of it began, just now"));

@@ -10,9 +10,11 @@ pub(crate) fn commit_at(top: &str, rev: &str) -> Option<String> {
     git_says(top, &["rev-parse", "--verify", "--quiet", &format!("{rev}^{{commit}}")])
 }
 
-/// A branch of the task's was to be made at a commit. It is on record where it was: another git may have made it in
-/// the meantime, and a hook of the repository's may have committed on it.
-pub fn note_start(s: &Store, t: &Task, top: &str, branch: &str, sha: String) -> Result<()> {
+/// A branch of the task's was to be made at a commit (none where it was not to be made, or nobody knows at which). It
+/// is on record where it was: another git may have made it in the meantime, and a hook of the repository's may have
+/// committed on it.
+pub fn note_start(s: &Store, t: &Task, top: &str, branch: &str, sha: Option<String>) -> Result<()> {
+    let Some(sha) = sha else { return Ok(()) };
     if began(top, branch).or_else(|| commit_at(top, &format!("refs/heads/{branch}"))).is_some_and(|at| at == sha) {
         s.start_put(&Start { task: t.id, repo: known_by(top)?, branch: branch.into(), sha, at: now() })?;
     }
