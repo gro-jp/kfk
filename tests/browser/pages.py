@@ -10,6 +10,10 @@ exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "cdp.py")).re
 env = dict(os.environ)
 kfk = os.environ["KFK_BIN"]
 
+def silent(on):
+    """no request of the page gets an answer, as when the web view was stopped"""
+    call("Network.emulateNetworkConditions", offline=on, latency=0, downloadThroughput=-1, uploadThroughput=-1)
+
 try:
     for domain in ("Page", "Runtime", "Log", "Network"):
         call(domain + ".enable")
@@ -228,6 +232,14 @@ try:
     wait("the drawer shows T-8", "document.querySelector('#drawer .item')?.dataset.label === 'T-8'")
     check("goals: a click in the moment after the tree was replaced opens the drawer and does not leave the page", js("location.pathname") == "/goals")
     still(True)   # the drawer does not refresh between turning actions off and the press: its button must be there to press
+    # the web view gives no answer (here: the browser has no network): the press says so among the buttons, and the rest
+    # of the drawer stays
+    silent(True)
+    click("#drawer button[hx-post='/item/T-8/pause']")
+    wait("the drawer says that the web view is not answering", "document.querySelector('#drawer .acts .notice.bad')?.textContent === 'The web view is not answering.'")
+    check("drawer: a press that gets no answer says so among the buttons, as an alert, and the ticket stays", js("document.querySelector('#drawer .acts .notice.bad').getAttribute('role')") == "alert" and js("document.querySelectorAll('#drawer .acts .notice').length") == 1 and js("!!document.querySelector('#drawer .item[data-label=T-8] button[hx-post]')"))
+    silent(False)
+    still(True)   # (a click lets the page go again)
     subprocess.run([kfk, "config", "web_actions", "off"], env=env, stdout=subprocess.DEVNULL)
     click("#drawer button[hx-post='/item/T-8/pause']")
     wait("the refusal is shown in the drawer", "document.getElementById('drawer').innerText.includes('turned off')")
@@ -246,6 +258,14 @@ try:
     subprocess.run([kfk, "config", "web_actions", "on"], env=env, stdout=subprocess.DEVNULL)
     wait("the page comes back after the refusal", "document.getElementById('live').innerText.includes('History') && !document.getElementById('live').innerText.includes('turned off')", 25)
     check("ticket page: after a refusal the page comes back at its next refresh", js("!!document.querySelector('button[hx-post=\"/item/T-8/pause?to=page\"]')"))
+    # no answer on a ticket's own page: said there too, and gone at a later refresh, though that brings nothing new
+    still(True)   # (a refresh that got no answer either would be one more failed request in the console)
+    silent(True)
+    click("button[hx-post='/item/T-8/pause?to=page']")
+    wait("the page says that the web view is not answering", "document.querySelector('#live .acts .notice.bad')?.textContent === 'The web view is not answering.'")
+    silent(False)
+    wait("the word on the missing answer goes with a later refresh", "document.getElementById('live').innerText.includes('History') && !document.querySelector('#live .acts .notice')", 25)
+    check("ticket page: a press that gets no answer says so, and the word goes once the web view answers again", js("!!document.querySelector('button[hx-post=\"/item/T-8/pause?to=page\"]')"))
     # ---- the Settings page: a number is set from it, and given its default again, once its switch is on
     conf = lambda key: subprocess.run([kfk, "config", key], env=env, capture_output=True, text=True).stdout.strip()
     switch = lambda to: subprocess.run([kfk, "config", "web_settings", to], env=env, stdout=subprocess.DEVNULL)
