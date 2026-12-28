@@ -150,6 +150,13 @@ fn a_task_names_the_account_of_the_pool_that_was_refused_at_sign_in() {
         s.task(t.id).unwrap().result
     };
     assert!(after().ends_with("; slot 0 was refused at sign-in, which its owner mends"), "{}", after());
+    // A mark that stands for longer than one of a refused sign-in is that of a limit since, though no attempt met it (a
+    // node was at that limit): the refusal of long ago is not what keeps the account out.
+    let ended = |ago: f64| s.c.execute("update runs set ended=?1 where slot=0", [now() - ago]).unwrap();
+    ended(3700.0);
+    assert!(after().starts_with("no account has headroom for sonnet; earliest reset ") && !after().contains("sign-in"), "{}", after());
+    ended(3000.0);
+    assert!(after().ends_with("; slot 0 was refused at sign-in, which its owner mends"), "{}", after());
     // The owner has signed it in, and it has met a limit since: that is no work for its owner.
     s.c.execute(&format!("insert into runs(task,attempt,slot,model,effort,status,started,ended,note) values({},1,0,'sonnet','e','limit',0,{},'usage limit on this account; moved to another')", t.id, now()), []).unwrap();
     assert!(after().starts_with("no account has headroom for sonnet; earliest reset ") && !after().contains("sign-in"), "{}", after());

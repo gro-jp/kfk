@@ -5,10 +5,10 @@
 //! every account before it places a node (`place`), and diwan asks while nodes run (`sweep`). The choice itself is
 //! `kfk_usage::pick_node`; agents are placed by `kfk_usage::pick`, which none of this changes.
 use crate::prelude::*;
-use kfk_engine::{probe_many, Question};
+use kfk_engine::{probe_many, Question, KEPT_OUT_S};
 use kfk_store::Account;
-use kfk_usage::{fam, fmt_for, pick_node, standing, Choice, Need, NodeCand, Said, Tier};
-use kfk_util::until;
+use kfk_usage::{fam, fmt_for, pick_node, standing, Choice, Need, NodeCand, Said, Tier, FAMILIES};
+use kfk_util::{reset_at, until};
 use std::time::Duration;
 
 /// how many accounts are asked at the same time
@@ -359,6 +359,27 @@ pub fn running_slot(s: &Store, seat: &Seat) -> Result<Option<i64>> {
         None => None,
     };
     Ok(open.or(seat.slot))
+}
+
+/// A node's screen names a limit that is new there, and its account, asked about the node's model in this round (from
+/// `since` on: `off_limit`), gave no answer: then nothing is on record that keeps other work off that account, and a node
+/// that left it would be sent back. So it is marked as full for the family of the node's model, as an account that
+/// refused an agent and named no window is (`blocked`), until the limit resets by what the screen says, or for
+/// `KEPT_OUT_S` where that cannot be read. An answer about the family takes the mark off (`Store::record_probe`).
+/// Not where the notice names another family: the account was not asked about that one. Nor the saved login, which no
+/// question of diwan's is put to. What was marked is said, for diwan's log.
+pub fn mark_full(s: &Store, seat: &Seat, notice: &LimitNotice, since: f64) -> Result<Option<String>> {
+    let (f, named) = (fam(&seat.model), notice.name.as_deref().unwrap_or_default().to_lowercase());
+    let another = named != f && FAMILIES.contains(&named.as_str());
+    let Some(slot) = running_slot(s, seat)?.filter(|x| *x != LOGIN && !another) else { return Ok(None) };
+    let probed = s.account(slot)?.and_then(|a| a.probed_for(&seat.model));
+    if !probed.is_some_and(|p| p.at >= since && p.state == Said::Failed) {
+        return Ok(None);
+    }
+    let end = notice.resets.as_deref().and_then(|said| reset_at(said, now())).unwrap_or(now() + KEPT_OUT_S);
+    let mark = Win { util: Some(100.0), status: Some("rejected".into()), reset: Some(end) };
+    s.record_windows(slot, &[("blocked".to_string(), mark)].into_iter().collect(), &seat.model)?;
+    Ok(Some(format!("{} is left alone for {f}{}: {} is at a limit there, and the account gave no answer", on(slot), till(Some(end)), seat.seat)))
 }
 
 /// A node whose screen shows a usage limit (`screen`), or whose account is at node_max_util for its model by what

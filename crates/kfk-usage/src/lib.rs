@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 
 pub const LOGIN: i64 = -1; // pseudo-slot: the login saved in ~/.claude (no token injected)
+pub const FAMILIES: [&str; 4] = ["fable", "opus", "sonnet", "haiku"]; // of models; a window of one binds that one
 pub const GENERAL: [&str; 2] = ["seven_day", "five_hour"]; // these bind every model; any other window is model-scoped
 
 /// How the words for a refused credential begin where no new sign-in mends it (`kfk_stream::Parsed::refusal`): a key
@@ -33,7 +34,7 @@ pub struct Win {
 pub type Wins = BTreeMap<String, Win>;
 
 pub fn fam(model: &str) -> &str {
-    ["fable", "opus", "sonnet", "haiku"].into_iter().find(|f| model.contains(f)).unwrap_or(model)
+    FAMILIES.into_iter().find(|f| model.contains(f)).unwrap_or(model)
 }
 
 pub fn parse(json: &str) -> Wins {

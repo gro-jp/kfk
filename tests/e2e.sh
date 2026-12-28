@@ -1050,6 +1050,17 @@ sqlite3 -cmd ".timeout 5000" "$KFK_HOME/kfk.db" "update seats set restarts='[]' 
 ASKED_AGAIN="asked 1 account about fable: 1 has room (for cos, whose screen shows a usage limit)"
 for i in $(seq 120); do tail -n +$((LOGN + 1)) "$KFK_HOME/log/diwan.log" | grep -qF "$ASKED_AGAIN" && break; sleep 0.5; done
 ok "a limit that comes while diwan may not move a node is noted so, and its account is asked as soon as diwan may" 'grep -qF "$HELD" "$T/status-held.out" && tail -n +$((LOGN + 1)) "$KFK_HOME/log/diwan.log" | grep -qF "$ASKED_AGAIN" && $K status | grep -qxF "cos: its account hit a usage limit" && [ "$(seat_slot)" = "$CS" ]'
+# The account gives no answer when the limit is new on the screen: cos leaves it, and nothing on record would keep other
+# work off it. So what the screen says does: until the reset it names or, where that is long past as here, for a
+# quarter of an hour. An answer of the account takes that off.
+answers "$(tok $CS) fable unknown" "* * room"; LOGN=$(wc -l < "$KFK_HOME/log/diwan.log")
+sqlite3 -cmd ".timeout 5000" "$KFK_HOME/kfk.db" "update seats set note='', restarts='[]' where seat='cos'"
+for i in $(seq 240); do NS=$(seat_slot); [ -n "$NS" ] && [ "$NS" != "$CS" ] && tail -n +$((LOGN + 1)) "$KFK_HOME/log/diwan.log" | grep -qF "is left alone" && break; sleep 0.5; done
+$K accounts > "$T/accounts-marked.out"
+ok "an account that gives no answer is left alone for what the screen of its node says" '[ "$NS" != "$CS" ] && tail -n +$((LOGN + 1)) "$KFK_HOME/log/diwan.log" | grep -qE " slot $CS is left alone for fable until [A-Z][a-z]{2} [0-9:]{5}: cos is at a limit there, and the account gave no answer\$" && grep -E "^$CS " "$T/accounts-marked.out" | grep -qF "blocked@fable FULL" && ! grep -vE "^$CS " "$T/accounts-marked.out" | grep -qF "blocked@"'
+answers "* * room"; $K check -m fable "$CS" >/dev/null; $K accounts > "$T/accounts-answered.out"
+ok "an answer of that account about the model takes the mark off" '! grep -qF "blocked@" "$T/accounts-answered.out"'
+CS=$NS; sqlite3 -cmd ".timeout 5000" "$KFK_HOME/kfk.db" "update seats set restarts='[]' where seat='cos'"
 # Its account becomes full for fable while it runs. diwan asks the account under a node again once its answer is
 # older than probe_fresh_s (a few seconds here), and moves the node, with its session kept. cos is started again
 # first, with a screen that shows no limit: so that what moves it is diwan's question (the sweep, which says so in

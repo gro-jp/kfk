@@ -645,6 +645,94 @@ fn a_node_whose_account_gives_no_answer_is_moved_on_its_screen_as_before() {
     assert_eq!(off_limit(&a.s, &a.v, &cos(), true).unwrap().moved.map(|x| x.1.slot), Some(Some(1)));
 }
 
+fn week(a: &Asking, slot: i64, util: f64) {
+    a.s.record_windows(slot, &[("seven_day".to_string(), Win { util: Some(util), reset: None, status: None })].into_iter().collect(), "fable").unwrap();
+}
+
+fn notice(name: &str, resets: &str) -> LimitNotice {
+    LimitNotice { name: Some(name.to_string()).filter(|x| !x.is_empty()), resets: Some(resets.to_string()).filter(|x| !x.is_empty()) }
+}
+
+/// what stands on an account's record as kfk's own mark for a family: how long from now
+fn marked(a: &Asking, slot: i64, family: &str) -> Option<f64> {
+    let w = a.s.account(slot).unwrap().unwrap().wins.get(&format!("blocked@{family}")).cloned()?;
+    assert_eq!((w.util, w.status.as_deref()), (Some(100.0), Some("rejected")));
+    Some(w.reset.unwrap() - kfk_util::now())
+}
+
+#[test]
+fn an_account_that_gives_no_answer_is_full_by_what_the_screen_of_its_node_says() {
+    let a = asking();
+    a.account(0, Some("old"));
+    a.account(1, Some("old"));
+    week(&a, 0, 40.0);
+    week(&a, 1, 50.0);
+    a.seat("cos", "fable", Some(0), true);
+    let cos = || a.s.seat("cos").unwrap().unwrap();
+    // the round of diwan: the account is asked, and gives no answer; cos leaves it, and it is marked until the reset
+    // that the screen names
+    let end = (kfk_util::now() / 60.0).floor() * 60.0 + 2.0 * 86400.0;
+    let said = notice("Fable", &kfk_util::stamp(end, "%b %-d, %Y at %-I:%M%P (Asia/Tokyo)"));
+    let round = |said: &LimitNotice| {
+        let (t, seat) = (kfk_util::now(), cos());
+        let moved = off_limit(&a.s, &a.v, &seat, true).unwrap().moved.map(|x| x.1.slot);
+        (moved, mark_full(&a.s, &seat, said, t).unwrap())
+    };
+    let (moved, line) = round(&said);
+    assert_eq!(moved, Some(Some(1)));
+    assert_eq!(line, Some(format!("slot 0 is left alone for fable until {}: cos is at a limit there, and the account gave no answer", until(Some(end)))));
+    assert!((marked(&a, 0, "fable").unwrap() - 2.0 * 86400.0).abs() < 120.0);
+    // so no agent on fable goes there; one on another model does
+    let pick = |model: &str| a.s.pick_slot(model, &[], 97.0, &Default::default()).unwrap();
+    assert_eq!((pick("fable"), pick("opus")), (Some(1), Some(0)));
+    // The other account is at that limit too: cos is not sent back, and stays (without the mark it went to and fro).
+    // Where the screen names no time, or one that cannot be read, the mark stands for a quarter of an hour.
+    for resets in ["", "soon"] {
+        a.s.c.execute("update accounts set windows='{}' where slot=1", []).unwrap();
+        week(&a, 1, 50.0);
+        assert_eq!(round(&notice("weekly", resets)).0, None);
+        assert!((marked(&a, 1, "fable").unwrap() - 900.0).abs() < 60.0);
+    }
+    assert_eq!(cos().slot, Some(1));
+    // An answer about the family takes the mark off, one about another does not
+    a.v.put(0, "room", "a0@example.com").unwrap();
+    check_model(&a.s, &a.v, &[0], "opus").unwrap();
+    assert!(marked(&a, 0, "fable").is_some());
+    check_model(&a.s, &a.v, &[0], "fable").unwrap();
+    assert_eq!(marked(&a, 0, "fable"), None);
+}
+
+#[test]
+fn only_an_account_that_was_asked_and_said_nothing_is_marked_by_a_screen() {
+    let a = asking();
+    for (slot, tok) in [(0, Some("room")), (1, Some("fable-full")), (2, Some("bad")), (3, Some("old")), (4, None)] {
+        a.account(slot, tok);
+    }
+    let fable = notice("Fable", "");
+    let mut round = |slot: Option<i64>, said: &LimitNotice| {
+        a.seat("cos", "fable", slot, true);
+        let (t, seat) = (kfk_util::now(), a.s.seat("cos").unwrap().unwrap());
+        off_limit(&a.s, &a.v, &seat, true).unwrap();
+        mark_full(&a.s, &seat, said, t).unwrap().is_some()
+    };
+    // it answered that it has room, or that it is full; its token was refused
+    assert_eq!([0, 1, 2].map(|slot| round(Some(slot), &fable)), [false, false, false]);
+    // the saved login, which diwan asks nothing, and a slot that holds no account
+    assert_eq!([None, Some(9)].map(|slot| round(slot, &fable)), [false, false]);
+    // the notice is about another family than the node's: the account was not asked about that one
+    assert!(!round(Some(3), &notice("Opus", "")));
+    assert!(a.s.pool().unwrap().iter().all(|x| !x.wins.keys().any(|k| k.starts_with("blocked"))));
+    // it was asked, but not in this round
+    let seat = a.s.seat("cos").unwrap().unwrap();
+    assert_eq!(mark_full(&a.s, &seat, &fable, kfk_util::now() + 60.0).unwrap(), None);
+    // a limit that names no family ("weekly") is one of every model, the node's too
+    for said in [&fable, &notice("weekly", ""), &notice("", "")] {
+        a.age(61.0);
+        assert!(round(Some(3), said), "{said:?}");
+    }
+    assert!(marked(&a, 3, "fable").is_some() && marked(&a, 3, "opus").is_none());
+}
+
 #[test]
 fn a_node_is_moved_on_its_screen_alone_only_when_no_account_has_answered() {
     let a = asking();
