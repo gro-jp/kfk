@@ -30,6 +30,8 @@ create table if not exists model_windows(model text not null, slot integer not n
 create table if not exists notices(what text primary key, since real, seen real, sent real, tried real);
 create table if not exists landings(task integer not null, repo text not null, top text not null,
   branch text not null, sha text not null, at real, primary key(task, repo));
+create table if not exists starts(task integer not null, repo text not null, branch text not null, sha text not null,
+  at real, primary key(task, repo, branch));
 create index if not exists tasks_parent on tasks(parent, status);
 create index if not exists runs_task on runs(task);
 ";

@@ -72,3 +72,22 @@ fn what_was_done_after_the_branch_was_put_on_record_is_named_where_it_can_be_mis
     let more: Vec<String> = (0..11).map(|_| done(&s, m, "/code/api", after, false).label).collect();
     assert_eq!(since(&api), format!("; done since: {}, {} and 2 more", by_hand.label, more[..9].join(", ")));
 }
+
+#[test]
+fn a_task_has_the_start_of_each_of_its_branches_on_record_and_the_last_one_of_a_name() {
+    let s = temp();
+    let (t, other) = (add(&s, "part", "", None), add(&s, "another", "", None));
+    assert_eq!(s.starts_of(t.id).unwrap(), vec![]);
+    let start = |branch: &str, sha: &str, at: f64| Start { task: t.id, repo: "/code/web/.git".into(), branch: branch.into(), sha: sha.into(), at };
+    let (one, two, again) = (start("kfk/T1", "3f2a91c", 1.0), start("kfk/T1-2", "88aa010", 2.0), start("kfk/T1", "c0ffee1", 3.0));
+    for b in [&two, &one, &Start { task: other.id, ..one.clone() }] {
+        s.start_put(b).unwrap();
+    }
+    assert_eq!(s.starts_of(t.id).unwrap(), [one, two.clone()]);
+    // (the branch was deleted, and made again)
+    s.start_put(&again).unwrap();
+    assert_eq!((s.starts_of(t.id).unwrap(), s.starts_of(other.id).unwrap().len()), (vec![two.clone(), again], 1));
+    s.start_drop(t.id, "/code/web/.git", "kfk/T1").unwrap();
+    s.start_drop(t.id, "/code/api/.git", "kfk/T1-2").unwrap();
+    assert_eq!((s.starts_of(t.id).unwrap(), s.starts_of(other.id).unwrap().len()), (vec![two], 1));
+}

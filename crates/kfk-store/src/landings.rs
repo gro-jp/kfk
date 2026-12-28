@@ -25,6 +25,18 @@ impl Landing {
     }
 }
 
+/// Where a branch of a task's began, by the repository as in `Landing`: the commit it was at when kfk made it. What
+/// the branch had then did not come with the task; but a second branch of the task's (`kfk/T1-2`) begins at the work on
+/// the one before, whose own start says what of that did.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Start {
+    pub task: i64,
+    pub repo: String,
+    pub branch: String,
+    pub sha: String,
+    pub at: f64,
+}
+
 /// some labels in a line: the first ten, and how many more
 pub fn some_labels(tasks: &[&Task]) -> String {
     let more = tasks.len().saturating_sub(10);
@@ -58,6 +70,19 @@ impl Store {
             )?;
             self.record(Some(l.task), "branch", &format!("{} at {} in {}", l.branch, l.commit(), l.top))
         })
+    }
+    /// a branch of a task's was made at that commit: in the place of what one of that name began at before
+    pub fn start_put(&self, b: &Start) -> Result<()> {
+        self.c.execute("insert or replace into starts(task, repo, branch, sha, at) values(?1, ?2, ?3, ?4, ?5)", params![b.task, b.repo, b.branch, b.sha, b.at])?;
+        Ok(())
+    }
+    pub fn start_drop(&self, task: i64, repo: &str, branch: &str) -> Result<()> {
+        self.c.execute("delete from starts where task=?1 and repo=?2 and branch=?3", params![task, repo, branch])?;
+        Ok(())
+    }
+    /// where the branches of a task began, the first one first
+    pub fn starts_of(&self, task: i64) -> Result<Vec<Start>> {
+        self.list("select task, repo, branch, sha, at from starts where task=?1 order by at, branch", [task], |r| Ok(Start { task: r.get(0)?, repo: r.get(1)?, branch: r.get(2)?, sha: r.get(3)?, at: r.get(4)? }))
     }
     /// The tasks beneath a milestone whose commits belong to its work: those that are done, and no reviews, not under a
     /// ticket that was dropped, and none that was split and done in its parts (what its own attempts left had failed).

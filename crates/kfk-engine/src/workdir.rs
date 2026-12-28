@@ -1,5 +1,6 @@
 //! where an agent works: a git worktree per task, or a plain directory
 use crate::prelude::*;
+use crate::start::{commit_at, forget_start};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
@@ -188,11 +189,14 @@ fn add(s: &Store, t: &Task, top: &str, wt: &str) -> Result<String> {
     let (br, log) = (branch_of(t, t.tree), format!("{}/log/{}.worktree.log", s.kh, tree_name(t, t.tree)));
     fs::create_dir_all(format!("{}/wt", s.kh))?;
     fs::create_dir_all(format!("{}/log", s.kh))?;
+    forget_start(s, t, top, &br)?;
     let begin = if has_branch(top, &br)? { None } else { Some(begins_at(s, t, top)?.0) };
     // (a name that is no branch here is not handed to git: it would take a remote's of that name)
+    let sha = begin.as_ref().and_then(|b| commit_at(top, b));
     let how: &[&str] = match &begin { None => &[wt, &br], Some(begin) => &["--no-track", "-b", &br, wt, begin] };
     let out = File::create(&log)?;
     command("git", top, &[&["worktree", "add"], how].concat()).stdin(Stdio::null()).stdout(out.try_clone()?).stderr(out).status()?;
+    note_start(s, t, top, &br, sha)?;
     Ok(String::from_utf8_lossy(&fs::read(&log)?).into_owned())
 }
 

@@ -16,6 +16,7 @@ pub fn show(c: &Ctx, t: &Task, json: bool) -> Result<i32> {
     if json {
         let mut v = super::task::json(c, t)?;
         v["branches"] = landings.iter().map(|l| serde_json::json!({ "repo": l.top, "branch": l.branch, "commit": l.sha, "at": l.at })).collect::<Vec<_>>().into();
+        v["starts"] = c.s.starts_of(t.id)?.iter().map(|b| serde_json::json!({ "git_dir": b.repo, "branch": b.branch, "commit": b.sha, "at": b.at })).collect::<Vec<_>>().into();
         v["runs"] = runs.iter().map(|r| super::task::run_json(c, r)).collect::<Result<Vec<_>>>()?.into();
         println!("{v}");
         return Ok(0);
@@ -60,7 +61,10 @@ pub fn show(c: &Ctx, t: &Task, json: bool) -> Result<i32> {
     }
     let at = kfk_engine::worktree_of(&c.s, t);
     if t.tree > 0 || runs.iter().any(|r| r.wd == at) {
-        println!("WORKTREE: {at} (made on branch {})", kfk_engine::branch_of(t, t.tree));
+        let branch = kfk_engine::branch_of(t, t.tree);
+        let top = [&at, &t.repo].into_iter().find_map(|dir| kfk_engine::repository_at(dir).ok().flatten());
+        let began = top.and_then(|(top, _)| kfk_engine::start_of(&c.s, t, &top, &branch).ok().flatten()).map(|b| format!(", which began at {}", b.sha.chars().take(7).collect::<String>()));
+        println!("WORKTREE: {at} (made on branch {branch}{})", began.unwrap_or_default());
     }
     let kids = c.s.children(t.id)?;
     if !kids.is_empty() {

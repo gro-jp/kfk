@@ -17,6 +17,7 @@ mod proc;
 mod prompt;
 mod runner;
 mod stand;
+mod start;
 mod tally;
 mod tidy;
 mod workdir;
@@ -42,6 +43,7 @@ pub use runner::*;
 pub use stand::*;
 pub use tally::*;
 pub use tidy::*;
+pub use start::{note_start, start_of};
 pub use workdir::*;
 pub use worktree::*;
 
