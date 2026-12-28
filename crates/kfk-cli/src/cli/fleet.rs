@@ -133,7 +133,8 @@ pub struct StatusArgs {
     ///
     /// fleet_up is null while tmux gives no answer.
     /// diwan is its process id, or null when it is not running; seats,
-    /// running (the attempts) and blocked (the tickets) are arrays.
+    /// running (the attempts) and blocked (the tickets) are arrays. The
+    /// state of a seat is what is on record, node how its node is now.
     #[arg(short, long, verbatim_doc_comment)] pub json: bool,
 }
 

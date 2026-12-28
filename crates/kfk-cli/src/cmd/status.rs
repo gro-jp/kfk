@@ -30,6 +30,12 @@ pub fn status(c: &Ctx, json: bool) -> Result<i32> {
     let fleet = kfk_diwan::session_there(&c.s);
     if json {
         let up = match &fleet { kfk_diwan::There::Unasked(_) => None, x => Some(*x == kfk_diwan::There::Yes) };
+        // (`state` is what is on record: up is a node that is to run. `node` is how it is, as the table shows it)
+        let seats = seats.iter().map(|s| {
+            let mut seat = serde_json::to_value(s)?;
+            seat["node"] = kfk_diwan::shown_state(&c.s, s).into();
+            Ok(seat)
+        }).collect::<Result<Vec<_>>>()?;
         let blocked = blocked(c, 200)?.iter().map(|t| super::task::json(c, t)).collect::<Result<Vec<_>>>()?;
         let running = running.iter().map(|r| super::task::run_json(c, r)).collect::<Result<Vec<_>>>()?;
         println!("{}", serde_json::json!({"fleet_up": up, "held_since": c.s.fleet_hold()?.map(|h| h.since), "diwan": kfk_diwan::diwan_pid(&c.s.kh), "seats": seats, "running": running, "blocked": blocked}));
