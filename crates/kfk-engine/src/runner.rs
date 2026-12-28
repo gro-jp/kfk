@@ -408,12 +408,13 @@ fn in_vain(s: &Store, never: &[i64]) -> Result<bool> {
 }
 
 /// Of these accounts, those that wait for their owner: the mark of a refusal stands on them, whichever family of models it
-/// was for, and what refused last there, whichever task it was, was the sign-in. (A new sign-in takes the mark off.)
+/// was for, and what refused last there, whichever task it was, was the sign-in, no longer ago than its mark stands (a
+/// mark can be that of a limit since, for days: `kfk_diwan::mark_full`). (A new sign-in takes the mark off.)
 pub fn refused_at_sign_in(s: &Store, on: &[kfk_store::Account]) -> Result<Vec<i64>> {
     let marked = |wins: &Wins| wins.iter().any(|(k, w)| k.starts_with("blocked") && w.status.as_deref() == Some("rejected") && w.reset.is_some_and(|end| end > now()));
     let mut unmended = vec![];
     for a in on.iter().filter(|a| marked(&a.wins)) {
-        if s.last_limit(a.slot)?.as_deref().and_then(was_rejected).is_some() {
+        if s.last_limit(a.slot, now() - SIGN_IN_OUT_S)?.as_deref().and_then(was_rejected).is_some() {
             unmended.push(a.slot);
         }
     }

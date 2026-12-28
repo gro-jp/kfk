@@ -121,7 +121,8 @@ fn tend(s: &Store, vault: &dyn Vault, seat: &Seat) -> Result<Vec<String>> {
         Some(Renewal::Kept(why)) => acts.push(why), // (the node goes on, and is looked after as any)
         None => {}
     }
-    let wait = pane_wait(&capture(s, &seat.seat));
+    let pane = capture(s, &seat.seat);
+    let wait = pane_wait(&pane);
     // (no more than three restarts an hour: one that has had them is not asked about either until the oldest of the
     // three is an hour old, and a limit that comes on its screen meanwhile is noted in words that say so)
     let (t, mut hist) = (now(), recent(seat, now()));
@@ -138,8 +139,14 @@ fn tend(s: &Store, vault: &dyn Vault, seat: &Seat) -> Result<Vec<String>> {
         return Ok(acts);
     }
     // (what was asked about it is said, also when it stays)
+    let run = running_slot(s, seat)?;
     let off = off_limit(s, vault, seat, wait == Some(Wait::Limit))?;
     acts.extend(off.said);
+    // (after the question, and before the node leaves its account: only an account that said nothing is marked. The
+    // question that follows a limit can stand on the screen without the notice, which names the time)
+    if wait == Some(Wait::Limit) {
+        acts.extend(mark_full(s, seat, run, &limit_notice(&pane).unwrap_or_default(), t)?);
+    }
     let Some((why, p)) = off.moved else { return Ok(acts) };
     hist.push(t);
     if let Err(e) = start_node(s, &seat.seat, Some(&why)) {

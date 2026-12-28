@@ -229,3 +229,19 @@ fn an_account_on_an_api_key_is_off_and_no_choice_and_its_slot_takes_no_sign_in()
     s.c.execute("update accounts set kind=null, off=0 where slot=1", []).unwrap();
     assert_eq!(is(1), ("sub".into(), false, false));
 }
+
+/// kfk's own mark on the saved login: nobody tells kfk that it was signed in again, so the newest one counts there, and
+/// not the one that ends later, as on an account of the pool
+#[test]
+fn a_new_mark_on_the_saved_login_takes_the_place_of_the_old_one() {
+    let s = temp();
+    s.put_account(0, "a@b", "").unwrap();
+    let mark = |slot: i64, secs: f64, model: &str| {
+        let w = Win { util: Some(100.0), status: Some("rejected".into()), reset: Some(secs) };
+        s.record_windows(slot, &[("blocked".to_string(), w)].into_iter().collect(), model).unwrap();
+        s.account(slot).unwrap().unwrap().wins["blocked@sonnet"].reset
+    };
+    assert_eq!((mark(LOGIN, 3600.0, "sonnet"), mark(0, 3600.0, "sonnet")), (Some(3600.0), Some(3600.0)));
+    assert_eq!((mark(LOGIN, 900.0, "opus"), mark(0, 900.0, "opus")), (Some(3600.0), Some(3600.0)));
+    assert_eq!((mark(LOGIN, 900.0, "sonnet"), mark(0, 900.0, "sonnet")), (Some(900.0), Some(3600.0)));
+}
