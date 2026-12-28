@@ -32,7 +32,23 @@ pub fn some_labels(tasks: &[&Task]) -> String {
     if more == 0 { first } else { format!("{first} and {more} more") }
 }
 
+/// how it went when a ticket was to be closed last
+#[derive(Debug, Clone, PartialEq)]
+pub struct Closing {
+    pub at: f64,
+    /// what its check said, where that refused it: `check exit 1`
+    pub refused: Option<String>,
+}
+
 impl Store {
+    /// when each ticket was closed last, or its check refused that, by its id; asked once for all of them (the events
+    /// have no index)
+    pub fn closings(&self) -> Result<HashMap<i64, Closing>> {
+        let last = "select max(id) from events where kind in ('done','done-refused') and task is not null group by task";
+        let all = format!("select task, ts, case kind when 'done' then null else data end from events where id in ({last})");
+        let all = self.list(&all, [], |r| Ok((r.get(0)?, Closing { at: r.get(1)?, refused: r.get(2)? })))?;
+        Ok(all.into_iter().collect())
+    }
     /// the milestone's work in this repository is on that branch, at that commit: in the place of what was on record
     pub fn landing_put(&self, l: &Landing) -> Result<()> {
         self.tx(|| {
@@ -58,7 +74,7 @@ impl Store {
         Ok(out)
     }
     /// when an attempt of a task passed last
-    fn passed_at(&self, t: &Task) -> Result<Option<f64>> {
+    pub fn passed_at(&self, t: &Task) -> Result<Option<f64>> {
         Ok(self.runs_of(t.id)?.iter().filter(|r| r.status == "pass").filter_map(|r| r.ended).reduce(f64::max))
     }
     /// The tasks beneath the milestone that were done since a branch was put on record: their work may not be on it.
@@ -84,6 +100,10 @@ impl Store {
     }
     /// the branches on record for a ticket, by where their repositories are
     pub fn landings_of(&self, task: i64) -> Result<Vec<Landing>> {
-        self.list("select task, repo, top, branch, sha, at from landings where task=?1 order by top, repo", [task], |r| Ok(Landing { task: r.get(0)?, repo: r.get(1)?, top: r.get(2)?, branch: r.get(3)?, sha: r.get(4)?, at: r.get(5)? }))
+        Ok(self.landings()?.into_iter().filter(|l| l.task == task).collect())
+    }
+    /// every branch on record, by where its repository is
+    pub fn landings(&self) -> Result<Vec<Landing>> {
+        self.list("select task, repo, top, branch, sha, at from landings order by top, repo, task", [], |r| Ok(Landing { task: r.get(0)?, repo: r.get(1)?, top: r.get(2)?, branch: r.get(3)?, sha: r.get(4)?, at: r.get(5)? }))
     }
 }

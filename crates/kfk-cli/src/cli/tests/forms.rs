@@ -21,6 +21,7 @@ const AGREED: &[(&str, &str)] = &[
     ("kfk handoff", "s:seat"),
     ("kfk run", "d:detach"),
     ("kfk exec", "j:jobs d:detach"),
+    ("kfk land", "j:json"),
     ("kfk tidy", "y:yes d:days"),
     ("kfk config", "u:unset m:move-to"),
     ("kfk orch start", "m:model e:effort"),

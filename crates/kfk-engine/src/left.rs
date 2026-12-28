@@ -11,7 +11,7 @@ pub(crate) fn known_by(top: &str) -> Result<String> {
 
 /// Where a person finds that repository: its main checkout, and not the worktree somebody integrated in, which is
 /// removed one day. Where it has none (a bare one, whatever its name), the worktree all the same.
-pub(crate) fn found_at(repo: &str, top: &str) -> String {
+pub fn found_at(repo: &str, top: &str) -> String {
     let main = repo.strip_suffix("/.git").filter(|main| toplevel(main).is_ok_and(|t| t.as_deref() == Some(*main)));
     main.unwrap_or(top).to_string()
 }
@@ -35,12 +35,33 @@ fn ahead(repo: &str, sha: &str, than: &[&str]) -> bool {
     git_says(repo, &[&["rev-list", "--max-count=1", sha, "--not"], than].concat()).is_some()
 }
 
-/// The commit a task's work is at: that of the branch its result names, or the one it names itself (an agent may have
-/// renamed its branch, or left it), else that of the task's own branch. None where there is no such commit.
-fn work_at(repo: &str, t: &Task) -> Option<String> {
-    let named = |what: &str| t.result.strip_prefix(what).and_then(|r| r.split_once(", ")).map(|(name, _)| name).filter(|n| !n.contains(' '));
-    let rev = named("branch ").map(|b| format!("refs/heads/{b}")).or(named("commit ").map(String::from)).unwrap_or(format!("refs/heads/{}", branch_of(t, t.tree)));
-    git_says(repo, &["rev-parse", "--verify", "--quiet", &format!("{rev}^{{commit}}")])
+/// what a task's result says its work is on, as `work_is_on` writes it
+fn named<'a>(t: &'a Task, what: &str) -> Option<&'a str> {
+    t.result.strip_prefix(what).and_then(|r| r.split_once(", ")).map(|(name, _)| name).filter(|n| !n.contains(' '))
+}
+
+/// the branches a task has worked on: those of all the worktrees it has had, and the one its result names
+pub fn branches_of(t: &Task) -> Vec<String> {
+    let own: Vec<String> = (0..=t.tree).map(|n| branch_of(t, n)).collect();
+    let other = named(t, "branch ").map(String::from).filter(|b| !own.contains(b));
+    own.into_iter().chain(other).collect()
+}
+
+/// What a task's work is at: the branch its result names, or the commit (an agent may have renamed its branch, or left
+/// it), else the task's own branch.
+pub fn work_rev(t: &Task) -> String {
+    named(t, "branch ").map(|b| format!("refs/heads/{b}")).or(named(t, "commit ").map(String::from)).unwrap_or(format!("refs/heads/{}", branch_of(t, t.tree)))
+}
+/// the commit that is; none where there is no such one
+pub fn work_at(repo: &str, t: &Task) -> Option<String> {
+    git_says(repo, &["rev-parse", "--verify", "--quiet", &format!("{}^{{commit}}", work_rev(t))])
+}
+
+/// The repository a directory is in: its top there, and what it is known by. None for a plain directory; an error
+/// where that cannot be told, or the directory is gone.
+pub fn repository_at(dir: &str) -> Result<Option<(String, String)>> {
+    let top = if Path::new(dir).is_dir() { toplevel(dir)? } else { return Err(anyhow!("{dir} is not there")) };
+    top.map(|t| known_by(&t).map(|k| (t, k))).transpose()
 }
 
 /// A repository in which tasks beneath a milestone left commits that are not in what the work lands on there: the
@@ -63,8 +84,7 @@ pub fn places<'a>(s: &Store, m: &Task, below: &'a [Task]) -> Result<Places<'a>> 
     s.work_beneath(below)?.into_iter().filter(|t| !t.repo.is_empty()).for_each(|t| at.entry(&t.repo).or_default().push(t));
     let (mut found, mut out): (HashMap<String, Place>, Places) = Default::default();
     for (dir, tasks) in at {
-        let top = if Path::new(dir).is_dir() { toplevel(dir) } else { Err(anyhow!("{dir} is not there")) };
-        let (top, repo) = match top.and_then(|top| top.map(|t| known_by(&t).map(|k| (t, k))).transpose()) {
+        let (top, repo) = match repository_at(dir) {
             Ok(Some(both)) => both,
             // (a plain directory: there is nothing to integrate)
             Ok(None) => continue,
@@ -90,10 +110,15 @@ pub(crate) fn missing<'a>(p: &Place<'a>, sha: &str) -> Vec<&'a Task> {
     p.tasks.iter().filter(|(_, at)| ahead(&p.repo, at, &[sha])).map(|(t, _)| *t).collect()
 }
 
+/// whether that is the milestone's own repository, and not another one its tasks worked in
+fn is_own(s: &Store, m: &Task, repo: &str) -> bool {
+    repository(s, m).ok().flatten().and_then(|top| known_by(&top).ok()).is_some_and(|k| k == repo)
+}
+
 /// The branches that the milestone's work goes to in the end, and is not integrated on: the repository's main one, and,
 /// in the milestone's own repository, the one it starts from.
 pub(crate) fn lands_on(s: &Store, m: &Task, repo: &str) -> Vec<String> {
-    let own = repository(s, m).ok().flatten().and_then(|top| known_by(&top).ok()).is_some_and(|k| k == repo);
+    let own = is_own(s, m, repo);
     let default = git_says(repo, &["symbolic-ref", "--short", "refs/remotes/origin/HEAD"]).unwrap_or_default();
     [if own { m.base.as_str() } else { "" }, &default, "main", "master"].iter().map(|b| b.strip_prefix("origin/").unwrap_or(b).to_string()).collect()
 }

@@ -7,6 +7,7 @@ use clap::{Parser, Subcommand};
 mod accounts;
 mod config;
 mod fleet;
+pub mod land;
 mod run;
 mod seats;
 mod services;
@@ -129,6 +130,7 @@ pub enum Cmd {
     Run(run::RunArgs),
     Exec(run::ExecArgs),
     Wait(run::WaitArgs),
+    Land(land::LandArgs),
     // the services (services.rs)
     Diwan(services::DiwanArgs),
     Notify(services::NotifyArgs),
