@@ -60,7 +60,7 @@ fn a_seat_note_is_kept_until_the_node_starts_again() {
 
 #[test]
 fn an_older_database_gains_the_new_columns() {
-    let d = std::env::temp_dir().join(format!("kfk-old-{}", std::process::id()));
+    let d = std::env::temp_dir().join(format!("kfk-old-{}", uuid::Uuid::new_v4().simple()));
     std::fs::create_dir_all(&d).unwrap();
     {
         let c = rusqlite::Connection::open(d.join("kfk.db")).unwrap();
@@ -70,6 +70,7 @@ fn an_older_database_gains_the_new_columns() {
     assert_eq!(s.seat("cos").unwrap().unwrap().note, "");
     drop(s);
     kfk_store::Store::open(d.to_str().unwrap()).unwrap(); // a second open: the column is there already
+    std::fs::remove_dir_all(&d).unwrap();
 }
 
 /// A session has the kind of the account it began on, also when it is taken up again on another account.
