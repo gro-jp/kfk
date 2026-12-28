@@ -56,7 +56,7 @@ fn timeouts_and_missing_binary() {
     assert_eq!(m2.status, "blocked");
     assert!(m2.result.contains("cannot start /nonexistent/claude"), "{}", m2.result);
     assert_eq!(s.runs_of(m.id).unwrap()[0].status, "error");
-    assert_eq!(ping(None).0, 2);
+    assert_eq!(ping(None, std::time::Duration::from_secs(60)).0, 2);
     std::env::remove_var("KFK_CLAUDE");
     assert_eq!(claude_bin(), "claude");
 }
