@@ -57,6 +57,7 @@ re-reading long contexts, status messages and hand-off notes. kfk is built on fo
 | `git` | Each task runs in its own worktree. |
 | `tmux` | cos and the orchestrators live in one tmux session. |
 | PostgreSQL (optional) | Only for the permanent log archive. |
+| [`gh`](https://cli.github.com) (optional) | Only for `kfk land --github`. |
 
 ## Install
 
@@ -263,7 +264,7 @@ for each argument and option, `--help` what values each one takes, its default a
 | `kfk run <ID> [-d\|--detach]` | Run one task or sub task until it settles: an agent per attempt, the check decides |
 | `kfk exec <ID> [-j\|--jobs <N>] [-d\|--detach]` | Run every todo task under a ticket, in dependency order, in parallel |
 | `kfk wait <ID>` | Wait until a task settles, and say how it ended |
-| `kfk land [ID] [-a\|--all] [-j\|--json]` | Which finished milestones are ready to go to the main branch, and what speaks against the others; it sends nothing |
+| `kfk land [ID] [-a\|--all] [-g\|--github] [-j\|--json]` | Which finished milestones are ready to go to the main branch, and what speaks against the others; with `--github` also what GitHub has of them. It sends nothing |
 
 The options of `kfk task add`:
 

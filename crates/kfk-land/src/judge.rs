@@ -13,6 +13,8 @@ pub enum State {
     Ready,
     /// closed, and something about it is for a person to look at first
     Held,
+    /// its pull request is open on GitHub (where that was asked)
+    InReview,
     /// the milestone is not done, or not any longer
     NotYet,
     /// there is nowhere to send it
@@ -27,6 +29,7 @@ impl State {
         match self {
             State::Ready => "ready",
             State::Held => "held",
+            State::InReview => "in review",
             State::NotYet => "not yet",
             State::NoRemote => "no remote",
             State::InMain => "in",

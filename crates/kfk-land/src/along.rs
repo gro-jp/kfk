@@ -17,7 +17,7 @@ type Along = (Option<i64>, String, bool);
 type Lands = BTreeMap<i64, Option<String>>;
 
 fn lands(rows: &[Row]) -> Lands {
-    rows.iter().filter(|r| matches!(r.state, State::Ready | State::InMain)).map(|r| (r.id, r.base.clone())).collect()
+    rows.iter().filter(|r| matches!(r.state, State::Ready | State::InReview | State::InMain)).map(|r| (r.id, r.base.clone())).collect()
 }
 fn stays(r: &Row, lands: &Lands, (mile, _, same): &Along) -> bool {
     !(*same && mile.and_then(|m| lands.get(&m)).is_some_and(|base| *base == r.base))
@@ -37,7 +37,7 @@ pub(crate) fn hold_for_others(asked: &Asked, g: &Git, rows: &mut [Row]) -> Resul
     // (one that is held for another's work holds those that its own is on)
     loop {
         let lands = lands(rows);
-        let held: Vec<i64> = rows.iter().filter(|r| r.state == State::Ready && along[&r.id].iter().any(|a| stays(r, &lands, a))).map(|r| r.id).collect();
+        let held: Vec<i64> = rows.iter().filter(|r| matches!(r.state, State::Ready | State::InReview) && along[&r.id].iter().any(|a| stays(r, &lands, a))).map(|r| r.id).collect();
         rows.iter_mut().filter(|r| held.contains(&r.id)).for_each(|r| r.state = State::Held);
         if held.is_empty() {
             break;

@@ -172,7 +172,7 @@ The rules, which call no model:
 The webhook is a secret: whoever has it can post to your channel. kfk reads it from standard input (or asks for it
 without echo), keeps it where it keeps the account tokens (the macOS Keychain, service `kfk`), and gives it to
 `curl` on its standard input, so it is in no argument list, no file of kfk and no log. Only an address that begins
-with `https://hooks.slack.com/services/` is taken. This is the one request to a network that kfk makes itself.
+with `https://hooks.slack.com/services/` is taken. This is the one request to a network that diwan makes.
 
 What it cannot do: diwan cannot say that the machine went down, or that diwan itself was stopped. A notice comes
 from a diwan that runs.

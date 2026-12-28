@@ -58,10 +58,17 @@ impl Row {
     }
     /// something that a person is to look at first: what is ready is so no longer
     pub(crate) fn hold(&mut self, why: String) {
-        if matches!(self.state, State::Ready | State::InMain) {
+        if matches!(self.state, State::Ready | State::InReview | State::InMain) {
             self.state = State::Held;
         }
         self.notes.retain(|n| *n != why);
+        self.notes.push(why);
+    }
+    /// How it stands on GitHub: what is held here stays so, unless it is merged there.
+    pub(crate) fn is_there(&mut self, state: State, why: String) {
+        if self.state == State::Ready || state == State::InMain {
+            self.state = state;
+        }
         self.notes.push(why);
     }
 }

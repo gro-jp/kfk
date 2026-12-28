@@ -25,6 +25,8 @@ pub struct Git {
     pub logs: Logs,
     /// `owner/name` of the repository work is sent to; none where there is none
     pub origin: Option<String>,
+    /// whether that is on GitHub
+    pub github: bool,
     /// and of the one it is fetched from, which can be another
     from: String,
     /// the default branch of that, where it is known
@@ -47,11 +49,12 @@ impl Git {
         if !Path::new(repo).is_dir() {
             return Err(anyhow!("the repository is not there: {repo}"));
         }
-        let origin = git_says(repo, &["remote", "get-url", "--push", "origin"]).map(|url| slug(&url));
+        let to = sent_to(repo);
+        let (origin, github) = (to.as_ref().map(|url| slug(url)), to.is_some_and(|url| on_github(&url)));
         let from = git_says(repo, &["remote", "get-url", "origin"]).map(|url| slug(&url)).unwrap_or_default();
         let default = git_says(repo, &["symbolic-ref", "--short", "refs/remotes/origin/HEAD"]).unwrap_or_default().trim_start_matches("origin/").to_string();
         let mut g = Git {
-            repo: repo.into(), aside: aside.into(), heads: HashMap::new(), remotes: vec![], gone: HashSet::new(), refs: HashSet::new(), histories: Default::default(), logs: Logs::default(), origin, from, default,
+            repo: repo.into(), aside: aside.into(), heads: HashMap::new(), remotes: vec![], gone: HashSet::new(), refs: HashSet::new(), histories: Default::default(), logs: Logs::default(), origin, github, from, default,
             bases: Default::default(), hooks: Default::default(),
         };
         for l in g.lines(&["for-each-ref", "--format=%(objectname) %(refname)", "refs/heads/", "refs/remotes/origin/"])? {
@@ -149,6 +152,24 @@ impl Git {
 /// a branch of `origin`, as it was fetched last
 pub fn of_origin(branch: &str) -> String {
     format!("refs/remotes/origin/{branch}")
+}
+
+/// the address that a push from there goes to
+pub(crate) fn sent_to(dir: &str) -> Option<String> {
+    git_says(dir, &["remote", "get-url", "--push", "origin"])
+}
+
+/// Whether an address is one of github.com. A host that ssh knows by another name is not known to be.
+pub fn on_github(url: &str) -> bool {
+    let (scheme, rest) = url.split_once("://").unwrap_or(("", url));
+    let host = rest.split('/').next().unwrap_or_default().rsplit('@').next().unwrap_or_default().to_lowercase();
+    // (without a scheme it is a path, but for `git@github.com:acme/app`)
+    let host = match (scheme, host.split_once(':')) {
+        ("https" | "http" | "ssh" | "git", port) => port.map_or(host.as_str(), |(host, _)| host),
+        ("", Some((host, _))) => host,
+        _ => "",
+    };
+    ["github.com", "ssh.github.com"].contains(&host)
 }
 
 /// `owner/name` of a repository's address. The rest is not to be shown: it can hold a user and a password.
