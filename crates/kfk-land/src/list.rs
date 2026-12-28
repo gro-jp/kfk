@@ -32,6 +32,9 @@ pub struct Repo {
 pub struct List {
     pub repos: Vec<Repo>,
     pub unrecorded: Vec<Unrecorded>,
+    /// how many finished milestones without a branch on record were not looked at: they were finished before kfk noted
+    /// where the branches of tasks begin
+    pub older: usize,
     /// where git could not be asked, by milestone
     pub unasked: Vec<String>,
     /// of a milestone that was asked for by name and has nothing to land: how it stands
@@ -67,13 +70,15 @@ pub(crate) struct Asked<'a> {
     places: Places,
 }
 
-/// The list; of one milestone alone, with its commits, where one is named. `alive` as in `standing`.
-pub fn list(s: &Store, only: Option<&Task>, alive: &dyn Fn(i64, Option<i64>) -> bool) -> Result<List> {
+/// The list; of one milestone alone, with its commits, where one is named. Of those without a branch on record also the
+/// `older` ones, where they are asked for. `alive` as in `standing`.
+pub fn list(s: &Store, only: Option<&Task>, older: bool, alive: &dyn Fn(i64, Option<i64>) -> bool) -> Result<List> {
     git_is_enough(&git_says("/", &["version"]).unwrap_or_default())?;
     let all = s.landings()?;
     let places = Places::default();
     let owners = Owners::read(s, &all, &|dir| places.of(dir).ok().flatten().map(|(_, repo)| repo))?;
     let mut records: BTreeMap<String, Vec<Landing>> = BTreeMap::new();
+    let on_record: BTreeSet<i64> = all.iter().map(|l| l.task).collect();
     all.into_iter().for_each(|l| records.entry(l.repo.clone()).or_default().push(l));
     let stands = standing(s, alive)?.miles.into_iter().map(|m| (m.task.id, m.stand)).collect();
     let asked = Asked { s, owners, records, only: only.map(|m| m.id), stands, closed: s.closings()?, aside: Aside::new(s)?, gits: Default::default(), places };
@@ -85,11 +90,17 @@ pub fn list(s: &Store, only: Option<&Task>, alive: &dyn Fn(i64, Option<i64>) -> 
         Some(m) => vec![m.clone()],
         None => s.tasks(&TaskFilter { kind: Some("milestone".into()), limit: i64::MAX, ..Default::default() })?,
     };
-    let mut loose = vec![];
+    let (mut loose, started, since) = (vec![], s.started()?, s.starts_since()?);
     for m in miles {
         let l = Loose { below: s.descendants(m.id)?, above: s.ancestors(m.id)?, mile: m };
-        if asked.is_over(&l)? {
+        if !asked.is_over(&l)? {
+            continue;
+        }
+        let current = || on_record.contains(&l.mile.id) || l.below.iter().any(|t| started.contains(&t.id)) || asked.finished_at(&l) >= since;
+        if older || only.is_some() || current() {
             loose.push(l);
+        } else if asked.has_a_repository(&l)? {
+            out.older += 1;
         }
     }
     asked.ask_at_once(&loose)?;
@@ -134,6 +145,16 @@ impl Asked<'_> {
     }
     fn judge(&self, m: &Task, below: &[Task], above: &[Task]) -> Result<(State, Option<String>)> {
         judge(self.s, m, below, above, self.stands.get(&m.id).copied(), self.closed.get(&m.id))
+    }
+    /// when a milestone was closed; or the last ticket beneath it was changed that is done, where it is open still
+    fn finished_at(&self, l: &Loose) -> f64 {
+        let closed = self.closed.get(&l.mile.id).filter(|_| l.mile.status == "done").map(|c| c.at);
+        closed.unwrap_or_else(|| l.below.iter().filter(|t| t.status == "done").map(|t| t.updated).fold(0.0, f64::max))
+    }
+    /// whether there may be a branch to put on record (in a directory that is gone there may have been)
+    fn has_a_repository(&self, l: &Loose) -> Result<bool> {
+        let work = self.s.work_beneath(&l.below)?;
+        Ok(work.iter().map(|t| &t.repo).chain([&l.mile.repo]).any(|dir| !dir.is_empty() && !matches!(self.places.of(dir), Ok(None))))
     }
     /// what speaks against a milestone, by its tickets
     pub(crate) fn against(&self, l: &Loose) -> Result<Option<String>> {

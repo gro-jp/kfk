@@ -3,8 +3,9 @@ use clap::Args;
 
 const EX_LAND: &str = "\
 Examples:
-  kfk land          # every finished milestone whose work is not in main yet
-  kfk land M-12     # one of them, with the commits a push would send";
+  kfk land          # the finished milestones whose work is not in main yet
+  kfk land M-12     # one of them, with the commits a push would send
+  kfk land --all    # the older ones without a branch on record as well";
 
 /// which finished work is ready to go to the main branch
 ///
@@ -19,8 +20,12 @@ Examples:
 ///   in main    nothing of it is left to land
 ///
 /// Then the finished milestones whose work is in no main branch and which
-/// have no branch on record, each with the command that puts it there. The
-/// main branch is looked at as it was fetched last: kfk fetches nothing,
+/// have no branch on record, each with the command that puts it there. Those
+/// finished before kfk noted where the branches of tasks begin are only counted;
+/// --all lists them too. Many of them may have landed: work that was changed
+/// on its way into the main branch looks like work that never got there.
+///
+/// The main branch is looked at as it was fetched last: kfk fetches nothing,
 /// sends nothing and changes no repository.
 #[cfg_attr(test, derive(Debug, PartialEq))]
 #[derive(Args)]
@@ -28,6 +33,8 @@ Examples:
 pub struct LandArgs {
     /// one milestone: M-2 (M2 and m2 are M-2)
     pub id: Option<String>,
+    /// the older milestones without a branch on record as well
+    #[arg(short, long, conflicts_with = "id")] pub all: bool,
     /// as JSON
     #[arg(short, long)] pub json: bool,
 }

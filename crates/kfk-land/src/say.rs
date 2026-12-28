@@ -22,6 +22,9 @@ impl List {
         if out.is_empty() {
             out.push("no finished work is waiting to land".into());
         }
+        if self.older > 0 {
+            out.push(format!("not looked at: {} milestone{} without a branch on record, finished before kfk noted where tasks begin (kfk land --all)", self.older, if self.older == 1 { "" } else { "s" }));
+        }
         out.push("kfk sends nothing: the push, the pull request and the merge are yours.".into());
         out
     }

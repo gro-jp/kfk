@@ -74,6 +74,7 @@ impl Store {
         let s = Store { c, kh: kh.to_string(), set: Default::default() };
         s.adopt()?;
         s.carry_over()?;
+        s.c.execute("insert or ignore into config(k,v) values(?1,?2)", rusqlite::params![landings::NOTED, kfk_util::now()])?;
         // a settings file that cannot be understood stops this kfk here, with the reason: see `settings`
         let read = config::Read { stamp: settings::stamp(kh), vals: settings::read(kh)? };
         s.set.replace(read);

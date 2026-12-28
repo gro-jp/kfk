@@ -3,7 +3,7 @@
 use crate::{Store, Task};
 use anyhow::Result;
 use rusqlite::params;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 /// A branch on record. `repo` is what the repository is known by, whichever of its worktrees it is asked in (the git
@@ -44,6 +44,9 @@ pub fn some_labels(tasks: &[&Task]) -> String {
     if more == 0 { first } else { format!("{first} and {more} more") }
 }
 
+/// the mark in the old `config` table that says since when kfk notes where the branches of tasks begin
+pub(crate) const NOTED: &str = "_starts_noted_since";
+
 /// how it went when a ticket was to be closed last
 #[derive(Debug, Clone, PartialEq)]
 pub struct Closing {
@@ -83,6 +86,14 @@ impl Store {
     /// where the branches of a task began, the first one first
     pub fn starts_of(&self, task: i64) -> Result<Vec<Start>> {
         self.list("select task, repo, branch, sha, at from starts where task=?1 order by at, branch", [task], |r| Ok(Start { task: r.get(0)?, repo: r.get(1)?, branch: r.get(2)?, sha: r.get(3)?, at: r.get(4)? }))
+    }
+    /// Since when kfk notes where the branches of tasks begin: since it opened this store first in a version that does.
+    pub fn starts_since(&self) -> Result<f64> {
+        Ok(self.c.query_row("select cast(v as real) from config where k=?1", [NOTED], |r| r.get(0))?)
+    }
+    /// the tasks of which it is on record where a branch of theirs began
+    pub fn started(&self) -> Result<HashSet<i64>> {
+        Ok(self.list("select distinct task from starts", [], |r| r.get(0))?.into_iter().collect())
     }
     /// The tasks beneath a milestone whose commits belong to its work: those that are done, and no reviews, not under a
     /// ticket that was dropped, and none that was split and done in its parts (what its own attempts left had failed).
