@@ -3,6 +3,11 @@
 Versions are `v<0-99>.<0-99>.<0-99>`, counting up by one with every release. Newest first. The release job writes
 this file, from what the pull requests say under [`changes/`](changes/README.md).
 
+## v0.0.65 (2026-12-28)
+
+- **The History page names every kind of event in Japanese and Turkish.** Six were left in English: `compact`, `handoff`,
+  `hold`, `notice`, `renew` and `tidy`.
+
 ## v0.0.64 (2026-12-28)
 
 - **`kfk land` can ask GitHub, and knows as whom.** The new setting `land_as` says, by the owner of the repositories or
