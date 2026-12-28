@@ -1,0 +1,3 @@
+- **A task whose `base` is a branch that only the remote has works on a branch of its own.** Git made a local branch of
+  that name instead and put the worktree on it, so the agent committed there, the branch `kfk/T12` was never made, and
+  kfk looked for the work where there was none. The branch now begins at the remote's, `origin` before other remotes.

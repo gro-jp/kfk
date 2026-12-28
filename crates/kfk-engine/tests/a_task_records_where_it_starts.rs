@@ -136,3 +136,34 @@ fn a_base_is_what_git_takes_the_name_for() {
     assert!(workdir(&s, &t).unwrap_err().to_string().contains("ambiguous"));
     assert_eq!(starts(&s, &t), []);
 }
+
+#[test]
+fn a_base_that_only_a_remote_has_is_where_the_tasks_own_branch_begins() {
+    let _g = env_lock();
+    let s = Store::temp();
+    let (r, clone) = (repo(&s), format!("{}/clone", s.kh));
+    let main = git(&r, &["branch", "--show-current"]).1;
+    for name in ["theirs", "both"] {
+        assert!(git(&r, &["checkout", "-q", "-b", name]).0);
+        commit(&r);
+    }
+    assert!(git(&r, &["checkout", "-q", &main]).0 && git(&s.kh, &["clone", "-q", &r, &clone]).0);
+    let begun = |title: &str, base: &str| {
+        let t = Task { base: base.into(), ..task(&s, title, "x", "true", &clone) };
+        workdir(&s, &t).map(|at| (git(&at, &["branch", "--show-current"]).1, starts(&s, &t)[0].1.clone()))
+    };
+    let theirs = at(&r, "theirs");
+    assert_eq!(begun("only origin has it", "theirs").unwrap(), ("kfk/T1".into(), theirs.clone()));
+    assert!(!git(&clone, &["rev-parse", "--verify", "--quiet", "refs/heads/theirs"]).0, "no branch of that name is made");
+    // what is here comes first, origin next, and then another remote that alone has it
+    assert!(git(&clone, &["branch", "both", "origin/theirs"]).0);
+    assert_eq!(begun("it is here as well", "both").unwrap().1, theirs);
+    let first = at(&clone, "HEAD");
+    let put = |name: &str| assert!(git(&clone, &["update-ref", &format!("refs/remotes/{name}"), &first]).0);
+    ["fork/theirs", "fork/mine", "fork/two", "third/two"].iter().for_each(|n| put(n));
+    assert_eq!(begun("origin and another", "theirs").unwrap(), ("kfk/T3".into(), theirs));
+    assert_eq!(begun("another alone", "mine").unwrap(), ("kfk/T4".into(), first.clone()));
+    // of two that have it none is taken
+    let said = begun("two others", "two").unwrap_err().to_string();
+    assert!(said.contains("Its base, two, is not there"), "{said}");
+}

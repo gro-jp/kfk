@@ -35,7 +35,20 @@ pub fn begins_at(s: &Store, t: &Task, top: &str) -> Result<(String, String)> {
             return Ok((head.clone(), format!("{head}, where {wt} is")));
         }
     }
-    Ok((base(t).to_string(), format!("its base, {}", base(t))))
+    Ok((as_git_knows(top, base(t)), format!("its base, {}", base(t))))
+}
+
+/// A task's base for git. A branch that only a remote has, `origin` before the others, is said by its full name: of the
+/// short one git makes a branch here, and the worktree is on that and not on the task's own.
+fn as_git_knows(top: &str, base: &str) -> String {
+    if commit_at(top, base).is_some() {
+        return base.into();
+    }
+    let all = git_says(top, &["for-each-ref", "--format=%(refname)", &format!("refs/remotes/*/{base}")]).unwrap_or_default();
+    let all: Vec<&str> = all.lines().collect();
+    let origins = format!("refs/remotes/origin/{base}");
+    let one = all.iter().find(|r| **r == origins).or(all.first().filter(|_| all.len() == 1));
+    one.map_or(base, |r| r).to_string()
 }
 
 /// The open tasks that are to begin where the task's branch was, in the same repository: those that would begin there
