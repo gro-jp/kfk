@@ -308,7 +308,7 @@ fn runner_deaths_are_counted_against_the_task_until_someone_decides_on_it() {
 /// a data home whose database cannot be brought up to this version says so at once, and names what is missing
 #[test]
 fn a_database_that_could_not_be_brought_up_to_date_is_refused() {
-    let dir = std::env::temp_dir().join(format!("kfk-old-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("kfk-old-{}", uuid::Uuid::new_v4().simple()));
     std::fs::create_dir_all(&dir).unwrap();
     let c = rusqlite::Connection::open(dir.join("kfk.db")).unwrap();
     // something called `seats` that takes no new column: a view
