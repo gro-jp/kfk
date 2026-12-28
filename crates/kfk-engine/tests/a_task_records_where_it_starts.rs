@@ -88,6 +88,10 @@ fn what_is_on_record_is_never_of_an_earlier_branch() {
     workdir(&s, &t).unwrap();
     let began = |branch: &str| start_of(&s, &t, &r, branch).unwrap().map(|b| b.sha);
     assert_eq!((began("kfk/T1"), began("kfk/T2")), (Some(first), None));
+    // (a branch of that name in another repository is another branch)
+    let clone = format!("{}/clone", s.kh);
+    assert!(git(&s.kh, &["clone", "-q", &r, &clone]).0 && git(&clone, &["branch", "kfk/T1"]).0);
+    assert_eq!(start_of(&s, &t, &clone, "kfk/T1").unwrap(), None);
     // made anew, at what a name stands for that only `git worktree add` understands: nothing is known then
     commit(&r);
     cleared(&s, &r, &t);
