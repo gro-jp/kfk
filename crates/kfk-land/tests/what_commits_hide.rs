@@ -62,7 +62,10 @@ fn a_commit_that_an_agent_takes_over_stays_its_makers() {
         close(&s, m, &branch);
         assert_eq!(stands(&s, m), nobody(&r, &[&branch]));
     }
-    // a branch that is copied has the log of the other one, and is not where that was made
+    // a branch that is copied has the log of the other one, and is not where that was made (nor was it amended there)
+    ran(&r, &["checkout", "-q", "wip"]);
+    ran(&r, &["commit", "-q", "--amend", "-m", "the owner's, better"]);
+    ran(&r, &["checkout", "-q", "main"]);
     let t = done(&s, &copied, &r);
     ran(&r, &["branch", "-c", "wip", "feat/copied"]);
     let at = format!("{}/copied", s.kh);

@@ -45,10 +45,8 @@ impl Store {
     /// have no index)
     pub fn closings(&self) -> Result<HashMap<i64, Closing>> {
         let last = "select max(id) from events where kind in ('done','done-refused') and task is not null group by task";
-        let all = self.list(&format!("select task, ts, kind, data from events where id in ({last})"), [], |r| {
-            let kind: String = r.get(2)?;
-            Ok((r.get(0)?, Closing { at: r.get(1)?, refused: if kind == "done" { None } else { r.get(3)? } }))
-        })?;
+        let all = format!("select task, ts, case kind when 'done' then null else data end from events where id in ({last})");
+        let all = self.list(&all, [], |r| Ok((r.get(0)?, Closing { at: r.get(1)?, refused: r.get(2)? })))?;
         Ok(all.into_iter().collect())
     }
     /// the milestone's work in this repository is on that branch, at that commit: in the place of what was on record

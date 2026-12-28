@@ -225,3 +225,51 @@ fn a_squash_is_found_among_very_many_commits_of_the_same_files() {
     push(&r);
     assert_eq!((stands(&s, &on), stands(&s, &beside)), ((State::InMain, vec![]), (State::InMain, vec![])));
 }
+
+#[test]
+fn what_takes_back_a_merge_did_not_land_before_it_either() {
+    let s = Store::temp();
+    let r = checkout(&s, "app");
+    let lines = |banner: &str, foot: &str| format!("{banner}\n{}{foot}\n", "between\n".repeat(9));
+    commit(&r, "app.txt", &lines("no banner", "2025"), "app");
+    push(&r);
+    ran(&r, &["checkout", "-q", "-b", "banner"]);
+    commit(&r, "app.txt", &lines("a banner", "2025"), "a banner");
+    ran(&r, &["checkout", "-q", "main"]);
+    commit(&r, "app.txt", &lines("no banner", "2026"), "foot of 2026");
+    merge(&r, "banner");
+    push(&r);
+    ran(&r, &["checkout", "-q", "banner"]);
+    let m = milestone(&s, &r);
+    let t = ticket(&s, "", "no banner after all", Some(m.id), &r);
+    ran(&workdir(&s, &t).unwrap(), &["revert", "--no-edit", "HEAD"]);
+    s.set_status(t.id, "done", None).unwrap();
+    ran(&r, &["branch", "feat/x", &of(&t)]);
+    close(&s, &m, "feat/x");
+    assert_eq!(stands(&s, &m), ready());
+}
+
+#[test]
+fn a_squash_is_found_whose_files_went_on_one_after_the_other() {
+    let s = Store::temp();
+    let r = checkout(&s, "app");
+    let lines = |a: &str, z: &str| format!("{a}\n{}{z}\n", "between\n".repeat(9));
+    commit(&r, "one.txt", &lines("a", "z"), "one");
+    commit(&r, "two.txt", &lines("a", "z"), "two");
+    push(&r);
+    let m = milestone(&s, &r);
+    let t = ticket(&s, "", "part", Some(m.id), &r);
+    let tree = workdir(&s, &t).unwrap();
+    fs::write(format!("{tree}/one.txt"), lines("the task's", "z")).unwrap();
+    commit(&tree, "two.txt", &lines("the task's", "z"), "part");
+    s.set_status(t.id, "done", None).unwrap();
+    ran(&r, &["branch", "feat/x", &of(&t)]);
+    close(&s, &m, "feat/x");
+    squash(&r, "feat/x", "part (#1)");
+    commit(&r, "two.txt", &lines("changed since", "z"), "two went on");
+    commit(&r, "one.txt", &lines("the task's", "changed since"), "one went on");
+    commit(&r, "two.txt", &lines("changed since", "and again"), "two as well");
+    commit(&r, "one.txt", &lines("changed since", "changed since"), "and all of it");
+    push(&r);
+    assert_eq!(stands(&s, &m), (State::InMain, vec![]));
+}

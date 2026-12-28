@@ -192,3 +192,53 @@ fn words_and_versions_and_addresses() {
     assert!(git_is_enough("git version 2.39.5 (Apple Git-154)").is_ok() && git_is_enough("git version 3.0").is_ok());
     assert_eq!(git_is_enough("git version 2.38.1").unwrap_err().to_string(), "kfk land needs git 2.39 or later, and this is 2.38.1");
 }
+
+#[test]
+fn in_a_bare_repository_a_worktree_that_is_there_is_named() {
+    let s = Store::temp();
+    let r = checkout(&s, "app");
+    let bare = format!("{}/bare.git", s.kh);
+    ran(&r, &["clone", "-q", "--bare", &format!("{}/acme/app.git", s.kh), &bare]);
+    for args in [vec!["config", "remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*"], vec!["config", "core.logAllRefUpdates", "true"], vec!["fetch", "-q", "origin"]] {
+        ran(&bare, &args);
+    }
+    let (kept, on) = (format!("{}/kept", s.kh), format!("{}/on", s.kh));
+    ran(&bare, &["worktree", "add", "-q", "-b", "kept", &kept, "main"]);
+    ran(&bare, &["worktree", "add", "-q", "-b", "feat/x", &on, "main"]);
+    let m = milestone(&s, &on);
+    let t = done(&s, &m, &on);
+    merge(&on, &of(&t));
+    close(&s, &m, "feat/x");
+    let hook = format!("{bare}/hooks/pre-push");
+    fs::create_dir_all(format!("{bare}/hooks")).unwrap();
+    fs::write(&hook, "").unwrap();
+    fs::set_permissions(&hook, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    // the worktree it was integrated in is removed, and then the other one
+    let hooked = (State::Ready, vec!["a push runs a hook of the repository's (pre-push)".to_string()]);
+    let top = || all(&s).repos[0].top.clone();
+    let real = |at: &str| fs::canonicalize(at).unwrap().to_str().unwrap().to_string();
+    assert_eq!((stands(&s, &m), top()), (hooked.clone(), real(&on)));
+    let (gone, kept_at, task_at) = (real(&on), real(&kept), real(&workdir(&s, &t).unwrap()));
+    ran(&bare, &["worktree", "remove", &on]);
+    assert_eq!(stands(&s, &m), hooked);
+    assert!([&kept_at, &task_at].contains(&&top()), "{}", top());
+    ran(&bare, &["worktree", "remove", &kept]);
+    ran(&bare, &["worktree", "remove", &task_at]);
+    assert_eq!((stands(&s, &m), top()), (hooked, gone));
+}
+
+#[test]
+fn what_failed_beneath_a_ticket_that_was_closed_holds_nothing() {
+    let s = Store::temp();
+    let r = checkout(&s, "app");
+    let m = milestone(&s, &r);
+    let t = done(&s, &m, &r);
+    let part = ticket(&s, "", "a part", Some(t.id), &r);
+    ran(&r, &["branch", "feat/x", &of(&t)]);
+    close(&s, &m, "feat/x");
+    s.set_status(part.id, "failed", None).unwrap();
+    assert_eq!(stands(&s, &m), ready());
+    s.set_status(t.id, "failed", None).unwrap();
+    let (state, notes) = stands(&s, &m);
+    assert_eq!((state, notes[0].as_str()), (State::Held, "T-1, T-1.1 failed or is blocked beneath it: kfk task cancel <ticket> for each whose work is not needed"));
+}
