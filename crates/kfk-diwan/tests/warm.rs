@@ -321,7 +321,7 @@ fn diwan_asks_the_accounts_under_running_nodes_often_and_the_others_now_and_then
     // an account that is off is asked only while a node is on it; one that holds no token is not asked
     a.s.set_off(0, true).unwrap();
     a.s.set_off(2, true).unwrap();
-    a.v.del(3);
+    a.v.del(3).unwrap();
     a.age(1e6);
     for _ in 0..3 {
         sweep(&a.s, &a.v).unwrap();

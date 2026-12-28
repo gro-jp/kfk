@@ -134,7 +134,7 @@ impl Vault for Locked {
     fn relabel(&self, _: i64, _: &str) -> anyhow::Result<bool> {
         unreachable!()
     }
-    fn del(&self, _: i64) {}
+    fn del(&self, _: i64) -> anyhow::Result<()> { Ok(()) }
 }
 
 /// A task that is given slot 1 (it looks emptier than slot 0), whose token no attempt can read, and its runner in a
@@ -315,7 +315,7 @@ fn an_account_on_an_api_key_takes_no_attempt_without_a_yes_whatever_is_kept_for_
         fn relabel(&self, _: i64, _: &str) -> anyhow::Result<bool> {
             unreachable!()
         }
-        fn del(&self, _: i64) {}
+        fn del(&self, _: i64) -> anyhow::Result<()> { Ok(()) }
     }
     attempt(&s, &Unasked, run).unwrap();
     let runs = || s.runs_of(id).unwrap().iter().map(|r| (r.slot, r.status.clone(), r.note.clone())).collect::<Vec<_>>();

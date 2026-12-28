@@ -586,6 +586,11 @@ Code's own and name what to do ("Please run /login"). kfk cannot sign that login
 or add an account of your own with `kfk auth`. "Fix external API key" means the key that an `apiKeyHelper` in your
 settings gives, which `/login` does not change.
 
+**`kfk rm`: "the token of slot N may still be kept"**
+The account is out of the pool, and the Keychain did not delete its entry: it is locked, as a rule. The token in it works
+until it expires. Unlock the Keychain (`security unlock-keychain`) and take the entry away with the command that kfk
+names. An account on an API key stays in such a case, as a key does not expire: `kfk rm N` again.
+
 **`kfk auth`: "passed over slot(s) N"**
 Slot N holds no account here, and a token or an API key in the Keychain all the same: another data home put it there (the
 Keychain is one for all of them), or a data home that was deleted left it. kfk does not write over it by itself

@@ -27,8 +27,8 @@ pub fn notify(c: &Ctx, action: &str) -> Result<i32> {
         }
         "test" => test(c, "this is a test of the notices."),
         "off" => {
-            c.v.del(dw::WEBHOOK);
             c.s.set_cfg("notify", "off")?;
+            c.v.del(dw::WEBHOOK).map_err(|e| anyhow!("notices are off, but the webhook may still be kept: {e}. kfk notify off tries it again"))?;
             println!("notices are off, and the webhook is forgotten");
             Ok(0)
         }

@@ -124,7 +124,7 @@ impl Asking {
         self.s.put_account(slot, &format!("a{slot}@example.com"), "2026-12-06").unwrap();
         match tok {
             Some(tok) => self.v.put(slot, tok, &format!("a{slot}@example.com")).unwrap(),
-            None => self.v.del(slot),
+            None => self.v.del(slot).unwrap(),
         }
     }
     /// a seat on a model, on a slot, up or not
