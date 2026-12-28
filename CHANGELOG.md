@@ -3,6 +3,13 @@
 Versions are `v<0-99>.<0-99>.<0-99>`, counting up by one with every release. Newest first. The release job writes
 this file, from what the pull requests say under [`changes/`](changes/README.md).
 
+## v0.0.63 (2026-12-28)
+
+- **A task whose `base` is a branch that only a remote has works on a branch of its own.** Git made a local branch of
+  that name instead and put the worktree on it, so the agent committed there, the branch `kfk/T12` was never made, and
+  kfk looked for the work where there was none. The branch now begins at the remote's. A local branch that came about
+  that way stays, and later tasks with that `base` begin at it: delete it once its work is where it belongs.
+
 ## v0.0.62 (2026-12-28)
 
 - **`kfk land` is quick, and says what is current.** Milestones without a branch on record that were finished before kfk
