@@ -180,7 +180,7 @@ routes in core: the handlers take a `Probe`.
 
 What people type is defined in `crates/kfk-cli/src/cli/`: the list of commands in `mod.rs`, and the arguments,
 options and help of each command in the file of its group (`fleet.rs`, `accounts.rs`, `seats.rs`, `task.rs`,
-`task_add.rs`, `run.rs`, `services.rs`, `config.rs`). It keeps to these rules:
+`task_add.rs`, `task_branch.rs`, `run.rs`, `services.rs`, `config.rs`). It keeps to these rules:
 
 - **Every option has a short form and a long form**: one letter after one dash beside the long name, as on other
   Linux tools. The letter is the usual one where there is one (`-f --force`, `-y --yes`, `-j --jobs`, `-n` for a

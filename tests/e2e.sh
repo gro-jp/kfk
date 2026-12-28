@@ -70,7 +70,7 @@ helps() {
   for c in $(cl "$@" -h 2>/dev/null | sed -n '/^Commands:$/,/^$/p' | awk '/^  [a-z]/ && $1 != "help" { print $1 }'); do helps "$@" "$c"; done
 }
 helps > "$T/helps.out"
-ok "-h and --help of every command that people see, however deep, exit 0 and give its usage" '! grep "^NOT " "$T/helps.out" && [ "$(grep -c "^kfk" "$T/helps.out")" = 49 ] && grep -qx "kfk task add" "$T/helps.out" && grep -qx "kfk orch start" "$T/helps.out" && grep -qx "kfk seat set" "$T/helps.out" && grep -qx "kfk seat auto" "$T/helps.out"'
+ok "-h and --help of every command that people see, however deep, exit 0 and give its usage" '! grep "^NOT " "$T/helps.out" && [ "$(grep -c "^kfk" "$T/helps.out")" = 50 ] && grep -qx "kfk task add" "$T/helps.out" && grep -qx "kfk orch start" "$T/helps.out" && grep -qx "kfk seat set" "$T/helps.out" && grep -qx "kfk seat auto" "$T/helps.out"'
 # (the paragraph under an option is in the long help only: two short ones, or two that are empty, are not the same)
 ok "kfk help task add says what kfk task add --help says" '$K help task add > "$T/help-add.out" && $K task add --help | cmp -s - "$T/help-add.out" && grep -q "Exit status 75 says not yet" "$T/help-add.out"'
 # A ticket that is added with the letters is the one that is added with the long forms: kfk task show --json says the
@@ -406,6 +406,13 @@ $K task add "in parts, closed early" --parent M-2 --spec x --dod y --check true 
 for part in a b; do $K task add "part $part" --parent T-8 --class mech --spec "write good" --dod d --check "grep -q good out.txt" >/dev/null; done
 $K task add "the rest" --parent M-2 --class mech --spec "write good" --dod d --check "grep -q good out.txt" >/dev/null
 ok "what is left open under a closed ticket is neither run nor counted" '$K task done T-8 --force | grep -q "^T-8 done" && $K exec M-2 > "$T/exec-closed.out" && grep -q "^M-2: 2/2 done, 0 failed, 0 blocked, 2 under a closed ticket and not counted" "$T/exec-closed.out" && grep -qE "^T-8.1 +todo, closed above" "$T/exec-closed.out" && grep -q "all of it done" "$T/exec-closed.out" && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select group_concat(status) from tasks where label in (\"T-8.1\",\"T-8.2\",\"T-9\")")" = todo,todo,done ]'
+# M-2 is in a git repository: the branch it was integrated on goes on record, at the commit it is at
+ok "the summary of a milestone in a git repository names the command that puts its branch on record" 'grep -qF "all of it done: integrate, then kfk task branch M-2 <branch> and kfk task done M-2" "$T/exec-closed.out"'
+git -C "$REPO" branch feat/m2
+ok "kfk task branch puts the branch of a milestone on record, and names the tasks whose commits it does not hold" '$K task branch M-2 feat/m2 > "$T/branch.out" 2> "$T/branch.err" && grep -qxF "M-2: feat/m2 at $(git -C "$REPO" rev-parse feat/m2 | cut -c1-7) in $REPO is on record" "$T/branch.out" && grep -qF "kfk: note: feat/m2 does not hold every commit of T-" "$T/branch.err"'
+git -C "$REPO" branch -f feat/m2 "$(git -C "$REPO" -c user.email=t@t -c user.name=t commit-tree -p feat/m2 -m later "feat/m2^{tree}")"
+ok "kfk task show says the branch, and that it has moved since; --json gives it" '$K task show M-2 | grep -qE "^BRANCH: feat/m2 at [0-9a-f]{7} in $REPO; it is at [0-9a-f]{7} now \(kfk task branch M-2 feat/m2 puts that on record\)$" && [ "$($K task show M-2 --json | python3 -c "import json, sys; b, = json.load(sys.stdin)[\"branches\"]; print(b[\"branch\"], b[\"repo\"])")" = "feat/m2 $REPO" ]'
+ok "a branch that is not there is refused, and one on record is taken off with an empty name" '! $K task branch M-2 "feat/m2~0" 2> "$T/branch.err" && grep -qF "has no branch feat/m2~0" "$T/branch.err" && $K task branch M-2 "" | grep -qxF "M-2: feat/m2 in $REPO is on record no longer" && ! $K task show M-2 | grep -q "^BRANCH"'
 ok "and the ticket above it closes without being forced" '$K task done M-2 | grep -q "^M-2 done"'
 
 # rotation: o1's account reaches its limit -> diwan moves it to another account, session kept. What is on record

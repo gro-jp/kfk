@@ -251,6 +251,7 @@ for each argument and option, `--help` what values each one takes, its default a
 | `kfk task show <ID> [-j\|--json]` | The ticket, what it holds, its attempts, the last failing check |
 | `kfk task set <ID> <KEY=VALUE>...` | Change fields of a ticket (`class=hard`, `spec=@brief.md`, `deps=T-3,T-4`) |
 | `kfk task note <ID> <TEXT>` | Record a decision or a fact on the ticket |
+| `kfk task branch <ID> <BRANCH> [-r\|--repo <DIR>]` | Put on record on which branch a milestone was integrated |
 | `kfk task done <ID> [-r\|--result <TEXT>] [-f\|--force]` | Mark it done; kfk runs its check first and refuses a failure |
 | `kfk task fail <ID> [-r\|--result <TEXT>]` | Mark it failed, with the reason |
 | `kfk task block <ID> [-r\|--result <TEXT>]` | Mark it blocked: it waits on something outside kfk |

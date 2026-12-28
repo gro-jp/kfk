@@ -1,6 +1,7 @@
 //! everything about one ticket
 use crate::ctx::{ran_on, Ctx};
 use anyhow::Result;
+use kfk_engine::Since;
 use kfk_store::{Run, Task};
 use kfk_util::{ktok, now, stamp, tail_lines};
 
@@ -11,9 +12,10 @@ pub fn run_line(x: &Run) -> String {
 }
 
 pub fn show(c: &Ctx, t: &Task, json: bool) -> Result<i32> {
-    let runs = c.s.runs_of(t.id)?;
+    let (runs, landings) = (c.s.runs_of(t.id)?, c.s.landings_of(t.id)?);
     if json {
         let mut v = super::task::json(c, t)?;
+        v["branches"] = landings.iter().map(|l| serde_json::json!({ "repo": l.top, "branch": l.branch, "commit": l.sha, "at": l.at })).collect::<Vec<_>>().into();
         v["runs"] = runs.iter().map(|r| super::task::run_json(c, r)).collect::<Result<Vec<_>>>()?.into();
         println!("{v}");
         return Ok(0);
@@ -43,6 +45,16 @@ pub fn show(c: &Ctx, t: &Task, json: bool) -> Result<i32> {
         if !v.trim().is_empty() {
             println!("{head}: {}", v.trim());
         }
+    }
+    // the branch a milestone was integrated on, and whether it is where it was then
+    for l in &landings {
+        let since = match kfk_engine::since(l) {
+            Ok(Since::There) => String::new(),
+            Ok(Since::Moved(sha)) => format!("; it is at {sha} now (kfk task branch {} {} puts that on record)", t.label, l.branch),
+            Ok(Since::Gone) => "; there is no such branch now".into(),
+            Err(e) => format!("; {e}"),
+        };
+        println!("BRANCH: {} at {} in {}{since}", l.branch, l.commit(), l.top);
     }
     let at = kfk_engine::worktree_of(&c.s, t);
     if t.tree > 0 || runs.iter().any(|r| r.wd == at) {

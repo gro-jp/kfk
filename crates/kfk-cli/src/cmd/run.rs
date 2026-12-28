@@ -99,10 +99,12 @@ pub fn summary(c: &Ctx, top: &Task) -> Result<i32> {
                        (if k.result.is_empty() { &k.title } else { &k.result }).chars().take(90).collect()]);
     }
     println!("{}", table(&["id", "status", "tries", "last model", "weighted", "result"], &rows));
+    // (a milestone in a git repository has a branch to name; one in a plain directory has none)
+    let branch = (t.all() && top.kind == "milestone" && kfk_engine::in_a_repository(above[..1].iter().chain(&below))).then(|| format!("kfk task branch {} <branch> and ", top.label));
     let some = |n: usize, what: &str| if n > 0 { format!(", {n} {what}") } else { String::new() };
     println!("{}: {}/{} done, {} failed, {} blocked{}{}{} | {} weighted tokens{}", top.label, t.done, t.n, t.failed, t.blocked, some(t.paused, "paused"), some(t.waiting, "waiting on a dependency that did not finish"),
              some(t.skipped.len(), "under a closed ticket and not counted"), ktok(total),
-             if t.all() { format!(" | all of it done: integrate, then kfk task done {}", top.label) } else { String::new() });
+             if t.all() { format!(" | all of it done: integrate, then {}kfk task done {}", branch.unwrap_or_default(), top.label) } else { String::new() });
     Ok(if t.all() { 0 } else { 3 })
 }
 

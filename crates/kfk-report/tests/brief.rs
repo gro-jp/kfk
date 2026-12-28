@@ -60,6 +60,10 @@ fn an_orchestrator_is_shown_its_open_milestones_with_what_runs_what_is_blocked_a
         ticket(&s, "task", &format!("on its own {i}"), None, "o1");
     }
     assert!(page(&s, "o1").contains(" and 2 more (kfk task ls --owner o1 --open)\n"));
+    // a milestone that was integrated already says where, so that a new session does not do it again
+    let whole = ticket(&s, "milestone", "integrated, not closed", None, "o1");
+    s.landing_put(&kfk_store::Landing { task: whole.id, repo: "/code/app/.git".into(), top: "/code/app".into(), branch: "feat/x".into(), sha: "3f2a91c0aa".into(), at: kfk_util::now() }).unwrap();
+    assert!(page(&s, "o1").contains(&format!("\n{} todo | nothing below it yet | integrated, not closed\n    integrated on feat/x at 3f2a91c in /code/app, 0s ago\n", whole.label)));
 }
 
 #[test]

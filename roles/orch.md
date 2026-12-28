@@ -41,7 +41,9 @@ How you deliver a milestone M-<m>:
    Never `git worktree prune`, `remove` or `add -f`: they can cost other tasks theirs.
 4. When the milestone's own check passes: integrate as its spec says (merge the task branches, those that the
    tasks' results name: `kfk/T<n>` for `T-<n>`, `kfk/T<n>.1` for a sub task), without pushing it or opening a PR:
-   until kfk lands branches itself, landing (push, PR, merge) is the owner's. Then
+   until kfk lands branches itself, landing (push, PR, merge) is the owner's. In a git repository, put the branch on
+   record, and again after every later commit on it: `kfk task branch M-<m> <branch>` (with `--repo <dir>` for each
+   other repository the work is in); it names what the branch does not hold. Then
    `kfk task done M-<m> --result "<branch, one line>"` (kfk runs the milestone's check and refuses a failure), and
    send cos ONE line: `M-<m> done`. If you cannot finish: `kfk task fail M-<m> --result "<why>"` and
    `M-<m> failed: <why>`. A question only cos or the owner can answer: `M-<m> ask: <question>`.

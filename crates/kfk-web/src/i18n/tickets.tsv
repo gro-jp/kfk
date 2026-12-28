@@ -51,6 +51,7 @@ rm	削除	silindi
 node-stop	ノード停止	düğüm durduruldu
 node-start	ノード起動	düğüm başlatıldı
 label	ラベル変更	etiket değişikliği
+branch	ブランチ	dal
 done-refused	完了を拒否	tamamlanma reddedildi
 auth	認証	kimlik doğrulama
 owner	オーナー	sahip

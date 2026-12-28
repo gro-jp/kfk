@@ -1,5 +1,6 @@
-//! tickets: the commands of kfk task, and what kfk task ls takes (what kfk task add takes is in task_add.rs)
-use super::task_add::AddArgs;
+//! tickets: the commands of kfk task, and what kfk task ls takes (what kfk task add and
+//! kfk task branch take is in task_add.rs and task_branch.rs)
+use super::{task_add::AddArgs, task_branch::BranchArgs};
 use clap::{Args, Subcommand};
 
 const EX_TASK_LS: &str = "\
@@ -58,7 +59,7 @@ pub struct LsArgs {
 #[cfg_attr(test, derive(Debug, PartialEq))]
 #[derive(Subcommand)]
 pub enum TaskCmd {
-    // (what these two say of themselves is said with what they take: AddArgs, LsArgs)
+    // (what these say of themselves is said with what they take: AddArgs, LsArgs, BranchArgs)
     Add(Box<AddArgs>),
     Ls(LsArgs),
     /// the ticket, what it holds, its attempts, the last failing check
@@ -97,6 +98,7 @@ pub enum TaskCmd {
         /// what to record; kfk task show lists the notes of a ticket
         text: String,
     },
+    Branch(BranchArgs),
     /// mark done; kfk runs its check first and refuses a failure
     ///
     /// The check runs in the repository of the ticket, not in the worktree a

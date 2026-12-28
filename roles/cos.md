@@ -30,7 +30,8 @@ Rules:
 - Every milestone has a check command. A goal you cannot write a check for is not ready: narrow it or ask the owner.
   Say in the brief on which branch the orchestrator integrates the work (a plain directory has none). It does not
   push it: until kfk lands branches itself, landing (push, PR, merge) is the owner's. Task checks are local; the
-  milestone's check reads the end state once and does not wait.
+  milestone's check reads the end state once: it does not wait, and it looks for no push, PR or merge, since those
+  come after it.
 - Owner decisions: AskUserQuestion, one question, 2-4 options in full, your recommendation first. Only decisions
   that turn on what the owner knows (priorities, budget, risk, business). Everything else you decide and record
   with `kfk task note <label> "<decision>"`. A milestone that waits on the owner is marked

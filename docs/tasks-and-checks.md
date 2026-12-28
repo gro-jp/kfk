@@ -68,7 +68,15 @@ done, and the next attempt climbs the ladder, with two exceptions that a check c
 Write checks to test the worktree only: a check never pushes, merges or waits. Where it depends on something outside
 that settles by itself (a build elsewhere, a service starting), it looks once and says 75, and kfk asks again. Until
 kfk lands a milestone's branch itself, landing (push, PR, merge) is the owner's: the orchestrator integrates the
-tasks' branches as the milestone's spec says, does not push them, and names the branch in the milestone's result.
+tasks' branches as the milestone's spec says, does not push them, and puts the branch on record with
+`kfk task branch M-3 feat/invoices`. So a milestone's check looks for no push, pull request or merge either: those come
+after it, and a check that waits for them keeps finished work open.
+
+What is on record is the branch and the commit it was at, one branch in each repository the milestone's work is in
+(`--repo <dir>` for another than its own). `kfk task show M-3` says so, and whether the branch has moved since; said
+again, the command puts the branch on record as it is then. It names, as notes, the tasks that are done and whose
+commits the branch does not hold (after a rebase or a squash that is as it should be), and the tasks that worked in a
+repository without a branch on record. Nothing is pushed.
 
 `kfk task add` and `kfk task set` say on stderr what looks wrong with a task's check (`--watch`, a merge that deletes
 the branch, `false`, a placeholder, what bash cannot parse); they refuse nothing.
@@ -182,7 +190,7 @@ above it (with `kfk task done --force`, or dropped), nor anything under a droppe
 with `closed above` after its status, and the last line says how many there are:
 
 ```
-M-3: 3/3 done, 0 failed, 0 blocked, 2 under a closed ticket and not counted | 314k weighted tokens | all of it done: integrate, then kfk task done M-3
+M-3: 3/3 done, 0 failed, 0 blocked, 2 under a closed ticket and not counted | 314k weighted tokens | all of it done: integrate, then kfk task branch M-3 <branch> and kfk task done M-3
 ```
 
 Runs are detached from your terminal and from the orchestrator that started them. They survive a closed window, a

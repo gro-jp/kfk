@@ -13,6 +13,7 @@ mod services;
 mod session;
 mod task;
 mod task_add;
+mod task_branch;
 #[cfg(test)]
 mod tests;
 

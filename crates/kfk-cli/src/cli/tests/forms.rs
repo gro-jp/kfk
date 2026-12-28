@@ -27,6 +27,7 @@ const AGREED: &[(&str, &str)] = &[
     ("kfk task add", "p:parent k:kind o:owner s:spec d:dod c:check t:tests E:eval r:repo b:base C:class m:model e:effort T:timeout a:max-attempts D:dep R:reviews"),
     ("kfk task ls", "o:owner p:parent s:status k:kind O:open j:json n:limit"),
     ("kfk task show", "j:json"),
+    ("kfk task branch", "r:repo"),
     ("kfk task done", "r:result f:force"),
     ("kfk task fail", "r:result"),
     ("kfk task block", "r:result"),
