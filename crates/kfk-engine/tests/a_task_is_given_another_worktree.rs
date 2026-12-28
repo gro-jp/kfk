@@ -56,6 +56,10 @@ fn what_there_was_stays_as_it_is() {
     let said = new_worktree(&s, &t).unwrap();
     assert_eq!(git(&r, &["worktree", "list", "--porcelain"]).1, before, "the command changes nothing that git has on record");
     let second = format!("{first}-2");
+    // (where each of the two branches began is on record: the second at the work on the first)
+    let begun: Vec<(String, String)> = s.starts_of(t.id).unwrap().into_iter().map(|b| (b.branch, b.sha)).collect();
+    let sha = |rev: String| git(&r, &["rev-parse", &rev]).1;
+    assert_eq!(begun, [(format!("kfk/{}", t.slug()), sha("HEAD".into())), (format!("kfk/{}-2", t.slug()), sha(format!("kfk/{}", t.slug())))]);
     // (committed by hand in the old worktree afterwards, once its index is back; what was not committed stays so)
     finish(&first);
     fs::write(format!("{first}/after.txt"), "x").unwrap();
