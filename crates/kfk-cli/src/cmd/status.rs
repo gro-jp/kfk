@@ -27,13 +27,18 @@ pub fn status(c: &Ctx, json: bool) -> Result<i32> {
     kfk_engine::recover(&c.s)?;
     let (seats, running) = (c.s.seats()?, c.s.running()?);
     let label = |id: i64| c.s.task(id).map(|t| t.label).unwrap_or_default();
+    let fleet = kfk_diwan::session_there(&c.s);
     if json {
+        let up = match &fleet { kfk_diwan::There::Unasked(_) => None, x => Some(*x == kfk_diwan::There::Yes) };
         let blocked = blocked(c, 200)?.iter().map(|t| super::task::json(c, t)).collect::<Result<Vec<_>>>()?;
         let running = running.iter().map(|r| super::task::run_json(c, r)).collect::<Result<Vec<_>>>()?;
-        println!("{}", serde_json::json!({"fleet_up": kfk_diwan::session_up(&c.s), "held_since": c.s.fleet_hold()?.map(|h| h.since), "diwan": kfk_diwan::diwan_pid(&c.s.kh), "seats": seats, "running": running, "blocked": blocked}));
+        println!("{}", serde_json::json!({"fleet_up": up, "held_since": c.s.fleet_hold()?.map(|h| h.since), "diwan": kfk_diwan::diwan_pid(&c.s.kh), "seats": seats, "running": running, "blocked": blocked}));
         return Ok(0);
     }
-    println!("fleet: {} | diwan: {} | project: {} | data: {}", if kfk_diwan::session_up(&c.s) { "up" } else { "down" }, if kfk_diwan::diwan_pid(&c.s.kh).is_some() { "on" } else { "off" }, c.s.cfg("project_dir"), c.s.kh);
+    println!("fleet: {} | diwan: {} | project: {} | data: {}", match fleet { kfk_diwan::There::Yes => "up", kfk_diwan::There::Gone => "down", kfk_diwan::There::Unasked(_) => "unknown" }, if kfk_diwan::diwan_pid(&c.s.kh).is_some() { "on" } else { "off" }, c.s.cfg("project_dir"), c.s.kh);
+    if let kfk_diwan::There::Unasked(why) = &fleet {
+        println!("{why}: whether the nodes are up is not known");
+    }
     if let Some(hold) = c.s.fleet_hold()? {
         println!("held since {} (kfk down): no agent starts and no attempt begins; kfk up lifts the hold and goes on with the work", kfk_util::stamp(hold.since, "%m-%d %H:%M"));
     }

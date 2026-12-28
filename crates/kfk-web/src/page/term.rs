@@ -1,12 +1,12 @@
 //! the terminal component, and the page that holds only a terminal
 use super::{icon, layout};
 use crate::i18n::{msg, tr};
-use crate::shell::{has_window, ShellView};
+use crate::shell::{has_window, no_terminal, ShellView};
 use kfk_term::LEAST;
 use maud::{html, Markup};
 
-/// A live terminal on `seat`. Connect immediately when it is up.
-pub fn term_part(seat: &str, up: bool, alone: bool) -> Markup {
+/// A live terminal on `seat`. Connect immediately when it is up; otherwise its state says why there is none.
+pub fn term_part(seat: &str, up: bool, state: &str, alone: bool) -> Markup {
     html! {
         section.term.term-max[alone].shell-alone[alone] data-term=(seat) data-auto=(if up { "1" } else { "0" }) aria-labelledby="h-term"
             data-connecting=(tr("Connecting…")) data-connected=(msg("Connected to {seat}.", &[("seat", seat)]))
@@ -16,7 +16,7 @@ pub fn term_part(seat: &str, up: bool, alone: bool) -> Markup {
             data-cols=(LEAST.0) data-rows=(LEAST.1) data-screen=(msg("Terminal screen of {seat}", &[("seat", seat)])) {
             header.term-bar {
                 @if alone { h1 #h-term { (msg("{seat} terminal", &[("seat", seat)])) } } @else { h2 #h-term { (tr("Terminal")) } }
-                span.term-status role="status" { @if up { (tr("Starting…")) } @else { (tr("The node is not up.")) } }
+                span.term-status role="status" { @if up { (tr("Starting…")) } @else { (tr(no_terminal(state))) } }
                 button type="button" data-term-connect hidden[up] { (tr("Connect")) }
                 button type="button" data-term-type disabled { (icon("terminal")) (tr("Type in terminal")) }
                 @if alone { a href=(format!("/node/{seat}")) { (msg("Back to {seat}", &[("seat", seat)])) } }
@@ -61,7 +61,7 @@ pub fn shell_page(v: &ShellView) -> Markup {
     let title = msg("{seat} terminal", &[("seat", &v.seat)]);
     layout(&title, "/nodes", html! {
         @match v.usable {
-            Ok(()) => { (term_part(&v.seat, has_window(&v.state), true)) }
+            Ok(()) => { (term_part(&v.seat, has_window(&v.state), &v.state, true)) }
             Err(why) => {
                 h1 { (title) } p.empty { (tr(why)) } p { a href=(format!("/node/{}", v.seat)) { (msg("Back to {seat}", &[("seat", &v.seat)])) } }
             }

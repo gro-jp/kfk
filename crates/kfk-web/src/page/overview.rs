@@ -18,7 +18,7 @@ pub fn overview_part(o: &Overview) -> Markup {
     let up = o.nodes.iter().filter(|n| n.state == "up").count();
     html! {
         div.fleet-strip {
-            span data-watch="fleet" { span.strip-label { (tr("Fleet")) } " " (state_badge(if o.fleet_up { "up" } else { "down" })) }
+            span data-watch="fleet" { span.strip-label { (tr("Fleet")) } " " (state_badge(match o.fleet_up { Some(true) => "up", Some(false) => "down", None => "unknown" })) }
             span data-watch="diwan" { span.strip-label { "diwan" } " " (state_badge(if o.diwan { "on" } else { "off" })) }
             a href="/nodes" data-watch="nodes" { (msg("{up} of {total} nodes up", &[("up", &number(up as i64)), ("total", &number(o.nodes.len() as i64))])) }
             a href="/agents" data-watch="agents" {
@@ -28,6 +28,7 @@ pub fn overview_part(o: &Overview) -> Markup {
             }
             span { span.strip-label { (tr("Project")) } " " code { (dash(&o.project)) } }
         }
+        @if o.fleet_up.is_none() { p.hint { (tr("tmux does not answer, so whether the nodes are up is not known.")) } }
         // each question is watched by itself, so that a new one is named when it comes
         section.needs.calm[o.needs.is_empty()] aria-labelledby="h-needs" {
             h2 #h-needs { (icon(if o.needs.is_empty() { "done" } else { "needs" })) " " (tr("Needs you")) }

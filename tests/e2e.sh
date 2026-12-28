@@ -683,7 +683,7 @@ at_work() { seat_db "select seat, pid, sid from seats where state='up' order by 
 PATH=/usr/bin:/bin $K up > "$T/no-tmux.out" 2>&1; RC=$?; PATH=/usr/bin:/bin $K fresh "$N" > "$T/no-tmux-fresh.out" 2>&1; RF=$?
 PATH=/usr/bin:/bin $K down --nodes > "$T/no-tmux-down.out" 2>&1; RD=$?; PATH=/usr/bin:/bin $K orch stop "$IDLE" > "$T/no-tmux-stop.out" 2>&1; RI=$?
 ok "nor does kfk down or kfk orch stop put a node on record as stopped then" '[ "$RD$RI" = 11 ] && grep -q "tmux could not be run: .*: no node can be stopped\. Nothing was changed$" "$T/no-tmux-down.out" && grep -q "tmux could not stop $IDLE: tmux could not be run: " "$T/no-tmux-stop.out" && [ -n "$P" ] && [ "$(at_work)" = "$P" ]'
-ok "where tmux cannot be run kfk up and kfk fresh say so, and the nodes at work stay on record as they are, one that has grown too" '[ "$RC$RF" = 11 ] && grep -q "tmux could not be run: .*tmux shows no window of cos (process [0-9]*), $N (process [0-9]*), .*\. Nothing was changed$" "$T/no-tmux.out" && grep -q "^kfk: tmux shows no window of $N, whose process is alive: nothing was changed" "$T/no-tmux-fresh.out" && [ -n "$P" ] && [ "$(at_work)" = "$P" ]'
+ok "where tmux cannot be run kfk up and kfk fresh say so, and the nodes at work stay on record as they are, one that has grown too" '[ "$RC$RF" = 11 ] && grep -q "tmux could not be run: .*, so which nodes are up is not known\. Nothing was changed: " "$T/no-tmux.out" && grep -q "^kfk: tmux shows no window of $N, whose process is alive: nothing was changed" "$T/no-tmux-fresh.out" && [ -n "$P" ] && [ "$(at_work)" = "$P" ]'
 seat_db "update seats set ctx=null where seat='$N'"
 for n in cos "$N"; do echo '{"prompt":"go on"}' | hook "$n" prompt > /dev/null; for i in 1 2 3; do echo '{}' | hook "$n" compact > /dev/null; done; done
 refusing cos $K diwan once > "$T/refused.out" 2>&1
@@ -720,6 +720,19 @@ for i in $(seq 40); do [ -n "$(pid_of "$D")" ] && ps -o comm= -p "$(pid_of "$D")
 $K orch stop "$D" > "$T/deaf-stop.out" 2>&1; RC=$?; rm -f "$KFK_HOME/deaf"
 ok "a node that kfk stops has ended before it is on record as stopped" '[ "$RC" = 0 ] && [ -n "$P" ] && ! kill -0 "$P" 2>/dev/null && $K status | grep -qE "^$D +stopped"'
 $K diwan start > /dev/null
+# A tmux whose server hangs gives no answer at all, and is not waited for: that is neither a fleet that is down nor a
+# node that is gone. (While $T/silent/late is there it answers questions, and hangs once it was told to open a window.)
+$K diwan stop > /dev/null; mkdir -p "$T/silent"; P=$(at_work); BEGAN=$(date +%s); SILENT=()
+printf '#!/bin/bash\nif [ -e %q ]; then case " $* " in *" new-window "*) %q "$@" & ;; *) exec %q "$@";; esac; fi\nexec sleep 600\n' "$T/silent/late" "$(command -v tmux)" "$(command -v tmux)" > "$T/silent/tmux"; chmod +x "$T/silent/tmux"
+silent() { local out=$1; shift; PATH="$T/silent:$PATH" "$@" > "$T/silent/$out" 2>&1 < /dev/null; echo "exit $?" >> "$T/silent/$out"; }
+silent status $K status & SILENT+=($!); silent json $K status -j & SILENT+=($!); silent up $K up & SILENT+=($!); silent down $K down & SILENT+=($!); silent attach $K attach & SILENT+=($!)
+silent start $K orch start & SILENT+=($!); silent stop $K down --nodes & SILENT+=($!); silent swap $K swap "$N" & SILENT+=($!); silent fresh $K fresh "$N" --now & SILENT+=($!); silent once $K diwan once & SILENT+=($!)
+wait "${SILENT[@]}"; TOOK=$(( $(date +%s) - BEGAN ))
+ok "a tmux that does not answer is given 10 seconds, once, by whoever asks it" '[ "$TOOK" -ge 10 ] && [ "$TOOK" -lt 40 ] && grep -q "^fleet: unknown " "$T/silent/status" && grep -q "^tmux did not answer within 10s: whether the nodes are up is not known$" "$T/silent/status" && grep -qE "^cos +unknown" "$T/silent/status" && grep -q "\"fleet_up\":null" "$T/silent/json" && [ "$(cat "$T/silent/status" "$T/silent/json" "$T/silent/once" | grep -c "^exit 0$")" = 3 ]'
+ok "nothing is started, stopped, moved or changed then, and each command says why" '[ "$(cat "$T"/silent/{up,down,attach,start,stop,swap,fresh} | grep -c "^exit 1$")" = 7 ] && [ "$(at_work)" = "$P" ] && ! $K status | grep -q "^held since" && [ "$(grep -l "tmux did not answer within 10s" "$T"/silent/{up,down,attach,start,stop} | wc -l | tr -d " ")" = 5 ] && grep -q "^tmux did not answer within 10s: the nodes were not looked at$" "$T/silent/once" && ! grep -q "restarted\|renew\|rotated" "$T/silent/once"'
+touch "$T/silent/late"; D=$(PATH="$T/silent:$PATH" $K orch start 2> "$T/silent/ordered"); RC=$?
+ok "a tmux that hangs over a window it was told to open is not told again: the node counts as one that starts" '[ "$RC" = 0 ] && [ -n "$D" ] && grep -q "^kfk: tmux did not answer within 30s: $D starts once it does$" "$T/silent/ordered" && $K status | grep -qE "^$D +up" && [ "$(tmux -L $KFK_TMUX_SOCKET list-windows -t "=kfk" -F "#{window_name}" | grep -cx "$D")" = 1 ]'
+$K orch stop "$D" > /dev/null; $K diwan start > /dev/null
 # One loop runs the work under a ticket: a second `kfk exec` on it (of the session that came after the one that
 # started the first, say) joins that loop, and starts none of its own.
 MSID=$(sqlite3 "$KFK_HOME/kfk.db" "select id from tasks where label=\"$MS\""); $K exec "$MS" --detach > /dev/null; sleep 1; $K exec "$MS" --detach > /dev/null; sleep 1

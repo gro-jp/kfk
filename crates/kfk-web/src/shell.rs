@@ -12,7 +12,7 @@ pub fn shell_usable(s: &Store, local: bool) -> Result<(), &'static str> {
 
 pub struct ShellView {
     pub seat: String,
-    /// up | dead | down | stopped
+    /// up | dead | down | stopped | unknown
     pub state: String,
     pub usable: Result<(), &'static str>,
 }
@@ -26,7 +26,7 @@ pub fn shell_view(s: &Store, p: &dyn Probe, local: bool, name: &str) -> Result<S
 /// a node to pick on the page of several terminals
 pub struct TermRow {
     pub seat: String,
-    /// up | dead | down | stopped
+    /// up | dead | down | stopped | unknown
     pub state: String,
     /// its open milestones, by label and title: which node a reader wants is mostly a matter of what it works on
     pub on: String,
@@ -58,6 +58,11 @@ pub fn terms_view(s: &Store, p: &dyn Probe, local: bool) -> Result<TermsView> {
 /// a node's window is there while claude runs in it (up) and after claude has ended (dead)
 pub fn has_window(state: &str) -> bool {
     matches!(state, "up" | "dead")
+}
+
+/// why no terminal is shown for a node in this state
+pub fn no_terminal(state: &str) -> &'static str {
+    if state == "unknown" { "tmux does not show this node." } else { "The node is not up." }
 }
 
 pub struct Open<'a> {

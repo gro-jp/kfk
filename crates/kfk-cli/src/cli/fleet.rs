@@ -129,7 +129,8 @@ pub struct DownArgs {
 #[derive(Args)]
 #[command(verbatim_doc_comment)]
 pub struct StatusArgs {
-    /// one JSON object instead: fleet_up, diwan, seats, running, blocked
+    /// one JSON object instead: fleet_up (null while tmux gives no answer),
+    /// diwan, seats, running, blocked
     ///
     /// diwan is its process id, or null when it is not running; seats,
     /// running (the attempts) and blocked (the tickets) are arrays.

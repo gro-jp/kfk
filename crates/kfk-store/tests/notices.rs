@@ -49,3 +49,17 @@ fn a_trouble_is_due_once_it_has_lasted_and_is_said_once_while_it_lasts() {
     assert_eq!(s.notices_seen(&["fleet", "node:o3", "limit"], later + 210.0, 0.0).unwrap(), ["fleet", "limit"]);
     assert_eq!(s.notice("limit").unwrap().map(|n| n.since), Some(Some(later + 210.0)));
 }
+
+/// A round to which tmux did not show the nodes could not see whether anything else had ended: what was wrong before goes
+/// on, and is due when it would have been. It ends once nobody has looked for long.
+#[test]
+fn a_round_that_could_not_look_ends_no_trouble() {
+    let s = Store::temp();
+    let round = |found: &[&str], t: f64| s.notices_seen(found, t, 180.0).unwrap();
+    assert!(round(&["node:o3"], 1000.0).is_empty());
+    assert!(round(&["tmux"], 1060.0).is_empty());
+    assert_eq!(round(&["node:o3"], 1190.0), ["node:o3"]);
+    assert!(round(&["tmux"], 1200.0).is_empty(), "tmux itself is a trouble like any: it had ended meanwhile");
+    assert_eq!(round(&["tmux"], 1390.0), ["tmux"]);
+    assert!(round(&["limit"], 2000.0).is_empty() && round(&["tmux"], 2050.0).is_empty() && round(&["limit"], 2700.0).is_empty(), "too long ago");
+}

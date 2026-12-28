@@ -49,7 +49,8 @@ pub struct Need {
 }
 
 pub struct Overview {
-    pub fleet_up: bool,
+    /// `None`: tmux gives no answer
+    pub fleet_up: Option<bool>,
     pub diwan: bool,
     pub project: String,
     pub home: String,

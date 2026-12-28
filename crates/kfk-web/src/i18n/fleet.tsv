@@ -130,6 +130,9 @@ Connected to {seat}.	{seat} に接続しました。	{seat} bağlantısı kuruld
 Disconnected.	切断されました。	Bağlantı kesildi.
 Not connected. {reason}	接続できませんでした。{reason}	Bağlantı kurulamadı. {reason}
 The web view is not answering.	Web 画面が応答しません。	Web arayüzü yanıt vermiyor.
+tmux does not show this node.	tmux にこのノードが見つかりません。	tmux bu düğümü göstermiyor.
+tmux does not show this node, so there is no screen to show.	tmux にこのノードが見つからないため、画面を表示できません。	tmux bu düğümü göstermediği için görüntülenecek ekran yok.
+tmux does not answer, so whether the nodes are up is not known.	tmux が応答しないため、ノードが稼働しているかどうかわかりません。	tmux yanıt vermediği için düğümlerin çalışıp çalışmadığı bilinmiyor.
 The node is not up.	ノードは停止しています。	Düğüm çalışmıyor.
 Connect	接続	Bağlan
 Back to {seat}	{seat} に戻る	{seat} düğümüne dön

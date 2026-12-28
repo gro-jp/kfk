@@ -237,6 +237,25 @@ fn a_program_that_is_asked_has_to_answer_well_and_in_time() {
     assert_eq!(said(&mut made, 5).as_deref(), Some("heard\n"));
 }
 
+/// what a command says is read as it comes, however much it is, and one that does not end in time gives no answer
+#[test]
+fn a_command_with_a_limit_ends_or_gives_no_answer() {
+    use std::process::{Command, Stdio};
+    use std::time::{Duration, Instant};
+    let sh = |script: &str, limit: u64| heard(Command::new("/bin/sh").args(["-c", script]).stderr(Stdio::piped()), Duration::from_secs(limit));
+    let both = sh("echo one; echo two >&2; exit 3", 5).unwrap().unwrap();
+    assert_eq!((both.status.code(), both.out.as_slice(), both.err.as_slice(), both.whole), (Some(3), &b"one\n"[..], &b"two\n"[..], true));
+    let much = sh("head -c 300000 /dev/zero; head -c 300000 /dev/zero >&2", 10).unwrap().unwrap();
+    assert_eq!((much.out.len(), much.err.len(), much.whole), (300_000, 300_000, true), "more than a pipe holds");
+    // it does not end, and another process holds its output open: neither is waited for
+    let began = Instant::now();
+    assert!(sh("sleep 6 & echo half; sleep 7", 1).unwrap().is_none());
+    assert!(began.elapsed() < Duration::from_secs(4), "{:?}", began.elapsed());
+    let left = sh("sleep 6 & echo said", 5).unwrap().unwrap();
+    assert_eq!((left.out.as_slice(), left.whole), (&b"said\n"[..], false));
+    assert_eq!(heard(&mut Command::new("/no/such/program"), Duration::from_secs(1)).map(|_| ()).unwrap_err().kind(), std::io::ErrorKind::NotFound);
+}
+
 #[test]
 fn a_directory_that_is_named_is_a_path_from_the_root_however_it_is_written() {
     let at = |named: &str| abs_dir(named, Some("/work/app"), "/Users/me").unwrap();

@@ -2,7 +2,7 @@
 use super::parts::{empty, state_badge, WHEN_QUIET};
 use super::{icon, term_controls};
 use crate::i18n::{msg, tr};
-use crate::shell::TermsView;
+use crate::shell::{no_terminal, TermRow, TermsView};
 use kfk_term::LEAST;
 use maud::{html, Markup};
 
@@ -57,7 +57,7 @@ pub fn terms_part(v: &TermsView) -> Markup {
                     span.id { (n.seat) } " " (state_badge(&n.state))
                 }
                 @if !n.on.is_empty() { span.pick-on #{"on-" (n.seat)} title=(n.on) { (n.on) } }
-                template data-tile=(n.seat) { (tile(&n.seat, n.has_terminal())) }
+                template data-tile=(n.seat) { (tile(n)) }
             } } }
         }
     }
@@ -65,7 +65,8 @@ pub fn terms_part(v: &TermsView) -> Markup {
 
 /// One node's terminal among several: the parts of `term_part`, with a bar that fits a small tile. Its buttons say
 /// their words in a title and to a screen reader, each with the node's name, since every tile has the same ones.
-fn tile(seat: &str, up: bool) -> Markup {
+fn tile(n: &TermRow) -> Markup {
+    let (seat, up) = (n.seat.as_str(), n.has_terminal());
     let of = |key: &str| msg(key, &[("seat", seat)]);
     let (typing, full, alone, close) = (of("Type in the terminal of {seat}"), of("Full screen: {seat}"), of("Open {seat} alone in a new tab"), of("Close {seat}"));
     html! {
@@ -76,7 +77,7 @@ fn tile(seat: &str, up: bool) -> Markup {
             data-cols=(LEAST.0) data-rows=(LEAST.1) data-screen=(of("Terminal screen of {seat}")) {
             header.term-bar {
                 h2 #{"h-term-" (seat)} { (seat) }
-                span.term-status { (tr(if up { "Connecting…" } else { "The node is not up." })) }
+                span.term-status { (tr(if up { "Connecting…" } else { no_terminal(&n.state) })) }
                 button type="button" data-term-connect hidden[up] aria-label=(of("Connect {seat}")) { (tr("Connect")) }
                 button type="button" data-term-type disabled title=(typing) { (icon("terminal")) span.sr-only { (typing) } }
                 button type="button" data-term-full aria-pressed="false" title=(full) { (icon("fullscreen")) span.sr-only { (full) } }

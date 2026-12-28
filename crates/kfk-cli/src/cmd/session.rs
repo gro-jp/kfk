@@ -74,6 +74,9 @@ pub fn fresh(c: &Ctx, name: &str, at_once: bool) -> Result<i32> {
         if let Some(b) = kfk_diwan::barred_for(&c.s, c.v.as_ref(), &seat)?.filter(|_| up) {
             bail!("{b}: {name} keeps its session, as a new one cannot start");
         }
+        if up {
+            kfk_diwan::answers(&c.s).map_err(|e| anyhow!("{e}: {name} keeps its session"))?;
+        }
         c.s.seat_renewed(name, why)?;
         c.s.event(None, "renew", &format!("{name}: new session ({why})"));
         if up {

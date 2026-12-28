@@ -19,8 +19,8 @@ impl Default for Fake {
 }
 
 impl Probe for Fake {
-    fn fleet_up(&self, _: &Store) -> bool {
-        self.up
+    fn fleet_up(&self, _: &Store) -> Option<bool> {
+        (!self.unseen).then_some(self.up)
     }
     fn diwan(&self, _: &Store) -> bool {
         self.up

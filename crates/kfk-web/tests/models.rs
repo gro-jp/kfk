@@ -8,7 +8,7 @@ use kfk_web::source::{lines, log};
 fn the_overview_sorts_work_into_lanes_and_lists_what_needs_the_owner() {
     let w = world();
     let o = overview(&w.s, &Fake::default()).unwrap();
-    assert!(o.fleet_up && o.diwan);
+    assert!(o.fleet_up == Some(true) && o.diwan);
     assert_eq!(o.nodes.iter().map(|n| (n.seat.seat.as_str(), n.state.as_str())).collect::<Vec<_>>(), [("cos", "up"), ("o1", "up"), ("o2", "stopped")]);
     let cos = &o.nodes[0];
     // (its context is measured against where its session compacts: the setting, 650000, with nothing known of its model)
@@ -64,7 +64,7 @@ fn the_overview_sorts_work_into_lanes_and_lists_what_needs_the_owner() {
     w.s.resume(w.ask).unwrap();
     // a fleet that is down shows no node note
     let down = overview(&w.s, &Fake { up: false, ..Default::default() }).unwrap();
-    assert!(!down.fleet_up && down.needs.iter().all(|n| n.who != "cos"));
+    assert!(down.fleet_up == Some(false) && down.needs.iter().all(|n| n.who != "cos"));
 }
 
 #[test]
@@ -215,4 +215,17 @@ fn a_node_that_is_at_work_out_of_sight_is_the_owners_to_look_at() {
     assert_eq!((o.nodes[1].seat.seat.as_str(), o.nodes[1].state.as_str()), ("o1", "unknown"));
     assert!(o.needs.iter().any(|n| n.who == "o1" && n.what == kfk_diwan::NOT_SEEN));
     assert!(kfk_web::page::nodes_table(o.nodes.iter()).into_string().contains(kfk_diwan::NOT_SEEN));
+    // and where tmux gives no answer, the page says that of the fleet, in the reader's language, and not that it is down
+    use kfk_web::i18n::Lang;
+    use kfk_web::page::{node_part, overview_part, term_part};
+    let strip = overview_part(&o).into_string();
+    assert!(o.fleet_up.is_none() && strip.contains("tmux does not answer, so whether the nodes are up is not known."), "{strip}");
+    assert!(!overview_part(&overview(&w.s, &Fake::default()).unwrap()).into_string().contains("tmux does not answer"));
+    assert!(term_part("o1", false, "unknown", false).into_string().contains(">tmux does not show this node.</span>"));
+    let still = node_view(&w.s, &Fake { unseen: true, ..Fake::default() }, false, "o1").unwrap();
+    assert!(node_part(&still).into_string().contains("tmux does not show this node, so there is no screen to show."));
+    for l in [Lang::Ja, Lang::Tr] {
+        let page = l.with(|| overview_part(&o).into_string() + &node_part(&still).into_string() + &term_part("o1", false, "unknown", false).into_string());
+        assert!(!page.contains("tmux does not"), "{l:?}: {page}");
+    }
 }
