@@ -211,6 +211,9 @@ If agents are at work under the ticket, the drawer lists them and offers two but
 A task that a runner has taken but not yet begun an attempt on is listed too. Under a paused ticket it is not at
 work: its line says which paused ticket it waits for.
 
+A press that gets no answer (the web view was stopped, or is just starting again after an upgrade) says so among the
+buttons: `The web view is not answering.` The ticket may have changed all the same; the next refresh shows it.
+
 A paused ticket, and what it holds, moves to the Paused lane. A ticket held by a paused ticket above it says which
 one. A ticket that was finished while paused keeps a **Resume** button, since it still holds what is under it.
 
