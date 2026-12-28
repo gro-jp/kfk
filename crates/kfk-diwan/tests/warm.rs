@@ -700,7 +700,8 @@ fn an_account_that_gives_no_answer_is_full_by_what_the_screen_of_its_node_says()
     a.age(61.0);
     let (t, o1) = (kfk_util::now(), a.s.seat("o1").unwrap().unwrap());
     off_limit(&a.s, &a.v, &o1, true).unwrap();
-    assert!(mark_full(&a.s, &o1, Some(0), &LimitNotice::default(), t).unwrap().is_some());
+    let line = mark_full(&a.s, &o1, Some(0), &LimitNotice::default(), t).unwrap();
+    assert_eq!(line, Some(format!("slot 0 is left alone for fable until {}: o1 is at a limit there, and the account gave no answer", until(Some(end)))));
     assert!((marked(&a, 0, "fable").unwrap() - 2.0 * 86400.0).abs() < 120.0);
     // An answer about the family takes the mark off, one about another does not
     a.v.put(0, "room", "a0@example.com").unwrap();
@@ -742,11 +743,13 @@ fn only_an_account_that_was_asked_and_said_nothing_is_marked_by_a_screen() {
         assert!(round(Some(3), said), "{said:?}");
     }
     assert!(marked(&a, 3, "fable").is_some() && marked(&a, 3, "opus").is_none());
-    // a node that is given another slot meanwhile leaves the mark on the account that was asked
+    // The mark goes on the account that the node ran on and that was asked: not on the slot set for its next start, nor
+    // on the one it is moved to by hand meanwhile
     let unmarked = || a.s.c.execute("update accounts set windows='{}'", []).unwrap();
     unmarked();
     a.age(61.0);
     running(&a, "cos", 3);
+    a.s.seat_slot("cos", 0).unwrap();
     let (t, seat) = (kfk_util::now(), a.s.seat("cos").unwrap().unwrap());
     let run = running_slot(&a.s, &seat).unwrap();
     off_limit(&a.s, &a.v, &seat, true).unwrap();

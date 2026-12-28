@@ -380,7 +380,9 @@ pub fn mark_full(s: &Store, seat: &Seat, run: Option<i64>, notice: &LimitNotice,
     let end = notice.resets.as_deref().and_then(|said| reset_at(said, now())).unwrap_or(now() + KEPT_OUT_S);
     let mark = Win { util: Some(100.0), status: Some("rejected".into()), reset: Some(end) };
     s.record_windows(slot, &[("blocked".to_string(), mark)].into_iter().collect(), &seat.model)?;
-    Ok(Some(format!("{} is left alone for {f}{}: {} is at a limit there, and the account gave no answer", on(slot), till(Some(end)), seat.seat)))
+    // (one that stood there and ends later still stands)
+    let stands = s.account(slot)?.and_then(|a| a.wins.get(&format!("blocked@{f}"))?.reset);
+    Ok(Some(format!("{} is left alone for {f}{}: {} is at a limit there, and the account gave no answer", on(slot), till(stands), seat.seat)))
 }
 
 /// A node whose screen shows a usage limit (`screen`), or whose account is at node_max_util for its model by what
