@@ -158,7 +158,7 @@ fn what_a_yes_has_cost_and_what_is_set_aside_for_what_is_not_known_yet() {
         assert_eq!((has.aside - had.aside, has.at_work - had.at_work), (aside, (aside / 7.0) as usize), "{status} {cost} {tokens} {work:?}");
     }
     // (a yes that is not there has nothing)
-    assert_eq!(s.stand(&s.account(0).unwrap().unwrap()).unwrap(), Stand { spent: 0.0, at_work: 0, aside: 0.0 });
+    assert_eq!(s.stand(&s.account(0).unwrap().unwrap()).unwrap(), Stand { spent: 0.0, at_work: 0, aside: 0.0, used_up: false });
 }
 
 const API: &str = "https://api.anthropic.com";
@@ -232,7 +232,7 @@ fn an_amount_bounds_what_begins_at_once_and_ends_the_yes_once_it_is_used() {
     let allowed = || s.allowed(&s.run(s.last_run().unwrap()).unwrap());
     assert_eq!((next(), allowed()), (Ok(1), Allowed { usd: 2.0, rest: false }));
     assert_eq!((next(), allowed()), (Ok(1), Allowed { usd: 2.0, rest: false }));
-    assert_eq!((next(), stand(&s), paid(&s).is_some()), (Err("spoken for"), Stand { spent: 0.0, at_work: 2, aside: 4.0 }, true), "1 is left, and the two may leave more");
+    assert_eq!((next(), stand(&s), paid(&s).is_some()), (Err("spoken for"), Stand { spent: 0.0, at_work: 2, aside: 4.0, used_up: false }, true), "1 is left, and the two may leave more");
     all_end(&s, 0.5);
     assert_eq!((next(), next(), next()), (Ok(1), Ok(1), Err("spoken for")), "1 is spent, and 4 set aside");
     all_end(&s, 1.25);
@@ -280,8 +280,10 @@ fn a_yes_whose_amount_is_used_ends_at_once() {
     s.pay(1, 5.0, API).unwrap();
     ran(&s, id, 1, "pass", 4.99, 0, None);
     assert!(!s.settle(1, id).unwrap() && paid(&s).is_some());
+    assert!(!stand(&s).used_up);
     ran(&s, id, 1, "pass", 0.006, 0, None);
-    assert!(s.settle(1, id).unwrap() && paid(&s).is_none(), "less than half a cent is nothing to spend");
+    assert!(stand(&s).used_up, "less than half a cent is nothing to spend, also before that is noticed");
+    assert!(s.settle(1, id).unwrap() && paid(&s).is_none() && !stand(&s).used_up);
     s.pay(1, 5.0, API).unwrap();
     assert!(!s.settle(1, id).unwrap() && paid(&s).is_some());
 }

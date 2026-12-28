@@ -90,6 +90,14 @@ pub fn host_of(url: &str) -> &str {
     host.rsplit_once('@').map_or(host, |x| x.1)
 }
 
+/// The same where it may be shown: of an address whose user or password is not kept apart by the rules (it holds a `/`, a
+/// `?` or a `#` as it is), or of what is no address at all, nobody can tell what is the host and what is the secret.
+pub fn host_to_show(url: &str) -> Option<&str> {
+    let rest = url.strip_prefix("https://").or_else(|| url.strip_prefix("http://"))?;
+    let after = rest.find(['/', '?', '#']).map_or("", |at| &rest[at..]);
+    (!after.contains('@')).then(|| host_of(url)).filter(|host| !host.is_empty())
+}
+
 /// What `kfk as` sets for its command where it was itself run in a node, an agent or a session: that command has none
 /// of the names by which one is known, as it gets a clean environment.
 pub const IN_SESSION: &str = "KFK_IN_SESSION";

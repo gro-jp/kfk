@@ -7,6 +7,7 @@ mod down;
 mod fleet;
 mod hidden;
 pub mod key;
+pub mod paid;
 mod logs;
 mod notify;
 mod report;
@@ -56,8 +57,8 @@ pub fn dispatch(c: &Ctx, cmd: Cmd) -> Result<i32> {
         Cmd::Auth(a) => auth::auth(c, a.slots, a.paste, a.from_log, a.label),
         Cmd::Accounts => accounts::list(c),
         Cmd::Check(a) => accounts::check(c, a.slots, a.model),
-        Cmd::Off(a) => accounts::onoff(c, a.slot, true),
-        Cmd::On(a) => accounts::onoff(c, a.slot, false),
+        Cmd::Off(a) => accounts::off(c, a.slot),
+        Cmd::On(a) => accounts::on(c, a.slot, a.usd),
         Cmd::Label(a) => accounts::label(c, a.slot, &a.label),
         Cmd::Rm(a) => accounts::rm(c, a.slot, a.yes),
         Cmd::Swap(a) => seats::swap(c, &a.seat, a.slot, !a.no_restart),

@@ -132,6 +132,18 @@ fn the_settings_of_a_session_pin_the_address_and_every_other_credential() {
     }));
 }
 
+/// A host is shown only where it is sure to be one: a password with a slash, a question mark or a hash in it would be cut in
+/// the middle, and what is no address is shown to nobody.
+#[test]
+fn a_host_is_shown_only_where_it_cannot_be_a_part_of_a_secret() {
+    for (url, host) in [("https://me:hid@gate.example.com:8080/v1", Some("gate.example.com:8080")), ("http://localhost:4000", Some("localhost:4000")), ("https://gate.example.com/?token=x", Some("gate.example.com"))] {
+        assert_eq!(host_to_show(url), host, "{url}");
+    }
+    for url in ["https://me:hid/den@gate.example.com", "https://me:hid?den@gate.example.com", "https://me:hid#den@gate.example.com", "https://gate.example.com/?token=a@b", "a secret in the wrong variable", "gate.example.com", "https://", "ftp://x"] {
+        assert_eq!(host_to_show(url), None, "{url}");
+    }
+}
+
 /// Any API key is found by its shape in what a program printed: next to words in any script, one right after another, at
 /// the very end, and beside a byte that is no text. Words about keys are left.
 #[test]

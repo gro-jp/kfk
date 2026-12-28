@@ -1,5 +1,5 @@
 //! the account pool
-use crate::cmd::key;
+use crate::cmd::{key, paid};
 use crate::ctx::{slot_name, Ctx};
 use anyhow::{anyhow, bail, Result};
 use kfk_token::{enter, holds_token, kind_of, label_ok, no_label, token_of, KEY};
@@ -21,22 +21,22 @@ pub fn list(c: &Ctx) -> Result<i32> {
     if none_on || seats.contains_key(&LOGIN) || live.contains_key(&LOGIN) {
         all.extend(c.s.account(LOGIN)?);
     }
-    let rows: Vec<Vec<String>> = all.iter().map(|a| {
-        let state = if a.off { "off" } else if a.slot == LOGIN || holds_token(c.v.as_ref(), a.slot) { "ok" } else { "NO TOKEN" };
+    let rows = all.iter().map(|a| {
+        let state = if a.is_key() { paid::state(&c.s, c.v.as_ref(), a)? } else if a.off { "off" } else if a.slot == LOGIN || holds_token(c.v.as_ref(), a.slot) { "ok" } else { "NO TOKEN" };
         let dash = |x: &str| if x.is_empty() { "-".to_string() } else { x.to_string() };
         let kind = if a.slot == LOGIN { "-" } else { a.kind.as_str() };
-        vec![slot_name(Some(a.slot)), dash(&a.label), dash(&a.minted), state.into(), kind.into(), fmt(&a.wins, now()), until(util(&a.wins, "", now()).1), ago(a.asof, now()),
-             dash(&seats.get(&a.slot).map(|v| v.join(",")).unwrap_or_default()), live.get(&a.slot).map(|n| n.to_string()).unwrap_or_else(|| "-".into())]
-    }).collect();
+        Ok(vec![slot_name(Some(a.slot)), dash(&a.label), dash(&a.minted), state.into(), kind.into(), fmt(&a.wins, now()), until(util(&a.wins, "", now()).1), ago(a.asof, now()),
+             dash(&seats.get(&a.slot).map(|v| v.join(",")).unwrap_or_default()), live.get(&a.slot).map(|n| n.to_string()).unwrap_or_else(|| "-".into())])
+    }).collect::<Result<Vec<_>>>()?;
     println!("{}", table(&["slot", "account", "minted", "state", "kind", "usage", "resets", "seen", "seats", "agents"], &rows));
     if pool.is_empty() {
         println!("\nno accounts in the pool: everything runs on the saved login. Add one: kfk auth");
     }
     for a in pool.iter().filter(|a| a.is_key()) {
-        println!("\nslot {} holds an API key: this kfk starts nothing on one", a.slot);
+        println!("\nslot {} holds an API key: {}", a.slot, paid::stands(&c.s, a)?);
     }
     if none_on && !pool.is_empty() {
-        println!("\n{NONE_ON}");
+        println!("\n{}", none(c, &pool)?);
     }
     Ok(0)
 }
@@ -44,10 +44,23 @@ pub fn list(c: &Ctx) -> Result<i32> {
 /// Said where no account of the pool is on. The work goes on then, on another login than its owner may have in mind.
 const NONE_ON: &str = "no account in the pool is on: new work runs on the login that Claude Code has saved";
 
-/// `NONE_ON`, after a command that may have taken the last account out of the choice
+/// `NONE_ON`, and what agents do where that login has no room either
+fn none(c: &Ctx, pool: &[kfk_store::Account]) -> Result<String> {
+    let mut keys = vec![];
+    for a in pool {
+        keys.extend(paid::takes(&c.s, a)?.then(|| a.slot.to_string()));
+    }
+    Ok(match keys.is_empty() {
+        true => NONE_ON.to_string(),
+        false => format!("{NONE_ON}, and agents go to the API key in slot {} when that login turns a task down", keys.join(", ")),
+    })
+}
+
+/// `none`, after a command that may have taken the last account out of the choice
 pub fn say_none_on(c: &Ctx) -> Result<()> {
-    if c.s.pool()?.iter().all(|a| a.off) {
-        println!("kfk: note - {NONE_ON}");
+    let pool = c.s.pool()?;
+    if pool.iter().all(|a| a.off) {
+        println!("kfk: note - {}", none(c, &pool)?);
     }
     Ok(())
 }
@@ -57,8 +70,8 @@ pub fn check(c: &Ctx, slots: Option<String>, model: Option<String>) -> Result<i3
         None | Some("all") => c.s.pool()?.iter().map(|a| a.slot).collect(),
         Some(s) => parse_slots(s)?,
     };
-    // An API key is asked only by itself, as each question is paid for: named as the one slot, on no model (nothing runs
-    // on one yet, so there is nothing to place). Named with others it is not ok; and the saved login, which is asked
+    // An API key is asked only by itself, as each question is paid for: named as the one slot, on no model (with
+    // one, accounts are asked as before a node is placed, and none is placed on a key). Named with others it is not ok; and the saved login, which is asked
     // where no account can be, is not asked in place of one that was named.
     let named = !matches!(slots.as_deref(), None | Some("all"));
     let keys: Vec<i64> = c.s.pool()?.iter().filter(|a| a.is_key() && list.contains(&a.slot)).map(|a| a.slot).collect();
@@ -116,15 +129,30 @@ pub fn check(c: &Ctx, slots: Option<String>, model: Option<String>) -> Result<i3
     Ok(if bad > 0 { 1 } else { 0 })
 }
 
-pub fn onoff(c: &Ctx, slot: i64, off: bool) -> Result<i32> {
-    if !off && c.s.account(slot)?.is_some_and(|a| a.is_key()) {
-        bail!("slot {slot} holds an API key, and this kfk starts nothing on one: it stays off");
-    }
-    if !c.s.set_off(slot, off)? {
+pub fn off(c: &Ctx, slot: i64) -> Result<i32> {
+    let key = c.s.account(slot)?.is_some_and(|a| a.is_key());
+    if !c.s.set_off(slot, true)? {
         bail!("slot {slot} holds no account");
     }
-    c.s.event(None, if off { "off" } else { "on" }, &format!("slot {slot}"));
-    println!("slot {slot} is {}", if off { "OFF: never chosen for a new agent or seat; a node on it stays there until its next start" } else { "ON: back in the pool" });
+    c.s.event(None, "off", &format!("slot {slot}"));
+    println!("slot {slot} is OFF: {}", if key { paid::none_starts(c, slot)? } else { "never chosen for a new agent or seat; a node on it stays there until its next start".into() });
+    say_none_on(c)?;
+    Ok(0)
+}
+
+/// `usd`: up to how much may be spent there, for an account on an API key and for no other
+pub fn on(c: &Ctx, slot: i64, usd: Option<f64>) -> Result<i32> {
+    if c.s.account(slot)?.is_some_and(|a| a.is_key()) {
+        return paid::on(c, slot, usd);
+    }
+    if usd.is_some() && c.s.account(slot)?.is_some_and(|a| a.slot != LOGIN) {
+        bail!("slot {slot} holds a subscription, which has no amount: kfk on {slot}");
+    }
+    if !c.s.set_off(slot, false)? {
+        bail!("slot {slot} holds no account");
+    }
+    c.s.event(None, "on", &format!("slot {slot}"));
+    println!("slot {slot} is ON: back in the pool");
     say_none_on(c)?;
     Ok(0)
 }

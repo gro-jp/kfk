@@ -51,7 +51,7 @@ pub struct AuthArgs {
     ///
     /// kfk asks for the key and does not show it (or reads one line of
     /// standard input), tries it with one small call, and keeps it in the
-    /// Keychain, for one slot. This kfk starts nothing on it yet. For its
+    /// Keychain, for one slot. It is off until kfk on turns it on. For its
     /// owner alone: refused in a node, an agent or a Claude Code session.
     /// Without --label a slot keeps the label it has; a new one is `api-key`.
     #[arg(short = 'K', long, conflicts_with_all = ["paste", "from_log"], verbatim_doc_comment)] pub api_key: bool,
@@ -92,6 +92,9 @@ pub struct CheckArgs {
 /// A node that runs on it stays there until its next start. kfk on <slot>
 /// puts the account back. With every account off, new agents and nodes run
 /// on the login that Claude Code itself has saved.
+///
+/// An account on an API key: no agent is started on it from now on. Those at
+/// work there go on to their end, and are paid for.
 #[cfg_attr(test, derive(Debug, PartialEq))]
 #[derive(Args)]
 #[command(verbatim_doc_comment)]
@@ -102,12 +105,29 @@ pub struct OffArgs {
 
 /// choose this account again for new agents and seats
 ///
-/// For an account that kfk off took out of the choice.
+/// For an account that kfk off took out of the choice, and for one on an API
+/// key, which is off until you turn it on with an amount:
+///
+///   kfk on 3 --usd 20
+///
+/// Agents then run on the key of slot 3 when no subscription that is on has
+/// room, or can be used (its sign-in is refused, or it holds no token), and you
+/// pay for what they use. kfk goes by Claude Code's own estimate: it ends one
+/// agent at key_run_usd dollars, sets as much aside for each that is at work,
+/// and turns the key off once the amount is used. The last step of an agent can
+/// go past that, and an estimate is no bill: the spend limit that you set in
+/// the Claude Console is the one that holds. No node runs on a key. The key is
+/// asked one small question first, which is paid for too. Given again, the
+/// amount begins anew. Only for you, in a terminal of your own: a node, an
+/// agent or a session of Claude Code is refused.
 #[cfg_attr(test, derive(Debug, PartialEq))]
 #[derive(Args)]
+#[command(verbatim_doc_comment)]
 pub struct OnArgs {
     /// the slot of the account: its number in the pool (kfk accounts)
     pub slot: i64,
+    /// an API key only: how many US dollars agents may spend
+    #[arg(short, long, value_name = "DOLLARS")] pub usd: Option<f64>,
 }
 
 /// give the account in a slot another label (its email)

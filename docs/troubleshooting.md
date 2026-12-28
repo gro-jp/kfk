@@ -595,7 +595,7 @@ such a slot only when it has. Take another slot, or wait.
 All hundred slots hold an account, or a token without one (those are named in the line before). Name the slot
 this account is to take: `kfk auth <slot>` replaces what is there, an account or a kept token. `kfk rm <slot>`
 empties a slot that holds an account. (That is for a sign-in. For an API key do not remove an account that work runs on:
-kfk starts nothing on a key.)
+no node runs on a key, and an agent only when no subscription has room.)
 
 **`slot N did not read back what was written (Keychain locked?)`**
 Unlock the login keychain (`security unlock-keychain`) and repeat. Over SSH the keychain is usually locked.
@@ -609,8 +609,36 @@ take the label", the Keychain is locked (over SSH it usually is) and nothing was
 wanted.
 
 **`NO TOKEN` in `kfk accounts`**
-The Keychain entry is gone, or it holds an API key of the Claude Console where the token of a subscription belongs: kfk
-hands a key to no session. `kfk auth <slot>`.
+The Keychain entry is gone, or it holds an API key of the Claude Console where the token of a subscription belongs:
+`kfk auth <slot>`.
+
+**"The API key in slot N was turned off (...), which its owner mends"**
+kfk took back your yes to paying for agents on that key, for the reason in brackets, and `kfk accounts` and `kfk status`
+say it too. "The $20 that its owner said yes to are used up": that is all. "Invalid API key": the key was revoked or has
+run out (`kfk auth --api-key N` takes another). "Credit balance too low": its organization in the Claude Console has no
+credit. "agent_flags name --settings" and "Claude Code did not use it": another setting goes before kfk's. With that
+seen to, `kfk on N --usd 20` turns it on again, in a terminal of your own, and `kfk run <task>` starts a task that was
+blocked meanwhile.
+
+**An API key is on, and no agent runs on it**
+Agents go there only when no subscription has room for them, and the saved login goes first where no subscription is on.
+After too many requests, a server that is busy, or a model that the key has not, the key is left alone for 15 minutes for
+models of that family: `kfk accounts` shows it as `blocked@<family> FULL` and until when, and the attempt's note says why
+(`kfk task show <task>`). A runner that was already at work when you upgraded from v0.0.49 or earlier does not know of
+it: that holds for the task it has, and the next task gets a runner that does.
+
+**A task says "waiting: what is left of the amount for the API key in slot N, beside what is set aside for the agents at
+work on it, is less than one may cost"**
+As much is set aside for each agent on the key as one may cost (`kfk config key_run_usd`), so your amount says how many
+run at once. The task goes on when as much is free again, when no other agent is at work on the key, or when a
+subscription has room. To let more run at once, give
+a larger amount (`kfk on N --usd 100`, in a terminal of your own; it begins anew), or let one agent cost less
+(`kfk config key_run_usd 5`: for those that start from then on, as one at work keeps the limit that it has).
+
+**An attempt's note says "Claude Code ended it at $10, its limit on an API key (key_run_usd)"**
+The agent had used as much as one may on a key, and its work was judged as it stood. If the task is worth more, raise the
+limit (`kfk config key_run_usd 20`) before it runs again; or cut the task into smaller ones. Where the note names
+`--max-budget-usd in agent_flags` instead, that is the limit to raise.
 
 **`kfk check`: "slot N: not asked: an API key is paid by use, and is asked only by itself"**
 A key is asked by `kfk check N`, without another slot and without `--model`. Where that says "is for its owner to

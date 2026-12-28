@@ -115,7 +115,38 @@ async fn every_page_renders_and_drills_down() {
     w.s.c.execute("update accounts set kind='key' where slot=1", []).unwrap();
     let (_, acc) = get(&app, "/accounts").await;
     assert_eq!((acc.matches("<td class=\"nowrap\">subscription</td>").count(), acc.contains("<td class=\"nowrap\">API key</td>"), acc.contains(NONE_ON)), (1, true, true));
-    w.s.c.execute("update accounts set kind='sub' where slot=1", []).unwrap();
+    // what a key may cost and has cost, or why it is off; and no way to turn it on from here
+    const OFF: &str = "No agent uses it until it is turned on with an amount (kfk on).";
+    assert!(acc.contains(OFF) && !acc.contains("agents use the API key"));
+    fn table(page: &str) -> &str {
+        page.split_once("<table").unwrap().1.split_once("</table>").unwrap().0
+    }
+    let badges = |page: &str| (table(page).matches("st-ok").count(), table(page).matches("st-off").count());
+    let off = badges(&acc);
+    assert_eq!(off.0, 0, "{off:?}: nothing is on");
+    assert!(w.s.pay(1, 20.0, "https://gate.example.com").unwrap());
+    let ran = |status: &str, cost: f64| w.s.c.execute("insert into runs(task,attempt,slot,model,effort,status,started,cost,kind) values(1,1,1,'sonnet','e',?1,1,?2,'key')", (status, cost)).unwrap();
+    ran("pass", 4.1);
+    ran("running", 0.0);
+    let mark = [("blocked".to_string(), kfk_usage::Win { util: Some(100.0), status: Some("rejected".into()), reset: Some(kfk_util::now() + 600.0) })].into_iter().collect();
+    w.s.record_windows(1, &mark, "sonnet").unwrap();
+    let (_, acc) = get(&app, "/accounts").await;
+    for needle in ["$4.10 of $20 used, by estimate", "$10 set aside for agents at work", "Left alone for sonnet models until ", "When that login turns a task down (at its usage limit, say), agents use the API key that is on."] {
+        assert!(acc.contains(needle), "{needle}");
+    }
+    assert!(!acc.contains(OFF) && !acc.contains("gate.example.com") && badges(&acc).0 == 1);
+    assert!(!table(&acc).contains("<button") && !table(&acc).contains("<form"));
+    ran("pass", 16.0);
+    let (_, acc) = get(&app, "/accounts").await;
+    assert!(acc.contains("$20.10 of $20 used, by estimate") && acc.contains("The amount is used up: no agent is started on it.") && !acc.contains("set aside") && !acc.contains("agents use the API key"));
+    assert_eq!(badges(&acc), off);
+    w.s.c.execute("delete from runs where kind='key'", []).unwrap();
+    for (why, says) in [("Credit balance too low", "Credit balance too low"), ("the $20 that its owner said yes to are used up", "the $20 that its owner said yes to are used up"), ("Claude Code did not use it: it had a key from ANTHROPIC_API_KEY", "Claude Code did not use it: it had a key from ANTHROPIC_API_KEY")] {
+        w.s.c.execute("update accounts set paid_after=null, windows='{}', unpaid=?1 where slot=1", [why]).unwrap();
+        let (_, acc) = get(&app, "/accounts").await;
+        assert!(acc.contains(&format!("kfk turned it off: {says}")) && !acc.contains("agents use the API key") && badges(&acc) == off, "{why}");
+    }
+    w.s.c.execute("update accounts set kind='sub', unpaid=null where slot=1", []).unwrap();
     let (st, h) = get(&app, "/history?days=7").await;
     assert!(st == StatusCode::OK && h.contains("Events, newest first") && h.contains("Agent runs by class and model") && h.contains("Node spend") && h.contains("Milestones touched") && h.contains("href=\"/task/M-1\""));
     assert_eq!(get(&app, "/history?days=junk").await.0, StatusCode::OK);
@@ -752,6 +783,26 @@ async fn japanese_and_turkish_pages_have_no_english_left_in_them() {
             // (where the empty home keeps its settings is a path, as the one of the fleet above is data)
             look(&format!("empty {path}"), &get_with(&bare, path, &with).await.1.replace(&kfk_store::kept::file_of(&empty.kh), ""));
         }
+        // an API key in each way that one can stand: off, on with an agent at work and a model that it is not used for, its
+        // amount used, and turned off for each reason of kfk's own (Claude Code's are said as it said them)
+        w.s.c.execute("update accounts set kind='key', windows='{}' where slot=1", []).unwrap();
+        look("key: off", &get_with(&app, "/accounts", &with).await.1);
+        w.s.pay(1, 20.0, "https://api.anthropic.com").unwrap();
+        w.s.c.execute("insert into runs(task,attempt,slot,model,effort,status,started,kind) values(1,1,1,'sonnet','e','running',1,'key')", []).unwrap();
+        w.s.record_windows(1, &[("blocked".to_string(), kfk_usage::Win { util: Some(100.0), status: Some("rejected".into()), reset: Some(kfk_util::now() + 600.0) })].into_iter().collect(), "sonnet").unwrap();
+        let on = get_with(&app, "/accounts", &with).await.1;
+        assert!(on.contains("$0") && on.contains("$10") && on.contains("sonnet"), "{language}: used, set aside, and left alone");
+        look("key: on", &on);
+        w.s.c.execute("update runs set status='pass', cost=21 where kind='key'", []).unwrap();
+        look("key: used up", &get_with(&app, "/accounts", &with).await.1);
+        for why in ["the $20 that its owner said yes to are used up", "no API key is kept for it", "agent_flags name --settings, which kfk needs to hand over the key", "Claude Code did not use it: it ran on no key, but on a token or a login", "Claude Code did not use it: it had a key from zzz"] {
+            w.s.c.execute("update accounts set paid_after=null, unpaid=?1 where slot=1", [why]).unwrap();
+            let page = get_with(&app, "/accounts", &with).await.1;
+            assert!(!page.contains(why), "{language}: {why}");
+            look("key: turned off", &page);
+        }
+        w.s.c.execute("delete from runs where kind='key'", []).unwrap();
+        w.s.c.execute("update accounts set kind='sub', unpaid=null where slot=1", []).unwrap();
         look("broken home", &get_with(&App { kh: "/dev/null/nope".into(), ..app.clone() }, "/", &with).await.1);
         // the settings with everything the page can say: a value that is set, one of one, one that is not whole
         // and that kfk reckons with, one that is not whole and that Claude Code is given as it is written, a node

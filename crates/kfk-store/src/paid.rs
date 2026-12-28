@@ -36,6 +36,8 @@ pub struct Stand {
     pub at_work: usize,
     /// what is set aside of the amount for them, in US dollars
     pub aside: f64,
+    /// what is spent has come to the amount: no agent is started any more, though the yes may stand until that is noticed
+    pub used_up: bool,
 }
 
 /// Up to how much one attempt on an API key may cost (`Store::allowed`).
@@ -116,9 +118,9 @@ impl Store {
     /// (`allowed`), as Claude Code ends it there: whatever `key_run_usd` is by now. So attempts that are at work together
     /// come to no more than the amount, but for the last step of each.
     pub fn stand(&self, a: &Account) -> Result<Stand> {
-        let Some(paid) = &a.paid else { return Ok(Stand { spent: 0.0, at_work: 0, aside: 0.0 }) };
+        let Some(paid) = &a.paid else { return Ok(Stand { spent: 0.0, at_work: 0, aside: 0.0, used_up: false }) };
         let (spent, open) = self.used(a.slot, paid)?;
-        Ok(Stand { spent, at_work: open.len(), aside: open.iter().sum::<f64>() + 0.0 })
+        Ok(Stand { spent, at_work: open.len(), aside: open.iter().sum::<f64>() + 0.0, used_up: paid.usd - spent < NOTHING })
     }
     /// Up to how much an attempt on a key may cost, as it was found when it began (`pick_key`) and is on record with it.
     pub fn allowed(&self, run: &Run) -> Allowed {

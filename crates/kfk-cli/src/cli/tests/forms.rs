@@ -14,6 +14,7 @@ const AGREED: &[(&str, &str)] = &[
     ("kfk report", "d:days"),
     ("kfk auth", "p:paste f:from-log l:label K:api-key"),
     ("kfk check", "m:model"),
+    ("kfk on", "u:usd"),
     ("kfk rm", "y:yes"),
     ("kfk swap", "n:no-restart"),
     ("kfk fresh", "n:now"),

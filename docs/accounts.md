@@ -20,7 +20,7 @@ That login is then the only account, and kfk holds no work back from it on its o
 agent is started, and finds out. One that is refused there for a limit is not started again at once. Its task
 leaves the login alone until the refusal is over, is set aside (`blocked`) with that time, or waits for it if you
 set `capacity_wait_s` ([Limits in mid-flight](#limits-in-mid-flight)). The same holds while every account of the
-pool is off.
+pool is off, unless [an API key is on](#what-agents-may-spend-on-it): then the task goes there, and costs money.
 
 So with `capacity_wait_s` at its default (`0`), every task that is started while the login refuses is set aside
 after one agent, and none of them is started again by itself when the refusal is over: `kfk run 7` starts one
@@ -89,24 +89,26 @@ Never run `/login` inside a fleet window: it would replace the login of that one
 ## An API key
 
 kfk can also keep an account on an API key of the [Claude Console](https://platform.claude.com), which is billed by
-use. **It starts no agent and no node on one yet**: this version takes the key, keeps it, and can ask whether it
-works.
+use. Once you turn it on, with an amount, agents go to it **when no subscription has room**. No node ever runs on one,
+and until you turn it on nothing does.
 
 ```sh
 kfk auth --api-key        # or -K: into the next free slot
 kfk auth --api-key 3      # into slot 3: a new one there, or another key in place of the one it holds
+kfk on 3 --usd 20         # agents may run on it, up to 20 US dollars by an estimate
+kfk off 3                 # no new agent runs on it
 ```
 
 ```
 kfk: slot 3 is the next free one
-kfk: an API key is billed by use, to the organization in the Claude Console that it belongs to. The limit that is set there bounds what is spent on it: kfk sets none.
-kfk: this kfk starts no agent and no node on it. It asks the key one small question now, and one at each kfk check 3.
+kfk: an API key is billed by use, to the organization in the Claude Console that it belongs to. The spend limit that is set there is the one that holds.
+kfk: no agent runs on it until you turn it on with an amount, and no node ever does. It is asked one small question now, and one at each kfk check 3 and kfk on 3, which are paid for.
 the API key (it is not shown):
-slot 3 = api-key, an API key, verified ok. Nothing runs on it
+slot 3 = api-key, an API key, verified ok. It is off: no agent runs on it until you turn it on (kfk on 3 --usd 20)
 ```
 
 - **Give the key a limit first.** In the Console, make a workspace with a spend limit and a key in it. That limit is
-  the only one there is.
+  the one that holds: kfk's own amount is counted by an estimate.
 - kfk asks for the key and does not show it, or reads one line of standard input. A key is never a word of a command:
   it would stay in your shell's history, so kfk refuses it there.
 - The key is tried with one small call on haiku. One that is refused, or that could not be tried, is not stored.
@@ -118,10 +120,45 @@ slot 3 = api-key, an API key, verified ok. Nothing runs on it
   slot. `kfk label` changes it.
 - `kfk check 3` asks it again, for the price of one small call: `ok`, `REJECTED (...)` or `call failed (...)`. An
   organization without credit, or at the limit it has set, is a failed call: that says nothing of the key.
-- Both are for you, in a terminal of your own. A node, an agent or a session of Claude Code is refused: what you enter
-  there would be in its transcript, and what it asks would be paid by you.
+- Entering a key, asking it and turning it on are for you, in a terminal of your own. A node, an agent or a session of
+  Claude Code is refused: what you enter there would be in its transcript, and what it asks or allows would be paid by
+  you. Turning a key off is refused to nobody.
 - `kfk rm 3` takes the account out and deletes the entry in the Keychain. It does not revoke the key: do that in the
   Console.
+
+### What agents may spend on it
+
+`kfk on 3 --usd 20` is your yes to paying for agents on that key. It asks the key once, and leaves things as they were
+if that fails. From then on:
+
+- **An agent goes to the key only where no subscription will do**: each that is on is at `agent_max_util` or above for
+  the agent's model, has just refused this task, or cannot be used, because its sign-in was refused (it is left alone
+  for an hour then) or it holds no token. So a subscription that has to be signed in again sends its work to the key:
+  while a key is on, `kfk status` names one whose sign-in was refused. Once a subscription has room again, agents go
+  back to it. With no subscription on, the login that Claude Code has saved goes first, and the key takes what that
+  login refuses.
+- **One agent costs up to 10 dollars at the most**, the setting [`key_run_usd`](configuration.md#accounts-and-limits):
+  Claude Code ends its session there, and the attempt is judged by its check. As much of your amount is set aside for
+  each agent while it is at work, and the next one starts once as much is free. So with 20 dollars two run at first,
+  and one at a time once some of it is used. To keep more at work, give a larger amount, or set a smaller
+  `key_run_usd`, which is for agents that start from then on. The last of the amount, where it is less, goes to one
+  agent alone; an amount below that limit is for one agent at a time.
+- **kfk turns the key off once your amount is used.** It counts what Claude Code gives as the cost at the end of a
+  session, which is its own estimate at list price. An agent that was cut off before it gave one is counted by its
+  tokens, at the price of the dearest model: mostly more than it cost, and less where its last steps were long.
+- **It can come to more than the amount all the same**: an agent is ended after the step that reaches its limit, not
+  before it, and an estimate is not a bill. The bill stands in the Console, and only the spend limit there holds.
+- Given again, the amount begins anew. What is at work at that moment is not counted in the new one.
+- A key that is refused, has no credit or is at a limit of its organization is turned off by kfk, with the reason. The
+  task is not failed for it. After too many requests at once, a server that is busy or cannot be reached, or a Keychain
+  that cannot be read, the key is left alone for 15 minutes for models of that family.
+- Another key in the slot (`kfk auth --api-key 3`) starts without a yes.
+- `kfk accounts` and `kfk status` say how it stands, for example: `on for agents when no subscription has room; $4.10
+  of $20 used, by estimate; $10 set aside for 1 at work`. `kfk task show` says which attempts ran on a key, and `kfk
+  report` how many did and what they cost.
+
+The key is sent to the address that was in force when you said yes: the API of Anthropic, or the one that
+`ANTHROPIC_BASE_URL` named in that terminal. Your `ANTHROPIC_CUSTOM_HEADERS` are not sent with it.
 
 ## The pool
 
@@ -139,8 +176,8 @@ slot  account          minted      state  kind  usage           resets     seen 
 
 | Column | Meaning |
 | --- | --- |
-| `state` | `ok`; `off` (you took it out of the choice); `NO TOKEN` (the Keychain entry is gone, or holds an API key, which kfk hands to no session: `kfk auth <slot>`). |
-| `kind` | `sub`: a subscription's token. `key`: [an API key](#an-api-key) of the Claude Console, on which kfk starts nothing yet: it is always `off`. |
+| `state` | `ok`; `off` (you took it out of the choice); `NO TOKEN` (the Keychain entry is gone, or holds an API key where a token belongs: `kfk auth <slot>`). An account on an API key is `on` for agents, `off`, or `NO KEY` (it is on, and its Keychain entry is gone: `kfk auth --api-key <slot>`). |
+| `kind` | `sub`: a subscription's token. `key`: [an API key](#an-api-key) of the Claude Console. |
 | `usage` | Each live usage window: `5h` is the five-hour window, `wk` the weekly one; a window of one model family has the family beside it (`wk fable`). `FULL` means the server rejected a request. |
 | `resets` | When the fullest window resets. |
 | `seen` | How long ago kfk last learned anything about this account (from a session, or an answer when it asked). |
@@ -254,6 +291,9 @@ family (for example the window of fable) count only for requests on that family.
 The choice and the concurrency gate happen in one database transaction, so parallel runners never over-commit an
 account.
 
+Where no account that is on will do, an [API key](#what-agents-may-spend-on-it) that you turned on takes the agent, the
+lowest slot first. It has no usage windows and no score.
+
 ### For a node
 
 Whenever a node is started (`kfk up`, `kfk orch start`, a restart by diwan) or moved by kfk (`kfk swap <seat>`
@@ -324,8 +364,8 @@ while it lasts: `no account in the pool is on: new work runs on the login that C
   minutes when it named none; an hour after an auth rejection, for requests of that model family), and the attempt
   is repeated on another account that is on and has room. The task's own runner tries each account once: it does not
   go back to one that refused it, whatever that account says meanwhile, before it has run out of accounts and waits
-  for one (next), or before another attempt of the task has failed its check. After either it goes back once the
-  refusal is over. An auth error is the account's token refused by the server, and on the saved login also a Claude
+  for one (next), or before another attempt of the task has failed its check, or before the task would go to an [API
+  key](#what-agents-may-spend-on-it). After any of these it goes back once the refusal is over. An auth error is the account's token refused by the server, and on the saved login also a Claude
   Code that is not signed in, or a key of its settings that was refused. A token that the agent's session did not
   read, a key of the session's own that was refused in its place, and a 403 from a firewall or a proxy are none, and
   are not held against the account ([Troubleshooting](troubleshooting.md#accounts)). An account of the pool that
@@ -333,7 +373,8 @@ while it lasts: `no account in the pool is on: new work runs on the login that C
   is not kept out of the choice, so another task may be given it and find the same, until `kfk auth <slot>` signs it
   in or `kfk off <slot>` takes it out; the runner of a task that met it goes back to it as soon as it holds a token,
   and otherwise after 15 minutes, where it waits or another attempt of the task has failed its check since.
-- **Every account is full.** By default the task becomes `blocked` with the earliest reset time. Set
+- **Every account is full**, and no [API key](#what-agents-may-spend-on-it) is on that could take the task. By default
+  the task becomes `blocked` with the earliest reset time. Set
   `kfk config capacity_wait_s 14400` and the runner instead waits up to that many seconds for a window to reset,
   which is what you want for runs that last days. A runner that waits goes back to an account that refused its
   task when that refusal is over: at the reset the server named, or 15 minutes after the attempt where it named

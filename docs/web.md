@@ -271,7 +271,9 @@ The full transcript of one node session.
 ### Accounts `/accounts`
 
 The pool: each account with its kind, its usage windows as bars, when they reset, and who is on it. With no account on,
-the page says that new work uses the saved login.
+the page says that new work uses the saved login. An account on an API key has no windows: its row says what is used of
+its amount, what is set aside for agents at work, for which models it is left alone just now, or why kfk turned it off.
+A key is turned on and off in a terminal only.
 
 ### History `/history`
 

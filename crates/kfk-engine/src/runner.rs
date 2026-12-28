@@ -407,6 +407,19 @@ fn in_vain(s: &Store, never: &[i64]) -> Result<bool> {
     Ok(all.iter().all(|a| never.contains(&a.slot)) && (!login || never.contains(&LOGIN)))
 }
 
+/// Of these accounts, those that wait for their owner: the mark of a refusal stands on them, whichever family of models it
+/// was for, and what refused last there, whichever task it was, was the sign-in. (A new sign-in takes the mark off.)
+pub fn refused_at_sign_in(s: &Store, on: &[kfk_store::Account]) -> Result<Vec<i64>> {
+    let marked = |wins: &Wins| wins.iter().any(|(k, w)| k.starts_with("blocked") && w.status.as_deref() == Some("rejected") && w.reset.is_some_and(|end| end > now()));
+    let mut unmended = vec![];
+    for a in on.iter().filter(|a| marked(&a.wins)) {
+        if s.last_limit(a.slot)?.as_deref().and_then(was_rejected).is_some() {
+            unmended.push(a.slot);
+        }
+    }
+    Ok(unmended)
+}
+
 /// Why a task was given no account, as the task says it. Every account that is on is at its limit for the model,
 /// by what is on record. Or one would take the task, and its runner leaves it alone because it refused the task's
 /// last attempt there (`kept_from`): then that account is named, and when its refusal is over; the first of
@@ -439,15 +452,7 @@ fn no_account(s: &Store, model: &str, kept: &[Kept], waits: bool) -> Result<Stri
         LOGIN => on.iter().all(|a| a.off),
         _ => on.iter().any(|a| a.slot == slot && kfk_usage::util(&a.wins, model, now()).0.is_none_or(|u| u < limit)),
     };
-    // The accounts that wait for their owner: the mark of a refusal stands on them, whichever family of models it was
-    // for, and what refused last there, whichever task it was, was the sign-in. (A new sign-in takes the mark off.)
-    let marked = |wins: &Wins| wins.iter().any(|(k, w)| k.starts_with("blocked") && w.status.as_deref() == Some("rejected") && w.reset.is_some_and(|end| end > now()));
-    let mut unmended = vec![];
-    for a in on.iter().filter(|a| marked(&a.wins)) {
-        if s.last_limit(a.slot)?.as_deref().and_then(was_rejected).is_some() {
-            unmended.push(a.slot);
-        }
-    }
+    let unmended = refused_at_sign_in(s, &on)?;
     let tokenless = |slot: i64| kept.iter().any(|k| k.slot == slot && without_token(k.sign_in.as_deref()));
     // (one that this runner has given up takes the task no sooner)
     let for_good = |slot: i64| waits && kept.iter().any(|k| k.slot == slot && !k.again);
