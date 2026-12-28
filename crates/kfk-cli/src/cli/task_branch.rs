@@ -11,9 +11,9 @@ Examples:
 ///
 /// The branch, and the commit it is at now: what is committed on it later is
 /// not on record until this is said again. One branch in each repository;
-/// said again, the new one takes the place of the old. kfk names tasks that
-/// are done and whose commits the branch does not hold, and tasks that worked
-/// in a repository without a branch on record. Nothing is pushed.
+/// said again, the new one takes the place of the old. kfk names tasks whose
+/// commits the branch does not hold, and tasks that left commits in a
+/// repository without a branch on record. Nothing is pushed.
 #[cfg_attr(test, derive(Debug, PartialEq))]
 #[derive(Args)]
 #[command(after_help = EX_TASK_BRANCH, verbatim_doc_comment)]

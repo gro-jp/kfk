@@ -27,7 +27,7 @@ pub mod tune;
 pub use defaults::DEFAULTS;
 pub use fleet::{Hold, SETTLE_S};
 pub use hold::{How, Paused};
-pub use landings::Landing;
+pub use landings::{some_labels, Landing};
 pub use loops::Loop;
 pub use model::*;
 pub use paid::{for_agents, is_plain, priced, spoken, Allowed, Stand};

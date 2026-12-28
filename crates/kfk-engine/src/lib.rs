@@ -10,6 +10,7 @@ mod hold;
 mod installed;
 mod key;
 mod landing;
+mod left;
 mod paid;
 mod ping;
 mod proc;

@@ -60,10 +60,14 @@ fn an_orchestrator_is_shown_its_open_milestones_with_what_runs_what_is_blocked_a
         ticket(&s, "task", &format!("on its own {i}"), None, "o1");
     }
     assert!(page(&s, "o1").contains(" and 2 more (kfk task ls --owner o1 --open)\n"));
-    // a milestone that was integrated already says where, so that a new session does not do it again
+    // a milestone with a branch on record says which, and which tasks may not be on it: those done since, and no review
     let whole = ticket(&s, "milestone", "integrated, not closed", None, "o1");
-    s.landing_put(&kfk_store::Landing { task: whole.id, repo: "/code/app/.git".into(), top: "/code/app".into(), branch: "feat/x".into(), sha: "3f2a91c0aa".into(), at: kfk_util::now() }).unwrap();
-    assert!(page(&s, "o1").contains(&format!("\n{} todo | nothing below it yet | integrated, not closed\n    integrated on feat/x at 3f2a91c in /code/app, 0s ago\n", whole.label)));
+    s.landing_put(&kfk_store::Landing { task: whole.id, repo: "/code/app/.git".into(), top: "/code/app".into(), branch: "feat/x".into(), sha: "3f2a91c0aa".into(), at: kfk_util::now() - 3600.0 }).unwrap();
+    assert!(page(&s, "o1").contains("\n    branch on record: feat/x at 3f2a91c in /code/app, 1h ago\n"), "{}", page(&s, "o1"));
+    let (late, review) = (ticket(&s, "task", "a mend", Some(whole.id), "o1"), ticket(&s, "task", "a review", Some(whole.id), "o1"));
+    s.c.execute("update tasks set reviews=?1 where id=?2", (late.id, review.id)).unwrap();
+    [&late, &review].iter().for_each(|t| at(&s, t, "done", ""));
+    assert!(page(&s, "o1").contains(&format!("\n    branch on record: feat/x at 3f2a91c in /code/app, 1h ago; done or changed since: {}\n", late.label)), "{}", page(&s, "o1"));
 }
 
 #[test]

@@ -1,6 +1,6 @@
 //! landings: the branch that a milestone's work was integrated on, one in each repository it touched, and the commit
 //! that was said to hold it. "Integrated" is said of a commit: what is on the branch later is not on record.
-use crate::Store;
+use crate::{Store, Task};
 use anyhow::Result;
 use rusqlite::params;
 
@@ -21,6 +21,19 @@ impl Landing {
     pub fn commit(&self) -> &str {
         self.sha.get(..7).unwrap_or(&self.sha)
     }
+    /// The tasks beneath the milestone that were done, or changed after they were, since the branch was put on record:
+    /// their work may not be on it. Said behind the branch; nothing where there is none.
+    pub fn since_then(&self, below: &[Task]) -> String {
+        let late: Vec<&Task> = below.iter().filter(|t| t.status == "done" && t.reviews.is_none() && t.updated > self.at).collect();
+        if late.is_empty() { String::new() } else { format!("; done or changed since: {}", some_labels(&late)) }
+    }
+}
+
+/// some labels in a line: the first ten, and how many more
+pub fn some_labels(tasks: &[&Task]) -> String {
+    let more = tasks.len().saturating_sub(10);
+    let first = tasks.iter().take(10).map(|t| t.label.as_str()).collect::<Vec<_>>().join(", ");
+    if more == 0 { first } else { format!("{first} and {more} more") }
 }
 
 impl Store {

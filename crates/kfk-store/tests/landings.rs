@@ -30,3 +30,16 @@ fn a_milestone_has_one_branch_on_record_in_each_repository_and_its_history_says_
 fn a_commit_is_said_with_seven_letters() {
     assert_eq!((landing(1, "/r", "b", "3f2a91c0aa").commit(), landing(1, "/r", "b", "3f2").commit()), ("3f2a91c", "3f2"));
 }
+
+#[test]
+fn what_was_done_after_the_branch_was_put_on_record_is_named() {
+    let task = |n: i64, status: &str, updated: f64, reviews: Option<i64>| Task { label: format!("T-{n}"), status: status.into(), updated, reviews, ..Default::default() };
+    let l = landing(1, "/r", "b", "3f2");
+    // one done before, one that is not done, and a review: none of them is work that is missing
+    let mut below = vec![task(1, "done", 999.0, None), task(2, "todo", 1001.0, None), task(3, "done", 1001.0, Some(1))];
+    assert_eq!(l.since_then(&below), "");
+    below.extend((4..=5).map(|n| task(n, "done", 1001.0, None)));
+    assert_eq!(l.since_then(&below), "; done or changed since: T-4, T-5");
+    below.extend((6..=15).map(|n| task(n, "done", 1001.0, None)));
+    assert_eq!(l.since_then(&below), "; done or changed since: T-4, T-5, T-6, T-7, T-8, T-9, T-10, T-11, T-12, T-13 and 2 more");
+}

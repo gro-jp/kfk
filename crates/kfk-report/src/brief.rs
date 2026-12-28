@@ -50,7 +50,7 @@ fn milestone(s: &Store, m: &Task, below: &[Task], who: &str, t: f64) -> Result<V
     if m.status == "blocked" {
         out.push(format!("    blocked: {}", cut(&m.result, 160)));
     }
-    out.extend(s.landings_of(m.id)?.iter().map(|l| format!("    integrated on {} at {} in {}, {} ago", l.branch, l.commit(), l.top, ago(Some(l.at), t))));
+    out.extend(s.landings_of(m.id)?.iter().map(|l| format!("    branch on record: {} at {} in {}, {} ago{}", l.branch, l.commit(), l.top, ago(Some(l.at), t), l.since_then(below))));
     let at = |st: &str| below.iter().filter(|k| k.status == st).collect::<Vec<_>>();
     if !at("running").is_empty() {
         out.push(format!("    running: {}", at("running").iter().map(|k| k.label.as_str()).collect::<Vec<_>>().join(", ")));
