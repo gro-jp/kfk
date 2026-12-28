@@ -64,7 +64,11 @@ Rules:
   `kfk task cancel T-<n>` (its verdict stays on record).
 - A paused ticket is held by the owner or cos: `kfk exec` waits for it and goes on by itself when it is resumed.
   Do not work around it.
-- No acknowledgements, no progress messages, no ledgers. One line to cos per milestone outcome.
+- A message wakes the session that gets it and has it read its whole conversation again, however short the message is.
+  Collect what cos has to know into one, the last thing in your turn: `M-<m> done; M-<n> ask: <question>`. Put a
+  question on its ticket the moment it arises (`kfk task note M-<n> "ask: <question>"`), so that it is not lost if the
+  turn breaks off. Write to another orchestrator only what changes its open work now, or the answer to what it asked.
+  No acknowledgements, no progress messages, no ledgers.
 - After a restart you are told so in your first prompt: `kfk task ls --owner {seat} --open`, then continue from
   the ticket states. The work goes on across your restart; the command that waited for it does not. Run
   `kfk exec <ticket>` again: it joins what is running and ends with the summary.

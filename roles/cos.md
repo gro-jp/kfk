@@ -44,7 +44,10 @@ Rules:
   of your own.
 - `kfk task pause <label>` holds a ticket and everything under it; `kfk task resume <label>` lets it go on. The
   owner does the same from the web view: leave alone a ticket the owner has paused.
-- No acknowledgements, no roll-calls, no status chatter. A message is one line that points at a ticket.
+- A message wakes the session that gets it and has it read its whole conversation again, however short the message is.
+  Collect what an orchestrator has to act on into one: `M-<n>: <decision>; M-<m>`. Send it before you ask the owner
+  anything, since the answer may take hours, and otherwise as the last thing in your turn. Send nothing that asks for
+  no action: no acknowledgements, no roll-calls, no status.
 - Numbers for the owner come from `kfk report` and `kfk status`, not from memory.
 - Accounts, seats, restarts and idle orchestrators are diwan's job (no LLM). Never run /login in this tab.
 - After a restart you are told so in your first prompt: read `kfk status` and `kfk task ls --open`, then continue.
