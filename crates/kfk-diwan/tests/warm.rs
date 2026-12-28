@@ -675,8 +675,9 @@ fn an_account_that_gives_no_answer_is_full_by_what_the_screen_of_its_node_says()
     let said = notice("Fable", &kfk_util::stamp(end, "%b %-d, %Y at %-I:%M%P (Asia/Tokyo)"));
     let round = |said: &LimitNotice| {
         let (t, seat) = (kfk_util::now(), cos());
+        let run = running_slot(&a.s, &seat).unwrap();
         let moved = off_limit(&a.s, &a.v, &seat, true).unwrap().moved.map(|x| x.1.slot);
-        (moved, mark_full(&a.s, &seat, said, t).unwrap())
+        (moved, mark_full(&a.s, &seat, run, said, t).unwrap())
     };
     let (moved, line) = round(&said);
     assert_eq!(moved, Some(Some(1)));
@@ -694,6 +695,13 @@ fn an_account_that_gives_no_answer_is_full_by_what_the_screen_of_its_node_says()
         assert!((marked(&a, 1, "fable").unwrap() - 900.0).abs() < 60.0);
     }
     assert_eq!(cos().slot, Some(1));
+    // Another node on slot 0 shows a limit and no time: the end that was read stands
+    a.seat("o1", "fable", Some(0), true);
+    a.age(61.0);
+    let (t, o1) = (kfk_util::now(), a.s.seat("o1").unwrap().unwrap());
+    off_limit(&a.s, &a.v, &o1, true).unwrap();
+    assert!(mark_full(&a.s, &o1, Some(0), &LimitNotice::default(), t).unwrap().is_some());
+    assert!((marked(&a, 0, "fable").unwrap() - 2.0 * 86400.0).abs() < 120.0);
     // An answer about the family takes the mark off, one about another does not
     a.v.put(0, "room", "a0@example.com").unwrap();
     check_model(&a.s, &a.v, &[0], "opus").unwrap();
@@ -713,7 +721,7 @@ fn only_an_account_that_was_asked_and_said_nothing_is_marked_by_a_screen() {
         a.seat("cos", "fable", slot, true);
         let (t, seat) = (kfk_util::now(), a.s.seat("cos").unwrap().unwrap());
         off_limit(&a.s, &a.v, &seat, true).unwrap();
-        mark_full(&a.s, &seat, said, t).unwrap().is_some()
+        mark_full(&a.s, &seat, slot, said, t).unwrap().is_some()
     };
     // it answered that it has room, or that it is full; its token was refused
     assert_eq!([0, 1, 2].map(|slot| round(Some(slot), &fable)), [false, false, false]);
@@ -724,13 +732,29 @@ fn only_an_account_that_was_asked_and_said_nothing_is_marked_by_a_screen() {
     assert!(a.s.pool().unwrap().iter().all(|x| !x.wins.keys().any(|k| k.starts_with("blocked"))));
     // it was asked, but not in this round
     let seat = a.s.seat("cos").unwrap().unwrap();
-    assert_eq!(mark_full(&a.s, &seat, &fable, kfk_util::now() + 60.0).unwrap(), None);
+    assert_eq!(mark_full(&a.s, &seat, Some(3), &fable, kfk_util::now() + 60.0).unwrap(), None);
+    // it was, and the limit was on the screen before: a time without a date may be that of yesterday
+    let noted = kfk_store::Seat { note: Wait::Limit.note().into(), ..seat };
+    assert_eq!(mark_full(&a.s, &noted, Some(3), &fable, 0.0).unwrap(), None);
     // a limit that names no family ("weekly") is one of every model, the node's too
     for said in [&fable, &notice("weekly", ""), &notice("", "")] {
         a.age(61.0);
         assert!(round(Some(3), said), "{said:?}");
     }
     assert!(marked(&a, 3, "fable").is_some() && marked(&a, 3, "opus").is_none());
+    // a node that is given another slot meanwhile leaves the mark on the account that was asked
+    let unmarked = || a.s.c.execute("update accounts set windows='{}'", []).unwrap();
+    unmarked();
+    a.age(61.0);
+    running(&a, "cos", 3);
+    let (t, seat) = (kfk_util::now(), a.s.seat("cos").unwrap().unwrap());
+    let run = running_slot(&a.s, &seat).unwrap();
+    off_limit(&a.s, &a.v, &seat, true).unwrap();
+    a.account(5, Some("old"));
+    check_model(&a.s, &a.v, &[5], "fable").unwrap();
+    a.s.session_open("sid-cos", "cos", "cos", 5, "fable", "high").unwrap();
+    assert!(mark_full(&a.s, &seat, run, &fable, t).unwrap().unwrap().starts_with("slot 3 is left alone for fable until "));
+    assert!(marked(&a, 3, "fable").is_some() && marked(&a, 5, "fable").is_none());
 }
 
 #[test]

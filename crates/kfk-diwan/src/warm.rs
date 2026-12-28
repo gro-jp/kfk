@@ -361,17 +361,18 @@ pub fn running_slot(s: &Store, seat: &Seat) -> Result<Option<i64>> {
     Ok(open.or(seat.slot))
 }
 
-/// A node's screen names a limit that is new there, and its account, asked about the node's model in this round (from
-/// `since` on: `off_limit`), gave no answer: then nothing is on record that keeps other work off that account, and a node
+/// A node's screen shows a limit that is new there, and the account it ran on (`run`: `running_slot` as the round began,
+/// as the node may be swapped meanwhile), asked about the node's model in this round (from `since` on: `off_limit`),
+/// gave no answer: then nothing is on record that keeps other work off that account, and a node
 /// that left it would be sent back. So it is marked as full for the family of the node's model, as an account that
 /// refused an agent and named no window is (`blocked`), until the limit resets by what the screen says, or for
 /// `KEPT_OUT_S` where that cannot be read. An answer about the family takes the mark off (`Store::record_probe`).
 /// Not where the notice names another family: the account was not asked about that one. Nor the saved login, which no
-/// question of diwan's is put to. What was marked is said, for diwan's log.
-pub fn mark_full(s: &Store, seat: &Seat, notice: &LimitNotice, since: f64) -> Result<Option<String>> {
+/// question of diwan's is put to. Nor for a limit that was on the screen before: its time may have passed since. What was marked is said, for diwan's log.
+pub fn mark_full(s: &Store, seat: &Seat, run: Option<i64>, notice: &LimitNotice, since: f64) -> Result<Option<String>> {
     let (f, named) = (fam(&seat.model), notice.name.as_deref().unwrap_or_default().to_lowercase());
-    let another = named != f && FAMILIES.contains(&named.as_str());
-    let Some(slot) = running_slot(s, seat)?.filter(|x| *x != LOGIN && !another) else { return Ok(None) };
+    let not_it = seat.note == Wait::Limit.note() || named != f && FAMILIES.contains(&named.as_str());
+    let Some(slot) = run.filter(|x| *x != LOGIN && !not_it) else { return Ok(None) };
     let probed = s.account(slot)?.and_then(|a| a.probed_for(&seat.model));
     if !probed.is_some_and(|p| p.at >= since && p.state == Said::Failed) {
         return Ok(None);

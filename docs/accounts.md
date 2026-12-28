@@ -178,7 +178,7 @@ slot  account          minted      state  kind  usage           resets     seen 
 | --- | --- |
 | `state` | `ok`; `off` (you took it out of the choice); `NO TOKEN` (the Keychain entry is gone, or holds an API key where a token belongs: `kfk auth <slot>`). An account on an API key is `on` for agents, `off`, or `NO KEY` (it is on, and its Keychain entry is gone: `kfk auth --api-key <slot>`). |
 | `kind` | `sub`: a subscription's token. `key`: [an API key](#an-api-key) of the Claude Console. |
-| `usage` | Each live usage window: `5h` is the five-hour window, `wk` the weekly one; a window of one model family has the family beside it (`wk fable`). `FULL` means the server rejected a request. `blocked@fable FULL` is kfk's own mark: a request on fable was refused there and no window was named, or a node was at its limit there and the account gave no answer. Until the time under `resets`, no agent on that family goes to the account; an answer of the account about the family (`kfk check -m fable 2`) takes it off. |
+| `usage` | Each live usage window: `5h` is the five-hour window, `wk` the weekly one; a window of one model family has the family beside it (`wk fable`). `FULL` means the server rejected a request. `blocked@fable FULL` is kfk's own mark: a request on fable was refused there and no window was named, or a node was at its limit there and the account gave no answer. Until it resets, no agent on that family goes to the account; an answer of the account about the family (`kfk check -m fable 2`) takes it off, and so does a new sign-in (`kfk auth 2`). |
 | `resets` | When the fullest window resets. |
 | `seen` | How long ago kfk last learned anything about this account (from a session, or an answer when it asked). |
 | `seats`, `agents` | Which nodes and how many agents are on it now. |
@@ -431,7 +431,8 @@ while it lasts: `no account in the pool is on: new work runs on the login that C
   is new on the screen, diwan marks the account as full for the family of the node's model (`blocked@fable` in
   `kfk accounts`), until the reset that the screen names, or for 15 minutes where it names none that can be read; its
   log says so (`slot 2 is left alone for fable until Sat 18:00: cos is at a limit there, and the account gave no
-  answer`). The account's next answer about the family takes the mark off.
+  answer`). The account's next answer about the family takes the mark off, and so does a new sign-in: where the limit was
+  lifted early and the account cannot be asked, `kfk auth 2` opens it again.
 
 ### While nodes run
 

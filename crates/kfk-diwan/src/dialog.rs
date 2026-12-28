@@ -36,7 +36,7 @@ pub fn note_for(wait: Option<Wait>, was: &str, held: Option<f64>) -> String {
 }
 
 /// What Claude Code's limit notice says ("You've hit your Fable limit · resets Dec 9 at 6pm (Asia/Tokyo)").
-#[derive(Debug, PartialEq, Clone)]
+#[derive(Debug, PartialEq, Clone, Default)]
 pub struct LimitNotice {
     /// what it names the limit by, as written ("Fable", "weekly"); `None`: nothing
     pub name: Option<String>,

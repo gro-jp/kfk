@@ -41,11 +41,15 @@ pub fn parse(json: &str) -> Wins {
     serde_json::from_str(json).unwrap_or_default()
 }
 
-/// fold freshly seen windows into the stored ones; a model-scoped window is keyed `<name>@<family>`
+/// Fold freshly seen windows into the stored ones; a model-scoped window is keyed `<name>@<family>`. Of two marks of
+/// kfk's own for a family (`blocked`), the one that ends later stands: one may be a guess of a quarter of an hour, and the
+/// other the time that a node's screen named.
 pub fn merge(cur: &mut Wins, new: &Wins, model: &str) {
     for (name, w) in new {
         let key = if GENERAL.contains(&name.as_str()) || name.contains('@') { name.clone() } else { format!("{name}@{}", fam(model)) };
-        cur.insert(key, w.clone());
+        if !(key.starts_with("blocked@") && cur.get(&key).is_some_and(|had| had.reset > w.reset)) {
+            cur.insert(key, w.clone());
+        }
     }
 }
 
