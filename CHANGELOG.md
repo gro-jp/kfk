@@ -3,6 +3,18 @@
 Versions are `v<0-99>.<0-99>.<0-99>`, counting up by one with every release. Newest first. The release job writes
 this file, from what the pull requests say under [`changes/`](changes/README.md).
 
+## v0.0.56 (2026-12-28)
+
+- **A tmux that hangs no longer holds up kfk.** kfk waited for every answer of tmux without a limit, so a tmux server that
+  hangs (on macOS that happens when the system opens no new terminals) hung diwan, `kfk status` and the web view with it.
+  A question to tmux now has 10 seconds, and one that starts or ends a window 30; a process that got no answer sends no
+  other question while that one waits, so a status over many nodes waits once. That tmux does not answer is never taken for a fleet that
+  is down or a node that is gone: `kfk status` and the web view say `unknown`, diwan looks at no node in that round and
+  goes on with the rest, the commands that would start, stop or move a node change nothing and say why, and a notice,
+  where you have set a place for it, says that tmux gives no answer. A window that tmux was told to open when it stopped
+  answering comes up once it goes on (tmux carries the order out), so that node counts as one that starts and is not
+  started twice.
+
 ## v0.0.55 (2026-12-28)
 
 - **A node that is at work is not started a second time where tmux does not show it.** kfk took a node for gone as soon
