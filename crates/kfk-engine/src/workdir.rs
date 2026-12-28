@@ -3,6 +3,7 @@ use crate::prelude::*;
 use crate::start::{commit_at, forget_start};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
 pub fn git(repo: &str, args: &[&str]) -> (bool, String) {
     git_with("git", repo, args)
@@ -23,8 +24,10 @@ pub fn git_ran(bin: &str, repo: &str, args: &[&str]) -> std::io::Result<(Option<
 /// The same, asked in the git directory that a repository's worktrees share, of a git that is asked on its standard
 /// input and has to write objects to answer: they go into the directory `aside`, and not into the repository.
 pub fn git_aside(aside: &str, repo: &str, args: &[&str], input: &str) -> std::io::Result<(Option<i32>, String, String)> {
-    // (from a file: a git that answers while it is still being asked would wait for a pipe to be read)
-    let ask = format!("{aside}/ask");
+    // (from a file: a git that answers while it is still being asked would wait for a pipe to be read; one for each, for
+    // several are asked at once)
+    static ASKED: AtomicUsize = AtomicUsize::new(0);
+    let ask = format!("{aside}/ask-{}", ASKED.fetch_add(1, Relaxed));
     fs::write(&ask, input)?;
     let objects = format!("\"{}/objects\"", repo.replace('\\', "\\\\").replace('"', "\\\""));
     let mut c = command("git", repo, args);

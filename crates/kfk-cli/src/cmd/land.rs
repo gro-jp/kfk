@@ -8,7 +8,7 @@ pub fn land(c: &Ctx, a: LandArgs) -> Result<i32> {
     if let Some(t) = only.as_ref().filter(|t| t.kind != "milestone") {
         bail!("{} is a {}: work lands by the milestone (kfk land lists them)", t.label, t.kind_name());
     }
-    let all = kfk_land::list(&c.s, only.as_ref(), &kfk_util::alive_as)?;
+    let all = kfk_land::list(&c.s, only.as_ref(), a.all, &kfk_util::alive_as)?;
     if a.json {
         println!("{}", serde_json::to_string_pretty(&all)?);
     } else {

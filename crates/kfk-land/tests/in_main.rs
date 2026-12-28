@@ -122,6 +122,31 @@ fn a_squash_counts_where_main_had_renamed_the_file_and_changed_it_since() {
 }
 
 #[test]
+fn a_squash_counts_where_main_renamed_one_of_its_files_after_it() {
+    let s = Store::temp();
+    let r = checkout(&s, "app");
+    let lines = |one: &str| (0..20).map(|n| if n == 9 { format!("{one}\n") } else { format!("line {n}\n") }).collect::<String>();
+    commit(&r, "app.py", &lines("a"), "app");
+    push(&r);
+    let m = milestone(&s, &r);
+    let t = ticket(&s, "", "part", Some(m.id), &r);
+    let at = workdir(&s, &t).unwrap();
+    commit(&at, "app.py", &lines("b"), "put right");
+    commit(&at, "other.py", "x", "and another file");
+    s.set_status(t.id, "done", None).unwrap();
+    ran(&r, &["branch", "feat/x", &of(&t)]);
+    close(&s, &m, "feat/x");
+    squash(&r, "feat/x", "put right (#2)");
+    (0..3).for_each(|n| commit(&r, "other.py", &format!("{n}"), "goes on"));
+    // (git says from now on that the merge would change `moved.py`, which nothing did when the work landed)
+    ran(&r, &["mv", "app.py", "moved.py"]);
+    ran(&r, &["commit", "-q", "-m", "moved"]);
+    commit(&r, "moved.py", &lines("c"), "later");
+    push(&r);
+    assert_eq!(stands(&s, &m), (State::InMain, vec![]));
+}
+
+#[test]
 fn work_that_landed_in_parts_is_for_a_person_to_look_at() {
     let s = Store::temp();
     let r = checkout(&s, "app");

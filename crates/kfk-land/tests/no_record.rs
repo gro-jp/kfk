@@ -175,3 +175,30 @@ fn what_a_named_branch_has_of_nobodys_is_not_hidden_by_tasks_that_landed() {
     commit(&at, "after.txt", "x", "put right while it was integrated");
     assert_eq!(listed(&s), [row(&m, "feat/kept", &r, &[])]);
 }
+
+#[test]
+fn milestones_from_before_kfk_noted_where_tasks_begin_are_counted_and_listed_where_that_is_asked_for() {
+    let s = Store::temp();
+    let r = checkout(&s, "app");
+    let (old, _) = finished(&s, &r, "");
+    let (recorded, t) = finished(&s, &r, "");
+    branch_on_record(&s, &recorded, &of(&t), None).unwrap();
+    s.c.execute("delete from starts", []).unwrap();
+    let count = "not looked at: 1 finished milestone without a branch on record, from before kfk noted where tasks begin (kfk land --all)";
+    let l = all(&s);
+    assert_eq!((l.unrecorded.len(), l.older), (0, 1));
+    assert!(said(&l).ends_with(&format!("\n{count}\n{YOURS}")), "{}", said(&l));
+    // another old one, and one whose tasks have it on record
+    finished(&s, &r, "");
+    s.c.execute("delete from starts", []).unwrap();
+    let (new, _) = finished(&s, &r, "");
+    assert_eq!(listed(&s), [row(&new, "<branch>", &r, &[])]);
+    assert!(said(&all(&s)).contains("\nnot looked at: 2 finished milestones without"));
+    let older = list(&s, None, true, &|_, _| false).unwrap();
+    assert_eq!((older.unrecorded.len(), older.older, said(&older).contains("not looked at")), (3, 0, false));
+    assert_eq!(one(&s, &old).unrecorded.len(), 1);
+    // (where there is nothing else to say, that is said as well)
+    s.c.execute("delete from landings", []).unwrap();
+    s.c.execute("delete from starts", []).unwrap();
+    assert!(said(&all(&s)).starts_with("no finished work is waiting to land\nnot looked at: 4 finished milestones"));
+}

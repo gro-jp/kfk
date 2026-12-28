@@ -4,10 +4,14 @@ use crate::git::Git;
 use anyhow::{anyhow, Result};
 use kfk_engine::{git_aside, why};
 use std::collections::{BTreeSet, HashMap, HashSet};
+use std::thread;
 
 /// how far back the main line is looked at for a squash merge, how many commits of it are tried for one commit
 const LOOKED_AT: &str = "--max-count=5000";
 const TRIED: usize = 500;
+/// how many merges are worth a git of their own, and how many gits work at once
+const EACH: usize = 16;
+const AT_ONCE: usize = 4;
 /// and how many commits of it are looked at for copies
 const LANDED: &str = "--max-count=20000";
 
@@ -108,6 +112,20 @@ impl History {
     }
 }
 
+/// what a merge gives: the tree, whether it is clean, and the files that conflict
+type Merged = (String, bool, HashSet<String>);
+
+fn merged(aside: &str, repo: &str, pairs: &[&(&str, &str)]) -> Result<Vec<Merged>> {
+    let ask: String = pairs.iter().map(|(at, sha)| format!("{at} {sha}\n")).collect();
+    let (_, out, said) = git_aside(aside, repo, &["merge-tree", "--write-tree", "--no-messages", "--name-only", "--stdin"], &ask)?;
+    // (`1`, a tree and an end; or `0`, a tree, the files that conflict and an end)
+    let (mut all, mut words) = (vec![], out.split('\0'));
+    while let (Some(clean), Some(tree)) = (words.next(), words.next()) {
+        all.push((tree.to_string(), clean == "1", words.by_ref().take_while(|w| !w.is_empty()).map(String::from).collect()));
+    }
+    (all.len() == pairs.len()).then_some(all).ok_or(anyhow!("git in {repo}: {}", why(&said)))
+}
+
 fn landed<'a>(h: &'a History, key: &str) -> &'a [Commit] {
     h.landed.as_ref().and_then(|by| by.get(key)).map(Vec::as_slice).unwrap_or_default()
 }
@@ -149,18 +167,18 @@ impl Git {
 
     /// what merging one commit into another would give, for each pair: the tree, whether it merges as it is, and the
     /// files that conflict
-    fn merges(&self, pairs: &[(&str, &str)]) -> Result<Vec<(String, bool, HashSet<String>)>> {
-        if pairs.is_empty() {
-            return Ok(vec![]);
-        }
-        let ask: String = pairs.iter().map(|(at, sha)| format!("{at} {sha}\n")).collect();
-        let (_, out, said) = git_aside(&self.aside, &self.repo, &["merge-tree", "--write-tree", "--no-messages", "--name-only", "--stdin"], &ask)?;
-        // (`1`, a tree and an end; or `0`, a tree, the files that conflict and an end)
-        let (mut all, mut words) = (vec![], out.split('\0'));
-        while let (Some(clean), Some(tree)) = (words.next(), words.next()) {
-            all.push((tree.to_string(), clean == "1", words.by_ref().take_while(|w| !w.is_empty()).map(String::from).collect()));
-        }
-        (all.len() == pairs.len()).then_some(all).ok_or(anyhow!("git in {}: {}", self.repo, why(&said)))
+    fn merges(&self, pairs: &[(&str, &str)]) -> Result<Vec<Merged>> {
+        // (git takes one after the other; where both sides changed large files that is a second for each, so several
+        // work at once, and every one has some of the slow ones that are next to each other)
+        let n = pairs.len().div_ceil(EACH).min(AT_ONCE);
+        let parts: Vec<Vec<_>> = (0..n).map(|k| pairs.iter().skip(k).step_by(n).collect()).collect();
+        let (aside, repo) = (&self.aside, &self.repo);
+        let found: Vec<Result<Vec<Merged>>> = thread::scope(|s| {
+            let all: Vec<_> = parts.iter().map(|part| s.spawn(move || merged(aside, repo, part))).collect();
+            all.into_iter().map(|one| one.join().expect("a thread that asks git")).collect()
+        });
+        let mut found = found.into_iter().map(|part| Ok(part?.into_iter())).collect::<Result<Vec<_>>>()?;
+        Ok((0..pairs.len()).filter_map(|i| found[i % n].next()).collect())
     }
 
     /// what merging some commits would change at some places of a line: whether each merges as it is, and the files
@@ -319,14 +337,20 @@ impl Git {
             &all[all.partition_point(|n| *n < from)..all.partition_point(|n| *n < to)]
         };
         let later: HashMap<usize, (usize, bool)> = rest.iter().map(|i| { let (n, at) = h.later(line, shas[*i]); (*i, (n, at.is_none())) }).collect();
-        let mut tries: Vec<(usize, usize, usize, &String)> = vec![];
+        let mut tries: Vec<(usize, usize, usize, &str)> = vec![];
         for i in &rest {
             let n = later[i].0;
-            let rare = out[*i].1.iter().min_by_key(|f| (times(f, 0, n).len(), *f));
-            tries.extend(rare.into_iter().flat_map(|rare| {
+            let open: BTreeSet<_> = out[*i].1.iter().map(|f| (times(f, 0, n).len(), f.as_str())).collect();
+            // (one that never was: it is not there)
+            let Some(rare) = open.first().filter(|(times, _)| *times > 0) else { continue };
+            // (git says a file by the name it has now: one that was renamed since is looked for by the names that the
+            // work itself has for its files)
+            let own: BTreeSet<_> = h.reach(&[shas[*i]]).into_iter().filter_map(|sha| h.commits.get(sha)).flat_map(|n| &n.step.files).map(|f| (times(f, 0, n).len(), f.as_str())).collect();
+            let renamed = !open.is_subset(&own);
+            for (_, rare) in BTreeSet::from_iter([rare].into_iter().chain(own.iter().find(|(times, _)| renamed && *times > 0))) {
                 let at = times(rare, 0, n);
-                (0..at.len()).rev().take(TRIED).map(move |k| (*i, at[k], if k == 0 { 0 } else { at[k - 1] + 1 }, rare))
-            }));
+                tries.extend((0..at.len()).rev().take(TRIED).map(|k| (*i, at[k], if k == 0 { 0 } else { at[k - 1] + 1 }, *rare)));
+            }
         }
         let open = self.would_change(&tries.iter().map(|(i, n, _, _)| (shas[*i], line[*n])).collect::<Vec<_>>())?;
         let mut hits: Vec<(usize, usize)> = vec![];

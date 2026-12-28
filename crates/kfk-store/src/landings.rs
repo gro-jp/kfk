@@ -3,7 +3,7 @@
 use crate::{Store, Task};
 use anyhow::Result;
 use rusqlite::params;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 /// A branch on record. `repo` is what the repository is known by, whichever of its worktrees it is asked in (the git
@@ -83,6 +83,10 @@ impl Store {
     /// where the branches of a task began, the first one first
     pub fn starts_of(&self, task: i64) -> Result<Vec<Start>> {
         self.list("select task, repo, branch, sha, at from starts where task=?1 order by at, branch", [task], |r| Ok(Start { task: r.get(0)?, repo: r.get(1)?, branch: r.get(2)?, sha: r.get(3)?, at: r.get(4)? }))
+    }
+    /// the tasks of which it is on record where a branch of theirs began
+    pub fn started(&self) -> Result<HashSet<i64>> {
+        Ok(self.list("select distinct task from starts", [], |r| r.get(0))?.into_iter().collect())
     }
     /// The tasks beneath a milestone whose commits belong to its work: those that are done, and no reviews, not under a
     /// ticket that was dropped, and none that was split and done in its parts (what its own attempts left had failed).

@@ -84,6 +84,7 @@ fn a_task_has_the_start_of_each_of_its_branches_on_record_and_the_last_one_of_a_
         s.start_put(b).unwrap();
     }
     assert_eq!(s.starts_of(t.id).unwrap(), [one, two.clone()]);
+    assert_eq!(s.started().unwrap(), [t.id, other.id].into());
     // (the branch was deleted, and made again)
     s.start_put(&again).unwrap();
     assert_eq!((s.starts_of(t.id).unwrap(), s.starts_of(other.id).unwrap().len()), (vec![two.clone(), again], 1));
