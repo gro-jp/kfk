@@ -402,10 +402,11 @@ while it lasts: `no account in the pool is on: new work runs on the login that C
   node's model, and moves the node when the account is at the limit after that. It asks always when the limit
   first shows on the screen; after that, when the answer it has is older than `probe_fresh_s` if it was served
   while the limit was on the screen, or served at `node_max_util` or above (a served request costs tokens), and
-  older than a minute if it was anything else (a refusal costs nothing). The words on a screen are no proof (a node
-  may quote them): they move the node only when its account gives no answer. A limit counts only while it is the
-  last thing on the screen, or the question after it stands below it before anything else: a node that is resumed
-  draws its old conversation again, an old limit included, and goes on below it. The node goes to an account that
+  older than a minute if it was anything else (a refusal costs nothing). The words on a screen are no proof:
+  they move the node only when its account gives no answer. A limit counts only as Claude Code draws it, a line of
+  its own, not where a node prints, writes or is sent the same words; and only while it is the last thing on the
+  screen, or the question after it stands below it before anything else: a node that is resumed draws its old
+  conversation again, an old limit included, and goes on below it. The node goes to an account that
   answered with room (tier 1 or 2) and is restarted there with `claude --resume`, so its session continues.
   When there is none (every other account is full, for one), it stays, and the question on its screen stays until
   you answer it (option 2 waits for the reset and goes on) or move it with `kfk swap <seat> <slot>`. Every account

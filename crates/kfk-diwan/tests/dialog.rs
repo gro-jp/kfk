@@ -1,4 +1,4 @@
-use kfk_diwan::{note_for, pane_wait, Wait};
+use kfk_diwan::{limit_notice, note_for, pane_wait, LimitNotice, Wait};
 
 #[test]
 fn dialogs_are_recognised_in_the_tail_of_a_pane() {
@@ -120,4 +120,177 @@ fn a_limit_that_comes_while_diwan_may_not_move_the_node_is_noted_in_words_that_s
     assert_eq!(note_for(Some(Wait::Limit), &held, None), Wait::Limit.note());
     assert_eq!(note_for(Some(Wait::Trust), "", Some(t)), Wait::Trust.note());
     assert_eq!(note_for(None, &held, Some(t)), "");
+}
+
+/// the rule above the input box of a session with a name (`claude -n o1`, as kfk starts each node), 2.1.358
+const NAMED: &str = "─────────────────────────────────────────────────────────────────────────── o1 ─";
+const RULE: &str = "────────────────────────────────────────────────────────────────────────────────";
+
+/// a node's screen: its conversation, the input box with what is typed in it, and the lines below the box
+fn screen(talk: &str, typed: &str, below: &str) -> String {
+    format!("{talk}\n{NAMED}\n❯ {typed}\n{RULE}\n{below}  ⏵⏵ auto mode on (shift+tab to cycle)")
+}
+
+fn idle(talk: &str) -> String {
+    screen(talk, "", "")
+}
+
+fn working(talk: &str) -> String {
+    format!("{} · esc to interrupt\n", idle(talk))
+}
+
+fn notice(name: &str, resets: &str) -> Option<LimitNotice> {
+    let some = |x: &str| Some(x.to_string()).filter(|x| !x.is_empty());
+    Some(LimitNotice { name: some(name), resets: some(resets) })
+}
+
+// Screens of Claude Code 2.1.358 as tmux shows them, measured on 2026-12-28.
+/// a limit that resets within hours: Claude Code asks nothing, and is set to go on by itself
+const GOES_ON_BY_ITSELF: &str = r#"❯ Reply with OK.
+  ⎿  You've hit your Fable limit · resets 1:24pm (Asia/Tokyo)
+∷ Usage limit reached · set to continue automatically at 1:24pm
+─────────────────────────────────────────────────────────────────────────── n1 ─
+❯ 
+────────────────────────────────────────────────────────────────────────────────
+  ⚠ Usage limit reached · limit resets 1:24pm
+    Continuing automatically at 1:24pm · esc to cancel
+  ⏵⏵ auto mode on (shift+tab to cycle)
+"#;
+/// the same after Esc: it does not go on by itself any more
+const DOES_NOT_GO_ON: &str = r#"❯ Reply with OK.
+  ⎿  You've hit your Opus limit · resets 11:50am (Asia/Tokyo)
+     /upgrade to increase your usage limit.
+∷ Usage limit reached · set to continue automatically at 11:50am
+∷ Automatic continue cancelled · /rate-limit-options to wait again
+                                                                                automatic continue cancelled
+───────────────────────────────────────────────────────────────────────────────────────────────────────── n1 ─
+❯ 
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ⏵⏵ auto mode on (shift+tab to cycle)
+"#;
+/// a limit in the middle of a turn, after a command, that resets in another year: the question stands below it
+const AFTER_A_COMMAND: &str = r#"❯ Reply with OK.
+  Ran 1 shell command
+  ⎿  You've hit your Opus limit · resets Jan 2, 2027 at 2:33am (Asia/Tokyo)
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+  What do you want to do?
+  ❯ 1. Stop and wait for limit to reset
+    2. Wait here, then continue automatically at Jan 2, 2027 at 2:33am
+    3. Upgrade your plan
+  enter to confirm · esc to cancel
+"#;
+
+#[test]
+fn a_limit_is_read_with_its_name_and_the_time_it_resets() {
+    for (pane, name, resets) in [
+        (AT_LIMIT, "Fable", "Dec 9 at 6pm (Asia/Tokyo)"),
+        (GOES_ON_BY_ITSELF, "Fable", "1:24pm (Asia/Tokyo)"),
+        (DOES_NOT_GO_ON, "Opus", "11:50am (Asia/Tokyo)"),
+        (AFTER_A_COMMAND, "Opus", "Jan 2, 2027 at 2:33am (Asia/Tokyo)"),
+    ] {
+        assert_eq!(limit_notice(pane), notice(name, resets), "{pane}");
+        assert_eq!(pane_wait(pane), Some(Wait::Limit), "{pane}");
+    }
+    for (line, name, resets) in [
+        ("You've hit your weekly limit · resets Jan 3, 2027 at 6:18am (Asia/Tokyo)", "weekly", "Jan 3, 2027 at 6:18am (Asia/Tokyo)"),
+        ("You've hit your 5-hour limit · resets 1:24pm (Asia/Tokyo)", "5-hour", "1:24pm (Asia/Tokyo)"),
+        ("You've hit your Quill 7 limit · resets 3pm", "Quill 7", "3pm"),
+        ("You’ve hit your Opus limit · resets 3pm", "Opus", "3pm"),
+        ("You've hit your limit · resets 3pm", "", "3pm"),
+        ("5-hour limit reached · resets 9pm", "", "9pm"),
+        // no time, or none that is named: the limit counts all the same
+        ("You've hit your limit", "", ""),
+        ("You've hit your limit · resets", "", ""),
+        ("You've hit your limit · /upgrade to increase your usage limit", "", ""),
+        ("Usage limit reached · set to continue automatically at 6pm", "", ""),
+        ("Goal paused · usage limit reached · continues automatically when it resets", "", ""),
+    ] {
+        for pane in [line.to_string(), idle(&format!("❯ go on\n  ⎿  {line}")), idle(&format!("⏺ Reading the queue.\n  ⎿  {line}\n     /upgrade to increase your usage limit."))] {
+            assert_eq!(limit_notice(&pane), notice(name, resets), "{pane}");
+            assert_eq!(pane_wait(&pane), Some(Wait::Limit), "{pane}");
+        }
+    }
+    // the second entry under a tool call is Claude Code's, not the tool's
+    assert_eq!(limit_notice(&idle("⏺ Bash(cargo build)\n  ⎿  Finished\n  ⎿  You've hit your limit · resets 3pm")), notice("", "3pm"));
+    // on a narrow window the line wraps: what is on it still counts
+    assert_eq!(limit_notice(&idle("❯ go on\n  ⎿  You've hit your weekly limit · resets Jan 13, 2027 at 10:30am\n     (America/Los_Angeles)")), notice("weekly", "Jan 13, 2027 at 10:30am"));
+    // and so does a limit with other lines of Claude Code's below it
+    assert_eq!(limit_notice(&idle("❯ go on\n  ⎿  You've hit your limit · resets 3pm\n✻ Baked for 3s · done 8:18 PM\n                                        You've used 9")), notice("", "3pm"));
+}
+
+#[test]
+fn the_words_of_a_limit_that_a_node_prints_writes_or_is_sent_are_no_limit() {
+    let words = "You've hit your limit · resets 3pm";
+    for talk in [
+        // the output of a tool: its first line, a later one, one that is such a screen itself
+        format!("⏺ Bash(cat banner.txt)\n  ⎿  {words}"),
+        format!("● mcp__files__read(banner.txt)\n  ⎿  {words}"),
+        format!("⏺ Bash(cat banner.txt)\n  ⎿  first line\n     {words}"),
+        format!("⏺ Bash(cat screen.txt)\n  ⎿  ❯ go on\n       ⎿  {words}"),
+        // a call, a sentence, a quote in an answer
+        format!("⏺ Bash(echo \"{words}\")"),
+        format!("⏺ {words} is the line it prints"),
+        "⏺ The log says: Claude usage limit reached.".into(),
+        format!("⏺ The screen said:\n\n  {words}"),
+        "It said that we have hit your limit · resets soon".into(),
+        "A reader that only looks for usage limit reached · resets 3pm".into(),
+        "⏺ The question offers \"Stop and wait for limit to reset\".".into(),
+        // a message that was sent
+        format!("❯ {words}"),
+        format!("❯ what does this mean?\n  {words}"),
+    ] {
+        assert_eq!(pane_wait(&idle(&talk)), None, "{talk}");
+        assert_eq!(limit_notice(&idle(&talk)), None, "{talk}");
+    }
+    // typed in the input box, and not sent
+    assert_eq!(pane_wait(&screen("⏺ Done.", &format!("echo \"{words}\""), "")), None);
+}
+
+#[test]
+fn a_node_that_has_gone_on_is_at_no_limit() {
+    let limit = "❯ go on\n  ⎿  You've hit your Fable limit · resets Dec 9 at 6pm (Asia/Tokyo)\n     /upgrade to increase your usage limit.";
+    assert_eq!(pane_wait(&idle(limit)), Some(Wait::Limit));
+    // something is typed below it and not sent: it is at the limit still, whatever name the box carries
+    assert_eq!(pane_wait(&screen(limit, "go on", "")), Some(Wait::Limit));
+    // at work, before the first line of its answer
+    assert_eq!(pane_wait(&working(limit)), None);
+    // restarted by kfk, sent a message, or having answered
+    for after in ["❯ kfk: this node was restarted (its account hit a usage limit); your session is kept.\n  ⎿  4 skills available", "› Message from a peer: go on", "⏺ Reading the record.", "● Reading the record."] {
+        assert_eq!(pane_wait(&idle(&format!("{limit}\n{after}"))), None, "{after}");
+        // a new limit after that counts again
+        assert_eq!(limit_notice(&idle(&format!("{limit}\n{after}\n  ⎿  You've hit your Opus limit · resets 9pm"))), notice("Opus", "9pm"), "{after}");
+    }
+    // while the question stands in place of the input box, what comes after it takes nothing away
+    let asked = "  ⎿  You've hit your Fable limit\n  What do you want to do?\n  1. Stop and wait for limit to reset\n⏺ Done.\n";
+    assert_eq!(pane_wait(asked), Some(Wait::Limit));
+    assert_eq!(pane_wait("  ⎿  You've hit your Fable limit\n⏺ It asked: What do you want to do?\n"), None);
+    assert_eq!(pane_wait("  ⎿  You've hit your Fable limit\n❯ what do you want to do?\n"), None);
+}
+
+#[test]
+fn the_words_of_a_dialog_above_the_input_box_are_no_dialog() {
+    for talk in [
+        "⏺ Bash(cat dialogs.txt)\n  ⎿  ❯ No, exit\n     Yes, I trust this folder",
+        "⏺ Bash(cat dialogs.txt)\n  ⎿  WARNING: Bypass Permissions mode\n     2. Yes, I accept",
+        "⏺ The sign-in screen says \"Select login method\" and then \"Paste code here\".",
+    ] {
+        assert_eq!(pane_wait(&idle(talk)), None, "{talk}");
+        assert!(pane_wait(talk).is_some(), "{talk}");
+    }
+}
+
+#[test]
+fn a_refused_sign_in_counts_only_as_claude_code_says_it() {
+    // (measured on 2026-12-28, Claude Code 2.1.358; the words in the input box are Claude Code's own)
+    for said in ["∷ Please run /login · API Error: 401 Invalid bearer token", "  ⎿  OAuth token revoked · Please run /login", "  ⎿  Not logged in · Please run /login"] {
+        let pane = |after: &str| screen(&format!("❯ Reply with OK.\n{said}{after}"), "Once fixed, send a message", "");
+        assert_eq!(pane_wait(&pane("")), Some(Wait::Login), "{said}");
+        // a node that was signed in and restarted, or that answered, has gone on
+        assert_eq!(pane_wait(&pane("\n❯ kfk: this node was restarted (test); your session is kept.")), None, "{said}");
+        assert_eq!(pane_wait(&pane("\n⏺ Reading the record.")), None, "{said}");
+    }
+    for talk in ["⏺ Bash(cat log.txt)\n  ⎿  Not logged in · Please run /login", "⏺ Bash(cat log.txt)\n  ⎿  first line\n     Please run /login", "⏺ It says: Please run /login.", "❯ what does \"Please run /login\" mean?"] {
+        assert_eq!(pane_wait(&idle(talk)), None, "{talk}");
+    }
+    assert_eq!(pane_wait(&screen("⏺ Done.", "Please run /login", "")), None);
 }
