@@ -370,6 +370,10 @@ fn what_else_there_is_to_know_is_said_beside_the_repository() {
     let of_x = "repos_acme_app_pulls_state_all_per_page_100_head_acme%3Afeat_x";
     h.file(of_x, "{");
     assert_eq!(h.stands(&m), (State::Held, vec!["GitHub could not be asked: gh answered with something that is not JSON".into()]));
+    h.pulls(&[]);
+    h.file("repos_acme_app_git_ref_heads_main", "{");
+    assert_eq!(h.stands(&m), (State::Held, vec!["GitHub could not be asked: gh answered with something that is not JSON".into()]));
+    h.at("main", &h.sha("main"));
     // a list that is not shown is not an empty one
     let hidden = (State::Held, vec!["GitHub could not be asked: it does not show me the pull requests of acme/app".to_string()]);
     h.file(of_x, "{}");
@@ -388,6 +392,23 @@ fn a_refusal_of_githubs_is_said_whole_and_does_not_end_the_questions() {
     assert_eq!(out().unwrap(), "GitHub could not be asked: gh: Resource protected by organization SAML enforcement. (HTTP 403) Authorize in your web browser: https://github.com/orgs/acme/sso");
     fs::remove_file(format!("{}/forbidden", h.dir)).unwrap();
     assert_eq!(out(), None, "the same gh is asked again");
+}
+
+#[test]
+fn a_login_that_gh_does_not_know_is_looked_for_once() {
+    let h = Hub::new();
+    h.ready();
+    let other = checkout(&h.s, "other");
+    ran(&other, &["remote", "set-url", "--push", "origin", "https://github.com/acme/other.git"]);
+    let m = milestone(&h.s, &other);
+    let t = done(&h.s, &m, &other);
+    ran(&other, &["branch", "feat/z", &of(&t)]);
+    close(&h.s, &m, "feat/z");
+    set_land_as(&h.s, "acme=nobody", false).unwrap();
+    let l = h.list();
+    let why = Some("GitHub could not be asked: gh knows no login nobody on this machine (gh auth login)");
+    assert_eq!(l.repos.iter().map(|r| r.out.as_deref()).collect::<Vec<_>>(), [why, why]);
+    assert_eq!(h.read("asked").lines().count(), 1);
 }
 
 #[test]
