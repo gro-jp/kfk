@@ -160,3 +160,18 @@ fn an_empty_branch_hides_nothing_and_a_main_branch_that_is_not_known_is_said() {
     s.set_field(m.id, "base", "trunk").unwrap();
     assert_eq!(all(&s).unrecorded.len(), 1);
 }
+
+#[test]
+fn what_a_named_branch_has_of_nobodys_is_not_hidden_by_tasks_that_landed() {
+    let s = Store::temp();
+    let r = checkout(&s, "app");
+    let m = milestone(&s, &r);
+    let t = done(&s, &m, &r);
+    let at = integrate(&s, &r, "feat/kept", &of(&t));
+    merge(&r, &of(&t));
+    push(&r);
+    s.set_status(m.id, "done", Some("branch feat/kept")).unwrap();
+    assert_eq!(listed(&s), []);
+    commit(&at, "after.txt", "x", "put right while it was integrated");
+    assert_eq!(listed(&s), [row(&m, "feat/kept", &r, &[])]);
+}

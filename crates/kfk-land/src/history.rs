@@ -5,9 +5,11 @@ use anyhow::{anyhow, Result};
 use kfk_engine::{git_aside, why};
 use std::collections::{BTreeSet, HashMap, HashSet};
 
-/// how far back the main line is looked at for a squash merge, and how many commits of it are tried for one commit
+/// how far back the main line is looked at for a squash merge, how many commits of it are tried for one commit
 const LOOKED_AT: &str = "--max-count=5000";
 const TRIED: usize = 500;
+/// and how many commits of it are looked at for copies
+const LANDED: &str = "--max-count=20000";
 
 /// What a commit keeps when it is rebased or cherry-picked: when it was written, by whom, and its subject.
 pub type Key = String;
@@ -33,6 +35,9 @@ pub enum Left {
     Conflicts,
 }
 
+/// that, and the files that merging it would change
+type Open = (Left, HashSet<String>);
+
 #[derive(Default)]
 pub struct History {
     commits: HashMap<String, Node>,
@@ -40,7 +45,10 @@ pub struct History {
     asked: HashSet<String>,
     /// the main line of the base, newest first
     line: Vec<Step>,
-    left: HashMap<String, Left>,
+    left: HashMap<String, Open>,
+    changes: HashMap<String, String>,
+    /// the commits of the base, by what they keep when they are copied
+    landed: Option<HashMap<Key, Vec<Commit>>>,
 }
 struct Node {
     at: usize,
@@ -88,27 +96,20 @@ impl History {
         out.sort_by_key(|n| n.at);
         out
     }
-    fn files(&self, of: &str, not: &str) -> HashSet<String> {
-        self.between(&[of], &[not]).into_iter().flat_map(|n| n.step.files.iter().cloned()).collect()
+    /// the commits of the base that a commit and what it has beside the base come right after
+    fn comes_after<'a>(&'a self, sha: &'a str) -> Vec<&'a str> {
+        self.reach(&[sha]).into_iter().filter(|c| !self.commits.contains_key(*c)).collect()
     }
-    /// the commits of a line that came to it later than what a commit has of it, oldest first; and that one
-    fn later<'a>(&self, line: &[&'a Step], sha: &str) -> (Vec<&'a Step>, Option<&'a Step>) {
+    /// how many commits came to a line, which is newest first, later than what a commit has of it; and that one
+    fn later<'a>(&self, line: &[&'a Step], sha: &str) -> (usize, Option<&'a Step>) {
         let has = self.reach(&[sha]);
         let n = line.iter().take_while(|s| !has.contains(s.sha.as_str())).count();
-        (line[..n].iter().rev().copied().collect(), line.get(n).copied())
+        (n, line.get(n).copied())
     }
 }
 
-/// Those that could have brought what a commit changed. A file that nobody changed on the line since is there as it
-/// was: so none did before each of the files was changed. Those that changed one of them are in front.
-fn could_have<'a>(later: &[&'a Step], files: &HashSet<String>) -> [Vec<&'a Step>; 2] {
-    let mut same = files.clone();
-    let from = later.iter().position(|s| {
-        s.files.iter().for_each(|f| { same.remove(f); });
-        same.is_empty()
-    });
-    let (some, none) = later[from.unwrap_or(later.len())..].iter().partition(|s| !s.files.is_disjoint(files));
-    [some, none].map(|mut all: Vec<&Step>| { all.truncate(TRIED); all })
+fn landed<'a>(h: &'a History, key: &str) -> &'a [Commit] {
+    h.landed.as_ref().and_then(|by| by.get(key)).map(Vec::as_slice).unwrap_or_default()
 }
 
 impl Git {
@@ -125,7 +126,7 @@ impl Git {
         let new: BTreeSet<String> = refs.chain(and.iter().copied()).filter(|sha| !h.asked.contains(*sha)).map(String::from).collect();
         if !new.is_empty() {
             let from: String = new.iter().map(|sha| format!("{sha}\n")).chain([format!("^{base}\n")]).collect();
-            let found = self.asked(&["log", "--stdin", "--date-order", "--name-only", "-z", "--no-renames", "--format=%x1e%H%x1f%T%x1f%P%x1f%ct%x1f%at%x1f%ae%x1f%h%x1f%s"], &from)?;
+            let found = self.asked(&["log", "--stdin", "--date-order", "--diff-merges=first-parent", "--name-only", "-z", "--no-renames", "--format=%x1e%H%x1f%T%x1f%P%x1f%ct%x1f%at%x1f%ae%x1f%h%x1f%s"], &from)?;
             for c in found.split('\x1e') {
                 h.add(c);
             }
@@ -146,8 +147,9 @@ impl Git {
         Ok(self.histories.borrow()[base].between(of, not).into_iter().map(|n| n.commit.clone()).collect())
     }
 
-    /// what merging one commit into another would give, for each pair: the tree, and whether it merges as it is
-    fn merges(&self, pairs: &[(&str, &str)]) -> Result<Vec<(String, bool)>> {
+    /// what merging one commit into another would give, for each pair: the tree, whether it merges as it is, and the
+    /// files that conflict
+    fn merges(&self, pairs: &[(&str, &str)]) -> Result<Vec<(String, bool, HashSet<String>)>> {
         if pairs.is_empty() {
             return Ok(vec![]);
         }
@@ -156,10 +158,22 @@ impl Git {
         // (`1`, a tree and an end; or `0`, a tree, the files that conflict and an end)
         let (mut all, mut words) = (vec![], out.split('\0'));
         while let (Some(clean), Some(tree)) = (words.next(), words.next()) {
-            all.push((tree.to_string(), clean == "1"));
-            words.by_ref().take_while(|w| !w.is_empty()).for_each(drop);
+            all.push((tree.to_string(), clean == "1", words.by_ref().take_while(|w| !w.is_empty()).map(String::from).collect()));
         }
         (all.len() == pairs.len()).then_some(all).ok_or(anyhow!("git in {}: {}", self.repo, why(&said)))
+    }
+
+    /// what merging some commits would change at some places of a line: whether each merges as it is, and the files
+    fn would_change(&self, tries: &[(&str, &Step)]) -> Result<Vec<(bool, HashSet<String>)>> {
+        let found = self.merges(&tries.iter().map(|(sha, s)| (s.sha.as_str(), *sha)).collect::<Vec<_>>())?;
+        let other: Vec<(&str, &str)> = tries.iter().zip(&found).filter(|((_, s), m)| s.tree != m.0).map(|((_, s), m)| (s.tree.as_str(), m.0.as_str())).collect();
+        let mut differ = self.differ(&other)?.into_iter();
+        Ok(tries.iter().zip(found).map(|((_, s), (tree, clean, mut files))| {
+            if s.tree != tree {
+                files.extend(differ.next().unwrap_or_default());
+            }
+            (clean, files)
+        }).collect())
     }
 
     /// What of some commits is not in the base. Asked by what merging a commit would change, so that a rebase and a
@@ -177,27 +191,88 @@ impl Git {
         let mut all = self.histories.borrow_mut();
         let known = &mut all.entry(base.into()).or_default().left;
         known.extend(new.into_iter().zip(left));
-        Ok(shas.iter().map(|s| known[*s]).collect())
+        Ok(shas.iter().map(|s| known[*s].0).collect())
     }
     /// what of some commits is not in one that is to land itself
     pub fn left_beside(&self, base: &str, sha: &str, shas: &[&str]) -> Result<Vec<Left>> {
         self.read(base, &[&[sha], shas].concat())?;
         let h = &self.histories.borrow()[base];
         let own = std::iter::successors(h.commits.get(sha), |n| h.commits.get(n.parents.first()?));
-        self.left_of(h, &own.map(|n| &n.step).collect::<Vec<_>>(), shas)
+        Ok(self.left_of(h, &own.map(|n| &n.step).collect::<Vec<_>>(), shas)?.into_iter().map(|(left, _)| left).collect())
     }
-    /// Of some commits those of which a part could be on one that is to land: they changed a file that it changes, and
-    /// were there before it was. (Git merges nothing that has no commit in common with the base.)
+    /// Of some commits those that could be on one that is to land with all that the base does not have of them: they
+    /// were there before it was, and it changes each of the files that are left of them.
     pub fn near(&self, base: &str, sha: &str, shas: &[&str]) -> Result<Vec<String>> {
-        self.read(base, &[&[sha], shas].concat())?;
+        self.left(base, shas)?;
+        self.read(base, &[sha])?;
         let h = &self.histories.borrow()[base];
         let own = h.between(&[sha], &[]);
         let (on, newest) = (h.reach(&[sha]), own.iter().map(|n| n.commit.when).max().unwrap_or(0));
-        let files: HashSet<&String> = own.iter().flat_map(|n| &n.step.files).collect();
-        let joined = |s: &str| h.reach(&[s]).iter().any(|c| !h.commits.contains_key(*c));
-        let near = |s: &&&str| !on.contains(**s) && joined(s) && h.commits.get(**s).is_some_and(|n| n.commit.when <= newest) && h.files(s, sha).iter().any(|f| files.contains(f));
+        let files: HashSet<&String> = own.iter().filter(|n| !n.commit.merge).flat_map(|n| &n.step.files).collect();
+        let its = |s: &str| h.left.get(s).is_some_and(|(_, open)| !open.is_empty() && open.iter().all(|f| files.contains(f)));
+        let near = |s: &&&str| its(s) && !on.contains(**s) && h.commits.get(**s).is_some_and(|n| n.commit.when <= newest);
         let found: BTreeSet<&str> = shas.iter().filter(near).copied().collect();
         Ok(found.into_iter().map(String::from).collect())
+    }
+
+    /// whether a commit leaves everything as it was where it began on the base: it has changes, and they undo each other
+    pub fn undoes(&self, base: &str, sha: &str) -> Result<bool> {
+        self.read(base, &[sha])?;
+        let h = &self.histories.borrow()[base];
+        let began = h.later(&h.line.iter().collect::<Vec<_>>(), sha).1;
+        Ok(h.commits.get(sha).zip(began).is_some_and(|(n, began)| n.step.tree == began.tree))
+    }
+    /// the commits of the base that keep the same of one that was copied
+    pub fn landed(&self, base: &str, key: &str) -> Result<Vec<Commit>> {
+        let mut all = self.histories.borrow_mut();
+        let h = all.entry(base.into()).or_default();
+        if h.landed.is_none() {
+            let mut of = History::default();
+            let found = self.asked(&["log", "--no-merges", "-z", LANDED, "--format=%x1e%H%x1f%T%x1f%P%x1f%ct%x1f%at%x1f%ae%x1f%h%x1f%s", base], "")?;
+            found.split('\x1e').for_each(|c| of.add(c.trim_end_matches('\0')));
+            let mut by: HashMap<Key, Vec<Commit>> = HashMap::new();
+            of.commits.into_values().for_each(|n| by.entry(n.commit.key.clone()).or_default().push(n.commit));
+            h.landed = Some(by);
+        }
+        Ok(landed(h, key).to_vec())
+    }
+    /// What each of some commits changes: the lines, and not where they are. With them it is asked of all that there is
+    /// more than once.
+    pub fn changes<'a>(&self, base: &str, of: impl Iterator<Item = &'a Commit>) -> Result<HashMap<String, String>> {
+        let of: Vec<&str> = of.map(|c| c.sha.as_str()).collect();
+        self.read(base, &of)?;
+        let mut all = self.histories.borrow_mut();
+        let h = all.entry(base.into()).or_default();
+        if of.iter().any(|sha| !h.changes.contains_key(*sha)) {
+            let mut times: HashMap<&str, usize> = HashMap::new();
+            h.commits.values().filter(|n| !n.commit.merge).for_each(|n| *times.entry(&n.commit.key).or_default() += 1);
+            let copied = h.commits.values().map(|n| &n.commit).filter(|c| times.get(c.key.as_str()).is_some_and(|n| *n > 1) || !landed(h, &c.key).is_empty());
+            let copied = copied.flat_map(|c| landed(h, &c.key).iter().chain([c])).map(|c| c.sha.as_str());
+            let ask: BTreeSet<String> = copied.chain(of.iter().copied()).filter(|sha| !h.changes.contains_key(*sha)).map(String::from).collect();
+            let said = self.asked(&["diff-tree", "--stdin", "--root", "-r", "-p", "--full-index", "--no-renames"], &ask.iter().map(|sha| format!("{sha}\n")).collect::<String>())?;
+            h.changes.extend(ask.iter().map(|sha| (sha.clone(), String::new())));
+            let (mut at, mut index) = ("", "");
+            for l in said.lines() {
+                match l.split(' ').next().unwrap_or("") {
+                    _ if ask.contains(l) => at = l,
+                    "" | "@@" | "\\" => {}
+                    "index" => index = l,
+                    // (of these git shows no lines: what they are says it)
+                    "Binary" => h.changes.entry(at.into()).or_default().push_str(index),
+                    _ => { let of = h.changes.entry(at.into()).or_default(); of.push_str(l); of.push('\n'); }
+                }
+            }
+        }
+        Ok(of.iter().map(|sha| (sha.to_string(), h.changes[*sha].clone())).collect())
+    }
+    /// the files that one commit has and another does not
+    pub fn new_files(&self, base: &str, sha: &str) -> Result<HashSet<String>> {
+        let found = self.asked(&["diff-tree", "-r", "--name-only", "--diff-filter=A", "--no-renames", "-z", base, sha], "")?;
+        Ok(found.split('\0').filter(|f| !f.is_empty()).map(String::from).collect())
+    }
+    /// whether a commit that was read changed one of these files
+    pub fn touches(&self, base: &str, c: &Commit, files: &HashSet<String>) -> bool {
+        self.histories.borrow()[base].commits.get(&c.sha).is_some_and(|n| !n.step.files.is_disjoint(files))
     }
 
     /// the files in which each of some pairs of trees differ
@@ -220,27 +295,61 @@ impl Git {
         Ok(out)
     }
 
-    fn left_of(&self, h: &History, line: &[&Step], shas: &[&str]) -> Result<Vec<Left>> {
-        let mut out = vec![Left::Nothing; shas.len()];
-        let Some(newest) = line.first() else { return Ok(vec![Left::Some; shas.len()]) };
+    fn left_of(&self, h: &History, line: &[&Step], shas: &[&str]) -> Result<Vec<Open>> {
+        let mut out: Vec<Open> = vec![(Left::Nothing, HashSet::new()); shas.len()];
+        let Some(newest) = line.first() else { return Ok(vec![(Left::Some, HashSet::new()); shas.len()]) };
         let mut rest: Vec<usize> = (0..shas.len()).filter(|i| h.commits.contains_key(shas[*i])).collect();
-        let now = self.merges(&rest.iter().map(|i| (newest.sha.as_str(), shas[*i])).collect::<Vec<_>>())?;
-        rest.iter().zip(&now).for_each(|(i, m)| out[*i] = if !m.1 { Left::Conflicts } else if m.0 != newest.tree { Left::Some } else { Left::Nothing });
-        rest.retain(|i| out[*i] != Left::Nothing);
-        // (where it began on the line, what it changes there is known; else what each of its commits changed)
-        let later: Vec<(Vec<&Step>, Option<&Step>)> = rest.iter().map(|i| h.later(line, shas[*i])).collect();
-        let began: Vec<(&str, &str)> = rest.iter().zip(&later).filter_map(|(i, (_, at))| Some((at.as_ref()?.tree.as_str(), h.commits[shas[*i]].step.tree.as_str()))).collect();
-        let mut differ = self.differ(&began)?.into_iter();
-        let could: HashMap<usize, [Vec<&Step>; 2]> = rest.iter().zip(&later).map(|(i, (later, at))| {
-            let files = at.and_then(|_| differ.next());
-            let any = |files: HashSet<String>| later.iter().rev().filter(|s| s.files.is_empty() || !s.files.is_disjoint(&files)).take(TRIED).copied().collect();
-            (*i, files.map(|f| could_have(later, &f)).unwrap_or_else(|| [any(h.files(shas[*i], &newest.sha)), vec![]]))
-        }).collect();
-        for n in [0, 1] {
-            let pairs: Vec<(usize, &Step)> = rest.iter().flat_map(|i| could[i][n].iter().map(|s| (*i, *s))).collect();
-            let found = self.merges(&pairs.iter().map(|(i, s)| (s.sha.as_str(), shas[*i])).collect::<Vec<_>>())?;
-            pairs.iter().zip(&found).filter(|((_, s), m)| m.1 && m.0 == s.tree).for_each(|((i, _), _)| out[*i] = Left::Nothing);
-            rest.retain(|i| out[*i] != Left::Nothing);
+        // (git merges nothing that has no commit in common with the base)
+        rest.retain(|i| {
+            let common = !h.comes_after(shas[*i]).is_empty();
+            out[*i].0 = if common { Left::Nothing } else { Left::Conflicts };
+            common
+        });
+        for (i, (clean, open)) in rest.iter().zip(self.would_change(&rest.iter().map(|i| (shas[*i], *newest)).collect::<Vec<_>>())?) {
+            out[*i] = (if !clean { Left::Conflicts } else if open.is_empty() { Left::Nothing } else { Left::Some }, open);
+        }
+        rest.retain(|i| out[*i].0 != Left::Nothing);
+
+        // Where all of it was there at some time since, so was the file of what is left that was changed least often: it
+        // is looked for where that was changed, and up to the next time of that where the others were.
+        let mut touched: HashMap<&str, Vec<usize>> = HashMap::new();
+        line.iter().enumerate().for_each(|(n, s)| s.files.iter().for_each(|f| touched.entry(f).or_default().push(n)));
+        let times = |f: &str, from: usize, to: usize| -> &[usize] {
+            let all = touched.get(f).map(Vec::as_slice).unwrap_or_default();
+            &all[all.partition_point(|n| *n < from)..all.partition_point(|n| *n < to)]
+        };
+        let later: HashMap<usize, (usize, bool)> = rest.iter().map(|i| { let (n, at) = h.later(line, shas[*i]); (*i, (n, at.is_none())) }).collect();
+        let mut tries: Vec<(usize, usize, usize, &String)> = vec![];
+        for i in &rest {
+            let n = later[i].0;
+            let rare = out[*i].1.iter().min_by_key(|f| (times(f, 0, n).len(), *f));
+            tries.extend(rare.into_iter().flat_map(|rare| {
+                let at = times(rare, 0, n);
+                (0..at.len()).rev().take(TRIED).map(move |k| (*i, at[k], if k == 0 { 0 } else { at[k - 1] + 1 }, rare))
+            }));
+        }
+        let open = self.would_change(&tries.iter().map(|(i, n, _, _)| (shas[*i], line[*n])).collect::<Vec<_>>())?;
+        let mut hits: Vec<(usize, usize)> = vec![];
+        let mut more = hits.clone();
+        for ((i, n, next, rare), (clean, open)) in tries.iter().zip(&open) {
+            if *clean && open.is_empty() {
+                hits.push((*i, *n));
+            } else if !open.contains(*rare) {
+                let at: BTreeSet<usize> = open.iter().flat_map(|f| times(f, *next, *n)).copied().collect();
+                more.extend(at.into_iter().rev().take(TRIED).map(|n| (*i, n)));
+            }
+        }
+        more.retain(|(i, _)| !hits.iter().any(|(hit, _)| hit == i));
+        let open = self.would_change(&more.iter().map(|(i, n)| (shas[*i], line[*n])).collect::<Vec<_>>())?;
+        hits.extend(more.into_iter().zip(open).filter(|(_, (clean, open))| *clean && open.is_empty()).map(|(hit, _)| hit));
+
+        // (work that began beside the line may take something back that came to it later: what it began on is to be
+        // there as well)
+        let on: Vec<(usize, usize, &str)> = hits.iter().filter(|(i, _)| later[i].1).flat_map(|(i, n)| h.comes_after(shas[*i]).into_iter().map(|b| (*i, *n, b))).collect();
+        let open = self.would_change(&on.iter().map(|(_, n, b)| (*b, line[*n])).collect::<Vec<_>>())?;
+        let not: HashSet<(usize, usize)> = on.iter().zip(open).filter(|(_, (clean, open))| !(*clean && open.is_empty())).map(|((i, n, _), _)| (*i, *n)).collect();
+        for (i, _) in hits.iter().filter(|hit| !not.contains(hit)) {
+            out[*i] = (Left::Nothing, HashSet::new());
         }
         Ok(out)
     }

@@ -171,11 +171,11 @@ fn a_repository_without_a_checkout_of_its_own_is_one_whatever_worktree_the_work_
         close(&s, &m, branch);
     }
     // (such a clone keeps nothing of what origin has, until it is told to)
-    let keep = format!("git -C {bare} config remote.origin.fetch '+refs/heads/*:refs/remotes/origin/*' && git -C {bare} fetch origin");
+    let keep = format!("git -C {bare} config --replace-all remote.origin.fetch '+refs/heads/*:refs/remotes/origin/*' && git -C {bare} fetch origin");
     let bare = fs::canonicalize(&bare).unwrap().to_str().unwrap().to_string();
     let keep = keep.replace(&format!("{}/beside/.git", s.kh), &bare);
     let first = all(&s).repos[0].rows[0].notes.clone();
-    assert_eq!(first, [format!("what origin has is not kept here: {keep}")]);
+    assert_eq!(first, [format!("not all of what origin has is kept here: {keep}")]);
     assert!(std::process::Command::new("sh").args(["-c", &keep]).status().unwrap().success());
     assert_eq!(all(&s).repos.iter().map(|r| r.rows.iter().map(|r| r.state).collect::<Vec<_>>()).collect::<Vec<_>>(), [[State::Ready; 2]]);
     fs::rename(&trees[0], format!("{}-away", trees[0])).unwrap();

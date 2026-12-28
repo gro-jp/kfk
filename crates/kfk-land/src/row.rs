@@ -36,9 +36,9 @@ pub struct Row {
     /// the milestones whose commit on record is on it
     #[serde(skip)]
     pub(crate) records: Vec<i64>,
-    /// its commits by what they keep when they are copied, and when each was committed as it is
+    /// its commits, by what they keep when they are copied
     #[serde(skip)]
-    pub(crate) keys: HashMap<Key, i64>,
+    pub(crate) keys: HashMap<Key, Vec<Commit>>,
 }
 
 /// a commit that a ticket of another milestone made, or one of none
@@ -61,16 +61,15 @@ impl Row {
         if matches!(self.state, State::Ready | State::InMain) {
             self.state = State::Held;
         }
-        if !self.notes.contains(&why) {
-            self.notes.push(why);
-        }
+        self.notes.retain(|n| *n != why);
+        self.notes.push(why);
     }
 }
 
 /// the commit a task's work is at in a repository, by what was read of it already where that is enough
 pub(crate) fn tip_of(g: &Git, t: &Task) -> Option<String> {
     let rev = work_rev(t);
-    rev.strip_prefix("refs/heads/").and_then(|b| g.heads.get(b).cloned()).or_else(|| work_at(&g.repo, t))
+    rev.strip_prefix("refs/heads/").and_then(|b| g.head(b).cloned()).or_else(|| work_at(&g.repo, t))
 }
 
 impl Asked<'_> {
@@ -99,7 +98,7 @@ impl Asked<'_> {
         let all = g.commits(&base, &[&l.sha], &[])?;
         let on_it: Vec<&Commit> = all.iter().filter(|c| !c.merge).collect();
         r.commits = on_it.len();
-        r.keys = on_it.iter().map(|c| (c.key.clone(), c.when)).collect();
+        on_it.iter().for_each(|c| r.keys.entry(c.key.clone()).or_default().push((*c).clone()));
         if self.only == Some(m.id) {
             r.log = on_it.iter().take(50).map(|c| format!("{} {} {}", c.short, c.who, c.subject)).collect();
         }
@@ -112,7 +111,8 @@ impl Asked<'_> {
             return Ok(());
         }
 
-        let work: Vec<&Task> = self.s.work_beneath(below)?.into_iter().filter(|t| self.is_in(g, t)).collect();
+        // (one whose directory is gone may have been here)
+        let work: Vec<&Task> = self.s.work_beneath(below)?.into_iter().filter(|t| self.is_in(g, t) || self.repository(&t.repo).is_err()).collect();
         let tips: Vec<(&Task, String)> = work.iter().filter_map(|t| tip_of(g, t).map(|tip| (*t, tip))).collect();
         let missing = self.missing(g, m, l, &tips, &base, r)?;
         if !missing.is_empty() {
@@ -122,7 +122,7 @@ impl Asked<'_> {
             r.state = if r.state == State::Ready { State::InMain } else { r.state };
             return Ok(());
         }
-        let brought = self.brought(g, m, l, below, &base, r)?;
+        let brought = self.brought(g, m, l, below, &tips, r)?;
         self.explain(g, m, &base, on_it.iter().copied().chain(&brought).collect(), r)?;
         let gone = self.gone(g, &work)?;
         if !gone.is_empty() {
@@ -149,11 +149,6 @@ impl Asked<'_> {
             }
         }
         Ok(out)
-    }
-    /// Whether that is work of the milestone's: made by its tickets, or in what one of them left, and no log says by
-    /// whom.
-    pub(crate) fn is_its(&self, g: &Git, c: &Commit, m: &Task) -> bool {
-        !c.merge && (self.owners.is_of(g, c, m) || !g.logs.knows(&c.key))
     }
 
     /// Every commit is to be one that the milestone's tickets made. What others made is looked at once all rows are

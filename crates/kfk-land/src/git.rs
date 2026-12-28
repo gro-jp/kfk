@@ -87,9 +87,22 @@ impl Git {
         let names = [own, &self.default, "main", "master"].map(|n| n.strip_prefix("origin/").unwrap_or(n).to_string());
         names.into_iter().filter(|n| !n.is_empty()).find(|n| self.is(&of_origin(n)).is_some())
     }
-    /// whether that commit is there, of those that were asked about at once
-    pub fn has(&self, sha: &str) -> bool {
-        self.refs.contains(sha)
+    /// what a branch is at and has been at, where that is there still
+    pub fn been<'a>(&'a self, branch: &str) -> impl Iterator<Item = &'a str> + 'a {
+        self.logs.places(branch).iter().chain(self.heads.get(branch)).map(String::as_str).filter(|sha| self.refs.contains(*sha))
+    }
+    /// what a branch is at, also where it was renamed since
+    pub fn head(&self, branch: &str) -> Option<&String> {
+        self.heads.get(branch).or_else(|| self.heads.get(self.logs.renamed(branch)?))
+    }
+    /// the commit a branch began at, where that is known and there
+    pub fn began(&self, branch: &str) -> Option<&str> {
+        self.logs.began(branch).filter(|sha| self.refs.contains(*sha))
+    }
+    /// what the branches of `origin` are at that no branch here is at
+    pub fn others_have(&self) -> impl Iterator<Item = &str> {
+        let own: HashSet<&String> = self.heads.values().collect();
+        self.remotes.iter().filter(move |sha| !own.contains(sha)).map(String::as_str)
     }
     /// whether work lands on the branch of that name, or can
     pub fn is_main(&self, branch: &str) -> bool {
@@ -103,14 +116,14 @@ impl Git {
     }
     /// what to do where that is not known
     pub fn no_base(&self) -> String {
-        match self.lines(&["for-each-ref", "--count=1", "refs/remotes/origin/"]) {
-            Ok(any) if !any.is_empty() => format!("the main branch of origin is not known here: git -C {} remote set-head origin --auto", kfk_util::word(&self.repo)),
-            _ if git_says(&self.repo, &["config", "--get-all", "remote.origin.fetch"]).is_none() => {
-                let at = kfk_util::word(&self.repo);
-                format!("what origin has is not kept here: git -C {at} config remote.origin.fetch '+refs/heads/*:refs/remotes/origin/*' && git -C {at} fetch origin")
-            }
-            _ => format!("origin was never fetched here: git -C {} fetch origin", kfk_util::word(&self.repo)),
+        let at = kfk_util::word(&self.repo);
+        if !git_says(&self.repo, &["config", "--get-all", "remote.origin.fetch"]).is_some_and(|all| all.contains("refs/heads/*:")) {
+            return format!("not all of what origin has is kept here: git -C {at} config --replace-all remote.origin.fetch '+refs/heads/*:refs/remotes/origin/*' && git -C {at} fetch origin");
         }
+        if self.remotes.is_empty() {
+            return format!("origin was never fetched here: git -C {at} fetch origin");
+        }
+        format!("the main branch of origin is not known here: git -C {at} remote set-head origin --auto")
     }
     /// when that branch of `origin` was fetched last, where git has noted it: a fetch is noted in the worktree it is
     /// done in, and one that failed leaves an empty note
@@ -127,7 +140,8 @@ impl Git {
     /// whether a push from there would run a hook of the repository's (its place may be relative to the checkout)
     pub fn has_hook(&self, top: &str) -> bool {
         let runs = |hook: PathBuf| std::fs::metadata(hook).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0);
-        let there = || git_says(top, &["rev-parse", "--git-path", "hooks/pre-push"]).is_some_and(|hook| runs(Path::new(top).join(hook)));
+        let at = if Path::new(top).is_dir() { top } else { &self.repo };
+        let there = || git_says(at, &["rev-parse", "--git-path", "hooks/pre-push"]).is_some_and(|hook| runs(Path::new(at).join(hook)));
         *self.hooks.borrow_mut().entry(top.into()).or_insert_with(there)
     }
 }

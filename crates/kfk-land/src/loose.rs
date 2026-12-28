@@ -67,8 +67,8 @@ impl Asked<'_> {
         g.lands_on(if self.is_in(g, m) { &m.base } else { "" })
     }
     /// what its tasks' work is at there
-    pub(crate) fn tips(&self, g: &Git, work: &[&Task]) -> Vec<String> {
-        work.iter().filter(|t| self.is_in(g, t)).filter_map(|t| tip_of(g, t)).collect()
+    pub(crate) fn tips<'a>(&self, g: &Git, work: &[&'a Task]) -> Vec<(&'a Task, String)> {
+        work.iter().filter(|t| self.is_in(g, t)).filter_map(|t| Some((*t, tip_of(g, t)?))).collect()
     }
 
     fn not_landed(&self, g: &Git, l: &Loose, work: &[&Task], top: &str) -> Result<Option<Unrecorded>> {
@@ -86,16 +86,30 @@ impl Asked<'_> {
             Ok(shas.into_iter().zip(left).filter(|(_, l)| *l != Left::Nothing).map(|(sha, _)| sha.to_string()).collect())
         };
         // whether some commits have everything that is left of the tasks' work
-        let made = g.commits(&base, &tips.iter().map(String::as_str).collect::<Vec<_>>(), &[])?;
-        let left = if made.iter().any(|c| self.is_its(g, c, m)) { not_in(tips.iter().map(String::as_str).collect())? } else { vec![] };
+        let mut made = vec![];
+        for (t, tip) in &tips {
+            if !self.left_by(g, m, (t, tip), &base, &[])?.its.is_empty() {
+                made.push(tip.as_str());
+            }
+        }
+        let left = not_in(made)?;
         let is_in = |all: &[&str]| -> Result<bool> { Ok(!left.is_empty() && g.commits(&base, &left.iter().map(String::as_str).collect::<Vec<_>>(), all)?.is_empty()) };
 
         let at: Vec<&str> = named.iter().map(|b| g.heads[b].as_str()).collect();
         let still = not_in(at.clone())?;
-        let named_left: Vec<&str> = named.iter().map(String::as_str).filter(|b| still.contains(&g.heads[*b])).collect();
-        // (where all its tasks' branches are there, they say whether its work landed, and not what it names)
-        let all_there = tips.len() == work.iter().filter(|t| self.is_in(g, t)).count();
-        if left.is_empty() && (named_left.is_empty() || (all_there && !tips.is_empty())) {
+        let mut named_left: Vec<&str> = named.iter().map(String::as_str).filter(|b| still.contains(&g.heads[*b])).collect();
+        // (where all its tasks' branches are there, they say whether its work landed; what it names does so only of
+        // commits that no ticket made)
+        let all_there = !tips.is_empty() && tips.len() == work.iter().filter(|t| self.is_in(g, t)).count();
+        if left.is_empty() && all_there {
+            let mut nobodys = vec![];
+            for b in &named_left {
+                nobodys.push(g.commits(&base, &[&g.heads[*b]], &[])?.iter().any(|c| !c.merge && self.owners.of(g, c).is_empty()));
+            }
+            let mut nobodys = nobodys.into_iter();
+            named_left.retain(|_| nobodys.next() == Some(true));
+        }
+        if left.is_empty() && named_left.is_empty() {
             return Ok(None);
         }
         let mut notes: Vec<String> = self.against(l)?.into_iter().collect();

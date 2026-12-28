@@ -368,13 +368,16 @@ under `unrecorded`, and what git could not be asked about under `unasked`.
 cannot be seen:
 
 - What you commit yourself on the branch that is on record counts as the milestone's: it cannot be told from what its
-  orchestrator does there.
+  orchestrator does there. The same goes for a branch that a task's result names, while an agent worked on the task.
 - What was copied into a commit by hand, under a new subject, is that commit's: a file of yours that an agent added to
   its own work, say.
-- The log of a branch goes with the branch, and after 90 days. Then its commits are nobody's and hold the milestone; a
-  squash of a branch that is gone holds it as well.
-- Work that landed and was taken back counts as landed. Work that was squashed onto another branch, and changed there
-  before that was merged into the main one, does not.
+- The log of a branch goes with the branch. Else git keeps it for 90 days, and for 30 what is no longer on the branch.
+  After that the commits are nobody's and hold the milestone. Where the branch of a task is gone and commits were made on
+  the branch on record itself, that holds it as well, since one of them can be a squash of what is gone; where another
+  task made the squash, it is only said that the branch is gone.
+- Work that landed and was taken back in the main branch counts as landed. Work that was squashed onto another branch,
+  and changed there before that was merged into the main one, does not; nor does a squash that came to the main branch
+  after 500 other commits that changed each of its files.
 - In a partial clone (`git clone --filter`) git fetches the files it lacks from `origin` to answer. Without a network the
   rows it cannot answer are held.
 

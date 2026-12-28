@@ -117,13 +117,20 @@ impl Asked<'_> {
     pub(crate) fn is_in(&self, g: &Git, t: &Task) -> bool {
         !t.repo.is_empty() && match self.places.of(&t.repo) {
             Ok(found) => found.is_some_and(|(_, repo)| repo == g.repo),
-            Err(_) => branches_of(t).iter().any(|b| g.heads.contains_key(b)),
+            Err(_) => branches_of(t).iter().any(|b| g.head(b).is_some()),
         }
     }
-    /// where a person finds a repository that work is on record in: the first of the places that is there
+    /// where a person finds a repository that work is on record in: the first of the places that is there, or else a
+    /// worktree that is
     pub(crate) fn top(&self, repo: &str) -> String {
-        let tops: Vec<&String> = self.records[repo].iter().map(|l| &l.top).collect();
-        tops.iter().find(|t| Path::new(t.as_str()).is_dir()).or(tops.first()).map(|t| t.to_string()).unwrap_or_default()
+        let is_there = |t: &String| Path::new(t).is_dir();
+        let mut tops = self.records[repo].iter().map(|l| l.top.clone());
+        let first = tops.next().unwrap_or_default();
+        let trees = || {
+            let all = git_says(repo, &["worktree", "list", "--porcelain"]).unwrap_or_default();
+            all.split("\n\n").filter(|t| !t.lines().any(|l| l == "bare")).filter_map(|t| t.lines().next()?.strip_prefix("worktree ").map(String::from)).find(is_there)
+        };
+        if is_there(&first) { first } else { tops.find(is_there).or_else(trees).unwrap_or(first) }
     }
     fn judge(&self, m: &Task, below: &[Task], above: &[Task]) -> Result<(State, Option<String>)> {
         judge(self.s, m, below, above, self.stands.get(&m.id).copied(), self.closed.get(&m.id))
@@ -156,7 +163,7 @@ impl Asked<'_> {
             let repos: BTreeSet<String> = work.iter().filter_map(|t| self.repository(&t.repo).ok().flatten()).map(|(_, repo)| repo).collect();
             for g in repos.iter().filter_map(|r| self.git(r).ok()) {
                 if let Some((_, base)) = self.lands_on(&g, &l.mile) {
-                    tips.entry((g.repo.clone(), base)).or_default().extend(self.tips(&g, &work));
+                    tips.entry((g.repo.clone(), base)).or_default().extend(self.tips(&g, &work).into_iter().map(|(_, tip)| tip));
                 }
             }
         }

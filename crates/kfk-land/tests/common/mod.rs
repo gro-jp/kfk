@@ -101,9 +101,27 @@ pub fn said(l: &List) -> String {
     l.lines(l.repos.first().and_then(|r| r.fetched).unwrap_or_else(kfk_util::now)).join("\n")
 }
 pub const YOURS: &str = "kfk sends nothing: the push, the pull request and the merge are yours.";
-/// an agent worked on it
+/// an agent worked on it until now
 pub fn attempted(s: &Store, t: &Task) {
-    s.c.execute("insert into runs(task,attempt,slot,model,effort,status,started,ended) values(?1,1,0,'m','e','pass',0,1)", [t.id]).unwrap();
+    s.c.execute("insert into runs(task,attempt,slot,model,effort,status,started,ended) values(?1,1,0,'m','e','pass',?2,?3)", (t.id, t.created, kfk_util::now())).unwrap();
+}
+/// git notes whole seconds
+pub fn a_second_later() {
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+}
+/// what is integrated by a copy of its commit, and what git does where that does not fit
+pub fn pick(at: &str, what: &str) {
+    ran(at, &["cherry-pick", what]);
+}
+/// a branch of somebody else's that was fetched and is checked out: `theirs`, with one commit
+pub fn a_colleagues(s: &Store, r: &str) {
+    let at = format!("{}/colleague", s.kh);
+    ran(r, &["clone", "-q", &format!("{}/acme/app.git", s.kh), &at]);
+    ran(&at, &["checkout", "-q", "-b", "theirs"]);
+    commit(&at, "theirs.txt", "x", "a colleague's");
+    ran(&at, &["push", "-q", "origin", "theirs"]);
+    ran(r, &["fetch", "-q", "origin"]);
+    ran(r, &["checkout", "-q", "theirs"]);
 }
 /// a commit of the owner's own, on a branch that is checked out where tasks begin
 pub fn private(r: &str, text: &str) {

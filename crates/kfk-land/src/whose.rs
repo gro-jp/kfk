@@ -16,6 +16,7 @@ pub struct Owner {
     pub is_task: bool,
     /// what was done on the branch before the ticket was there is not the ticket's
     since: f64,
+    until: f64,
     /// Of a branch that is not kfk's own and that a task's result names: the repository. A branch of that name in
     /// another one is not the task's, nor is one that work lands on.
     only_in: Option<String>,
@@ -42,11 +43,15 @@ impl Owners {
             for b in branches_of(t) {
                 let own = (0..=t.tree).any(|n| branch_of(t, n) == b);
                 let only_in = if own { None } else { Some(repository(&t.repo).unwrap_or_default()) };
-                out.tasks.entry(b).or_default().push(Owner { mile: mile.map(|m| m.id), label: t.label.clone(), is_task: true, since: t.created, only_in, base: mile.map(base).unwrap_or_default() });
+                // (somebody else can go on working on such a branch)
+                let runs = if own { vec![] } else { s.runs_of(t.id)? };
+                let since = runs.iter().map(|r| r.started).reduce(f64::min).unwrap_or(t.created);
+                let until = runs.iter().filter_map(|r| r.ended).reduce(f64::max).unwrap_or(f64::INFINITY);
+                out.tasks.entry(b).or_default().push(Owner { mile: mile.map(|m| m.id), label: t.label.clone(), is_task: true, since, until, only_in, base: mile.map(base).unwrap_or_default() });
             }
         }
         for (l, m) in records.iter().filter_map(|l| by.get(&l.task).map(|m| (l, m))) {
-            out.records.entry((l.repo.clone(), l.branch.clone())).or_default().push(Owner { mile: Some(m.id), label: m.label.clone(), is_task: false, since: m.created, only_in: None, base: base(m) });
+            out.records.entry((l.repo.clone(), l.branch.clone())).or_default().push(Owner { mile: Some(m.id), label: m.label.clone(), is_task: false, since: m.created, until: f64::INFINITY, only_in: None, base: base(m) });
         }
         Ok(out)
     }
@@ -55,7 +60,7 @@ impl Owners {
     fn at(&self, g: &Git, branch: &str, at: f64) -> Vec<&Owner> {
         let there = |o: &&Owner| o.only_in.as_ref().is_none_or(|repo| *repo == g.repo && branch != o.base && !g.is_main(branch));
         let all = self.tasks.get(branch).into_iter().chain(self.records.get(&(g.repo.clone(), branch.to_string()))).flatten();
-        all.filter(there).filter(|o| at + 1.0 > o.since).collect()
+        all.filter(there).filter(|o| at + 1.0 > o.since && at <= o.until).collect()
     }
 
     /// The tickets that made a commit; none where no ticket's branch says so. One that was amended on a ticket's branch
@@ -75,9 +80,9 @@ impl Owners {
     pub fn is_of(&self, g: &Git, c: &Commit, m: &Task) -> bool {
         self.of(g, c).iter().any(|o| o.mile == Some(m.id))
     }
-    /// what the branches of tickets that are not under a milestone are at
+    /// what the branches of tickets that are not under a milestone are at, or have been
     pub fn beside<'a>(&'a self, g: &'a Git, m: &'a Task) -> impl Iterator<Item = &'a str> + 'a {
         let not_its = move |o: &Owner| o.mile != Some(m.id) && o.only_in.as_ref().is_none_or(|repo| *repo == g.repo);
-        self.tasks.iter().filter(move |(b, all)| all.iter().all(not_its) && !g.is_main(b)).filter_map(|(b, _)| g.heads.get(b)).map(String::as_str)
+        self.tasks.iter().filter(move |(b, all)| all.iter().all(not_its) && !g.is_main(b)).flat_map(|(b, _)| g.been(b))
     }
 }

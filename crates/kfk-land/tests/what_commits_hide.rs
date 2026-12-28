@@ -102,7 +102,7 @@ fn work_that_was_amended_after_it_was_merged_is_not_there_as_it_is_now() {
     close(&s, &two, "feat/two");
     let tree = workdir(&s, &a).unwrap();
     fs::write(format!("{tree}/T-1.txt"), "put right").unwrap();
-    std::thread::sleep(std::time::Duration::from_millis(1100));
+    a_second_later();
     ran(&tree, &["commit", "-q", "-a", "--amend", "--no-edit"]);
     assert_eq!(stands(&s, &one), lacks(&r, "T-1", "feat/one"));
     // it is taken over: what the second has of it is an older state
@@ -236,7 +236,121 @@ fn a_history_of_its_own_is_said_in_its_row_and_the_others_are_listed() {
     ran(&at, &["commit", "-q", "-m", "and not"]);
     ran(&at, &["merge", "-q", "--no-edit", "--allow-unrelated-histories", "pages"]);
     close(&s, &two, "feat/two");
-    let (state, notes) = stands(&s, &two);
-    assert!(state == State::Held && notes[0].contains("refusing to merge unrelated histories"), "{notes:?}");
-    assert_eq!(notes[1], "work of M-1 on it, which is not to land yet: T-1");
+    assert_eq!(stands(&s, &two), held("work of M-1 on it, which is not to land yet: T-1"));
+    // on record by itself it does not merge as it is, which git would refuse
+    close(&s, &one, "pages");
+    assert_eq!(stands(&s, &one), (State::Ready, vec!["it does not merge into main as it is: there are conflicts".into()]));
+}
+
+#[test]
+fn a_file_that_only_the_owner_made_came_with_the_owner_though_it_was_changed_since() {
+    let s = Store::temp();
+    let r = checkout(&s, "app");
+    private(&r, "key=secret\n");
+    let m = milestone(&s, &r);
+    let t = ticket(&s, "", "part", Some(m.id), &r);
+    let tree = workdir(&s, &t).unwrap();
+    fs::write(format!("{tree}/own.txt"), "key=secret\nretries=5\n").unwrap();
+    ran(&tree, &["reset", "-q", "--soft", "origin/main"]);
+    commit(&tree, "part.txt", "x", "all of it");
+    s.set_status(t.id, "done", None).unwrap();
+    ran(&r, &["branch", "feat/x", &of(&t)]);
+    close(&s, &m, "feat/x");
+    assert_eq!(stands(&s, &m), nobody(&r, &["wip"]));
+}
+
+#[test]
+fn a_squash_of_a_commit_that_is_on_no_branch_is_looked_at_as_well() {
+    let s = Store::temp();
+    let r = checkout(&s, "app");
+    private(&r, "x");
+    let m = milestone(&s, &r);
+    let t = done(&s, &m, &r);
+    let sha = ran(&r, &["rev-parse", &of(&t)]);
+    s.set_status(t.id, "done", Some(&format!("commit {sha}, check passed on attempt 1"))).unwrap();
+    let at = integrate(&s, &r, "feat/x", "origin/main");
+    squash(&at, &sha, "all of it");
+    close(&s, &m, "feat/x");
+    ran(&r, &["worktree", "remove", &workdir(&s, &t).unwrap()]);
+    ran(&r, &["branch", "-q", "-D", &of(&t)]);
+    // (nor is there a log that says whose the task's own commit is)
+    assert_eq!(stands(&s, &m), nobody(&r, &["wip", &sha]));
+}
+
+#[test]
+fn anothers_unfinished_task_that_goes_on_is_on_it_as_it_was() {
+    let s = Store::temp();
+    let r = checkout(&s, "app");
+    let (one, two) = (milestone(&s, &r), milestone(&s, &r));
+    let (a, b) = (done(&s, &one, &r), done(&s, &two, &r));
+    s.set_status(a.id, "todo", None).unwrap();
+    let at = integrate(&s, &r, "feat/two", &of(&b));
+    squash(&at, &of(&a), "and one more");
+    close(&s, &two, "feat/two");
+    let why = held("work of M-1 on it, which is not to land yet: T-1");
+    assert_eq!(stands(&s, &two), why);
+    a_second_later();
+    commit(&workdir(&s, &a).unwrap(), "T-1.txt", "further", "it goes on");
+    assert_eq!(stands(&s, &two), why);
+}
+
+#[test]
+fn a_commit_that_is_worded_anew_in_a_rebase_is_not_its_neighbours_makers() {
+    let s = Store::temp();
+    let r = checkout(&s, "app");
+    private(&r, "x");
+    ran(&r, &["checkout", "-q", "main"]);
+    let m = milestone(&s, &r);
+    let t = done(&s, &m, &r);
+    let tree = workdir(&s, &t).unwrap();
+    pick(&tree, "wip");
+    let rebase = "GIT_SEQUENCE_EDITOR=\"sed -i.b 's/^pick/reword/'\" GIT_EDITOR=\"sed -i.b '1s/^/feat: /'\" git rebase -q -i origin/main";
+    assert!(std::process::Command::new("sh").args(["-c", rebase]).current_dir(&tree).status().unwrap().success());
+    assert_eq!(ran(&tree, &["log", "-2", "--format=%s"]), "feat: the owner's, not sent\nfeat: work of T-1");
+    ran(&r, &["branch", "feat/x", &of(&t)]);
+    close(&s, &m, "feat/x");
+    // (as it is on it, and as it was: one of the two copies of that)
+    let (state, notes) = stands(&s, &m);
+    let words = notes[0].split(", ").flat_map(|n| n.split(' ').filter(|w| w.len() != 7 || !w.chars().all(|c| c.is_ascii_hexdigit()))).collect::<Vec<_>>().join(" ");
+    assert_eq!((state, words.as_str(), notes.len()), (State::Held, "2 commits on it that none of its tasks made: feat: the owner's not sent the owner's not sent", 1));
+}
+
+#[test]
+fn what_undoes_itself_did_not_land() {
+    let s = Store::temp();
+    let r = checkout(&s, "app");
+    let (one, two) = (milestone(&s, &r), milestone(&s, &r));
+    let a = done(&s, &one, &r);
+    ran(&workdir(&s, &a).unwrap(), &["rm", "-q", "T-1.txt"]);
+    ran(&workdir(&s, &a).unwrap(), &["commit", "-q", "-m", "and out again"]);
+    ran(&r, &["checkout", "-q", "--detach", &of(&a)]);
+    let b = done(&s, &two, &r);
+    ran(&r, &["branch", "feat/two", &of(&b)]);
+    close(&s, &two, "feat/two");
+    assert_eq!(stands(&s, &two), held("work of M-1 on it, which is not to land yet: T-1"));
+}
+
+#[test]
+fn a_branch_that_a_result_names_is_the_tasks_as_long_as_an_agent_worked_on_it() {
+    let s = Store::temp();
+    let r = checkout(&s, "app");
+    let m = milestone(&s, &r);
+    let t = ticket(&s, "", "part", Some(m.id), &r);
+    let tree = workdir(&s, &t).unwrap();
+    ran(&tree, &["checkout", "-q", "-b", "spike/auth"]);
+    commit(&tree, "part.txt", "x", "part");
+    s.set_status(t.id, "done", Some("branch spike/auth, check passed on attempt 1")).unwrap();
+    attempted(&s, &t);
+    ran(&r, &["worktree", "remove", &tree]);
+    ran(&r, &["branch", "feat/x", "spike/auth"]);
+    close(&s, &m, "feat/x");
+    assert_eq!(stands(&s, &m), ready());
+    // the owner goes on there
+    a_second_later();
+    a_second_later();
+    ran(&r, &["checkout", "-q", "spike/auth"]);
+    commit(&r, "own.txt", "x", "the owner's, later");
+    ran(&r, &["branch", "-q", "-f", "feat/x", "spike/auth"]);
+    close(&s, &m, "feat/x");
+    assert_eq!(stands(&s, &m), nobody(&r, &["spike/auth"]));
 }

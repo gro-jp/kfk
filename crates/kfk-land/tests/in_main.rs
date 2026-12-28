@@ -158,3 +158,70 @@ fn what_is_begun_on_work_that_landed_since_is_not_held_for_it() {
     push(&r);
     assert_eq!(stands(&s, &two), ready());
 }
+
+#[test]
+fn what_takes_back_a_merge_did_not_land_with_it() {
+    let s = Store::temp();
+    let r = checkout(&s, "app");
+    ran(&r, &["checkout", "-q", "-b", "page"]);
+    commit(&r, "page.txt", "x", "a page");
+    ran(&r, &["checkout", "-q", "main"]);
+    merge(&r, "page");
+    push(&r);
+    ran(&r, &["checkout", "-q", "page"]);
+    let m = milestone(&s, &r);
+    let t = ticket(&s, "", "no page after all", Some(m.id), &r);
+    ran(&workdir(&s, &t).unwrap(), &["revert", "--no-edit", "HEAD"]);
+    s.set_status(t.id, "done", None).unwrap();
+    ran(&r, &["branch", "feat/x", &of(&t)]);
+    close(&s, &m, "feat/x");
+    assert_eq!(stands(&s, &m), ready());
+    s.landings().unwrap();
+    branch_on_record(&s, &m, "", None).unwrap();
+    assert_eq!(all(&s).unrecorded.len(), 1);
+}
+
+#[test]
+fn a_squash_is_found_among_very_many_commits_of_the_same_files() {
+    let s = Store::temp();
+    let r = checkout(&s, "app");
+    let lines = |a: &str, z: &str| format!("{a}\n{}{z}\n", "between\n".repeat(9));
+    commit(&r, "beta.txt", &lines("a", "z"), "beta");
+    commit(&r, "log.txt", "0\n", "a log");
+    push(&r);
+    let (on, beside) = (milestone(&s, &r), milestone(&s, &r));
+    // (one begins on the main line, and one at a branch that main takes by a merge)
+    ran(&r, &["checkout", "-q", "-b", "page"]);
+    commit(&r, "page.txt", "x", "a page");
+    let tasks: Vec<Task> = [(&on, "main", "beta.txt", lines("a", "the task's")), (&beside, "page", "other.txt", "x".to_string())].into_iter().map(|(m, from, file, text)| {
+        ran(&r, &["checkout", "-q", from]);
+        let t = ticket(&s, "", "part", Some(m.id), &r);
+        let tree = workdir(&s, &t).unwrap();
+        fs::write(format!("{tree}/log.txt"), format!("{}0\n{}", if file == "beta.txt" { "" } else { "top\n" }, if file == "beta.txt" { "end\n" } else { "" })).unwrap();
+        commit(&tree, file, &text, "part");
+        s.set_status(t.id, "done", None).unwrap();
+        ran(&r, &["branch", &format!("feat/{}", m.label), &of(&t)]);
+        close(&s, m, &format!("feat/{}", m.label));
+        t
+    }).collect();
+    ran(&r, &["checkout", "-q", "main"]);
+    merge(&r, "page");
+    commit(&r, "beta.txt", &lines("another", "z"), "beta went on");
+    let many = |name: &str| {
+        let feed: String = (0..510).map(|n| format!("commit refs/heads/main\ncommitter t <t@t> {} +0000\ndata 1\nc\n{}M 100644 inline notes.txt\ndata <<E\n{name} {n}\nE\n\n", 1700000000 + n, if n == 0 { "from refs/heads/main^0\n" } else { "" })).collect();
+        let f = format!("{}/feed", s.kh);
+        fs::write(&f, feed.replace("notes.txt", name)).unwrap();
+        assert!(std::process::Command::new("git").args(["-C", &r, "fast-import", "--quiet", "--force"]).stdin(fs::File::open(&f).unwrap()).status().unwrap().success());
+        ran(&r, &["reset", "-q", "--hard", "main"]);
+    };
+    // (they change what the tasks change as well: a file of its own for each line, so that the squash fits)
+    many("notes.txt");
+    for t in &tasks {
+        squash(&r, &of(t), "all of it");
+    }
+    commit(&r, "beta.txt", &lines("another", "changed since"), "beta went on again");
+    commit(&r, "other.txt", "changed since", "so did the other");
+    many("log.txt");
+    push(&r);
+    assert_eq!((stands(&s, &on), stands(&s, &beside)), ((State::InMain, vec![]), (State::InMain, vec![])));
+}

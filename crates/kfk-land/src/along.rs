@@ -73,7 +73,13 @@ fn of_others(g: &Git, r: &Row, shas: &BTreeMap<i64, String>) -> Result<Vec<Along
     }
     let base = of_origin(r.base.as_deref().unwrap_or_default());
     let left = g.left(&base, &r.others.iter().map(|o| o.commit.sha.as_str()).collect::<Vec<_>>())?;
-    let landed: Vec<&Other> = r.others.iter().zip(left).filter(|(_, left)| *left == Left::Nothing).map(|(o, _)| o).collect();
+    let mut landed: Vec<&Other> = vec![];
+    for (o, _) in r.others.iter().zip(left).filter(|(_, left)| *left == Left::Nothing) {
+        // (changes that undo each other did not land for that)
+        if !g.undoes(&base, &o.commit.sha)? {
+            landed.push(o);
+        }
+    }
     for o in &r.others {
         let with: Vec<&str> = landed.iter().filter(|l| l.mile == o.mile).map(|l| l.commit.sha.as_str()).collect();
         if g.commits(&base, &with, &[])?.contains(&o.commit) {
