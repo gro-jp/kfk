@@ -45,52 +45,62 @@ pub struct LimitNotice {
 }
 
 /// Read the visible tail of a pane. A dialog takes the place of the input box: with the box there, the words of one
-/// are only printed.
+/// are only printed. Claude Code asks whether the folder is trusted, and about bypass-permissions mode, before there is
+/// any conversation: with output on the screen, their words are printed too.
 pub fn pane_wait(pane: &str) -> Option<Wait> {
     let lines = tail(pane);
     let text = lines.join("\n").to_lowercase();
     let has = |x: &str| text.contains(x);
     let input = input_box(&lines);
-    let dialog = input.is_none();
-    // (the question after a limit, when the notice is not on the screen)
-    let asked = || lines.iter().rposition(|l| asks(l)).is_some_and(|at| !lines[at..].iter().any(|l| came(l)));
-    if dialog && has("trust this folder") {
+    let (dialog, talked) = (input.is_none(), lines.iter().any(|l| l.starts_with(['⏺', '●'])));
+    if dialog && !talked && has("trust this folder") {
         Some(Wait::Trust)
-    } else if dialog && has("bypass permissions mode") && has("yes, i accept") {
+    } else if dialog && !talked && has("bypass permissions mode") && has("yes, i accept") {
         Some(Wait::Bypass)
     } else if signed_out(&lines[..input.unwrap_or(lines.len())]) || dialog && (has("select login method") || has("paste code here")) {
         Some(Wait::Login)
-    } else if limit_notice(pane).is_some() || dialog && asked() {
+    } else if limit_notice(pane).is_some() || dialog && asked(&lines) {
         Some(Wait::Limit)
     } else {
         None
     }
 }
 
-/// The limit the screen is at. A notice counts only as Claude Code draws it, a line of its own that is not the output
-/// of a tool, and only while nothing has come after it, or the question that follows a limit ("What do you want to
-/// do?", "Stop and wait for limit to reset") stands in place of the input box, below it and before anything else. A
-/// node that is resumed draws its conversation again, an old limit included, and goes on below it; one that is at
-/// work ("esc to interrupt" below the box) is at no limit. What is typed in the box and not sent counts for nothing.
+/// The limit the screen is at. While Claude Code waits for a reset to go on by itself, it says so below the input box
+/// ("⚠ Usage limit reached · limit resets 1:24pm"), whatever has come above it. Otherwise the notice in the
+/// conversation counts, only as Claude Code draws it, a line of its own that is not the output of a tool, and only
+/// while nothing has come after it, or the question that follows a limit ("What do you want to do?", "Stop and wait for
+/// limit to reset") stands in place of the input box. A node that is resumed draws its conversation again, an old limit
+/// included, and goes on below it; one that is at work ("esc to interrupt" below the box) is at no limit. What is typed
+/// in the box and not sent counts for nothing.
 pub fn limit_notice(pane: &str) -> Option<LimitNotice> {
     let lines = tail(pane);
     let input = input_box(&lines);
     let (talk, foot) = lines.split_at(input.unwrap_or(lines.len()));
+    let foot: Vec<&str> = foot.iter().rev().take_while(|l| !l.starts_with("───")).map(|l| l.trim()).collect();
     if foot.iter().any(|l| l.contains("esc to interrupt")) {
         return None;
     }
-    let (at, notice) = (0..talk.len()).rev().filter(|&i| !printed(talk, i)).find_map(|i| Some((i, notice_in(talk[i])?)))?;
+    let last = (0..talk.len()).rev().filter(|&i| !printed(talk, i)).find_map(|i| Some((i, notice_in(talk[i])?)));
+    if let Some(waits) = foot.iter().find_map(|l| l.strip_prefix("⚠ Usage limit reached")) {
+        let resets = waits.split(" · ").find_map(|part| part.strip_prefix("limit resets ")).map(str::to_string);
+        // (the notice says which limit it is, when it is the one of this wait: its time has the zone besides)
+        let same = |n: &LimitNotice| resets.as_ref().is_some_and(|at| n.resets.as_ref().is_some_and(|r| r.starts_with(at.as_str())));
+        return Some(last.map(|(_, n)| n).filter(same).unwrap_or(LimitNotice { name: None, resets }));
+    }
+    let (at, notice) = last?;
     let below = &talk[at + 1..];
     let gone_on = below.iter().position(|l| came(l));
     let question = |l: &&str| asks(l) || l.to_lowercase().contains("what do you want to do?");
-    gone_on.is_none_or(|end| input.is_none() && below[..end].iter().any(question)).then_some(notice)
+    gone_on.is_none_or(|end| input.is_none() && (below[..end].iter().any(question) || asked(&lines))).then_some(notice)
 }
 
 /// Claude Code says that the sign-in was refused ("OAuth token revoked · Please run /login"), and nothing has come
-/// after it.
+/// after it, nor was it mended there.
 fn signed_out(talk: &[&str]) -> bool {
     let own = |i: usize| (talk[i].starts_with("  ⎿") || !talk[i].starts_with(char::is_whitespace)) && !printed(talk, i);
-    (0..talk.len()).rev().find(|&i| own(i) && talk[i].to_lowercase().contains("please run /login")).is_some_and(|at| !talk[at..].iter().any(|l| came(l)))
+    let refused = (0..talk.len()).rev().find(|&i| own(i) && talk[i].to_lowercase().contains("please run /login"));
+    refused.is_some_and(|at| !talk[at..].iter().any(|l| came(l) || l.contains("Login successful")))
 }
 
 /// the last 25 lines that are not empty
@@ -106,40 +116,53 @@ fn input_box(lines: &[&str]) -> Option<usize> {
     (1..lines.len()).rev().find(|&i| rule(lines[i - 1]) && lines[i].starts_with('❯') && lines[i + 1..].iter().any(|l| rule(l))).map(|i| i - 1)
 }
 
+/// the question that follows a limit is the last thing on the screen
+fn asked(lines: &[&str]) -> bool {
+    lines.iter().rposition(|l| asks(l)).is_some_and(|at| !lines[at..].iter().any(|l| came(l)))
+}
+
 fn asks(line: &str) -> bool {
     line.to_lowercase().contains("stop and wait for limit to reset")
 }
 
-/// Output ("⏺", or "●" where the terminal has no "⏺"), or a message that was sent: "❯ <text>", or "› <text>" from
-/// another session, at the start of its line (a "❯" further in is the cursor of a dialog).
+/// The node went on: output ("⏺", or "●" where the terminal has no "⏺"), a message that was sent ("❯ <text>", or
+/// "› <text>" from another session, at the start of its line: a "❯" further in is the cursor of a dialog), or the reset
+/// that Claude Code waited for. A command ("❯ /context") is none of them: one that sends something has output after it.
 fn came(line: &str) -> bool {
-    line.trim_start().starts_with('⏺') || line.starts_with('●') || line.strip_prefix(['❯', '›']).is_some_and(|said| !said.trim().is_empty())
+    let sent = |said: &str| !said.trim().is_empty() && !said.trim_start().starts_with('/');
+    line.trim_start().starts_with('⏺')
+        || line.starts_with('●')
+        || line.strip_prefix(['❯', '›']).is_some_and(sent)
+        || line.contains("Usage limit reset · Continuing")
+        || line.contains("Usage limit available again")
 }
 
-/// Line `i` is the first that a tool printed ("⏺ Bash(cat notes.txt)", then "  ⎿  <line>"; those after it stand
-/// further in). A second "⎿" under the same call is Claude Code's own.
+/// Line `i` is the first that a tool printed: "  ⎿  <line>" under the call, "⏺ Bash(cat notes.txt)" or "⏺ files - read
+/// (MCP)(...)". Those after it stand further in, as the rest of a long call does; a second "⎿" under the same call is
+/// Claude Code's own. A sentence that begins with "pane_wait(pane)" is no call: the name of a tool has a capital.
 fn printed(talk: &[&str], i: usize) -> bool {
-    let above = talk[..i].iter().rev().take_while(|l| !l.starts_with("  ⎿")).find(|l| !l.starts_with(char::is_whitespace));
-    let call = above.and_then(|l| l.strip_prefix(['⏺', '●'])).and_then(|l| l.trim_start().split_once('('));
-    talk[i].starts_with("  ⎿") && call.is_some_and(|(tool, _)| tool.chars().all(|c| c.is_alphanumeric() || "_:-".contains(c)))
+    let above = talk[..i].iter().rev().take_while(|l| !l.starts_with("  ⎿")).find(|l| !l.starts_with("   "));
+    let call = above.and_then(|l| l.strip_prefix(['⏺', '●'])).map(str::trim_start).unwrap_or_default();
+    let tool = call.split_once('(').map_or("", |(tool, _)| tool);
+    let named = (tool.starts_with(char::is_uppercase) || tool.starts_with("mcp__")) && tool.chars().all(|c| c.is_alphanumeric() || "_:-".contains(c));
+    talk[i].starts_with("  ⎿") && (named || call.contains(" (MCP)("))
 }
 
 /// The notice on a line, if it is one: at the start of the line or after "  ⎿", in a few words that name the limit,
-/// with the time after a " · ".
+/// with the time after a " · ". A line that starts with a sign ("∷ Usage limit reached · ...") says it again below the
+/// notice, or is something else. A limit of the session's context is not one of the account's.
 fn notice_in(line: &str) -> Option<LimitNotice> {
     let said = line.strip_prefix("  ⎿").map_or(line, str::trim_start).replace('’', "'");
-    if said.starts_with(char::is_whitespace) {
+    if !said.starts_with(char::is_alphanumeric) {
         return None;
     }
     let name = said.split(" · ").find_map(|part| {
         let words: Vec<&str> = part.split_whitespace().collect();
         let low: Vec<String> = words.iter().map(|w| w.to_lowercase()).collect();
         match low.iter().map(String::as_str).collect::<Vec<_>>()[..] {
-            // (a notice is short: a longer line that ends in these words is a sentence about one)
-            _ if words.len() > 7 => None,
-            ["you've", "hit", "your", .., "limit"] => Some(words[3..words.len() - 1].join(" ")),
-            // (a line that starts with a sign, "∷ Usage limit reached · ...", says it again below the notice)
-            [first, .., "limit", "reached"] if first.starts_with(char::is_alphanumeric) => Some(String::new()),
+            // (a notice is short: a longer line that begins with these words is a sentence about one)
+            ["you've", "hit", "your", .., "limit"] if words.len() <= 7 => Some(words[3..words.len() - 1].join(" ")),
+            ["usage" | "5-hour" | "weekly" | "session" | "spend", "limit", "reached"] => Some(String::new()),
             _ => None,
         }
     })?;
