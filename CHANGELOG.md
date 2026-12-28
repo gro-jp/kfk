@@ -3,6 +3,13 @@
 Versions are `v<0-99>.<0-99>.<0-99>`, counting up by one with every release. Newest first. The release job writes
 this file, from what the pull requests say under [`changes/`](changes/README.md).
 
+## v0.0.62 (2026-12-28)
+
+- **`kfk land` is quick, and says what is current.** Milestones without a branch on record that were finished before kfk
+  noted where the branches of tasks begin are only counted; `kfk land --all` lists them as before. On one fleet with
+  about a hundred of them the list took four minutes and had nothing else in it. Git now also merges in up to four
+  processes at once, and work is recognised in the main branch where one of its files was renamed there later.
+
 ## v0.0.61 (2026-12-28)
 
 - **kfk notes the commit at which the branch of a task begins.** A task's branch begins at what was checked out at the
