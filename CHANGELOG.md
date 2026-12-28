@@ -3,6 +3,22 @@
 Versions are `v<0-99>.<0-99>.<0-99>`, counting up by one with every release. Newest first. The release job writes
 this file, from what the pull requests say under [`changes/`](changes/README.md).
 
+## v0.0.50 (2026-12-28)
+
+- **An agent can run on an API key inside kfk, though nothing gives it one yet.** This is groundwork: no command says
+  yes to paying for a key, and no agent is started on one. What is there: the store keeps an owner's yes, up to an
+  amount in dollars, and counts what agents have cost since, by their tokens where Claude Code gave no cost. An agent
+  on a key is given it by the helper alone, and sends it to the address that was agreed to, whatever your shell or the
+  repository it works in names. A busy server leaves the key alone for a while; a key that is refused is turned off, and
+  the task is not failed for it.
+- `kfk check <slot>` asks an API key the way an agent on it would: without your `ANTHROPIC_CUSTOM_HEADERS`.
+- **Work would go to an API key when no subscription has room, though no key can be turned on yet.** The second half of the
+  groundwork: a task is given to a key only where every subscription is full or has refused it. One agent may cost up to
+  `key_run_usd` there, a new setting (10 US dollars): Claude Code ends its session at that, and as much of the agreed
+  amount is set aside for it while it is at work, so agents that run together stay within the amount but for the last
+  step of each. A task waits until that much is free of the amount; one that finds the amount used says why the key was
+  turned off. No node ever runs on a key.
+
 ## v0.0.49 (2026-12-27)
 
 - **A task goes back to an account that has room again.** An account that refused one attempt of a task for a limit was
