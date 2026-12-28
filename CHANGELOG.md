@@ -3,6 +3,14 @@
 Versions are `v<0-99>.<0-99>.<0-99>`, counting up by one with every release. Newest first. The release job writes
 this file, from what the pull requests say under [`changes/`](changes/README.md).
 
+## v0.0.52 (2026-12-28)
+
+- **A node that tmux does not start holds up no other, and is started again.** Where tmux refused to start the window
+  of a node, diwan's whole round ended there, and the other nodes were not looked after for a minute; a node that was
+  to get a new session could be left without one; and `kfk up` ended before it had started the rest of the fleet, diwan
+  among it. Now both go on with the other nodes and say what tmux said, and a later round of diwan starts the node.
+  Such a refusal is not counted as one of the three restarts within the hour.
+
 ## v0.0.51 (2026-12-28)
 
 - **Agents can run on an API key when no subscription has room: `kfk on <slot> --usd <dollars>`.** A key of the Claude
