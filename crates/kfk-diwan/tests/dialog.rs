@@ -283,6 +283,10 @@ fn a_node_that_has_gone_on_is_at_no_limit() {
     assert_eq!(pane_wait(&screen(limit, "why does it say esc to interrupt?", "")), Some(Wait::Limit));
     // so it is after a command of Claude Code's own, which sends nothing
     assert_eq!(limit_notice(&idle(&format!("{limit}\n❯ /context\n  ⎿  Context usage"))), notice("Fable", "Dec 9 at 6pm (Asia/Tokyo)"));
+    // (one that sends something has output after it; a message that begins with a path is no command)
+    let asks = |sent: &str| format!("{limit}\n❯ {sent}\n{NAMED}\n Do you want to proceed?\n   1. Yes\n   2. No\n");
+    assert_eq!(pane_wait(&asks("/ask\n  Ran 2 shell commands")), None);
+    assert_eq!(pane_wait(&asks("/srv/app is broken, look at it")), None);
     // at work, before the first line of its answer
     assert_eq!(pane_wait(&working(limit)), None);
     // restarted by kfk, sent a message, or having answered
@@ -324,6 +328,8 @@ fn the_words_of_a_dialog_above_the_input_box_are_no_dialog() {
         "⏺ The sign-in screen says \"Select login method\" and then \"Paste code here\".",
     ] {
         assert_eq!(pane_wait(&idle(talk)), None, "{talk}");
+        // (the same words in a message that was sent)
+        assert_eq!(pane_wait(&idle(&format!("❯ {}", talk.replace('⏺', "what is")))), None, "{talk}");
         // nor while the node asks something of its own: Claude Code asks for trust, and about bypass-permissions mode,
         // before there is any conversation
         assert_eq!(pane_wait(&format!("{talk}\n{NAMED}\n Which version?\n ❯ 1. v1\n   2. v2\n")).filter(|w| *w != Wait::Login), None, "{talk}");
@@ -341,6 +347,7 @@ fn a_refused_sign_in_counts_only_as_claude_code_says_it() {
         // a node that was signed in and restarted, or that answered, has gone on
         assert_eq!(pane_wait(&pane("\n❯ kfk: this node was restarted (test); your session is kept.")), None, "{said}");
         assert_eq!(pane_wait(&pane("\n⏺ Reading the record.")), None, "{said}");
+        assert_eq!(pane_wait(&working(&format!("❯ Reply with OK.\n{said}\n❯ /ask"))), None, "{said}");
     }
     // /login that was left with Esc mended nothing (measured), one that went through did
     let login = |said: &str| idle(&format!("❯ Reply with OK.\n  ⎿  OAuth token revoked · Please run /login\n❯ /login\n  ⎿  {said}"));

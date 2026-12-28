@@ -57,7 +57,7 @@ pub fn pane_wait(pane: &str) -> Option<Wait> {
         Some(Wait::Trust)
     } else if dialog && !talked && has("bypass permissions mode") && has("yes, i accept") {
         Some(Wait::Bypass)
-    } else if signed_out(&lines[..input.unwrap_or(lines.len())]) || dialog && (has("select login method") || has("paste code here")) {
+    } else if signed_out(&lines) || dialog && (has("select login method") || has("paste code here")) {
         Some(Wait::Login)
     } else if limit_notice(pane).is_some() || dialog && asked(&lines) {
         Some(Wait::Limit)
@@ -76,13 +76,12 @@ pub fn pane_wait(pane: &str) -> Option<Wait> {
 pub fn limit_notice(pane: &str) -> Option<LimitNotice> {
     let lines = tail(pane);
     let input = input_box(&lines);
-    let (talk, foot) = lines.split_at(input.unwrap_or(lines.len()));
-    let foot: Vec<&str> = foot.iter().rev().take_while(|l| !l.starts_with("───")).map(|l| l.trim()).collect();
-    if foot.iter().any(|l| l.contains("esc to interrupt")) {
+    let talk = &lines[..input.unwrap_or(lines.len())];
+    if at_work(&lines) {
         return None;
     }
     let last = (0..talk.len()).rev().filter(|&i| !printed(talk, i)).find_map(|i| Some((i, notice_in(talk[i])?)));
-    if let Some(waits) = foot.iter().find_map(|l| l.strip_prefix("⚠ Usage limit reached")) {
+    if let Some(waits) = below_the_box(&lines).iter().find_map(|l| l.trim().strip_prefix("⚠ Usage limit reached")) {
         let resets = waits.split(" · ").find_map(|part| part.strip_prefix("limit resets ")).map(str::to_string);
         // (the notice says which limit it is, when it is the one of this wait: its time has the zone besides)
         let same = |n: &LimitNotice| resets.as_ref().is_some_and(|at| n.resets.as_ref().is_some_and(|r| r.starts_with(at.as_str())));
@@ -96,11 +95,12 @@ pub fn limit_notice(pane: &str) -> Option<LimitNotice> {
 }
 
 /// Claude Code says that the sign-in was refused ("OAuth token revoked · Please run /login"), and nothing has come
-/// after it, nor was it mended there.
-fn signed_out(talk: &[&str]) -> bool {
+/// after it, nor was it mended there; a node at work is signed in.
+fn signed_out(lines: &[&str]) -> bool {
+    let talk = &lines[..input_box(lines).unwrap_or(lines.len())];
     let own = |i: usize| (talk[i].starts_with("  ⎿") || !talk[i].starts_with(char::is_whitespace)) && !printed(talk, i);
     let refused = (0..talk.len()).rev().find(|&i| own(i) && talk[i].to_lowercase().contains("please run /login"));
-    refused.is_some_and(|at| !talk[at..].iter().any(|l| came(l) || l.contains("Login successful")))
+    !at_work(lines) && refused.is_some_and(|at| !talk[at..].iter().any(|l| came(l) || l.contains("Login successful")))
 }
 
 /// the last 25 lines that are not empty
@@ -116,6 +116,16 @@ fn input_box(lines: &[&str]) -> Option<usize> {
     (1..lines.len()).rev().find(|&i| rule(lines[i - 1]) && lines[i].starts_with('❯') && lines[i + 1..].iter().any(|l| rule(l))).map(|i| i - 1)
 }
 
+/// the lines below the input box, where there is one: Claude Code's own
+fn below_the_box<'a>(lines: &'a [&'a str]) -> &'a [&'a str] {
+    let end = input_box(lines).and_then(|_| lines.iter().rposition(|l| l.starts_with("───")));
+    &lines[end.unwrap_or(lines.len())..]
+}
+
+fn at_work(lines: &[&str]) -> bool {
+    below_the_box(lines).iter().any(|l| l.contains("esc to interrupt"))
+}
+
 /// the question that follows a limit is the last thing on the screen
 fn asked(lines: &[&str]) -> bool {
     lines.iter().rposition(|l| asks(l)).is_some_and(|at| !lines[at..].iter().any(|l| came(l)))
@@ -125,13 +135,16 @@ fn asks(line: &str) -> bool {
     line.to_lowercase().contains("stop and wait for limit to reset")
 }
 
-/// The node went on: output ("⏺", or "●" where the terminal has no "⏺"), a message that was sent ("❯ <text>", or
-/// "› <text>" from another session, at the start of its line: a "❯" further in is the cursor of a dialog), or the reset
-/// that Claude Code waited for. A command ("❯ /context") is none of them: one that sends something has output after it.
+/// The node went on: output ("⏺", or "●" where the terminal has no "⏺"; "  Ran 2 shell commands", the calls of a turn
+/// folded into a line), a message that was sent ("❯ <text>", or "› <text>" from another session, at the start of its
+/// line: a "❯" further in is the cursor of a dialog), or the reset that Claude Code waited for. A command by itself
+/// ("❯ /context", "❯ /login") is none of them: where it sends something, output comes after it.
 fn came(line: &str) -> bool {
-    let sent = |said: &str| !said.trim().is_empty() && !said.trim_start().starts_with('/');
+    let command = |said: &str| said.split_whitespace().next().and_then(|w| w.strip_prefix('/')).is_some_and(|w| w.chars().all(|c| c.is_alphanumeric() || "_:-".contains(c)));
+    let sent = |said: &str| !said.trim().is_empty() && !command(said);
     line.trim_start().starts_with('⏺')
         || line.starts_with('●')
+        || line.starts_with("  Ran ")
         || line.strip_prefix(['❯', '›']).is_some_and(sent)
         || line.contains("Usage limit reset · Continuing")
         || line.contains("Usage limit available again")
