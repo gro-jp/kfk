@@ -16,6 +16,8 @@ export KFK_HOME=$T/h KFK_TOKEN_FILE=$T/tok.json KFK_CLAUDE=$HERE/fake-claude KFK
 # fleet has it in its environment (the nodes have the environment the tmux server was started with).
 export KFK_FAKE_ANSWERS=$T/answers
 fails=0
+# (what a check says last decides, as with any list of commands: conditions that stand before a `;` count for nothing,
+# so a wait in the middle of them goes in braces: a && { for ...; do ...; done; b; } && c)
 ok() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fails=$((fails+1)); fi; }
 # what the settings file of the data home names: its keys, or what it gives one of them, as JSON (null: not named)
 named() { python3 -c 'import json, sys; m = json.load(open(sys.argv[1])); print(" ".join(sorted(m)) if len(sys.argv) < 3 else json.dumps(m.get(sys.argv[2])))' "$KFK_HOME/settings.json" "$@" 2>/dev/null; }
@@ -361,7 +363,7 @@ ok "an attempt's process opens the data home its runner names" 'H=$KFK_HOME; KFK
 kill -9 $RUNNER
 # Whoever notices first recovers it: this `kfk wait`, or the keeper. The task goes back at once; its attempt is ended
 # when its agent has been stopped, which the keeper may still be doing when `kfk wait` has returned.
-ok "a dead runner's task goes back to the queue and its agent is stopped" '! $K wait T-6 > "$T/wait.out" 2>&1; for i in $(seq 100); do [ "$(sqlite3 -cmd ".timeout 5000" "$KFK_HOME/kfk.db" "select status from runs order by id desc limit 1" 2>/dev/null)" = lost ] && break; sleep 0.2; done; grep -q "^T-6 TODO" "$T/wait.out" && ! kill -0 $AGENT 2>/dev/null && ! kill -0 $CLAUDE 2>/dev/null && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select status||attempts||coalesce(runner,\"-\") from tasks where label=\"T-6\"")" = todo0- ] && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select status from runs order by id desc limit 1")" = lost ] && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select data from events where kind=\"requeued\" order by id desc limit 1")" = "runner died" ]'
+ok "a dead runner's task goes back to the queue and its agent is stopped" '! $K wait T-6 > "$T/wait.out" 2>&1; WAITED=$?; for i in $(seq 100); do [ "$(sqlite3 -cmd ".timeout 5000" "$KFK_HOME/kfk.db" "select status from runs order by id desc limit 1" 2>/dev/null)" = lost ] && break; sleep 0.2; done; [ $WAITED = 0 ] && grep -q "^T-6 TODO" "$T/wait.out" && ! kill -0 $AGENT 2>/dev/null && ! kill -0 $CLAUDE 2>/dev/null && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select status||attempts||coalesce(runner,\"-\") from tasks where label=\"T-6\"")" = todo0- ] && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select status from runs order by id desc limit 1")" = lost ] && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select data from events where kind=\"requeued\" order by id desc limit 1")" = "runner died" ]'
 # and `kfk run` in the foreground says so when its runner dies: on a task that has no lost attempt from before,
 # and whoever gets to recover it first, this command or the keeper
 $K task cancel T-6 >/dev/null
@@ -399,7 +401,7 @@ $K exec M-2 > "$T/exec-joined.out" 2>&1 &
 JOINED=$!; sleep 3
 ok "a second kfk exec on the ticket waits for the work that is going on" 'kill -0 $JOINED && ! grep -q "^M-2:" "$T/exec-joined.out" && [ "$(sqlite3 "$KFK_HOME/kfk.db" "select count(*) from runs where status=\"running\"")" = 1 ]'
 $K task pause T-7 --stop >/dev/null; $K task cancel T-7 >/dev/null
-ok "and both loops end by themselves when nothing is left for them" 'wait $JOINED; grep -q "^M-2: 1/1 done" "$T/exec-joined.out" && for i in $(seq 50); do kill -0 $LOOP 2>/dev/null || break; sleep 0.2; done; ! kill -0 $LOOP 2>/dev/null && ! kill -0 $AGENT 2>/dev/null'
+ok "and both loops end by themselves when nothing is left for them" 'wait $JOINED; grep -q "^M-2: 1/1 done" "$T/exec-joined.out" && { for i in $(seq 50); do kill -0 $LOOP 2>/dev/null || break; sleep 0.2; done; ! kill -0 $LOOP 2>/dev/null; } && ! kill -0 $AGENT 2>/dev/null'
 # a ticket closed by hand with work left open under it: exec does not run that work, and does not count it; and
 # the ticket above can then be closed
 $K task add "in parts, closed early" --parent M-2 --spec x --dod y --check true >/dev/null
@@ -1120,10 +1122,13 @@ ROTATED=$(sqlite3 "$KFK_HOME/kfk.db" "select count(*) from events where kind='ro
 SID=$(sqlite3 "$KFK_HOME/kfk.db" "select sid from seats where seat='cos'")
 answers "$(tok $CS) fable full" "* * room"
 $K config probe_fresh_s 3 >/dev/null
-for i in $(seq 240); do NS=$(seat_slot); [ -n "$NS" ] && [ "$NS" != "$CS" ] && [ "$(sqlite3 -cmd ".timeout 5000" "$KFK_HOME/kfk.db" "select count(*) from events where kind=\"rotate\"" 2>/dev/null)" -gt "$ROTATED" ] && break; sleep 0.5; done
 logged() { tail -n +$((LOGN + 1)) "$KFK_HOME/log/diwan.log" | grep -nE "$1" | head -1 | cut -d: -f1; }
+# (a move is in the store before it is in diwan's log, which a round writes when it ends: both are waited for)
+for i in $(seq 240); do NS=$(seat_slot); [ -n "$NS" ] && [ "$NS" != "$CS" ] && [ "$(sqlite3 -cmd ".timeout 5000" "$KFK_HOME/kfk.db" "select count(*) from events where kind=\"rotate\"" 2>/dev/null)" -gt "$ROTATED" ] && [ -n "$(logged " rotated cos goes to slot ")" ] && break; sleep 0.5; done
 SWEPT=$(logged " asked [0-9]+ accounts? about fable: ([a-z0-9 ,]*, )?1 is full(;|\$)"); MOVED=$(logged " rotated cos goes to slot ")
-ok "diwan moves a running node whose account became full for its family, with its session kept" '[ "$NS" != "$CS" ] && [ -n "$SWEPT" ] && [ -n "$MOVED" ] && [ "$SWEPT" -lt "$MOVED" ] && ! pane | grep -q "hit your" && $K diwan | grep -qE "rotate cos goes to slot $NS \(wk 20%, wk fable 5%\); it was on slot $CS, which is full for fable $RESET \| restarted, session kept \(its account reached 100% of a usage window for fable\)" && for i in $(seq 60); do pane | tr -d "\n" | grep -q -- "--resume $SID" && break; sleep 0.5; done; pane | tr -d "\n" | grep -q -- "--resume $SID"'
+WAS_FAILS=$fails
+ok "diwan moves a running node whose account became full for its family, with its session kept" '[ "$NS" != "$CS" ] && [ -n "$SWEPT" ] && [ -n "$MOVED" ] && [ "$SWEPT" -lt "$MOVED" ] && ! pane | grep -q "hit your" && $K diwan | grep -qE "rotate cos goes to slot $NS \(wk 20%, wk fable 5%\); it was on slot $CS, which is full for fable $RESET \| restarted, session kept \(its account reached 100% of a usage window for fable\)" && { for i in $(seq 60); do pane | tr -d "\n" | grep -q -- "--resume $SID" && break; sleep 0.5; done; pane | tr -d "\n" | grep -q -- "--resume $SID"; }'
+[ "$fails" = "$WAS_FAILS" ] || { echo "cos was on slot $CS and is on $NS; in the new lines of diwan's log the question is line ${SWEPT:-(none)} and the move line ${MOVED:-(none)}. They are:"; tail -n +$((LOGN + 1)) "$KFK_HOME/log/diwan.log"; }
 $K config probe_fresh_s --unset >/dev/null
 # kfk check -m asks on a model, as kfk asks before it places a node; its plain call stays as it was (on haiku)
 answers "tok-a fable room 30 40" "tok-b fable full" "tok-c * refused"
