@@ -26,7 +26,8 @@ impl Landing {
 }
 
 /// Where a branch of a task's began, by the repository as in `Landing`: the commit it was at when kfk made it. What
-/// the branch has beyond that came with the task; what it had then did not.
+/// the branch had then did not come with the task; but a second branch of the task's (`kfk/T1-2`) begins at the work on
+/// the one before, whose own start says what of that did.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Start {
     pub task: i64,
@@ -73,6 +74,10 @@ impl Store {
     /// a branch of a task's was made at that commit: in the place of what one of that name began at before
     pub fn start_put(&self, b: &Start) -> Result<()> {
         self.c.execute("insert or replace into starts(task, repo, branch, sha, at) values(?1, ?2, ?3, ?4, ?5)", params![b.task, b.repo, b.branch, b.sha, b.at])?;
+        Ok(())
+    }
+    pub fn start_drop(&self, task: i64, repo: &str, branch: &str) -> Result<()> {
+        self.c.execute("delete from starts where task=?1 and repo=?2 and branch=?3", params![task, repo, branch])?;
         Ok(())
     }
     /// where the branches of a task began, the first one first

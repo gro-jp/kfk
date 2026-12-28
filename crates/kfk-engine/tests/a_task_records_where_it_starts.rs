@@ -72,3 +72,63 @@ fn a_hook_that_fails_once_the_branch_is_made_changes_nothing_about_it() {
     workdir(&s, &t).unwrap();
     assert_eq!(starts(&s, &t), [("kfk/T1".to_string(), at(&r, "HEAD"))]);
 }
+
+/// integrated, and cleared away by hand
+fn cleared(s: &Store, r: &str, t: &Task) {
+    assert!(git(r, &["worktree", "remove", "--force", &wt(s, t)]).0 && git(r, &["branch", "-D", &format!("kfk/{}", t.slug())]).0);
+}
+
+#[test]
+fn what_is_on_record_is_never_of_an_earlier_branch() {
+    let _g = env_lock();
+    let s = Store::temp();
+    let r = repo(&s);
+    let first = at(&r, "HEAD");
+    let t = task(&s, "x", "x", "true", &r);
+    workdir(&s, &t).unwrap();
+    let began = |branch: &str| start_of(&s, &t, &r, branch).unwrap().map(|b| b.sha);
+    assert_eq!((began("kfk/T1"), began("kfk/T2")), (Some(first), None));
+    // made anew, at what a name stands for that only `git worktree add` understands: nothing is known then
+    commit(&r);
+    cleared(&s, &r, &t);
+    workdir(&s, &Task { base: ":/by a test".into(), ..t.clone() }).unwrap();
+    assert_eq!((starts(&s, &t), at(&r, "kfk/T1")), (vec![], at(&r, "HEAD")));
+    // made anew by kfk, and a hook commits on it at once: git's log says where it began
+    let hook = format!("{r}/.git/hooks/post-checkout");
+    fs::create_dir_all(format!("{r}/.git/hooks")).unwrap();
+    fs::write(&hook, "#!/bin/sh\ngit -c user.email=t@t -c user.name=t commit -q --allow-empty -m 'by a hook'\n").unwrap();
+    fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+    cleared(&s, &r, &t);
+    workdir(&s, &t).unwrap();
+    fs::remove_file(&hook).unwrap();
+    let second = at(&r, "HEAD");
+    assert_eq!((starts(&s, &t), at(&r, "kfk/T1~1")), (vec![("kfk/T1".to_string(), second.clone())], second.clone()));
+    // made anew by somebody else, further on: what they had is not the task's
+    commit(&r);
+    cleared(&s, &r, &t);
+    assert!(git(&r, &["branch", "kfk/T1"]).0);
+    assert_eq!((starts(&s, &t).len(), began("kfk/T1")), (1, None));
+    workdir(&s, &t).unwrap();
+    assert_eq!(starts(&s, &t), []);
+    // git keeps no log here: then it is where it is
+    assert!(git(&r, &["config", "core.logAllRefUpdates", "false"]).0);
+    cleared(&s, &r, &t);
+    workdir(&s, &t).unwrap();
+    assert_eq!(began("kfk/T1"), Some(at(&r, "HEAD")));
+    commit(&wt(&s, &t));
+    assert!(began("kfk/T1") == Some(at(&r, "HEAD")) && began("kfk/T1") != Some(at(&r, "kfk/T1")));
+}
+
+#[test]
+fn a_base_is_what_git_takes_the_name_for() {
+    let _g = env_lock();
+    let s = Store::temp();
+    let r = repo(&s);
+    // a tag and a branch of one name: git does not choose, and kfk does not for it
+    assert!(git(&r, &["tag", "release"]).0);
+    commit(&r);
+    assert!(git(&r, &["branch", "release"]).0);
+    let t = Task { base: "release".into(), ..task(&s, "x", "x", "true", &r) };
+    assert!(workdir(&s, &t).unwrap_err().to_string().contains("ambiguous"));
+    assert_eq!(starts(&s, &t), []);
+}

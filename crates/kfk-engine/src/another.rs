@@ -1,5 +1,6 @@
 //! another worktree for a task whose own cannot be worked in
 use crate::prelude::*;
+use crate::start::{commit_at, forget_start};
 use std::path::Path;
 
 /// Whether another worktree helps where the task's was not made: something is in its place, or git has that place or
@@ -80,11 +81,13 @@ pub fn new_worktree(s: &Store, t: &Task) -> Result<String> {
     }
     let (branch, (movable, not)) = (branch_of(&t, next), based_on(s, &t, &top)?);
     if !words.starts_with("its base") {
+        forget_start(s, &t, &top, &branch)?;
+        let sha = commit_at(&top, &begin);
         let (ok, said) = git(&top, &["branch", "--no-track", &branch, &begin]);
         if !ok {
             return Err(anyhow!("git could not make the branch {branch} at {words}: {}", why(&said)));
         }
-        if let Some(sha) = git_says(&top, &["rev-parse", &format!("refs/heads/{branch}")]) {
+        if let Some(sha) = sha {
             note_start(s, &t, &top, &branch, sha)?;
         }
     }

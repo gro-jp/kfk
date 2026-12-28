@@ -1,7 +1,6 @@
 //! where an agent works: a git worktree per task, or a plain directory
-use crate::left::known_by;
 use crate::prelude::*;
-use kfk_store::Start;
+use crate::start::{commit_at, forget_start};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
@@ -190,30 +189,17 @@ fn add(s: &Store, t: &Task, top: &str, wt: &str) -> Result<String> {
     let (br, log) = (branch_of(t, t.tree), format!("{}/log/{}.worktree.log", s.kh, tree_name(t, t.tree)));
     fs::create_dir_all(format!("{}/wt", s.kh))?;
     fs::create_dir_all(format!("{}/log", s.kh))?;
+    forget_start(s, t, top, &br)?;
     let begin = if has_branch(top, &br)? { None } else { Some(begins_at(s, t, top)?.0) };
     // (a name that is no branch here is not handed to git: it would take a remote's of that name)
-    // (the commit and not the name: that can be at another one by the time git asks)
     let sha = begin.as_ref().and_then(|b| commit_at(top, b));
-    let how: &[&str] = match &begin { None => &[wt, &br], Some(begin) => &["--no-track", "-b", &br, wt, sha.as_ref().unwrap_or(begin)] };
+    let how: &[&str] = match &begin { None => &[wt, &br], Some(begin) => &["--no-track", "-b", &br, wt, begin] };
     let out = File::create(&log)?;
     command("git", top, &[&["worktree", "add"], how].concat()).stdin(Stdio::null()).stdout(out.try_clone()?).stderr(out).status()?;
     if let Some(sha) = sha {
         note_start(s, t, top, &br, sha)?;
     }
     Ok(String::from_utf8_lossy(&fs::read(&log)?).into_owned())
-}
-
-fn commit_at(top: &str, rev: &str) -> Option<String> {
-    git_says(top, &["rev-parse", "--verify", "--quiet", &format!("{rev}^{{commit}}")])
-}
-
-/// Put on record at which commit a branch of the task's was made. Only where it is at that: another git may have made
-/// it in the meantime, and then nobody knows.
-pub fn note_start(s: &Store, t: &Task, top: &str, branch: &str, sha: String) -> Result<()> {
-    if commit_at(top, &format!("refs/heads/{branch}")).is_some_and(|at| at == sha) {
-        s.start_put(&Start { task: t.id, repo: known_by(top)?, branch: branch.into(), sha, at: now() })?;
-    }
-    Ok(())
 }
 
 /// where a task's branch begins
