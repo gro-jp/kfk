@@ -1,12 +1,15 @@
 //! the tmux session that holds the nodes
 use crate::prelude::*;
+use std::os::unix::process::ExitStatusExt;
 
+/// What tmux answers. Where it cannot be run (it is not on the PATH, or the machine starts no process now), that is an
+/// answer like any refusal, and says why.
 pub fn tmux(args: &[&str]) -> Output {
     let mut c = Command::new("tmux");
     if let Ok(s) = std::env::var("KFK_TMUX_SOCKET") {
         c.args(["-L", &s]);
     }
-    c.args(args).output().unwrap_or_else(|_| Command::new("false").output().expect("false"))
+    c.args(args).output().unwrap_or_else(|e| Output { status: ExitStatusExt::from_raw(1 << 8), stdout: vec![], stderr: format!("tmux could not be run: {e}").into_bytes() })
 }
 
 pub fn session_up(s: &Store) -> bool {

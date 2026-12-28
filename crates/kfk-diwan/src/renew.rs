@@ -170,6 +170,12 @@ pub fn spent(s: &Store, seat: &Seat) -> Option<String> {
     due(seat, seat.ctx, fresh_at(s.cfgi("node_fresh"), seat.would_compact_at(compact_set(s, seat))))
 }
 
+/// Whether a seat that is about to start has a session that can be given up for it. Not while its process is alive: tmux
+/// shows no window of it then because it does not answer, and the node is at work.
+pub fn may_renew(seat: &Seat) -> bool {
+    seat.sid.is_some() && !seat.pid.is_some_and(alive)
+}
+
 /// Why a node that starts on the account in `slot` does not take up the session its seat had, whatever the
 /// settings say: its context leaves no room (`ROOM`) in what the seat's model takes on that account. That is known
 /// from what the account answered when it was asked about the model, or from the status line of a node that ran so

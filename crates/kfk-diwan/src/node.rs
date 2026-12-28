@@ -20,6 +20,7 @@ pub fn start_node(s: &Store, seat: &str, resume: Option<&str>) -> Result<()> {
     }
     let envr: Vec<&str> = env.iter().map(|x| x.as_str()).collect();
     let target = format!("={sess}:={seat}");
+    let was = s.seat(seat)?.and_then(|x| x.pid);
     let o = if !session_up(s) {
         tmux(&[&["new-session", "-d", "-s", &sess, "-n", seat, "-c", &dir, "-x", "220", "-y", "50"], &envr[..], &[&cmd]].concat())
     } else if window_up(s, seat) {
@@ -27,10 +28,12 @@ pub fn start_node(s: &Store, seat: &str, resume: Option<&str>) -> Result<()> {
     } else {
         tmux(&[&["new-window", "-d", "-t", &format!("={sess}:"), "-n", seat, "-c", &dir], &envr[..], &[&cmd]].concat())
     };
+    // (The seat stays as it is then: a node that is at work is not lost to a tmux that does not answer. One whose
+    // session was given up for this has no process on record any more, `Store::seat_renewed`, and is started again.)
     if !o.status.success() {
         bail!("tmux could not start {seat}: {}", String::from_utf8_lossy(&o.stderr).trim());
     }
-    s.seat_starting(seat)?;
+    s.seat_starting(seat, was)?;
     Ok(())
 }
 

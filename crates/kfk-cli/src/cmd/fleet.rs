@@ -120,16 +120,23 @@ pub fn up(c: &Ctx, dir: Option<String>, fresh: bool) -> Result<i32> {
         // A node takes its session up again while that is small. One that has grown is not taken up (`spent`), and
         // neither is the one of cos when a new one is asked for: the node starts a new session, which picks its
         // work up from the store (kfk brief).
-        let new = if fresh && seat.role == "cos" { Some("asked for with kfk up --fresh".to_string()) } else { dw::spent(&c.s, seat) }.filter(|_| seat.sid.is_some());
+        let new = if fresh && seat.role == "cos" { Some("asked for with kfk up --fresh".to_string()) } else { dw::spent(&c.s, seat) }.filter(|_| dw::may_renew(seat));
         if let Some(why) = &new {
             c.s.seat_renewed(&seat.seat, why)?;
+            c.s.event(None, "renew", &format!("{}: new session ({why})", seat.seat));
             println!("kfk: {} starts with a new session ({why}); it picks its work up from kfk brief", seat.seat);
         }
         dw::start_node(&c.s, &seat.seat, (seat.sid.is_some() && new.is_none()).then_some(if seat.state == "down" { "kfk up, after kfk down" } else { "kfk up" }))
     };
     let begun: Vec<String> = go.iter().map(|seat| seat.seat.clone()).collect();
-    for seat in go {
-        start(seat)?;
+    // One that tmux refuses holds up no other. Where there is no fleet then (tmux gave no window at all, or does not
+    // answer), that is the end of it.
+    let mut refused: Vec<(kfk_store::Seat, anyhow::Error)> = go.into_iter().filter_map(|seat| Some((seat.clone(), start(seat).err()?))).collect();
+    if !refused.is_empty() && !dw::session_up(&c.s) {
+        return Err(refused.remove(0).1);
+    }
+    for (seat, e) in &refused {
+        left_to_diwan(c, seat, e)?;
     }
     // A `kfk down` that still waited in another terminal went on until it saw the hold gone. Once it has ended,
     // what it took down after this command had looked is started here: a loop that it ended, and a node that it
@@ -143,7 +150,10 @@ pub fn up(c: &Ctx, dir: Option<String>, fresh: bool) -> Result<i32> {
             if stopped {
                 println!("kfk: {} was stopped by the kfk down that was still at work: it is started again", seat.seat);
                 if placed(&seat)?.is_none() {
-                    start(&seat)?;
+                    if let Err(e) = start(&seat) {
+                        left_to_diwan(c, &seat, &e)?;
+                        refused.push((seat, e));
+                    }
                 }
             }
         }
@@ -159,7 +169,14 @@ pub fn up(c: &Ctx, dir: Option<String>, fresh: bool) -> Result<i32> {
         println!("\ncos: {}", w.note());
     }
     println!("\nproject dir: {dir}\ndata: {}\ntalk to cos: kfk attach   (orchestrators appear as cos starts them)", c.s.kh);
-    Ok(0)
+    Ok(!refused.is_empty() as i32)
+}
+
+/// A node that tmux did not start for `kfk up`: it is to be up like the others, so diwan starts it in a later round.
+fn left_to_diwan(c: &Ctx, seat: &kfk_store::Seat, e: &anyhow::Error) -> Result<()> {
+    println!("kfk: {e}; diwan tries it again");
+    // (not one that has a process on record: diwan sees by itself whether that is alive, or it has just started it)
+    c.s.seat_starting(&seat.seat, None)
 }
 
 /// what cos shows once its first screen is drawn (up to 10 s): a dialog only the owner can answer, or nothing
