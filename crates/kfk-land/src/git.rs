@@ -51,7 +51,7 @@ impl Git {
         }
         let to = sent_to(repo);
         let origin = to.first().map(|url| slug(url));
-        let from = git_says(repo, &["remote", "get-url", "origin"]).map(|url| slug(&url)).unwrap_or_default();
+        let from = git_says(repo, &["remote", "get-url", "origin"]).unwrap_or_default();
         let default = git_says(repo, &["symbolic-ref", "--short", "refs/remotes/origin/HEAD"]).unwrap_or_default().trim_start_matches("origin/").to_string();
         let mut g = Git {
             repo: repo.into(), aside: aside.into(), heads: HashMap::new(), remotes: vec![], gone: HashSet::new(), refs: HashSet::new(), histories: Default::default(), logs: Logs::default(), origin, to, from, default,
@@ -134,7 +134,7 @@ impl Git {
         let trees = std::fs::read_dir(format!("{}/worktrees", self.repo)).into_iter().flatten().flatten().map(|e| e.path());
         let notes = trees.chain([Path::new(&self.repo).to_path_buf()]).map(|d| d.join("FETCH_HEAD"));
         let line = format!("branch '{base}' of ");
-        let is_it = |text: String| text.lines().filter_map(|l| l.split_once(&line)).any(|(_, of)| slug(of) == self.from);
+        let is_it = |text: String| text.lines().filter_map(|l| l.split_once(&line)).any(|(_, of)| slug(of) == slug(&self.from));
         let of_it = notes.filter(|n| std::fs::read_to_string(n).is_ok_and(is_it));
         let times = of_it.filter_map(|n| std::fs::metadata(n).ok()?.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok());
         times.map(|d| d.as_secs_f64()).reduce(f64::max)

@@ -5,7 +5,7 @@ use crate::row::Row;
 use crate::whom::LandAs;
 use crate::State;
 use anyhow::{anyhow, bail, Result};
-use kfk_engine::git_ran;
+use kfk_engine::{git_ran, git_says};
 use serde_json::Value;
 use std::collections::BTreeMap;
 
@@ -33,6 +33,16 @@ impl Pull {
     fn says(&self, what: &str) -> String {
         format!("pull request {} {what}: {}", self.number, self.url)
     }
+}
+
+/// how work stands there, and what says so; the commit that was merged, where it is
+struct Is {
+    state: State,
+    why: String,
+    merged: Option<String>,
+}
+fn is(state: State, why: String) -> Result<Is> {
+    Ok(Is { state, why, merged: None })
 }
 
 /// How work stands that is to land on `base` and is not merged there, by the pull requests of its branch, the newest
@@ -66,15 +76,19 @@ pub(crate) struct There<'a> {
 }
 
 impl There<'_> {
-    /// The repository, where work can be sent to it; an error says why not. `top` is where it is on this machine.
-    pub fn open<'a>(hub: &'a Hub, who: &LandAs, said: &str, login: &'a str, name: &'a str, top: &str) -> Result<There<'a>> {
+    /// The repository, where work can be sent to it; an error says why not. `said` is the setting as it stands, and `top`
+    /// is where the repository is on this machine.
+    pub fn open<'a>(hub: &'a Hub, who: &LandAs, said: &str, (login, name): (&'a str, &'a str), g: &Git, top: &str) -> Result<There<'a>> {
         let not = |why: String| Err(anyhow!("not sent: {why}"));
         let Some(r) = hub.get(login, &format!("repos/{name}")).map_err(unasked)? else {
             return not(format!("GitHub has no {name} that {login} can see"));
         };
         let now = text(&r["full_name"]);
         if !now.eq_ignore_ascii_case(name) {
-            return not(format!("GitHub calls it {now} now: git -C {} remote set-url --push origin https://github.com/{now}.git", kfk_util::word(top)));
+            let url = |old: &str| if old.starts_with("https:") { format!("https://github.com/{now}.git") } else { format!("git@github.com:{now}.git") };
+            let set = |more: &str, old: &str| format!("git -C {} remote set-url {more}origin {}", kfk_util::word(top), url(old));
+            let own = git_says(&g.repo, &["config", "--get-all", "remote.origin.pushurl"]).map(|_| format!(" && {}", set("--push ", &g.to[0]))).unwrap_or_default();
+            return not(format!("GitHub calls it {now} now: {}{own}", set("", &g.from)));
         }
         if r["archived"] == true {
             return not("it is archived".into());
@@ -84,6 +98,13 @@ impl There<'_> {
         }
         if r["private"] != true && !who.names(name) {
             return not(format!("it is public, so it is to be named by itself: kfk config land_as '{said} {name}={login}'"));
+        }
+        // (what stays out does so under every name it had: GitHub knows what became of a repository that was renamed or
+        // moved, and nothing here does)
+        for old in who.kept_out() {
+            if hub.called(login, old).map_err(unasked)?.is_some_and(|now| now.eq_ignore_ascii_case(name)) {
+                return not(format!("land_as keeps {old} out, and GitHub calls that {name} now: say so there"));
+            }
         }
         let admin = r["permissions"]["admin"] == true && r["owner"]["type"] != "User";
         Ok(There { hub, login, name, main: text(&r["default_branch"]), notes: admin.then(|| format!("{login} is an administrator there")).into_iter().collect() })
@@ -100,7 +121,9 @@ impl There<'_> {
         if commit == sha {
             return Ok(true);
         }
-        if let Some(code) = here() {
+        // (nor does it know what a commit has whose history was cut off)
+        let whole = || git_says(&g.repo, &["rev-parse", "--is-shallow-repository"]).is_some_and(|cut| cut == "false");
+        if let Some(code) = here().filter(|code| *code == 0 || whole()) {
             return Ok(code == 0);
         }
         // (the second page of its commits is without the changes of each file)
@@ -112,26 +135,27 @@ impl There<'_> {
     pub fn look(&mut self, g: &Git, top: &str, rows: &mut BTreeMap<i64, Row>) {
         let mut bases: BTreeMap<String, Result<Option<String>, String>> = BTreeMap::new();
         let on: Vec<(i64, String, String, String)> = rows.values().map(|r| (r.id, r.milestone.clone(), r.branch.clone(), r.commit.clone())).collect();
-        let mut merged: Vec<(i64, String)> = vec![];
+        let mut merged: Vec<(i64, String, String)> = vec![];
         for r in rows.values_mut().filter(|r| matches!(r.state, State::Ready | State::Held)) {
             // (one without a base is held for that)
             let Some(base) = r.base.clone() else { continue };
             let there = bases.entry(base.clone()).or_insert_with(|| self.at(&base).map_err(|e| e.to_string())).clone();
             match there.map_err(|e| anyhow!(e)).and_then(|there| self.row(g, r, &base, there.is_some(), &on)) {
-                Ok((state, why)) => {
-                    if state == State::InMain {
-                        merged.push((r.id, why.clone()));
-                    }
-                    r.is_there(state, format!("GitHub: {why}"));
+                Ok(is) => {
+                    merged.extend(is.merged.map(|head| (r.id, head, is.why.clone())));
+                    r.is_there(is.state, format!("GitHub: {}", is.why));
                 }
                 Err(e) => r.hold(unasked(e).to_string()),
             }
         }
-        // (what is on record of others went in with it)
-        for (id, why) in merged {
-            let (label, base, along) = (rows[&id].milestone.clone(), rows[&id].base.clone(), rows[&id].records.clone());
-            let lands = |r: &&mut Row| matches!(r.state, State::Ready | State::InReview | State::Held) && r.base == base;
-            rows.values_mut().filter(|r| along.contains(&r.id)).filter(lands).for_each(|r| r.is_there(State::InMain, format!("GitHub: with {label}: {why}")));
+        // (whatever else was on a branch went in with it, whether it was on record there or came later)
+        for (id, head, why) in merged {
+            let (label, base) = (rows[&id].milestone.clone(), rows[&id].base.clone());
+            for r in rows.values_mut().filter(|r| !r.merged && r.base == base && matches!(r.state, State::Ready | State::InReview | State::Held)) {
+                if self.has(g, &r.commit, &head).unwrap_or(false) {
+                    r.is_there(State::InMain, format!("GitHub: with {label}: {why}"));
+                }
+            }
         }
         for (base, there) in bases {
             if there.is_ok_and(|sha| sha.is_some() && sha != g.is(&of_origin(&base))) {
@@ -140,7 +164,7 @@ impl There<'_> {
         }
     }
     /// `on` are all that is on record here: whose, which, on which branch and at which commit
-    fn row(&self, g: &Git, r: &mut Row, base: &str, base_is_there: bool, on: &[(i64, String, String, String)]) -> Result<(State, String)> {
+    fn row(&self, g: &Git, r: &mut Row, base: &str, base_is_there: bool, on: &[(i64, String, String, String)]) -> Result<Is> {
         let owner = self.name.split('/').next().unwrap_or_default();
         // (a colon as it is would have gh put the name of a repository for `:repo`)
         let said = self.hub.get(self.login, &format!("repos/{}/pulls?state=all&per_page=100&head={owner}%3A{}", self.name, in_an_address(&r.branch)))?;
@@ -158,30 +182,30 @@ impl There<'_> {
         }
         pulls.sort_by_key(|p| std::cmp::Reverse(p.number));
         if let Some(p) = pulls.iter().find(|p| p.merged && p.has && p.base == base) {
-            return Ok((State::InMain, p.says("is merged")));
+            return Ok(Is { state: State::InMain, why: p.says("is merged"), merged: Some(p.head.clone()) });
         }
         if !base_is_there {
-            return Ok((State::Held, format!("there is no branch {base} to land on")));
+            return is(State::Held, format!("there is no branch {base} to land on"));
         }
         if [self.main.as_str(), base].contains(&r.branch.as_str()) {
-            return Ok((State::Held, format!("{} is the main branch there: work is not sent to it itself", r.branch)));
+            return is(State::Held, format!("{} is the main branch there: work is not sent to it itself", r.branch));
         }
-        if let Some(said) = stands(base, &pulls) {
-            return Ok(said);
+        if let Some((state, why)) = stands(base, &pulls) {
+            return is(state, why);
         }
-        let Some(head) = self.at(&r.branch)? else { return Ok((State::Ready, "the branch is not there yet".into())) };
+        let Some(head) = self.at(&r.branch)? else { return is(State::Ready, "the branch is not there yet".into()) };
         if head == r.commit {
-            return Ok((State::Ready, "the branch is there at this commit, without a pull request".into()));
+            return is(State::Ready, "the branch is there at this commit, without a pull request".into());
         }
         if !self.has(g, &r.commit, &head)? {
-            return Ok((State::Held, format!("the branch is there at {}, which does not have the commit on record", short(&head))));
+            return is(State::Held, format!("the branch is there at {}, which does not have the commit on record", short(&head)));
         }
         // (what is on one branch lands together, or not at all)
         if let Some((id, label, _, _)) = on.iter().find(|(id, _, branch, commit)| *id != r.id && *branch == r.branch && *commit == head) {
             r.records.push(*id);
-            return Ok((State::Ready, format!("the branch is there at what {label} has on record, without a pull request")));
+            return is(State::Ready, format!("the branch is there at what {label} has on record, without a pull request"));
         }
-        Ok((State::Held, format!("the branch is there at {}, with more than the commit on record", short(&head))))
+        is(State::Held, format!("the branch is there at {}, with more than the commit on record", short(&head)))
     }
 }
 

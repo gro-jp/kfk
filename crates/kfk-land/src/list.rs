@@ -2,7 +2,7 @@
 use crate::aside::Aside;
 use crate::judge::judge;
 use crate::along::hold_for_others;
-use crate::whom::{known, whom, LandAs};
+use crate::whom::{whom, LandAs};
 use crate::whose::Owners;
 use crate::git::{of_origin, Git};
 use crate::hub::Hub;
@@ -13,7 +13,7 @@ use anyhow::{anyhow, Result};
 use kfk_engine::{branches_of, git_says, repository_at, standing, to_record, Stand};
 use kfk_store::{some_labels, Closing, Landing, Store, Task, TaskFilter};
 use serde::Serialize;
-use std::cell::{OnceCell, RefCell};
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
 use std::rc::Rc;
@@ -76,8 +76,6 @@ pub(crate) struct Asked<'a> {
     aside: Aside,
     /// GitHub, where it is to be asked as well
     hub: Option<&'a Hub>,
-    /// the repositories on GitHub that kfk knows, where that is asked
-    known: OnceCell<Vec<String>>,
     /// the repositories, each asked once
     gits: RefCell<HashMap<String, Result<Rc<Git>, String>>>,
     places: Places,
@@ -95,7 +93,7 @@ pub fn list(s: &Store, only: Option<&Task>, older: bool, hub: Option<&Hub>, aliv
     let on_record: BTreeSet<i64> = all.iter().map(|l| l.task).collect();
     all.into_iter().for_each(|l| records.entry(l.repo.clone()).or_default().push(l));
     let stands = standing(s, alive)?.miles.into_iter().map(|m| (m.task.id, m.stand)).collect();
-    let asked = Asked { s, owners, records, only: only.map(|m| m.id), stands, closed: s.closings()?, aside: Aside::new(s)?, hub, known: OnceCell::new(), gits: Default::default(), places };
+    let asked = Asked { s, owners, records, only: only.map(|m| m.id), stands, closed: s.closings()?, aside: Aside::new(s)?, hub, gits: Default::default(), places };
     let mut out = List::default();
     for (repo, records) in &asked.records {
         out.repos.extend(asked.repo(repo, records)?);
@@ -247,12 +245,11 @@ impl Asked<'_> {
         if said.trim().is_empty() || g.to.is_empty() {
             return Ok(Default::default());
         }
-        let known = self.known.get_or_init(|| known(self.s).unwrap_or_default());
         let who = LandAs::parse(&said).map_err(|e| anyhow!("not sent: {e}"))?;
-        let (login, name) = whom(&who, g, known)?;
+        let (login, name) = whom(&who, g)?;
         let to_ask = rows.values().any(|r| matches!(r.state, State::Ready | State::Held));
         let Some(hub) = self.hub.filter(|_| to_ask) else { return Ok((Some(login), None, vec![])) };
-        let mut there = There::open(hub, &who, said.trim(), &login, &name, top)?;
+        let mut there = There::open(hub, &who, said.trim(), (&login, &name), g, top)?;
         there.look(g, top, rows);
         Ok((Some(login.clone()), None, there.notes))
     }

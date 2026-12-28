@@ -67,15 +67,14 @@ impl LandAs {
             _ => None,
         })
     }
-    /// a repository of that owner that is to stay out, and that none of these is
-    fn lost<'a>(&'a self, owner: &str, known: &[String]) -> Option<&'a String> {
-        let out = self.0.iter().filter(|(_, login)| login.is_none()).map(|(what, _)| what);
-        out.filter(|what| what.split_once('/').is_some_and(|(o, _)| o == owner)).find(|what| !known.iter().any(|k| k.eq_ignore_ascii_case(what)))
+    /// the repositories that it keeps out by their names
+    pub(crate) fn kept_out(&self) -> impl Iterator<Item = &String> {
+        self.0.iter().filter(|(what, login)| login.is_none() && what.contains('/')).map(|(what, _)| what)
     }
 }
 
 /// The repositories on GitHub that kfk knows, by `owner/name`: those that a ticket names, or that work is on record in.
-pub(crate) fn known(s: &Store) -> Result<Vec<String>> {
+fn known(s: &Store) -> Result<Vec<String>> {
     let tickets = s.tasks(&TaskFilter { limit: i64::MAX, ..Default::default() })?.into_iter().map(|t| t.repo);
     let dirs: BTreeSet<String> = tickets.chain(s.landings()?.into_iter().map(|l| l.repo)).filter(|dir| !dir.is_empty()).collect();
     let names = dirs.iter().rev().flat_map(|dir| sent_to(dir)).filter_map(|url| on_github(&url));
@@ -85,19 +84,17 @@ pub(crate) fn known(s: &Store) -> Result<Vec<String>> {
 
 /// As whom the work of a repository is sent there, by what the setting says, and by what name; an error says why it is
 /// not sent.
-pub(crate) fn whom(who: &LandAs, g: &Git, known: &[String]) -> Result<(String, String)> {
+pub(crate) fn whom(who: &LandAs, g: &Git) -> Result<(String, String)> {
     if g.to.len() > 1 {
         bail!("not sent: a push to origin goes to {} repositories", g.to.len());
     }
     let Some(name) = g.to.first().and_then(|url| on_github(url)) else { bail!("not on github.com, so not sent") };
-    if !g.from.eq_ignore_ascii_case(&name) {
-        bail!("not sent: origin is fetched from {}, and a push goes to {name}", g.from);
+    match on_github(&g.from) {
+        Some(from) if from.eq_ignore_ascii_case(&name) => {}
+        Some(from) => bail!("not sent: origin is fetched from {from}, and a push goes to {name}"),
+        None => bail!("not sent: origin is not fetched from GitHub, and a push goes to {name} there"),
     }
     let Sent::As(login) = who.of(&name) else { bail!(who.of(&name).words()) };
-    let owner = name.split('/').next().unwrap_or_default().to_lowercase();
-    if let Some(lost) = who.lost(&owner, known).filter(|_| !who.names(&name)) {
-        bail!("not sent: land_as keeps {lost} out, and no repository here is called that: say what it is called now, or take it out");
-    }
     Ok((login.into(), name))
 }
 
@@ -113,14 +110,15 @@ pub fn set_land_as(s: &Store, to: &str, in_session: bool) -> Result<Vec<String>>
     }
     let known = known(s)?;
     let is_known = |what: &str| known.iter().map(|k| k.to_lowercase()).any(|k| k == what || k.split('/').next() == Some(what));
-    let stays_out = |what: &String| new.0[what].is_none() && old.0.get(what) == Some(&None);
-    if let Some(what) = new.0.keys().find(|what| !is_known(what) && !stays_out(what)) {
+    let (stay, none): (Vec<&String>, Vec<&String>) = new.0.keys().filter(|what| !is_known(what)).partition(|what| new.0[*what].is_none() && old.0.get(*what) == Some(&None));
+    if let Some(what) = none.first() {
         if known.is_empty() {
             bail!("land_as names {what}, and kfk knows no repository on github.com yet: it knows those that a ticket names");
         }
         bail!("land_as names {what}, which is no {} that kfk knows: {}", if what.contains('/') { "repository" } else { "owner of a repository" }, known.join(", "));
     }
     s.set_cfg("land_as", to.trim())?;
-    let width = known.iter().map(String::len).max().unwrap_or_default();
-    Ok(known.iter().map(|name| format!("  {name:<width$}  {}", new.of(name).words())).collect())
+    let width = known.iter().chain(stay.iter().copied()).map(String::len).max().unwrap_or_default();
+    let means = known.iter().map(|name| (name, new.of(name).words())).chain(stay.into_iter().map(|what| (what, "stays out (kfk knows no repository of that name now)".into())));
+    Ok(means.map(|(name, what)| format!("  {name:<width$}  {what}")).collect())
 }

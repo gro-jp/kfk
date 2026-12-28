@@ -23,13 +23,15 @@ pub struct Hub {
     limit: Duration,
     /// the token of each login that was asked for, or why there is none
     tokens: RefCell<HashMap<String, Result<String, String>>>,
+    /// what each login was told that a repository is called now
+    names: RefCell<HashMap<(String, String), Option<String>>>,
     /// why nothing more is asked: no answer came at all
     down: RefCell<Option<String>>,
 }
 
 impl Hub {
     pub fn new(bin: &str) -> Hub {
-        Hub { bin: bin.into(), limit: Duration::from_secs(20), tokens: Default::default(), down: Default::default() }
+        Hub { bin: bin.into(), limit: Duration::from_secs(20), tokens: Default::default(), names: Default::default(), down: Default::default() }
     }
     /// each question for so long at the longest
     pub fn within(mut self, limit: Duration) -> Hub {
@@ -85,17 +87,32 @@ impl Hub {
         }
         self.ask(&self.token(login)?, at)
     }
+    /// what a repository is called now, wherever it was moved to; none where the login sees none that ever had the name
+    pub(crate) fn called(&self, login: &str, name: &str) -> Result<Option<String>> {
+        let key = (login.to_string(), name.to_string());
+        if let Some(known) = self.names.borrow().get(&key) {
+            return Ok(known.clone());
+        }
+        let now = self.get(login, &format!("repos/{name}"))?.map(|r| r["full_name"].as_str().unwrap_or_default().to_string());
+        self.names.borrow_mut().insert(key, now.clone());
+        Ok(now)
+    }
     fn ask(&self, token: &str, at: &str) -> Result<Option<Value>> {
         let (ok, out, err) = self.gh(Some(token), &["api", "--hostname", "github.com", "--method", "GET", at])?;
         let err = err.replace(token, "<token>").split_whitespace().collect::<Vec<_>>().join(" ");
-        match (ok, err.rsplit_once("(HTTP ")) {
+        match (ok, answer(&err)) {
             (true, _) => serde_json::from_str(&out).map(Some).map_err(|_| anyhow!("gh answered with something that is not JSON")),
-            (false, Some((_, code))) if code.starts_with("404") => Ok(None),
+            (false, Some("404")) => Ok(None),
             (false, Some(_)) => Err(anyhow!(err)),
             // (not an answer of GitHub's)
             (false, None) => Err(self.stop(if err.is_empty() { "gh failed and said nothing".into() } else { err })),
         }
     }
+}
+
+/// the number that GitHub answered with, where it did: `gh: Not Found (HTTP 404)`, `gh: HTTP 502`
+fn answer(said: &str) -> Option<&str> {
+    said.rsplit("HTTP ").next().and_then(|rest| rest.get(..3)).filter(|n| said.contains("HTTP ") && n.bytes().all(|b| b.is_ascii_digit()))
 }
 
 /// A branch's name as a part of an address. (Nor does it leave anything that `gh` puts something else for: `{owner}`.)

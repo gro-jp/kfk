@@ -2,10 +2,10 @@
 mod common;
 use common::*;
 
-/// a checkout whose work is sent to github.com
+/// a checkout that is fetched from there and sent there
 fn sent_to(s: &Store, name: &str, url: &str) -> String {
     let r = checkout(s, name);
-    ran(&r, &["remote", "set-url", "--push", "origin", url]);
+    ran(&r, &["remote", "set-url", "origin", url]);
     ticket(s, "milestone", name, None, &r);
     r
 }
@@ -119,28 +119,10 @@ fn a_repository_that_has_work_on_record_can_be_kept_out_when_its_tickets_directo
     branch_on_record(&s, &m, "feat/x", None).unwrap();
     s.c.execute("update tasks set repo='/nonexistent/kfk-test'", []).unwrap();
     assert_eq!(set_land_as(&s, "acme=me acme/app=no", false).unwrap(), ["  acme/app  stays out"]);
-    // what keeps one out stays, also when kfk does not see the repository at the moment
+    // what keeps one out stays, also when kfk does not see the repository at the moment, and that is said
     s.c.execute("delete from landings", []).unwrap();
-    set_land_as(&s, "acme/app=no", false).unwrap();
+    assert_eq!(set_land_as(&s, "acme/app=no", false).unwrap(), ["  acme/app  stays out (kfk knows no repository of that name now)"]);
     assert!(no(&s, "acme/app=me", false).contains("kfk knows no repository"));
-}
-
-#[test]
-fn a_name_that_keeps_nothing_out_any_longer_lets_nothing_of_its_owner_go() {
-    let s = Store::temp();
-    let (r, secret) = (on_hub(&s, "app"), on_hub(&s, "secret"));
-    let m = milestone(&s, &r);
-    let t = done(&s, &m, &r);
-    ran(&r, &["branch", "feat/x", &of(&t)]);
-    close(&s, &m, "feat/x");
-    set_land_as(&s, "acme=me acme/secret=no", false).unwrap();
-    let whom = || (all(&s).repos[0].login.clone(), all(&s).repos[0].out.clone());
-    assert_eq!(whom(), (Some("me".into()), None));
-    ran(&secret, &["remote", "set-url", "--push", "origin", "https://github.com/acme/vault.git"]);
-    assert_eq!(whom(), (None, Some("not sent: land_as keeps acme/secret out, and no repository here is called that: say what it is called now, or take it out".into())));
-    // (what is named by itself does not go by its owner)
-    set_land_as(&s, "acme=me acme/app=me acme/secret=no", false).unwrap();
-    assert_eq!(whom(), (Some("me".into()), None));
 }
 
 #[test]
@@ -152,7 +134,9 @@ fn an_origin_that_is_more_than_one_repository_is_not_sent_to() {
     ran(&r, &["branch", "feat/x", &of(&t)]);
     close(&s, &m, "feat/x");
     set_land_as(&s, "acme=me", false).unwrap();
-    ran(&r, &["remote", "set-url", "--push", "--add", "origin", "https://github.com/acme/secret.git"]);
+    for name in ["app", "secret"] {
+        ran(&r, &["remote", "set-url", "--push", "--add", "origin", &format!("https://github.com/acme/{name}.git")]);
+    }
     assert_eq!(all(&s).repos[0].out.as_deref(), Some("not sent: a push to origin goes to 2 repositories"));
     assert_eq!(set_land_as(&s, "acme=me acme/secret=no", false).unwrap().len(), 2, "each can be named");
     // fetched from one and sent to another: what is judged here is not what it would land on
@@ -160,6 +144,11 @@ fn an_origin_that_is_more_than_one_repository_is_not_sent_to() {
     ran(&r, &["remote", "set-url", "--push", "origin", "https://github.com/me/app.git"]);
     s.set_cfg("land_as", "me=me").unwrap();
     assert_eq!(all(&s).repos[0].out.as_deref(), Some("not sent: origin is fetched from acme/app, and a push goes to me/app"));
+    // (a server of one's own can have a repository of the same name)
+    ran(&r, &["remote", "set-url", "origin", "git@git.example:me/app.git"]);
+    assert_eq!(all(&s).repos[0].out.as_deref(), Some("not sent: origin is not fetched from GitHub, and a push goes to me/app there"));
+    ran(&r, &["remote", "set-url", "origin", "git@github.com:Me/app"]);
+    assert_eq!(all(&s).repos[0].login.as_deref(), Some("me"));
 }
 
 #[test]

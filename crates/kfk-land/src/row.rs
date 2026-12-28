@@ -33,6 +33,9 @@ pub struct Row {
     /// it is held for something that a merge does not settle
     #[serde(skip)]
     pub(crate) lacks: bool,
+    /// what it has on record is merged into its base on GitHub
+    #[serde(skip)]
+    pub(crate) merged: bool,
     /// the work of others that is on it
     #[serde(skip)]
     pub(crate) others: Vec<Other>,
@@ -56,7 +59,7 @@ impl Row {
     pub(crate) fn new(l: &Landing, m: &Task, (state, why): (State, Option<String>)) -> Row {
         Row {
             id: m.id, milestone: m.label.clone(), title: m.title.clone(), owner: m.owner.clone(), branch: l.branch.clone(), commit: l.sha.clone(), state,
-            base: None, commits: 0, conflicts: false, notes: why.into_iter().collect(), log: vec![], lacks: state == State::Held, others: vec![], records: vec![], keys: HashMap::new(),
+            base: None, commits: 0, conflicts: false, notes: why.into_iter().collect(), log: vec![], lacks: state == State::Held, merged: false, others: vec![], records: vec![], keys: HashMap::new(),
         }
     }
     /// something that a person is to look at first: what is ready is so no longer
@@ -74,6 +77,7 @@ impl Row {
     }
     /// How it stands on GitHub: what is held here stays so, unless it is merged there and that settles it.
     pub(crate) fn is_there(&mut self, state: State, why: String) {
+        self.merged |= state == State::InMain;
         if self.state == State::Ready || (state == State::InMain && !self.lacks) {
             self.state = state;
         }

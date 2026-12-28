@@ -37,7 +37,7 @@ impl Hub {
     fn new() -> Hub {
         let s = Store::temp();
         let r = checkout(&s, "app");
-        ran(&r, &["remote", "set-url", "--push", "origin", "https://github.com/acme/app.git"]);
+        ran(&r, &["remote", "set-url", "origin", "https://github.com/acme/app.git"]);
         let dir = format!("{}/gh", s.kh);
         fs::create_dir_all(&dir).unwrap();
         fs::write(format!("{dir}/gh"), GH).unwrap();
@@ -252,6 +252,17 @@ fn what_is_merged_with_the_branch_of_another_is_merged_too() {
     assert_eq!(h.stands(&m), (State::InMain, vec!["GitHub: the branch is not there yet".into(), format!("GitHub: with M-2: pull request 8 is merged: {}", url(8))]));
     let alone = list(&h.s, Some(&h.s.task(m.id).unwrap()), false, Some(&h.hub()), &|_, _| false).unwrap();
     assert_eq!(alone.repos[0].rows[0].state, State::InMain);
+    // also where it came to that branch only after that was put on record
+    let on = integrate(&h.s, &h.r, "feat/w", "main");
+    let m3 = milestone(&h.s, &h.r);
+    let t = done(&h.s, &m3, &h.r);
+    merge(&on, &of(&t));
+    close(&h.s, &m3, "feat/w");
+    merge(&on, "feat/x");
+    let of_w = json!([{ "number": 9, "state": "closed", "merged_at": "2026-12-28T00:00:00Z", "html_url": url(9), "head": { "sha": h.sha("feat/w") }, "base": { "ref": "main" } }]);
+    h.file("repos_acme_app_pulls_state_all_per_page_100_head_acme%3Afeat_w", &of_w.to_string());
+    h.file("repos_acme_app_pulls_state_all_per_page_100_head_acme%3Afeat_y", "[]");
+    assert_eq!((h.stands(&m).0, h.stands(&m).1.last().unwrap().as_str()), (State::InMain, format!("GitHub: with M-3: pull request 9 is merged: {}", url(9)).as_str()));
 }
 
 #[test]
@@ -310,8 +321,6 @@ fn a_repository_that_nothing_can_be_sent_to_says_why() {
     let h = Hub::new();
     let m = h.ready();
     let out = |why: &str| { assert_eq!(h.whole(), (None, Some(why.to_string()), vec![])); assert_eq!(h.stands(&m), ready()) };
-    h.repo(json!({ "full_name": "acme/new" }));
-    out(&format!("not sent: GitHub calls it acme/new now: git -C {} remote set-url --push origin https://github.com/acme/new.git", h.r));
     h.repo(json!({ "archived": true }));
     out("not sent: it is archived");
     h.repo(json!({ "permissions": { "push": false } }));
@@ -390,8 +399,85 @@ fn a_refusal_of_githubs_is_said_whole_and_does_not_end_the_questions() {
     let hub = h.hub();
     let out = || list(&h.s, None, false, Some(&hub), &|_, _| false).unwrap().repos[0].out.clone();
     assert_eq!(out().unwrap(), "GitHub could not be asked: gh: Resource protected by organization SAML enforcement. (HTTP 403) Authorize in your web browser: https://github.com/orgs/acme/sso");
+    // (an answer without words of its own is one too)
+    h.file("forbidden", "gh: HTTP 502\n");
+    assert_eq!(out().unwrap(), "GitHub could not be asked: gh: HTTP 502");
     fs::remove_file(format!("{}/forbidden", h.dir)).unwrap();
     assert_eq!(out(), None, "the same gh is asked again");
+}
+
+#[test]
+fn a_repository_that_was_renamed_is_sent_again_after_the_command_that_kfk_names() {
+    let h = Hub::new();
+    h.ready();
+    h.file("repos_acme_new", &json!({ "full_name": "acme/new", "default_branch": "main", "private": true, "permissions": { "push": true } }).to_string());
+    let at = |args: &[&str]| ran(&h.r, args);
+    let https = "https://github.com/acme/app.git";
+    for (origin, push) in [(https, None), (https, Some(https)), ("git@github.com:acme/app.git", None)] {
+        at(&["remote", "set-url", "origin", origin]);
+        push.iter().for_each(|url| { at(&["remote", "set-url", "--push", "origin", url]); });
+        h.repo(json!({ "full_name": "acme/new" }));
+        let why = h.whole().1.unwrap();
+        let told = why.strip_prefix("not sent: GitHub calls it acme/new now: ").unwrap();
+        assert!(std::process::Command::new("sh").args(["-c", told]).status().unwrap().success(), "{told}");
+        assert_eq!(h.whole().0.as_deref(), Some("me"), "after {told}");
+        assert_eq!(at(&["remote", "get-url", "origin"]).starts_with("git@"), origin.starts_with("git@"));
+        push.iter().for_each(|_| { at(&["config", "--unset-all", "remote.origin.pushurl"]); });
+    }
+}
+
+#[test]
+fn what_is_kept_out_stays_out_under_the_name_it_has_now() {
+    let h = Hub::new();
+    h.ready();
+    set_land_as(&h.s, "acme=me", false).unwrap();
+    // (acme/secret became acme/app, wherever it was before and whatever is still called so on this machine)
+    for (was, land_as) in [("acme/secret", "acme=me acme/secret=no"), ("old/secret", "old/secret=no acme=me"), ("acme/secret", "acme/app=me acme/secret=no")] {
+        h.s.set_cfg("land_as", land_as).unwrap();
+        assert_eq!(h.whole().0.as_deref(), Some("me"), "GitHub has none of that name that me can see");
+        let file = format!("repos_{}", was.replace('/', "_"));
+        h.file(&file, &json!({ "full_name": "acme/elsewhere" }).to_string());
+        assert_eq!(h.whole().0.as_deref(), Some("me"));
+        h.file(&file, &json!({ "full_name": "Acme/App" }).to_string());
+        assert_eq!(h.whole().1.unwrap(), format!("not sent: land_as keeps {was} out, and GitHub calls that acme/app now: say so there"));
+        h.file(&file, "{");
+        assert_eq!(h.whole().1.unwrap(), "GitHub could not be asked: gh answered with something that is not JSON");
+        fs::remove_file(format!("{}/{file}", h.dir)).unwrap();
+    }
+}
+
+#[test]
+fn work_on_a_milestone_that_is_merged_and_lacks_something_is_not_held_for_it() {
+    let h = Hub::new();
+    let m = milestone(&h.s, &h.r);
+    let (a, _b) = (done(&h.s, &m, &h.r), done(&h.s, &m, &h.r));
+    ran(&h.r, &["branch", "feat/x", &of(&a)]);
+    close(&h.s, &m, "feat/x");
+    let m2 = milestone(&h.s, &h.r);
+    ran(&h.r, &["checkout", "-q", "feat/x"]);
+    let t = done(&h.s, &m2, &h.r);
+    ran(&h.r, &["checkout", "-q", "main"]);
+    ran(&h.r, &["branch", "feat/y", &of(&t)]);
+    close(&h.s, &m2, "feat/y");
+    h.file("repos_acme_app_pulls_state_all_per_page_100_head_acme%3Afeat_y", "[]");
+    h.pulls(&[]);
+    assert_eq!((h.stands(&m).0, h.stands(&m2).0), (State::Held, State::Held));
+    h.pulls(&[(7, "closed", true, &h.sha("feat/x"), "main")]);
+    assert_eq!((h.stands(&m).0, h.stands(&m2)), (State::Held, note(State::Ready, "the branch is not there yet")));
+}
+
+#[test]
+fn a_clone_without_its_history_does_not_say_what_a_commit_has() {
+    let h = Hub::new();
+    let m = h.ready();
+    let at = integrate(&h.s, &h.r, "more", "main");
+    commit(&at, "more.txt", "x", "as if its parents were cut off");
+    let (record, head) = (h.sha("feat/x"), h.sha("more"));
+    h.pulls(&[(7, "open", false, &head, "main")]);
+    h.compares(&record, &head, "ahead");
+    assert_eq!(h.stands(&m).0, State::Held, "(git knows both, and all that is between them)");
+    fs::write(format!("{}/.git/shallow", h.r), format!("{}\n", h.sha("main"))).unwrap();
+    assert_eq!(h.stands(&m).0, State::InReview);
 }
 
 #[test]
@@ -399,7 +485,7 @@ fn a_login_that_gh_does_not_know_is_looked_for_once() {
     let h = Hub::new();
     h.ready();
     let other = checkout(&h.s, "other");
-    ran(&other, &["remote", "set-url", "--push", "origin", "https://github.com/acme/other.git"]);
+    ran(&other, &["remote", "set-url", "origin", "https://github.com/acme/other.git"]);
     let m = milestone(&h.s, &other);
     let t = done(&h.s, &m, &other);
     ran(&other, &["branch", "feat/z", &of(&t)]);
@@ -409,6 +495,11 @@ fn a_login_that_gh_does_not_know_is_looked_for_once() {
     let why = Some("GitHub could not be asked: gh knows no login nobody on this machine (gh auth login)");
     assert_eq!(l.repos.iter().map(|r| r.out.as_deref()).collect::<Vec<_>>(), [why, why]);
     assert_eq!(h.read("asked").lines().count(), 1);
+    // nor is what stays out asked about once for each
+    h.file("repos_acme_other", &json!({ "full_name": "acme/other", "default_branch": "main", "private": true, "permissions": { "push": true } }).to_string());
+    h.s.set_cfg("land_as", "acme=me acme/secret=no").unwrap();
+    assert_eq!(h.list().repos.iter().filter(|r| r.login.is_some()).count(), 2);
+    assert_eq!(h.read("asked").lines().filter(|l| l.ends_with("repos/acme/secret")).count(), 1);
 }
 
 #[test]

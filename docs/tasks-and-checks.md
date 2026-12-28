@@ -414,8 +414,9 @@ $ kfk land --github
   does not have the commit on record; whose branch is there at another commit; or whose branch is the main one there. What
   holds one milestone holds those that its work is on.
 - A repository says why nothing could be sent there: it was renamed or archived, the login may not push or does not see
-  it, or it is public and is named in `land_as` only by its owner. A public repository is to be named by itself. So does
-  one whose `origin` is fetched from one repository and pushed to another, as with a fork, or pushed to several.
+  it, it is what a repository that `land_as` keeps out is called now, or it is public and is named there only by its
+  owner. A public repository is to be named by itself. So does one whose `origin` is fetched from one repository and
+  pushed to another, as with a fork, or pushed to several.
 
 kfk asks through [`gh`](https://cli.github.com), only with questions that change nothing, and sends nothing. Where GitHub
 cannot be asked, the repository or the row says why.

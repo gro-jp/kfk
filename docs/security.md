@@ -183,8 +183,8 @@ kfk itself makes no network requests, with two exceptions that wait for you:
   trouble ([Notices](diwan.md#notices)). Such a line names seats and what stands in the way, and never a ticket. The
   webhook is kept in the Keychain like a token, and is given to `curl` on its standard input.
 - `kfk land --github` asks GitHub about your repositories, through `gh`, each time you run it and at no other. What goes
-  there are the login's own name, the names of the repository, its main branch and the branches on record, and the ids of
-  commits. Every question is a GET, and `gh` is told not to report on its use. The token is the one `gh` keeps for the
+  there are the names of the repository, its main branch and the branches on record, the ids of commits, and the names
+  of the repositories that `land_as` keeps out, to learn what they are called now. Every question is a GET, and `gh` is told not to report on its use. The token is the one `gh` keeps for the
   login that you name in [`land_as`](configuration.md#landing): kfk asks `gh` for it, hands it back in the environment of
   the process that asks, and keeps it nowhere. Of your own environment `gh` is given only what it needs to find its
   logins and the network.

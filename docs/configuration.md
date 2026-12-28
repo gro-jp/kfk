@@ -412,10 +412,11 @@ land_as = acme=me acme/secret=no
 - With `kfk config`, a name is refused that is no repository, or owner of one, that a ticket of this fleet names or has
   work on record in and that goes to github.com: `acme/secert=no` would keep nothing out. In the file any name stands, so
   look at `kfk land` after an edit by hand. What cannot be understood there lets nothing go, and `kfk land` says so.
-- A repository that is kept out may be renamed. Where `acme/secret=no` names no repository here any more, nothing goes
-  by `acme=me` until you say what it is called now, or take the entry out; what is named by itself still goes.
+- A repository that is kept out stays out when it is renamed or moved to another owner: `kfk land --github` asks what
+  became of `acme/secret`, and says so where the repository at hand is what that is called now. Plain `kfk land` does not
+  ask, and goes by the name.
 - A public repository goes only where it is named by itself, `acme/site=me`. kfk learns that it is public when it asks
-  GitHub.
+  GitHub, too.
 - cos, an orchestrator, an agent or a session of Claude Code can keep more out, and can empty the setting. A login that
   lets more go than before is refused there, and so is naming a repository by itself: that is yours to say, in a terminal
   of your own. This is a bar to a slip, no wall: what runs as you can write the file.

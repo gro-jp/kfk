@@ -13,11 +13,11 @@ const ON_RECORD: &str = "what it has on record";
 /// what is on a row and would go along: the milestone it is under, what it is, and whether that milestone has it as
 /// it is here
 type Along = (Option<i64>, String, bool);
-/// the milestones that are to land, or have, and where
+/// the milestones that are to land, or have, and where (also one that lacks something still)
 type Lands = BTreeMap<i64, Option<String>>;
 
 fn lands(rows: &[Row]) -> Lands {
-    rows.iter().filter(|r| matches!(r.state, State::Ready | State::InReview | State::InMain)).map(|r| (r.id, r.base.clone())).collect()
+    rows.iter().filter(|r| r.merged || matches!(r.state, State::Ready | State::InReview | State::InMain)).map(|r| (r.id, r.base.clone())).collect()
 }
 fn stays(r: &Row, lands: &Lands, (mile, _, same): &Along) -> bool {
     !(*same && mile.and_then(|m| lands.get(&m)).is_some_and(|base| *base == r.base))
