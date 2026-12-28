@@ -17,7 +17,8 @@ pub fn actions(v: &TaskView, page: bool) -> Markup {
     // would hold what is under it for ever
     let over = matches!(t.status.as_str(), "done" | "cancelled") && !t.paused;
     html! {
-        div.acts {
+        // (a press that gets no answer is said in here, by the page itself: assets/app.js)
+        div.acts data-unreachable=(tr("The web view is not answering.")) {
             @if !v.notice.is_empty() { p.notice role="status" { (v.notice) } }
             @match (&v.acts, over) {
                 (_, true) => {},

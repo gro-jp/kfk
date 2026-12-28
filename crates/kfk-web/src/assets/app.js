@@ -364,17 +364,20 @@
   document.body.addEventListener('htmx:beforeRequest', function (e) {
     if (e.detail.target && e.detail.target.id === 'settings') document.getElementById('live-status').textContent = '';
   });
-  // a press on the Settings page that got no answer (the web view was stopped, or the machine was asleep) says so
-  // in the row of its setting: nothing else on that page shows that the web view is gone
+  // A press that got no answer (the web view was stopped, or the machine was asleep) says so where it was made: in the
+  // row of its setting, or among the buttons of its ticket. Nothing else on the page shows that the web view is gone.
   document.body.addEventListener('htmx:sendError', function (e) {
-    var row = e.detail.elt && e.detail.elt.closest ? e.detail.elt.closest('#settings tr') : null;
-    if (!row) return;
-    var old = row.querySelector('.notice'), note = document.createElement('p');
+    var from = e.detail.elt, near = from && from.closest && from.closest('#settings tr, .acts');
+    if (!near || (e.detail.requestConfig || {}).verb !== 'post') return;
+    var old = near.querySelector('.notice'), note = document.createElement('p'), part = near.closest('[id][hx-trigger]');
     if (old) old.remove();
     note.className = 'notice bad';
     note.setAttribute('role', 'alert');
-    row.querySelector('td.value').appendChild(note);
-    note.textContent = row.closest('#settings').dataset.unreachable;
+    (near.querySelector('td.value') || near).appendChild(note);
+    note.textContent = near.closest('[data-unreachable]').dataset.unreachable;
+    // it stands for a while like any notice, and goes with the next refresh, though that brings nothing else new
+    said = Date.now();
+    if (part) delete last[part.id];
   });
 
   // ---- the grid: the server sorts, filters and cuts; here the reader keeps their place
