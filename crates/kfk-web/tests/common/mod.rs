@@ -6,13 +6,15 @@ use kfk_web::probe::Probe;
 /// a probe with no tmux and no PostgreSQL behind it
 pub struct Fake {
     pub up: bool,
+    /// tmux shows no window of the nodes, whose processes are alive
+    pub unseen: bool,
     pub pane: &'static str,
     pub archive: Option<Vec<String>>,
 }
 
 impl Default for Fake {
     fn default() -> Self {
-        Fake { up: true, pane: "\n ❯ working on T1 \n\n  cos | Fable | ctx 10k\n\n", archive: None }
+        Fake { up: true, unseen: false, pane: "\n ❯ working on T1 \n\n  cos | Fable | ctx 10k\n\n", archive: None }
     }
 }
 
@@ -24,7 +26,12 @@ impl Probe for Fake {
         self.up
     }
     fn node_state(&self, _: &Store, seat: &Seat) -> String {
-        if seat.state == "up" && self.up { "up".into() } else { "stopped".into() }
+        let state = match (seat.state.as_str(), self.up) {
+            ("up", _) if self.unseen => "unknown",
+            ("up", true) => "up",
+            _ => "stopped",
+        };
+        state.into()
     }
     fn pane(&self, _: &Store, _: &str) -> String {
         self.pane.into()

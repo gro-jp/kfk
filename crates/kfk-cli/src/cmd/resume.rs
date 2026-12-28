@@ -16,7 +16,7 @@ pub type Again = (i64, Option<i64>);
 pub fn fleet_is_gone(c: &Ctx) -> Result<bool> {
     let seats = c.s.seats()?;
     let on_record = seats.iter().any(|s| s.state == "up");
-    let none_up = !seats.iter().any(|s| dw::node_state(&c.s, s) == "up");
+    let none_up = !seats.iter().any(|s| matches!(dw::node_state(&c.s, s), "up" | "unknown"));
     let no_loop = !c.s.exec_loops()?.iter().any(|l| kfk_util::alive_as(l.pid, l.born));
     Ok(on_record && none_up && no_loop && dw::diwan_pid(&c.s.kh).is_none())
 }

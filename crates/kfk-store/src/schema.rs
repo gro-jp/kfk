@@ -151,6 +151,8 @@ pub const ADDED: &[&str] = &[
     // Up to how many dollars an attempt on an API key may cost, as it was found when it began: its agent keeps that limit,
     // whatever the setting is by then, and as much is set aside for it. Null for every other attempt.
     "alter table runs add column allowed real",
+    // When the process of a seat's node started: a process id alone can be another program's by now.
+    "alter table seats add column born integer",
     // A yes ends with the key it was for, and with an owner's `off`: also where a kfk from before does either, which
     // knows nothing of these columns. (Both write `off`, whatever it was; giving a yes does not.)
     "create trigger if not exists paid_ends after update of off on accounts when new.kind='key' begin update accounts set paid_after=null, paid_usd=null, paid_to=null, unpaid=null where slot=new.slot; end",

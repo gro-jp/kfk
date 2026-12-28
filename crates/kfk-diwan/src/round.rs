@@ -16,6 +16,7 @@ pub fn round(s: &Store, vault: &dyn Vault) -> Result<Vec<String>> {
             let act = match st {
                 "stopped" => Ok(vec![]),
                 "up" => tend(s, vault, &seat),
+                "unknown" => out_of_sight(s, &seat),
                 _ => revive(s, vault, &seat, st).map(|act| act.into_iter().collect()),
             };
             // (what went wrong with one node keeps neither the others waiting nor what a round does after them)
@@ -58,6 +59,16 @@ fn said(s: &Store, vault: &dyn Vault) -> Result<Option<String>> {
     let seats: Vec<(Seat, &str)> = s.seats()?.into_iter().map(|seat| (node_state(s, &seat), seat)).map(|(st, seat)| (seat, st)).collect();
     let t = now();
     notify(s, vault, &curl_bin(), &troubles(session_up(s), s.fleet_hold()?.is_some(), &seats, t), t)
+}
+
+/// A node that is at work where tmux shows no window of it is left as it is. That stands on its seat until the window
+/// is seen again, or the node has ended and is started again; it is said once.
+fn out_of_sight(s: &Store, seat: &Seat) -> Result<Vec<String>> {
+    if seat.note == NOT_SEEN {
+        return Ok(vec![]);
+    }
+    s.seat_note(&seat.seat, NOT_SEEN)?;
+    Ok(vec![format!("{}: left as it is", not_seen(std::slice::from_ref(seat)))])
 }
 
 fn recent(seat: &Seat, t: f64) -> Vec<f64> {

@@ -72,7 +72,7 @@ pub fn nodes_table<'a>(nodes: impl Iterator<Item = &'a NodeRow>) -> Markup {
                 // a row is marked as changed when what it says of the node changes, not on every turn of its meters
                 tbody { @for n in nodes { tr data-watch=(n.seat.seat) data-value=(format!("{}:{}/{}:{}:{}:{}:{}", n.state, n.seat.model, n.seat.effort, n.account, n.running, n.todo, n.blocked)) {
                     th scope="row" { a.id href=(format!("/node/{}", n.seat.seat)) { (n.seat.seat) } }
-                    td { (state_badge(&n.state)) @if !n.seat.note.is_empty() && n.state == "up" { " " span.note { (node_note(&n.seat.note)) } } }
+                    td { (state_badge(&n.state)) @if !n.seat.note.is_empty() && matches!(n.state.as_str(), "up" | "unknown") { " " span.note { (node_note(&n.seat.note)) } } }
                     td { (n.seat.model) "/" (n.seat.effort) }
                     td { (n.account) }
                     td { (meter(n.util, tr("account usage"))) }

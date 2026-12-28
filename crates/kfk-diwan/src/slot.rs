@@ -93,6 +93,10 @@ pub fn ensure_slot(s: &Store, vault: &dyn Vault, seat: &Seat) -> Result<i64> {
 pub fn move_seat(s: &Store, vault: &dyn Vault, name: &str, slot: Option<i64>, restart: bool, why: &str) -> Result<String> {
     let seat = s.seat(name)?.ok_or_else(|| anyhow!("no seat {name} (kfk seat ls)"))?;
     let show = |x: Option<i64>| match x { None | Some(LOGIN) => "login".to_string(), Some(n) => n.to_string() };
+    let state = node_state(s, &seat);
+    if restart && state == "unknown" {
+        bail!("{}: nothing was changed", not_seen(&[seat]));
+    }
     let (slot, how) = match slot {
         Some(x) => {
             // A number that is named has to hold an account, as for `kfk as`. That is looked at before the token:
@@ -124,7 +128,7 @@ pub fn move_seat(s: &Store, vault: &dyn Vault, name: &str, slot: Option<i64>, re
             (p.slot.unwrap_or(LOGIN), if seat.pinned { ", not pinned any more".to_string() } else { String::new() })
         }
     };
-    let live = node_state(s, &seat) == "up";
+    let live = matches!(state, "up" | "unknown");
     if live && restart {
         start_node(s, name, Some(why))?;
     }

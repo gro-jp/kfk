@@ -50,6 +50,8 @@ pub struct Seat {
     pub slot: Option<i64>,
     pub sid: Option<String>,
     pub pid: Option<i64>,
+    /// when that process started (`kfk_util::started`); not on record for a node that a kfk before v0.0.55 started
+    pub born: Option<i64>,
     pub since: Option<f64>,
     pub ctx: Option<i64>,
     pub model: String,
@@ -106,6 +108,11 @@ pub struct Seat {
 }
 
 impl Seat {
+    /// The process of its node is alive, whatever tmux says of its window. Known only where it is on record when that
+    /// process started: after a restart of the machine its id can be another program's.
+    pub fn at_work(&self) -> bool {
+        self.pid.is_some_and(|pid| self.born.is_some() && kfk_util::alive_as(pid, self.born))
+    }
     /// The size at which the session of the node that runs now compacts, in tokens: what its Claude Code was started
     /// with, where the node has said so, and else `set` (the setting `cos_compact` or `orch_compact`; 0: none is
     /// set); or what its model takes at most where that is less. Claude Code compacts no later than there, whatever

@@ -66,11 +66,11 @@ impl Store {
         let kept = |col: &str, same: &str, none: &str| format!("{col}=case when sid is ?1 then {same} else {none} end");
         let asked_again = format!("case when renew={} then {} else renew end", crate::stage::ASKED, crate::stage::DUE);
         let sql = format!(
-            "update seats set {}, {}, {}, {}, {}, {}, {}, sid=?1, pid=?2, since=?3, ctx=null, cap=null, state='up', idle_since=null, note='', stuck=null, turn=null where seat=?4",
+            "update seats set {}, {}, {}, {}, {}, {}, {}, sid=?1, pid=?2, born=?5, since=?3, ctx=null, cap=null, state='up', idle_since=null, note='', stuck=null, turn=null where seat=?4",
             kept("compactions", "compactions", "0"), kept("compactions_seen", "compactions_seen", "0"), kept("renew", &asked_again, "0"), kept("renew_why", "renew_why", "null"), kept("handoff_old", "handoff_old", crate::renew::OLDER), kept("ctx0", "ctx0", "null"),
             kept("acted_ctx", "acted_ctx", "null")
         );
-        self.c.execute(&sql, params![sid, pid, now(), name])?;
+        self.c.execute(&sql, params![sid, pid, now(), name, kfk_util::started(pid)])?;
         Ok(())
     }
     pub fn seat_exited(&self, name: &str, pid: i64) -> Result<()> {

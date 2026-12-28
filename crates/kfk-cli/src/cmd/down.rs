@@ -1,7 +1,7 @@
 //! kfk down: taking the fleet down so that `kfk up` goes on with the work (docs/shutdown.md)
 use crate::cli::DownArgs;
 use crate::ctx::Ctx;
-use anyhow::{bail, Result};
+use anyhow::{anyhow, bail, Result};
 use kfk_diwan as dw;
 
 /// diwan is asked to stop, and waited for a moment: a round it is in could start a node again that is being stopped
@@ -30,6 +30,11 @@ pub fn down(c: &Ctx, a: DownArgs) -> Result<i32> {
     // A node that ran this would stop its own window in the middle of it, and this command with it.
     if let Some(seat) = std::env::var("KFK_SEAT").ok().filter(|n| !n.is_empty()) {
         bail!("kfk down is the owner's to run, in a terminal of their own: run by {seat} it would stop the node that runs it, and itself halfway. Nothing was changed.");
+    }
+    // (looked at before anything is changed: a node that tmux does not show cannot be stopped)
+    let unseen = dw::unseen(&c.s)?;
+    if !unseen.is_empty() {
+        bail!("{}. Nothing was changed", dw::not_seen(&unseen));
     }
     if a.nodes {
         // as it always was: the nodes only, at once. What runs goes on by itself, and nothing is held.
@@ -69,7 +74,7 @@ pub fn down(c: &Ctx, a: DownArgs) -> Result<i32> {
         Ok(1)
     };
     stop_diwan(c);
-    if !dw::wind_down(&c.s, since, c.s.cfgi("down_wait_s") as f64, &mut |said| println!("kfk: {said}"))? || lifted()? {
+    if !dw::wind_down(&c.s, since, c.s.cfgi("down_wait_s") as f64, &mut |said| println!("kfk: {said}")).map_err(|e| anyhow!("{e}. The fleet stays held and diwan is stopped: kfk down again, or kfk up to go on"))? || lifted()? {
         return left();
     }
     if a.stop {

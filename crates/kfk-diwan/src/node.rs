@@ -1,6 +1,34 @@
 //! starting and stopping nodes
 use crate::prelude::*;
 
+/// how long a node whose window was closed a moment ago is given to end
+const ENDING_S: f64 = 5.0;
+
+/// The seats of which tmux shows no window though their process is alive (`node_state`: unknown). One whose window was
+/// closed a moment ago is about to end, and is waited for.
+pub fn unseen(s: &Store) -> Result<Vec<Seat>> {
+    let end = now() + ENDING_S;
+    loop {
+        let seats: Vec<Seat> = s.seats()?.into_iter().filter(|seat| node_state(s, seat) == "unknown").collect();
+        if seats.is_empty() || now() >= end {
+            return Ok(seats);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    }
+}
+
+/// No window of a seat was seen: an error where its node is at work all the same, once it was given time to end.
+fn ended(s: &Store, seat: &str, then: &str) -> Result<()> {
+    let end = now() + ENDING_S;
+    while let Some(at_work) = s.seat(seat)?.filter(Seat::at_work) {
+        if now() >= end {
+            bail!("{}: {then}", not_seen(&[at_work]));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    Ok(())
+}
+
 pub fn start_node(s: &Store, seat: &str, resume: Option<&str>) -> Result<()> {
     let (sess, exe) = (s.cfg("tmux_session"), std::env::current_exe()?);
     let mut dir = s.cfg("project_dir");
@@ -21,9 +49,21 @@ pub fn start_node(s: &Store, seat: &str, resume: Option<&str>) -> Result<()> {
     let envr: Vec<&str> = env.iter().map(|x| x.as_str()).collect();
     let target = format!("={sess}:={seat}");
     let was = s.seat(seat)?.and_then(|x| x.pid);
-    let o = if !session_up(s) {
+    let refused = |why: &str| anyhow!("tmux could not start {seat}: {why}");
+    // (a tmux that cannot be asked says nothing of a window, and neither does one that shows none of a node at work)
+    let session = session_there(s);
+    let window = if session == There::Yes { window_there(s, seat) } else { There::Gone };
+    for said in [&session, &window] {
+        if let There::Unasked(why) = said {
+            return Err(refused(why));
+        }
+    }
+    if window == There::Gone {
+        ended(s, seat, "it is not started a second time")?;
+    }
+    let o = if session == There::Gone {
         tmux(&[&["new-session", "-d", "-s", &sess, "-n", seat, "-c", &dir, "-x", "220", "-y", "50"], &envr[..], &[&cmd]].concat())
-    } else if window_up(s, seat) {
+    } else if window == There::Yes {
         tmux(&[&["respawn-window", "-k", "-t", &target, "-c", &dir], &envr[..], &[&cmd]].concat())
     } else {
         tmux(&[&["new-window", "-d", "-t", &format!("={sess}:"), "-n", seat, "-c", &dir], &envr[..], &[&cmd]].concat())
@@ -31,15 +71,17 @@ pub fn start_node(s: &Store, seat: &str, resume: Option<&str>) -> Result<()> {
     // (The seat stays as it is then: a node that is at work is not lost to a tmux that does not answer. One whose
     // session was given up for this has no process on record any more, `Store::seat_renewed`, and is started again.)
     if !o.status.success() {
-        bail!("tmux could not start {seat}: {}", String::from_utf8_lossy(&o.stderr).trim());
+        return Err(refused(String::from_utf8_lossy(&o.stderr).trim()));
     }
     s.seat_starting(seat, was)?;
     Ok(())
 }
 
 pub fn stop_node(s: &Store, seat: &str, why: &str) -> Result<()> {
-    if window_up(s, seat) {
+    if window_there(s, seat) == There::Yes {
         tmux(&["kill-window", "-t", &format!("={}:={}", s.cfg("tmux_session"), seat)]);
+    } else {
+        ended(s, seat, "it was not stopped")?;
     }
     s.seat_state(seat, "stopped")?;
     s.event(None, "node-stop", &format!("{seat}: {why}"));
@@ -64,7 +106,7 @@ pub fn wind_down(s: &Store, since: f64, wait_s: f64, say: &mut dyn FnMut(String)
         }
         let mut waiting = vec![];
         for seat in s.seats()?.into_iter().filter(|x| x.state == "up") {
-            let in_turn = seat.turn.is_some() && node_state(s, &seat) == "up";
+            let in_turn = seat.turn.is_some() && matches!(node_state(s, &seat), "up" | "unknown");
             if in_turn && now() < end {
                 waiting.push(seat.seat);
                 continue;

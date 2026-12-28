@@ -103,6 +103,10 @@ said (`kfk: tmux could not start o2: ...; diwan tries it again`), starts the res
 starts that node in one of its next rounds. Where tmux starts no window at all, `kfk up` ends with what tmux said; the
 hold is off by then, and the loops are started: run it again once tmux answers.
 
+A node that is at work while tmux shows no window of it is not started a second time. Where tmux shows nothing of the
+fleet, `kfk up` and `kfk down` change nothing, name the nodes and their processes, and end with 1
+([what to do](troubleshooting.md)).
+
 ## What a node is told
 
 In the middle of a turn, once, as its next tool call ends:

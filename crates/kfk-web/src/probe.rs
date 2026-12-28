@@ -5,7 +5,7 @@ use kfk_store::{Seat, Store};
 pub trait Probe: Send + Sync {
     fn fleet_up(&self, s: &Store) -> bool;
     fn diwan(&self, s: &Store) -> bool;
-    /// up | dead | down | stopped
+    /// up | dead | down | stopped | unknown (`kfk_diwan::node_state`)
     fn node_state(&self, s: &Store, seat: &Seat) -> String;
     /// the visible text of a node's pane
     fn pane(&self, s: &Store, seat: &str) -> String;

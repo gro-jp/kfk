@@ -268,3 +268,23 @@ fn a_node_that_is_up_already_is_not_marked_as_one_that_starts() {
     s.seat_starting("o1", Some(12)).unwrap();
     assert!(s.seat("o1").unwrap().unwrap().since.unwrap() > 1.0);
 }
+
+/// The process of a node is known by when it started, too: after a restart of the machine its id can be another
+/// program's, and a node must not be taken for one that is at work because of that.
+#[test]
+fn a_node_is_at_work_while_the_very_process_it_was_started_as_is_alive() {
+    let s = Store::temp();
+    s.put_seat("o1", "orch", "fable", "high").unwrap();
+    let at_work = || s.seat("o1").unwrap().unwrap().at_work();
+    assert!(!at_work(), "it was never started");
+    let me = std::process::id() as i64;
+    s.seat_started("o1", "s-1", me).unwrap();
+    assert!(at_work() && s.seat("o1").unwrap().unwrap().born == kfk_util::started(me));
+    s.c.execute("update seats set born=born-1", []).unwrap();
+    assert!(!at_work(), "another process has its id now");
+    s.c.execute("update seats set born=null", []).unwrap();
+    assert!(!at_work(), "a kfk before put no start on record, and an id alone does not say it");
+    s.seat_started("o1", "s-1", me).unwrap();
+    s.seat_exited("o1", me).unwrap();
+    assert!(!at_work());
+}
