@@ -3,6 +3,12 @@
 Versions are `v<0-99>.<0-99>.<0-99>`, counting up by one with every release. Newest first. The release job writes
 this file, from what the pull requests say under [`changes/`](changes/README.md).
 
+## v0.0.61 (2026-12-28)
+
+- **kfk notes the commit at which the branch of a task begins.** A task's branch begins at what was checked out at the
+  time, or at the task's `base`, and only git's log of the branch said so, for as long as git keeps that. `kfk task show`
+  says it behind the worktree, and with `--json` as `starts`. Branches made before this version, or by hand, have none.
+
 ## v0.0.60 (2026-12-28)
 
 - **`kfk land` lists the finished work that is ready to go to the main branch.** By repository, every milestone with a
