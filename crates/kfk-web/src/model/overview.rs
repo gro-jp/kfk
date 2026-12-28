@@ -120,7 +120,7 @@ pub fn overview(s: &Store, p: &dyn Probe) -> Result<Overview> {
     let t = now();
     let nodes = s.seats()?.into_iter().map(|seat| node_row(s, p, seat)).collect::<Result<Vec<_>>>()?;
     let f = forest(s)?;
-    let mut needs: Vec<Need> = nodes.iter().filter(|n| n.state == "up" && !n.seat.note.is_empty()).map(|n| Need { who: n.seat.seat.clone(), what: node_note(&n.seat.note), href: format!("/node/{}", n.seat.seat) }).collect();
+    let mut needs: Vec<Need> = nodes.iter().filter(|n| matches!(n.state.as_str(), "up" | "unknown") && !n.seat.note.is_empty()).map(|n| Need { who: n.seat.seat.clone(), what: node_note(&n.seat.note), href: format!("/node/{}", n.seat.seat) }).collect();
     // a milestone, or a task that stands alone, that waits for the owner; the question is on it or on something beneath it.
     // A goal is listed when the question is its own (one under it is listed with its milestone).
     for i in f.items.iter().rev().filter(|i| i.asks && i.lane != Lane::Done && i.lane != Lane::Dropped && (i.task.kind == "milestone" || (i.task.kind == "task" && i.parent.is_none()) || (i.task.kind == "goal" && i.task.status == "blocked"))) {

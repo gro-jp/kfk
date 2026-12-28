@@ -20,6 +20,17 @@ pub fn up(c: &Ctx, dir: Option<String>, fresh: bool) -> Result<i32> {
     if let (Some(seat), Some(_)) = (std::env::var("KFK_SEAT").ok().filter(|n| !n.is_empty()), c.s.fleet_hold()?) {
         bail!("the fleet is held (kfk down), and bringing it up again is the owner's to do, in a terminal of their own: run by {seat}, kfk up would stop the node that runs it. Nothing was changed.");
     }
+    // A node that is at work where tmux shows no window of it is not started a second time. Where tmux shows nothing of
+    // the fleet at all, it is another tmux than the one the fleet is on, or cannot be asked: there is nothing to do here.
+    let unseen = dw::unseen(&c.s)?;
+    if !unseen.is_empty() {
+        let said = dw::not_seen(&unseen);
+        match dw::session_there(&c.s) {
+            dw::There::Yes => println!("kfk: {said}. Not started a second time"),
+            dw::There::Gone => bail!("{said}. Nothing was changed"),
+            dw::There::Unasked(why) => bail!("{why}. {said}. Nothing was changed"),
+        }
+    }
     let dir = start_dir(c, dir)?;
     // Called in a directory that is gone, kfk goes to the one it starts in before it starts anything. What it
     // starts is started where kfk is, and a tmux server that is started in a directory that is not there puts
@@ -70,7 +81,8 @@ pub fn up(c: &Ctx, dir: Option<String>, fresh: bool) -> Result<i32> {
     // the account that suits it now, by what every account says when it is asked about its model (answers younger
     // than probe_fresh_s are taken as they are); cos is placed first.
     let wanted = |s: &kfk_store::Seat| s.role == "cos" || s.state == "up" || (s.state == "down" && c.s.busy(&s.seat).unwrap_or(false));
-    let starting: Vec<kfk_store::Seat> = c.s.seats()?.into_iter().filter(|s| wanted(s) && dw::node_state(&c.s, s) != "up").collect();
+    let there = |s: &kfk_store::Seat| matches!(dw::node_state(&c.s, s), "up" | "unknown");
+    let starting: Vec<kfk_store::Seat> = c.s.seats()?.into_iter().filter(|s| wanted(s) && !there(s)).collect();
     let asked = if starting.is_empty() { dw::Warmed::default() } else { dw::warm(&c.s, c.v.as_ref(), &starting.iter().map(|s| s.model.as_str()).collect::<Vec<_>>(), c.s.cfgi("probe_fresh_s") as f64)? };
     for line in asked.lines() {
         println!("kfk: {line}");
@@ -146,7 +158,7 @@ pub fn up(c: &Ctx, dir: Option<String>, fresh: bool) -> Result<i32> {
         for seat in c.s.seats()?.into_iter().filter(|s| wanted(s)) {
             // A node that this command started is on record as up from then on: one that is `down` now was stopped
             // after. One that was up all along is looked at as it is. One that had no place was said above.
-            let stopped = if begun.contains(&seat.seat) { seat.state == "down" } else { !starting.iter().any(|x| x.seat == seat.seat) && dw::node_state(&c.s, &seat) != "up" };
+            let stopped = if begun.contains(&seat.seat) { seat.state == "down" } else { !starting.iter().any(|x| x.seat == seat.seat) && !there(&seat) };
             if stopped {
                 println!("kfk: {} was stopped by the kfk down that was still at work: it is started again", seat.seat);
                 if placed(&seat)?.is_none() {
@@ -169,7 +181,7 @@ pub fn up(c: &Ctx, dir: Option<String>, fresh: bool) -> Result<i32> {
         println!("\ncos: {}", w.note());
     }
     println!("\nproject dir: {dir}\ndata: {}\ntalk to cos: kfk attach   (orchestrators appear as cos starts them)", c.s.kh);
-    Ok(!refused.is_empty() as i32)
+    Ok(!(refused.is_empty() && unseen.is_empty()) as i32)
 }
 
 /// A node that tmux did not start for `kfk up`: it is to be up like the others, so diwan starts it in a later round.

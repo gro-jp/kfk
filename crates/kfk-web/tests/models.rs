@@ -195,10 +195,24 @@ fn what_diwan_noted_on_a_node_is_said_in_the_readers_language() {
             assert_ne!(l.with(|| node_note(w.note())), w.note(), "{w:?} in {l:?}");
         }
     }
+    for l in [Lang::Ja, Lang::Tr] {
+        assert_ne!(l.with(|| node_note(kfk_diwan::NOT_SEEN)), kfk_diwan::NOT_SEEN);
+    }
     assert_eq!(Lang::Ja.with(|| node_note(Wait::Limit.note())), "アカウントが使用上限に達しました");
     // the time stays as it was written
     assert!(Lang::Tr.with(|| node_note(&held)).contains("Wed 18:00 öncesinde"));
     assert!(Lang::Ja.with(|| node_note(&held)).contains("Wed 18:00まで"));
     // a note this view does not know is shown as it is
     assert_eq!(Lang::Ja.with(|| node_note("something new")), "something new");
+}
+
+/// A node that tmux does not show while its process is alive waits for its owner: it is listed, and its row says why.
+#[test]
+fn a_node_that_is_at_work_out_of_sight_is_the_owners_to_look_at() {
+    let w = world();
+    w.s.seat_note("o1", kfk_diwan::NOT_SEEN).unwrap();
+    let o = overview(&w.s, &Fake { unseen: true, ..Fake::default() }).unwrap();
+    assert_eq!((o.nodes[1].seat.seat.as_str(), o.nodes[1].state.as_str()), ("o1", "unknown"));
+    assert!(o.needs.iter().any(|n| n.who == "o1" && n.what == kfk_diwan::NOT_SEEN));
+    assert!(kfk_web::page::nodes_table(o.nodes.iter()).into_string().contains(kfk_diwan::NOT_SEEN));
 }

@@ -17,7 +17,7 @@ fn small_pieces_say_what_they_mean() {
     }
     assert!(state_badge("paused").into_string().contains("#icon-paused")); // an attempt stopped by a pause has its own mark
     // a node or an account that wants attention has a mark of its own: Needs you is the owner's alone
-    for state in ["limit", "blocked", "down"] {
+    for state in ["limit", "blocked", "down", "unknown"] {
         let h = state_badge(state).into_string();
         assert!(h.contains("st-warn") && h.contains(&format!("#icon-{state}")) && !h.contains("#icon-needs"), "{h}");
     }

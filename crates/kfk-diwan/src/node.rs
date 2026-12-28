@@ -1,6 +1,50 @@
 //! starting and stopping nodes
 use crate::prelude::*;
 
+/// how long a node whose window was closed a moment ago is given to end
+const ENDING_S: f64 = 5.0;
+
+/// End what is left of a node whose window was closed: its Claude Code did not end with it. `kfk _node`, which ran in
+/// the window and started it, is gone, so no tmux shows it and nobody can reach it. (The process of a node in another
+/// tmux still has its `kfk _node`, and is left alone.) True when there was such a one.
+pub fn end_left_over(seat: &Seat) -> bool {
+    let Some(pid) = seat.pid.filter(|pid| seat.at_work() && kfk_util::left_over(*pid)) else { return false };
+    unsafe { libc::kill(pid as i32, libc::SIGKILL) };
+    true
+}
+
+/// The nodes that `look` finds at work without a window. One whose window was closed a moment ago is about to end, and
+/// is waited for; what is left over then is ended.
+fn still_there(look: &dyn Fn() -> Result<Vec<Seat>>) -> Result<Vec<Seat>> {
+    let mut end = now() + ENDING_S;
+    let mut again = true;
+    loop {
+        let seats = look()?;
+        if seats.is_empty() {
+            return Ok(seats);
+        }
+        if now() >= end {
+            let ended = seats.iter().filter(|seat| end_left_over(seat)).count();
+            if ended == 0 || !std::mem::replace(&mut again, false) {
+                return Ok(seats);
+            }
+            end = now() + ENDING_S;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+}
+
+/// The seats of which tmux shows no window though their process is alive (`node_state`: unknown).
+pub fn unseen(s: &Store) -> Result<Vec<Seat>> {
+    still_there(&|| Ok(s.seats()?.into_iter().filter(|seat| node_state(s, seat) == "unknown").collect()))
+}
+
+/// No window of a seat was seen: an error where its node is at work all the same.
+fn ended(s: &Store, seat: &str, then: &str) -> Result<()> {
+    let there = still_there(&|| Ok(s.seat(seat)?.into_iter().filter(Seat::at_work).collect()))?;
+    if there.is_empty() { Ok(()) } else { bail!("{}: {then}", not_seen(&there)) }
+}
+
 pub fn start_node(s: &Store, seat: &str, resume: Option<&str>) -> Result<()> {
     let (sess, exe) = (s.cfg("tmux_session"), std::env::current_exe()?);
     let mut dir = s.cfg("project_dir");
@@ -21,9 +65,21 @@ pub fn start_node(s: &Store, seat: &str, resume: Option<&str>) -> Result<()> {
     let envr: Vec<&str> = env.iter().map(|x| x.as_str()).collect();
     let target = format!("={sess}:={seat}");
     let was = s.seat(seat)?.and_then(|x| x.pid);
-    let o = if !session_up(s) {
+    let refused = |why: &str| anyhow!("tmux could not start {seat}: {why}");
+    // (a tmux that cannot be asked says nothing of a window, and neither does one that shows none of a node at work)
+    let session = session_there(s);
+    let window = if session == There::Yes { window_there(s, seat) } else { There::Gone };
+    for said in [&session, &window] {
+        if let There::Unasked(why) = said {
+            return Err(refused(why));
+        }
+    }
+    if window == There::Gone {
+        ended(s, seat, "it is not started a second time")?;
+    }
+    let o = if session == There::Gone {
         tmux(&[&["new-session", "-d", "-s", &sess, "-n", seat, "-c", &dir, "-x", "220", "-y", "50"], &envr[..], &[&cmd]].concat())
-    } else if window_up(s, seat) {
+    } else if window == There::Yes {
         tmux(&[&["respawn-window", "-k", "-t", &target, "-c", &dir], &envr[..], &[&cmd]].concat())
     } else {
         tmux(&[&["new-window", "-d", "-t", &format!("={sess}:"), "-n", seat, "-c", &dir], &envr[..], &[&cmd]].concat())
@@ -31,16 +87,27 @@ pub fn start_node(s: &Store, seat: &str, resume: Option<&str>) -> Result<()> {
     // (The seat stays as it is then: a node that is at work is not lost to a tmux that does not answer. One whose
     // session was given up for this has no process on record any more, `Store::seat_renewed`, and is started again.)
     if !o.status.success() {
-        bail!("tmux could not start {seat}: {}", String::from_utf8_lossy(&o.stderr).trim());
+        return Err(refused(String::from_utf8_lossy(&o.stderr).trim()));
     }
     s.seat_starting(seat, was)?;
     Ok(())
 }
 
 pub fn stop_node(s: &Store, seat: &str, why: &str) -> Result<()> {
-    if window_up(s, seat) {
-        tmux(&["kill-window", "-t", &format!("={}:={}", s.cfg("tmux_session"), seat)]);
+    let refused = |why: &str| anyhow!("tmux could not stop {seat}: {why}");
+    match window_there(s, seat) {
+        There::Yes => {
+            let o = tmux(&["kill-window", "-t", &format!("={}:={}", s.cfg("tmux_session"), seat)]);
+            // (one that closed by itself in this moment is what was wanted)
+            if !o.status.success() && window_there(s, seat) != There::Gone {
+                return Err(refused(String::from_utf8_lossy(&o.stderr).trim()));
+            }
+        }
+        There::Unasked(why) => return Err(refused(&why)),
+        There::Gone => {}
     }
+    // (while its process is on record: once the seat is stopped, nothing would tell a start that it is still there)
+    ended(s, seat, "it was not stopped")?;
     s.seat_state(seat, "stopped")?;
     s.event(None, "node-stop", &format!("{seat}: {why}"));
     Ok(())
@@ -64,7 +131,7 @@ pub fn wind_down(s: &Store, since: f64, wait_s: f64, say: &mut dyn FnMut(String)
         }
         let mut waiting = vec![];
         for seat in s.seats()?.into_iter().filter(|x| x.state == "up") {
-            let in_turn = seat.turn.is_some() && node_state(s, &seat) == "up";
+            let in_turn = seat.turn.is_some() && matches!(node_state(s, &seat), "up" | "unknown");
             if in_turn && now() < end {
                 waiting.push(seat.seat);
                 continue;

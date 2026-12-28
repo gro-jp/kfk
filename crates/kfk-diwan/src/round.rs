@@ -8,19 +8,23 @@ pub fn round(s: &Store, vault: &dyn Vault) -> Result<Vec<String>> {
     if n > 0 {
         acts.push(format!("requeued {n} task(s) whose runner died"));
     }
-    if session_up(s) {
-        for seat in s.seats()? {
-            // (as it stands now: the nodes before it may have taken a while, and it may have been stopped or started)
-            let Some(seat) = s.seat(&seat.seat)? else { continue };
-            let st = node_state(s, &seat);
-            let act = match st {
-                "stopped" => Ok(vec![]),
-                "up" => tend(s, vault, &seat),
-                _ => revive(s, vault, &seat, st).map(|act| act.into_iter().collect()),
-            };
-            // (what went wrong with one node keeps neither the others waiting nor what a round does after them)
-            acts.extend(act.unwrap_or_else(|e| vec![format!("{}: {e}", seat.seat)]));
-        }
+    let up = session_up(s);
+    for seat in s.seats()? {
+        // (as it stands now: the nodes before it may have taken a while, and it may have been stopped or started)
+        let Some(seat) = s.seat(&seat.seat)? else { continue };
+        let st = node_state(s, &seat);
+        let act = match st {
+            "stopped" => Ok(vec![]),
+            "unknown" => out_of_sight(s, &seat),
+            "up" => s.seat_born(&seat).and_then(|_| tend(s, vault, &seat)),
+            // (in a session that is gone diwan starts nothing: that is kfk up's)
+            _ if !up => Ok(vec![]),
+            _ => revive(s, vault, &seat, st).map(|act| act.into_iter().collect()),
+        };
+        // (what went wrong with one node keeps neither the others waiting nor what a round does after them)
+        acts.extend(act.unwrap_or_else(|e| vec![format!("{}: {e}", seat.seat)]));
+    }
+    if up {
         // after every node has been seen to: a round in which accounts are asked never holds up a move
         match sweep(s, vault) {
             Ok(said) => acts.extend(said),
@@ -58,6 +62,18 @@ fn said(s: &Store, vault: &dyn Vault) -> Result<Option<String>> {
     let seats: Vec<(Seat, &str)> = s.seats()?.into_iter().map(|seat| (node_state(s, &seat), seat)).map(|(st, seat)| (seat, st)).collect();
     let t = now();
     notify(s, vault, &curl_bin(), &troubles(session_up(s), s.fleet_hold()?.is_some(), &seats, t), t)
+}
+
+/// A node that is at work where tmux shows no window of it is left as it is. That stands on its seat until the window
+/// is seen again, or the node has ended and is started again; it is said once. What is left of a node whose window was
+/// closed is ended in the round after the one that first saw it, and a later round starts the node again.
+fn out_of_sight(s: &Store, seat: &Seat) -> Result<Vec<String>> {
+    if seat.note == NOT_SEEN {
+        let gone = end_left_over(seat).then(|| format!("{}: its window was closed, and its Claude Code (process {}) had not ended with it: ended", seat.seat, seat.pid.unwrap_or_default()));
+        return Ok(gone.into_iter().collect());
+    }
+    s.seat_note(&seat.seat, NOT_SEEN)?;
+    Ok(vec![format!("{}: left as it is", not_seen(std::slice::from_ref(seat)))])
 }
 
 fn recent(seat: &Seat, t: f64) -> Vec<f64> {

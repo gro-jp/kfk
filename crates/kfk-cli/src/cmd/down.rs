@@ -1,7 +1,7 @@
 //! kfk down: taking the fleet down so that `kfk up` goes on with the work (docs/shutdown.md)
 use crate::cli::DownArgs;
 use crate::ctx::Ctx;
-use anyhow::{bail, Result};
+use anyhow::{anyhow, bail, Result};
 use kfk_diwan as dw;
 
 /// diwan is asked to stop, and waited for a moment: a round it is in could start a node again that is being stopped
@@ -31,11 +31,19 @@ pub fn down(c: &Ctx, a: DownArgs) -> Result<i32> {
     if let Some(seat) = std::env::var("KFK_SEAT").ok().filter(|n| !n.is_empty()) {
         bail!("kfk down is the owner's to run, in a terminal of their own: run by {seat} it would stop the node that runs it, and itself halfway. Nothing was changed.");
     }
+    // (looked at before anything is changed: a node that tmux does not show cannot be stopped)
+    if let (dw::There::Unasked(why), true) = (dw::session_there(&c.s), c.s.seats()?.iter().any(|s| s.state == "up")) {
+        bail!("{why}: no node can be stopped. Nothing was changed");
+    }
+    let unseen = dw::unseen(&c.s)?;
+    if !unseen.is_empty() {
+        bail!("{}. Nothing was changed", dw::not_seen(&unseen));
+    }
     if a.nodes {
         // as it always was: the nodes only, at once. What runs goes on by itself, and nothing is held.
         stop_diwan(c);
         for s in c.s.seats()?.into_iter().filter(|s| s.state == "up") {
-            dw::stop_node(&c.s, &s.seat, "kfk down --nodes")?;
+            dw::stop_node(&c.s, &s.seat, "kfk down --nodes").map_err(|e| anyhow!("{e}. diwan is stopped: kfk down --nodes again, or kfk up to go on"))?;
             // (not `stopped`: what this command stops with open work, `kfk up` starts again)
             c.s.seat_state(&s.seat, "down")?;
         }
@@ -69,7 +77,7 @@ pub fn down(c: &Ctx, a: DownArgs) -> Result<i32> {
         Ok(1)
     };
     stop_diwan(c);
-    if !dw::wind_down(&c.s, since, c.s.cfgi("down_wait_s") as f64, &mut |said| println!("kfk: {said}"))? || lifted()? {
+    if !dw::wind_down(&c.s, since, c.s.cfgi("down_wait_s") as f64, &mut |said| println!("kfk: {said}")).map_err(|e| anyhow!("{e}. The fleet stays held and diwan is stopped: kfk down again, or kfk up to go on"))? || lifted()? {
         return left();
     }
     if a.stop {

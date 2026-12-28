@@ -681,7 +681,9 @@ refusing() { echo "$1" > "$T/refusing/seat"; shift; PATH="$T/refusing:$PATH" "$@
 $K diwan stop > /dev/null; S3=$(sid "$N"); SC=$(sid cos); seat_db "update seats set restarts='[]' where seat='cos'; update seats set ctx=460000 where seat='$N'"; R=$(restarts)
 at_work() { seat_db "select seat, pid, sid from seats where state='up' order by seat"; }; P=$(at_work)
 PATH=/usr/bin:/bin $K up > "$T/no-tmux.out" 2>&1; RC=$?; PATH=/usr/bin:/bin $K fresh "$N" > "$T/no-tmux-fresh.out" 2>&1; RF=$?
-ok "where tmux cannot be run kfk up and kfk fresh say so, and the nodes at work stay on record as they are, one that has grown too" '[ "$RC$RF" = 11 ] && grep -q "could not start .*: tmux could not be run: " "$T/no-tmux.out" && grep -q "^kfk: tmux shows no window of $N, whose process is alive: nothing was changed" "$T/no-tmux-fresh.out" && [ -n "$P" ] && [ "$(at_work)" = "$P" ]'
+PATH=/usr/bin:/bin $K down --nodes > "$T/no-tmux-down.out" 2>&1; RD=$?; PATH=/usr/bin:/bin $K orch stop "$IDLE" > "$T/no-tmux-stop.out" 2>&1; RI=$?
+ok "nor does kfk down or kfk orch stop put a node on record as stopped then" '[ "$RD$RI" = 11 ] && grep -q "tmux could not be run: .*: no node can be stopped\. Nothing was changed$" "$T/no-tmux-down.out" && grep -q "tmux could not stop $IDLE: tmux could not be run: " "$T/no-tmux-stop.out" && [ -n "$P" ] && [ "$(at_work)" = "$P" ]'
+ok "where tmux cannot be run kfk up and kfk fresh say so, and the nodes at work stay on record as they are, one that has grown too" '[ "$RC$RF" = 11 ] && grep -q "tmux could not be run: .*tmux shows no window of cos (process [0-9]*), $N (process [0-9]*), .*\. Nothing was changed$" "$T/no-tmux.out" && grep -q "^kfk: tmux shows no window of $N, whose process is alive: nothing was changed" "$T/no-tmux-fresh.out" && [ -n "$P" ] && [ "$(at_work)" = "$P" ]'
 seat_db "update seats set ctx=null where seat='$N'"
 for n in cos "$N"; do echo '{"prompt":"go on"}' | hook "$n" prompt > /dev/null; for i in 1 2 3; do echo '{}' | hook "$n" compact > /dev/null; done; done
 refusing cos $K diwan once > "$T/refused.out" 2>&1
@@ -693,6 +695,31 @@ ok "once tmux takes it the node starts with its new session, and what that is fo
 $K diwan start > /dev/null; $K down --nodes > /dev/null
 refusing cos $K up > "$T/up-refused.out" 2>&1 < /dev/null; RC=$?
 ok "kfk up starts the other nodes where tmux refuses one, and leaves that one to diwan" '[ "$RC" = 1 ] && grep -q "^kfk: tmux could not start cos: fork failed: no terminal; diwan tries it again$" "$T/up-refused.out" && $K status | grep -qE "^$N +up" && { for i in $(seq 180); do $K status | grep -qE "^cos +up" && break; sleep 0.5; done; $K status | grep -qE "^cos +up"; }'
+# A tmux that shows nothing of a node that is at work (another server than the one the fleet is on, or one that takes no
+# question at this moment) does not make it a node that is gone: started a second time, two would work on one session.
+# This one shows no window, and no session either while $T/blind/all is there; what it is told to do is put down.
+mkdir -p "$T/blind"; touch "$T/blind/all" "$T/blind/acts"
+printf '#!/bin/bash\ncd %q\ncase " $* " in *" has-session "*) [ -e all ] || exit 0;; *" new-"*|*" respawn-"*|*" kill-"*) echo "$*" >> acts;; esac\necho "no server running" >&2; exit 1\n' "$T/blind" > "$T/blind/tmux"; chmod +x "$T/blind/tmux"
+blind() { PATH="$T/blind:$PATH" "$@"; }
+$K diwan stop > /dev/null; P=$(at_work); BOTH="tmux shows no window of cos (process [0-9]*), $N (process [0-9]*), whose processes are alive"
+blind $K up > "$T/blind-up.out" 2>&1; RC=$?; blind $K down > "$T/blind-down.out" 2>&1; RD=$?; blind $K swap "$N" > "$T/blind-swap.out" 2>&1; RS=$?; blind $K status > "$T/blind-status.out" 2>&1
+ok "where tmux shows nothing of the nodes at work kfk up, down and swap change nothing, and name their processes" '[ "$RC$RD$RS" = 111 ] && grep -q "$BOTH.*\. Nothing was changed$" "$T/blind-up.out" && grep -q "$BOTH.*\. Nothing was changed$" "$T/blind-down.out" && grep -q "tmux shows no window of $N (process [0-9]*), whose process is alive.*: nothing was changed$" "$T/blind-swap.out" && grep -qE "^cos +unknown" "$T/blind-status.out" && grep -qE "^$N +unknown" "$T/blind-status.out" && [ ! -s "$T/blind/acts" ] && [ "$(at_work)" = "$P" ] && ! $K status | grep -q "^held since"'
+mv "$T/blind/all" "$T/blind/none"; seat_db "update seats set since=0 where state='up'"
+blind $K diwan once > "$T/blind-1.out" 2>&1; blind $K diwan once > "$T/blind-2.out" 2>&1; NOTE=$(seat_db "select note from seats where seat='$N'"); blind $K up > "$T/blind-up.out" 2>&1; RC=$?
+ok "diwan leaves such a node as it is, says so once and notes it on its seat, and kfk up starts it no second time" 'grep -q "^tmux shows no window of $N (process [0-9]*), whose process is alive.*: left as it is$" "$T/blind-1.out" && ! grep -q "left as it is" "$T/blind-2.out" && [ "$NOTE" = "tmux shows no window of it, but its process is alive" ] && [ "$RC" = 1 ] && grep -q "$BOTH.*\. Not started a second time$" "$T/blind-up.out" && [ ! -s "$T/blind/acts" ] && [ "$(at_work)" = "$P" ]'
+$K diwan stop > /dev/null; $K diwan once > /dev/null; $K diwan start > /dev/null
+ok "once tmux shows its window again the node is up as before, and the note is gone" '[ "$(at_work)" = "$P" ] && [ -z "$(seat_db "select note from seats where seat=\"$N\"")" ] && $K status | grep -qE "^$N +up"'
+# A Claude Code that does not end with its window is in no window anywhere: what ran it there is gone. It is ended, and
+# so nothing of a node is left beside the one that is started after it.
+$K diwan stop > /dev/null; touch "$KFK_HOME/deaf"; D=$($K orch start); pid_of() { seat_db "select pid from seats where seat='$1'"; }
+for i in $(seq 40); do [ -n "$(pid_of "$D")" ] && ps -o comm= -p "$(pid_of "$D")" | grep -q sleep && break; sleep 0.25; done; P=$(pid_of "$D")
+tmux -L "$KFK_TMUX_SOCKET" kill-window -t "=kfk:=$D"; sleep 1; seat_db "update seats set since=0 where seat='$D'"
+for i in 1 2 3; do $K diwan once > "$T/deaf-$i.out" 2>&1; done
+ok "diwan ends the Claude Code that a closed window left behind, and then starts the node again" 'grep -q "^tmux shows no window of $D (process $P), .*: left as it is$" "$T/deaf-1.out" && grep -q "^$D: its window was closed, and its Claude Code (process $P) had not ended with it: ended$" "$T/deaf-2.out" && ! kill -0 "$P" 2>/dev/null && grep -q "^restarted $D (down)" "$T/deaf-3.out"'
+for i in $(seq 40); do [ -n "$(pid_of "$D")" ] && ps -o comm= -p "$(pid_of "$D")" | grep -q sleep && break; sleep 0.25; done; P=$(pid_of "$D")
+$K orch stop "$D" > "$T/deaf-stop.out" 2>&1; RC=$?; rm -f "$KFK_HOME/deaf"
+ok "a node that kfk stops has ended before it is on record as stopped" '[ "$RC" = 0 ] && [ -n "$P" ] && ! kill -0 "$P" 2>/dev/null && $K status | grep -qE "^$D +stopped"'
+$K diwan start > /dev/null
 # One loop runs the work under a ticket: a second `kfk exec` on it (of the session that came after the one that
 # started the first, say) joins that loop, and starts none of its own.
 MSID=$(sqlite3 "$KFK_HOME/kfk.db" "select id from tasks where label=\"$MS\""); $K exec "$MS" --detach > /dev/null; sleep 1; $K exec "$MS" --detach > /dev/null; sleep 1

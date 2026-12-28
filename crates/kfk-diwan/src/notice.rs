@@ -15,11 +15,23 @@ pub fn webhook_ok(url: &str) -> bool {
     url.strip_prefix("https://hooks.slack.com/services/").is_some_and(|rest| !rest.is_empty() && rest.chars().all(|c| c.is_ascii_alphanumeric() || "/_-".contains(c)))
 }
 
+/// the note on the seat of such a node (`not_seen`)
+pub const NOT_SEEN: &str = "tmux shows no window of it, but its process is alive";
+
+/// Nodes that are at work though tmux shows no window of them (`node_state`: unknown), and what their owner can look at.
+pub fn not_seen(seats: &[Seat]) -> String {
+    let names: Vec<String> = seats.iter().map(|seat| format!("{} (process {})", seat.seat, seat.pid.unwrap_or_default())).collect();
+    let (it, is) = if seats.len() == 1 { ("whose process", "is") } else { ("whose processes", "are") };
+    format!("tmux shows no window of {}, {it} {is} alive; look whether this is the tmux the fleet is on (kfk config tmux_session, KFK_TMUX_SOCKET, PATH)", names.join(", "))
+}
+
 /// What is wrong with the fleet as a whole at `t`, by what a round of diwan sees: each as (what it is, the line
 /// that says it). `seats`: every seat with the state of its node (`node_state`). Nothing while the fleet is held
 /// (`kfk down` is its owner's doing), and nothing of a node that was stopped.
 ///
 /// - `fleet`: the tmux session is gone, and with it every node that was to run. diwan starts none of them again.
+/// - `tmux`: tmux shows no window of nodes that are at work. Said in place of the fleet that is down, and of the node
+///   that is not running, as neither is known.
 /// - `limit`: a node is at a usage limit, and no other account has room for it (`Seat::stuck`).
 /// - `node:<seat>`: a node that is to run is not up, or waits for what only the owner can give.
 ///
@@ -31,10 +43,18 @@ pub fn troubles(session: bool, held: bool, seats: &[(Seat, &str)], t: f64) -> Ve
         return vec![];
     }
     let names = |of: &[&(Seat, &str)]| of.iter().map(|(seat, _)| seat.seat.as_str()).collect::<Vec<_>>().join(", ");
+    let (unseen, wanted): (Vec<_>, Vec<_>) = wanted.into_iter().partition(|(_, st)| *st == "unknown");
+    let mut found = vec![];
+    if !unseen.is_empty() {
+        let seats: Vec<Seat> = unseen.iter().map(|(seat, _)| seat.clone()).collect();
+        found.push(("tmux".into(), format!("{}. diwan neither moves nor restarts what it does not see.", not_seen(&seats))));
+    }
+    if !session && !found.is_empty() {
+        return found;
+    }
     if !session {
         return vec![("fleet".into(), format!("the fleet is down: its tmux session is gone, and its nodes with it ({}). kfk up starts them again.", names(&wanted)))];
     }
-    let mut found = vec![];
     let stuck: Vec<&(Seat, &str)> = wanted.iter().copied().filter(|(seat, st)| *st == "up" && seat.stuck.is_some()).collect();
     if !stuck.is_empty() {
         found.push(("limit".into(), format!("at a usage limit, and no other account has room: {}. kfk accounts says when one resets, or has to be signed in.", names(&stuck))));

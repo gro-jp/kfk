@@ -201,6 +201,11 @@ pub fn rm(c: &Ctx, slot: i64, yes: bool) -> Result<i32> {
             bail!("nothing removed");
         }
     }
+    // (a node that tmux does not show cannot be moved off it)
+    let unseen: Vec<_> = kfk_diwan::unseen(&c.s)?.into_iter().filter(|s| s.slot == Some(slot)).collect();
+    if !unseen.is_empty() {
+        bail!("{}. Nothing was removed", kfk_diwan::not_seen(&unseen));
+    }
     c.v.del(slot);
     // (a key does not run out, so one that is still kept is not one to forget)
     if a.is_key() && !matches!(c.v.read(slot), Ok(None)) {

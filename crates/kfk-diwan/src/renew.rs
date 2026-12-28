@@ -173,7 +173,7 @@ pub fn spent(s: &Store, seat: &Seat) -> Option<String> {
 /// Whether a seat that is about to start has a session that can be given up for it. Not while its process is alive: tmux
 /// shows no window of it then because it does not answer, and the node is at work.
 pub fn may_renew(seat: &Seat) -> bool {
-    seat.sid.is_some() && !seat.pid.is_some_and(alive)
+    seat.sid.is_some() && !seat.pid.is_some_and(|pid| kfk_util::alive_as(pid, seat.born))
 }
 
 /// Why a node that starts on the account in `slot` does not take up the session its seat had, whatever the

@@ -36,6 +36,7 @@ const PATHS: &[(&str, &str)] = &[
     // states of a node or an account, kept apart from the lanes: Needs you is the owner's mark and no other
     ("limit", "M3.5 17a9 9 0 1 1 17 0M12 17l4-5.5M12 17v.1"),
     ("down", "M12 3v8M7.1 6.3a7.5 7.5 0 1 0 9.8 0"),
+    ("unknown", "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0zM7.5 12v.1M12 12v.1M16.5 12v.1"),
     ("blocked", "M7 11V8a5 5 0 0 1 10 0v3M5 11h14v10H5zM12 15v2"),
     ("close", "m6 6 12 12M18 6 6 18"),
     ("copy", "M8 8h12v13H8zM16 4V3H3v13h1"),

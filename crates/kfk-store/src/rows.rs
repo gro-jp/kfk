@@ -33,6 +33,7 @@ pub(crate) fn seat(r: &Row) -> rusqlite::Result<Seat> {
         slot: r.get("slot")?,
         sid: r.get("sid")?,
         pid: r.get("pid")?,
+        born: r.get("born")?,
         since: r.get("since")?,
         ctx: r.get("ctx")?,
         model: r.get("model")?,
