@@ -249,7 +249,9 @@ slot 0: ok
 slot 2: REJECTED (mint again: kfk auth 2)
 ```
 
-A slot that holds no token, or whose token cannot be read, is not asked, and the line says so.
+A slot that holds no token, or whose token cannot be read, is not asked, and the line says so. An account has 60 seconds
+to answer. One that does not, or fails for a reason that is not its token, is `call failed (...)`, with the reason in the
+brackets: that says nothing against the token.
 
 `kfk check -m <model>` (`--model`) asks the way kfk asks before it places a node, and keeps the answer:
 

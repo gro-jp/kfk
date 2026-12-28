@@ -209,9 +209,9 @@ fn the_question_is_one_small_call_in_a_place_of_its_own() {
     assert!(a.state == Said::Failed && a.why.starts_with("cannot start /nonexistent/claude: ") && a.wins.is_empty(), "{a:?}");
     // `ping` is as it was: on haiku, with the arguments it always had
     std::env::set_var("KFK_CLAUDE", claude(&s));
-    assert_eq!(ping(Some(&given("week-full"))).0, 2);
+    assert_eq!(ping(Some(&given("week-full")), LONG).0, 2);
     assert_eq!(read(&s, "args").lines().collect::<Vec<_>>(), ["-p", "Reply with the single word OK.", "--model", "haiku", "--output-format", "stream-json", "--verbose"]);
-    assert_eq!(ping(Some(&given("bad"))).0, 1);
+    assert_eq!(ping(Some(&given("bad")), LONG).0, 1);
 }
 
 /// Sets `TMPDIR` while it is held; then it is what it was, also after a test that failed (`env_lock` does not
