@@ -77,7 +77,9 @@ What is on record is the branch and the commit it was at, one branch in each rep
 again, the command puts the branch on record as it is then. As notes it names the tasks whose commits the branch does
 not hold (after a rebase or a squash, or where the work was done another way, nothing is missing), the tasks that left
 commits in a repository without a branch on record, and a branch with nothing on it. Reviews, tasks under a dropped
-ticket, and what a task left that was split and done in its parts are not asked for. Nothing is pushed.
+ticket, and what a task left that was split and done in its parts are not asked for. `kfk task show M-3` and
+`kfk brief` also name the tasks that were done after the branch was put on record: their work may not be on it yet.
+Nothing is pushed.
 
 `kfk task add` and `kfk task set` say on stderr what looks wrong with a task's check (`--watch`, a merge that deletes
 the branch, `false`, a placeholder, what bash cannot parse); they refuse nothing.
@@ -345,9 +347,8 @@ kfk sends nothing: the push, the pull request and the merge are yours.
 - **held**: it is done too, and something is for you to look at first. A task's branch begins at what was checked out
   at the time (unless the task names a `base`), so a milestone's branch can hold commits that nobody meant to send: some
   of yours that you never pushed, also when you have amended or deleted them on your own branch since, or the work of
-  another milestone that is not done, is paused or was dropped. They are named.
-- **not yet**: the milestone is open, paused or dropped, or a task beneath it was done or changed since the branch was
-  put on record.
+  another milestone that is not to land itself. They are named.
+- **not yet**: the milestone is open, paused or dropped, or a task beneath it was done since the branch was put on record.
 - **no remote**: the repository has no `origin`.
 - **in main**: nothing of it is left to land. A squash merge or a rebase counts as well: what is asked is what merging
   the commit would still change.

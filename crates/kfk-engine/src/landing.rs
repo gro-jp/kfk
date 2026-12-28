@@ -1,6 +1,6 @@
 //! The branch that a milestone's work was integrated on is put on record by whoever integrated it. Until it was, kfk
 //! knows it only as words in the milestone's result.
-use crate::left::{found_at, known_by, lands_on, missing, places, there, Place};
+use crate::left::{found_at, known_by, lands_on, missing, places, there, Place, Places};
 use crate::prelude::*;
 use kfk_store::Landing;
 use std::path::Path;
@@ -37,16 +37,17 @@ pub fn since(l: &Landing) -> Result<Since> {
     })
 }
 
-/// the command that puts the branch of a milestone on record in a repository
-pub fn to_record(label: &str, branch: &str, top: &str) -> String {
-    format!("kfk task branch {label} {branch} --repo {top}")
+/// the command that puts the branch of a milestone on record in a repository; one that is to be named still is `<branch>`
+pub fn to_record(label: &str, branch: Option<&str>, top: &str) -> String {
+    format!("kfk task branch {label} {} --repo {}", branch.map(kfk_util::word).unwrap_or("<branch>".into()), kfk_util::word(top))
 }
 
 /// The commands that put the branches of a milestone on record: one for each repository in which its tasks left commits
-/// to integrate; none where they left none.
-pub fn branches_to_record(s: &Store, m: &Task) -> Result<Vec<String>> {
+/// to integrate; none where they left none. And why that could not be told of others.
+pub fn branches_to_record(s: &Store, m: &Task) -> Result<(Vec<String>, Vec<String>)> {
     let below = s.descendants(m.id)?;
-    Ok(places(s, m, &below)?.iter().map(|p| to_record(&m.label, "<branch>", &p.top)).collect())
+    let Places { all, unasked } = places(s, m, &below)?;
+    Ok((all.iter().map(|p| to_record(&m.label, None, &p.top)).collect(), unasked))
 }
 
 /// Puts on record that the work of milestone `m` in a repository (the one in `dir`, or the milestone's own) was
@@ -67,7 +68,7 @@ pub fn branch_on_record(s: &Store, m: &Task, branch: &str, dir: Option<&str>) ->
         Some(d) => toplevel(d)?.ok_or(anyhow!("{d} is in no git repository"))?,
         None => match repository(s, m)? {
             Some(top) => top,
-            None => return Err(nowhere(l, &branches_to_record(s, m)?)),
+            None => return Err(nowhere(l, branches_to_record(s, m)?)),
         },
     };
     let (repo, sha) = (known_by(&top)?, tip(&top, branch)?.ok_or(anyhow!("{top} has no branch {branch} (git -C {top} branch lists them)"))?);
@@ -81,8 +82,9 @@ pub fn branch_on_record(s: &Store, m: &Task, branch: &str, dir: Option<&str>) ->
 }
 
 /// a milestone that is in no repository itself: its tasks may have worked in some all the same
-fn nowhere(l: &str, commands: &[String]) -> anyhow::Error {
-    match commands {
+fn nowhere(l: &str, (commands, unasked): (Vec<String>, Vec<String>)) -> anyhow::Error {
+    match commands.as_slice() {
+        [] if !unasked.is_empty() => anyhow!("{l} itself is in no git repository, and whether its tasks left commits in others could not be told: {}", unasked.join("; ")),
         [] => anyhow!("{l} works in no git repository, so it has no branch to put on record: go on with kfk task done {l} (work in another repository: --repo <dir>)"),
         some => anyhow!("{l} itself is in no git repository, and its tasks left commits in others: {}", some.join("; ")),
     }
@@ -112,9 +114,12 @@ fn doubts_about(s: &Store, m: &Task, l: &Landing, lands: &[String]) -> Result<Ve
     let main = there(&l.repo, lands);
     let args: Vec<&str> = ["rev-list", "--count", &l.sha, "--not"].into_iter().chain(main.iter().map(String::as_str)).collect();
     if !main.is_empty() && git_says(&l.repo, &args).as_deref() == Some("0") {
-        notes.push(format!("{} holds no commit that is not in {} already: was the work integrated on it?", l.branch, main[0].trim_start_matches("refs/heads/").trim_start_matches("refs/remotes/")));
+        let mut main: Vec<&str> = main.iter().map(|r| r.trim_start_matches("refs/heads/").trim_start_matches("refs/remotes/origin/")).collect();
+        main.dedup();
+        notes.push(format!("{} holds no commit that is not in {} already: was the work integrated on it?", l.branch, main.join(" or ")));
     }
-    for p in places(s, m, &below)? {
+    let Places { all, unasked } = places(s, m, &below)?;
+    for p in all {
         let Place { repo, top, tasks } = &p;
         if *repo == l.repo {
             let out = missing(&p, &l.sha);
@@ -122,8 +127,10 @@ fn doubts_about(s: &Store, m: &Task, l: &Landing, lands: &[String]) -> Result<Ve
                 notes.push(format!("{} does not hold every commit of {}: merge what belongs to the work and put the branch on record again (nothing is missing after a rebase or a squash, or where the work was done another way)", l.branch, kfk_store::some_labels(&out)));
             }
         } else if !known.contains(repo) {
-            notes.push(format!("{} left commits in {top}, where no branch is on record: {}", kfk_store::some_labels(tasks), to_record(&m.label, "<branch>", top)));
+            let tasks: Vec<&Task> = tasks.iter().map(|(t, _)| *t).collect();
+            notes.push(format!("{} left commits in {top}, where no branch is on record: {}", kfk_store::some_labels(&tasks), to_record(&m.label, None, top)));
         }
     }
+    notes.extend(unasked.iter().map(|e| format!("whether tasks left commits in another repository could not be told: {e}")));
     Ok(notes)
 }

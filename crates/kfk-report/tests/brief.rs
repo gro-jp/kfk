@@ -67,7 +67,7 @@ fn an_orchestrator_is_shown_its_open_milestones_with_what_runs_what_is_blocked_a
     let (late, review) = (ticket(&s, "task", "a mend", Some(whole.id), "o1"), ticket(&s, "task", "a review", Some(whole.id), "o1"));
     s.c.execute("update tasks set reviews=?1 where id=?2", (late.id, review.id)).unwrap();
     [&late, &review].iter().for_each(|t| at(&s, t, "done", ""));
-    assert!(page(&s, "o1").contains(&format!("\n    branch on record: feat/x at 3f2a91c in /code/app, 1h ago; done or changed since: {}\n", late.label)), "{}", page(&s, "o1"));
+    assert!(page(&s, "o1").contains(&format!("\n    branch on record: feat/x at 3f2a91c in /code/app, 1h ago; done since: {}\n", late.label)), "{}", page(&s, "o1"));
 }
 
 #[test]

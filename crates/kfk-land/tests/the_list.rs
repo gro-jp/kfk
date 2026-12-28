@@ -134,7 +134,7 @@ fn what_is_not_done_or_not_any_longer_is_not_yet_to_land_and_says_why() {
     set(&m, "done", "closed all the same");
     assert_eq!(why(&m), "there is open work beneath it");
     set(&more, "done", "");
-    assert_eq!(why(&m), "done or changed since: T-2");
+    assert_eq!(why(&m), "done since: T-2");
     branch_on_record(&s, &m, "feat/x", None).unwrap();
     assert_eq!(why(&m), "(Ready, [])");
     // paused, or dropped, itself or what it is for
@@ -175,11 +175,13 @@ fn work_that_was_there_before_or_is_anothers_holds_a_branch() {
     ran(&r, &["worktree", "add", "-q", &int, "feat/y"]);
     ran(&int, &["merge", "-q", "--no-edit", &branch_of(&t, 0)]);
     branch_on_record(&s, &two, "feat/y", None).unwrap();
-    assert_eq!(stands(&s, &two), (State::Held, vec!["the work on kfk/T1 is on it, which is M-1's and is not to land yet".into()]));
+    assert_eq!(stands(&s, &two), (State::Ready, vec![]));
     let states = |s: &Store| all(s).repos[0].rows.iter().map(|r| (r.milestone.clone(), r.state)).collect::<Vec<_>>();
     assert_eq!(states(&s), [("M-1".to_string(), State::Ready), ("M-2".into(), State::Ready)]);
     s.pause(m.id, How::Finish).unwrap();
     assert_eq!(states(&s), [("M-2".to_string(), State::Held), ("M-1".into(), State::NotYet)]);
+    let why = |what: &str| format!("work of M-1 is on it, which is not to land yet: {what}");
+    assert_eq!(stands(&s, &two), (State::Held, vec![why("what it has on record"), why("the work on kfk/T1")]));
     s.resume(m.id).unwrap();
     // (a branch of a task that is not on record here any more; one that nothing was committed on is nobody's work)
     ran(&int, &["branch", "kfk/T77-2", "main"]);
@@ -189,7 +191,7 @@ fn work_that_was_there_before_or_is_anothers_holds_a_branch() {
     ran(&int, &["merge", "-q", "--no-edit", "kfk/T77-2"]);
     ran(&int, &["branch", "kfk/T78", "feat/y"]);
     branch_on_record(&s, &two, "feat/y", None).unwrap();
-    assert_eq!(all(&s).repos[0].rows.iter().find(|r| r.state == State::Held).unwrap().notes, ["the work on kfk/T77-2 is on it"]);
+    assert_eq!(all(&s).repos[0].rows.iter().find(|r| r.state == State::Held).unwrap().notes, ["the work on kfk/T77-2 is on it, and kfk does not know whose that is"]);
     // where git has forgotten where a branch began it cannot be told
     ran(&r, &["reflog", "expire", "--expire=now", &format!("refs/heads/{}", branch_of(&own, 0))]);
     let (state, notes) = stands(&s, &two);

@@ -53,6 +53,6 @@ pub fn judge(s: &Store, l: &Landing, m: &Task, below: &[Task], above: &[Task], s
     if s.open_children(m.id)? > 0 {
         return Ok(Some("there is open work beneath it".into()));
     }
-    let late = l.since_then(below);
+    let late = s.since_then(l, below)?;
     Ok((!late.is_empty()).then(|| late.trim_start_matches("; ").to_string()))
 }

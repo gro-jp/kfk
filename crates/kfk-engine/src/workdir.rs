@@ -97,11 +97,6 @@ pub fn branch_of(t: &Task, tree: i64) -> String {
     format!("kfk/{}", tree_name(t, tree))
 }
 
-/// the branches of all the worktrees a task has had
-pub fn branches_of(t: &Task) -> Vec<String> {
-    (0..=t.tree).map(|n| branch_of(t, n)).collect()
-}
-
 /// where that worktree is or will be
 pub fn tree_at(s: &Store, t: &Task, tree: i64) -> String {
     format!("{}/wt/{}", s.kh, tree_name(t, tree))

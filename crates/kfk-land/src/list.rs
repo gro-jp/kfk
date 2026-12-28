@@ -1,8 +1,8 @@
 //! every milestone with work that is to land, by repository
-use crate::whose::beside;
+use crate::whose::{beside, Other};
 use crate::{judge, named_in, Git, Left, State};
 use anyhow::Result;
-use kfk_engine::{branches_of, is_own, places, since, standing, to_record, Since, Stand};
+use kfk_engine::{is_own, places, since, standing, to_record, Since, Stand};
 use kfk_store::{Landing, Store, Task, TaskFilter};
 use serde::Serialize;
 use std::collections::{BTreeMap, HashMap};
@@ -27,9 +27,9 @@ pub struct Row {
     pub notes: Vec<String>,
     /// the commits, where the milestone was asked for by name: `3f2a91c who@wrote.it its subject`
     pub log: Vec<String>,
-    /// the tasks of others whose work is on it
+    /// whose work is on it beside its own
     #[serde(skip)]
-    pub others: Vec<String>,
+    pub others: Vec<Other>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -69,7 +69,10 @@ struct Asked<'a> {
     aside: String,
     /// how the open milestones stand
     stands: HashMap<i64, Stand>,
-    detail: bool,
+    /// what is on record, by the repository it is known by
+    records: HashMap<String, Vec<Landing>>,
+    /// the one milestone that is asked for
+    only: Option<i64>,
 }
 
 /// The list; of one milestone alone, with its commits, where one is named. `alive` as in `standing`.
@@ -77,17 +80,18 @@ pub fn list(s: &Store, only: Option<&Task>, alive: &dyn Fn(i64, Option<i64>) -> 
     let aside = format!("{}/land.{}", s.kh, std::process::id());
     std::fs::create_dir_all(&aside)?;
     let stands = standing(s, alive)?.miles.into_iter().map(|m| (m.task.id, m.stand)).collect();
-    let made = Asked { s, aside: aside.clone(), stands, detail: only.is_some() }.list(only);
+    let mut records: HashMap<String, Vec<Landing>> = HashMap::new();
+    s.landings()?.into_iter().for_each(|l| records.entry(l.repo.clone()).or_default().push(l));
+    let made = Asked { s, aside: aside.clone(), stands, records, only: only.map(|m| m.id) }.list();
     std::fs::remove_dir_all(&aside)?;
     made
 }
 
 impl Asked<'_> {
-    fn list(&self, only: Option<&Task>) -> Result<List> {
-        let miles = match only {
-            Some(m) => vec![m.clone()],
-            None => self.s.tasks(&TaskFilter { kind: Some("milestone".into()), limit: i64::MAX, ..Default::default() })?,
-        };
+    /// (Of one milestone too all are looked at: whether its work can land can depend on another's that is on its branch.)
+    fn list(&self) -> Result<List> {
+        let miles = self.s.tasks(&TaskFilter { kind: Some("milestone".into()), limit: i64::MAX, ..Default::default() })?;
+        let asked = |id: i64| self.only.is_none_or(|only| only == id);
         let (mut repos, mut out): (BTreeMap<String, Repo>, List) = Default::default();
         for m in miles.iter().rev() {
             let (below, above, on_record) = (self.s.descendants(m.id)?, self.s.ancestors(m.id)?, self.s.landings_of(m.id)?);
@@ -97,32 +101,38 @@ impl Asked<'_> {
                 let new = || Repo { top: l.top.clone(), name: g.origin(), base: g.base(""), fetched: g.fetched(), rows: vec![] };
                 repos.entry(l.top.clone()).or_insert_with(new).rows.push(row);
             }
-            if !std::iter::once(m).chain(&above).any(|t| t.status == "cancelled") && at_rest(&below) {
+            if asked(m.id) && !std::iter::once(m).chain(&above).any(|t| t.status == "cancelled") && at_rest(&below) {
                 out.unrecorded.extend(self.unrecorded(m, &below, &on_record)?);
             }
         }
-        let landable: Vec<i64> = repos.values().flat_map(|r| &r.rows).filter(|r| matches!(r.state, State::Ready | State::InMain)).map(|r| r.id).collect();
         for r in repos.values_mut() {
-            r.rows.iter_mut().filter(|r| r.state == State::Ready).try_for_each(|r| self.hold_for_others(r, &landable))?;
+            let landable: Vec<i64> = r.rows.iter().filter(|r| matches!(r.state, State::Ready | State::InMain)).map(|r| r.id).collect();
+            r.rows.retain(|r| asked(r.id));
+            r.rows.iter_mut().filter(|r| r.state == State::Ready).for_each(|r| self.hold_for_others(r, &landable));
             r.rows.sort_by_key(|r| (r.state, r.id));
         }
-        out.repos = repos.into_values().collect();
+        out.repos = repos.into_values().filter(|r| !r.rows.is_empty()).collect();
         Ok(out)
     }
 
     /// Work of another milestone's that is not to land itself does not go along with this one's.
-    fn hold_for_others(&self, r: &mut Row, landable: &[i64]) -> Result<()> {
-        for name in &r.others {
-            let of = self.s.find(name.trim_start_matches("kfk/").split('-').next().unwrap_or("")).and_then(|t| self.s.ancestors(t.id));
-            // (a branch of a data home there was before is of no ticket here)
-            let mile = of.as_ref().ok().and_then(|above| above.iter().find(|t| t.kind == "milestone"));
-            if !mile.is_some_and(|m| landable.contains(&m.id)) {
-                r.state = State::Held;
-                let whose = mile.map(|m| format!(", which is {}'s and is not to land yet", m.label)).unwrap_or_default();
-                r.notes.push(format!("the work on {name} is on it{whose}"));
+    fn hold_for_others(&self, r: &mut Row, landable: &[i64]) {
+        for other in &r.others {
+            let (what, mile) = match other {
+                Other::Milestone(id) => ("what it has on record".to_string(), self.s.task(*id).ok()),
+                // (a branch of a data home there was before is of no ticket here)
+                Other::Branch(name) => {
+                    let task = self.s.find(name.trim_start_matches("kfk/").split('-').next().unwrap_or(""));
+                    (format!("the work on {name}"), task.and_then(|t| self.s.ancestors(t.id)).unwrap_or_default().into_iter().find(|t| t.kind == "milestone"))
+                }
+            };
+            match mile {
+                Some(m) if landable.contains(&m.id) => continue,
+                Some(m) => r.notes.push(format!("work of {} is on it, which is not to land yet: {what}", m.label)),
+                None => r.notes.push(format!("{what} is on it, and kfk does not know whose that is")),
             }
+            r.state = State::Held;
         }
-        Ok(())
     }
 
     fn row(&self, g: &Git, l: &Landing, m: &Task, below: &[Task], above: &[Task]) -> Result<Row> {
@@ -130,6 +140,10 @@ impl Asked<'_> {
             id: m.id, milestone: m.label.clone(), title: m.title.clone(), owner: m.owner.clone(), branch: l.branch.clone(), commit: l.commit().into(),
             state: State::NoRemote, commits: 0, notes: vec![], log: vec![], others: vec![],
         };
+        if !std::path::Path::new(&l.repo).is_dir() {
+            (r.state, r.notes) = (State::Held, vec!["the repository is not there".into()]);
+            return Ok(r);
+        }
         if g.origin().is_none() {
             r.notes.push("the repository has no remote called origin, so there is nowhere to send it".into());
             return Ok(r);
@@ -154,13 +168,13 @@ impl Asked<'_> {
         }
         let range = [l.sha.as_str(), "--not", &base];
         r.commits = g.lines(&[&["rev-list"], &range[..]].concat())?.len();
-        if self.detail {
+        if self.only == Some(m.id) {
             r.log = g.lines(&[&["log", SHOWN, "--format=%h %ae %s"], &range[..]].concat())?;
         }
         let not_yet = judge(self.s, l, m, below, above, self.stands.get(&m.id).copied())?;
         r.state = if not_yet.is_some() { State::NotYet } else { State::Ready };
         r.notes.extend(not_yet);
-        let b = beside(g, m, below, &l.sha)?;
+        let b = beside(g, m, below, l, &self.records[&l.repo])?;
         if !b.before.is_empty() {
             r.notes.push(format!("it holds {} from before its tasks began: {}", commits(b.before.len()), first(&b.before)));
         }
@@ -170,14 +184,14 @@ impl Asked<'_> {
         if r.state == State::Ready && !(b.before.is_empty() && b.unknown.is_empty()) {
             r.state = State::Held;
         }
-        r.others = b.tasks;
+        r.others = b.others;
         if left == Left::Conflicts {
             r.notes.push("it does not merge as it is: there are conflicts".into());
         }
         match since(l)? {
             Since::There => {}
             Since::Gone => r.notes.push("the branch is gone, and its commit is still there".into()),
-            Since::Moved(now) => r.notes.push(format!("the branch is at {now} now ({} puts that on record)", to_record(&m.label, &l.branch, &l.top))),
+            Since::Moved(now) => r.notes.push(format!("the branch is at {now} now ({} puts that on record)", to_record(&m.label, Some(&l.branch), &l.top))),
         }
         if g.has_hook(&l.top) {
             r.notes.push("a push runs a hook of the repository's (pre-push)".into());
@@ -190,16 +204,16 @@ impl Asked<'_> {
     /// by the branches of its tasks.
     fn unrecorded(&self, m: &Task, below: &[Task], on_record: &[Landing]) -> Result<Vec<Unrecorded>> {
         let mut out = vec![];
-        for p in places(self.s, m, below)?.into_iter().filter(|p| !on_record.iter().any(|l| l.repo == p.repo)) {
+        for p in places(self.s, m, below)?.all.into_iter().filter(|p| !on_record.iter().any(|l| l.repo == p.repo)) {
             let g = Git { repo: p.repo.clone(), aside: self.aside.clone() };
             let (heads, base) = (g.heads()?, g.base(if is_own(self.s, m, &p.repo) { &m.base } else { "" }));
             let named: Vec<String> = named_in(&m.result, &heads).into_iter().filter(|b| Some(b) != base.as_ref()).collect();
-            let tips: Vec<String> = if named.is_empty() { p.tasks.iter().flat_map(|t| branches_of(t)).filter(|b| heads.contains(b)).collect() } else { named.clone() };
-            let landed = |b: &String| base.as_ref().is_some_and(|base| g.left(&format!("refs/remotes/origin/{base}"), &format!("refs/heads/{b}")).is_ok_and(|l| l == Left::Nothing));
-            if !tips.is_empty() && tips.iter().all(landed) {
+            let tips: Vec<String> = if named.is_empty() { p.tasks.iter().map(|(_, at)| at.clone()).collect() } else { named.iter().map(|b| format!("refs/heads/{b}")).collect() };
+            let landed = |tip: &String| base.as_ref().is_some_and(|base| g.left(&format!("refs/remotes/origin/{base}"), tip).is_ok_and(|l| l == Left::Nothing));
+            if tips.iter().all(landed) {
                 continue;
             }
-            let branch = if named.len() == 1 { &named[0] } else { "<branch>" };
+            let branch = if named.len() == 1 { named.first().map(String::as_str) } else { None };
             out.push(Unrecorded {
                 milestone: m.label.clone(), title: m.title.clone(), owner: m.owner.clone(), command: to_record(&m.label, branch, &p.top),
                 several: if named.len() > 1 { named.clone() } else { vec![] },
