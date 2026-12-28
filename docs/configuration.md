@@ -409,14 +409,18 @@ land_as = acme=me acme/secret=no
 
 - The login is one that `gh` is signed in to on this machine (`gh auth status` lists them). kfk names it in every
   question, so it does not matter which one `gh` is switched to, and it never switches.
-- With `kfk config`, a name is refused that is no repository, or owner of one, that a ticket of this fleet works in and
-  that goes to github.com: `acme/secert=no` would keep nothing out. In the file any name stands, so look at `kfk land`
-  after an edit by hand. What cannot be understood there lets nothing go, and `kfk land` says so.
+- With `kfk config`, a name is refused that is no repository, or owner of one, that a ticket of this fleet names or has
+  work on record in and that goes to github.com: `acme/secert=no` would keep nothing out. In the file any name stands, so
+  look at `kfk land` after an edit by hand. What cannot be understood there lets nothing go, and `kfk land` says so.
+- A repository that is kept out may be renamed. Where `acme/secret=no` names no repository here any more, nothing goes
+  by `acme=me` until you say what it is called now, or take the entry out; what is named by itself still goes.
+- A public repository goes only where it is named by itself, `acme/site=me`. kfk learns that it is public when it asks
+  GitHub.
 - cos, an orchestrator, an agent or a session of Claude Code can keep more out, and can empty the setting. A login that
-  lets more go than before is refused there: that is yours to say, in a terminal of your own. This is a bar to a slip, no
-  wall: what runs as you can write the file.
+  lets more go than before is refused there, and so is naming a repository by itself: that is yours to say, in a terminal
+  of your own. This is a bar to a slip, no wall: what runs as you can write the file.
 - Where the repository's address for a push is not one of github.com, nothing goes there. A host that only your ssh
-  configuration knows as GitHub counts as another one.
+  configuration knows as GitHub counts as another one, and so does an address in an unusual form.
 
 ### Flags passed to Claude Code
 

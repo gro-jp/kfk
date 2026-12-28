@@ -1,5 +1,5 @@
 //! as whom the work of a repository is to be sent to GitHub, and what stays out: the setting `land_as`
-use crate::git::{on_github, sent_to, slug};
+use crate::git::{is_name, on_github, sent_to, Git};
 use anyhow::{bail, Result};
 use kfk_store::{Store, TaskFilter};
 use std::collections::{BTreeMap, BTreeSet};
@@ -26,11 +26,6 @@ impl Sent<'_> {
             Sent::Unnamed => "not named, so not sent".into(),
         }
     }
-}
-
-/// an owner's or a login's name, or that of a repository, as GitHub has them
-fn is_name(name: &str, more: &str) -> bool {
-    !name.is_empty() && !name.starts_with('-') && name.chars().all(|c| c.is_ascii_alphanumeric() || "-_".contains(c) || more.contains(c)) && name.chars().any(|c| c != '.')
 }
 
 impl LandAs {
@@ -64,23 +59,51 @@ impl LandAs {
         self.0.contains_key(&name.to_lowercase())
     }
     /// What it lets go that another does not, or as somebody else. (What neither names goes by its owner, which is
-    /// asked about too.)
+    /// asked about too. To name a repository by itself lets it go where it is public: `There::open`.)
     fn more_than(&self, other: &LandAs) -> Option<String> {
-        let more = |what: &&String| matches!(self.of(what), Sent::As(_)) && self.of(what) != other.of(what);
-        self.0.keys().chain(other.0.keys()).find(more).map(|what| format!("{what} would be {}", self.of(what).words()))
+        self.0.keys().chain(other.0.keys()).find_map(|what| match self.of(what) {
+            now @ Sent::As(_) if now != other.of(what) => Some(format!("{what} would be {}", now.words())),
+            Sent::As(_) if what.contains('/') && !other.names(what) => Some(format!("{what} would be named by itself, and so go where it is public too")),
+            _ => None,
+        })
+    }
+    /// a repository of that owner that is to stay out, and that none of these is
+    fn lost<'a>(&'a self, owner: &str, known: &[String]) -> Option<&'a String> {
+        let out = self.0.iter().filter(|(_, login)| login.is_none()).map(|(what, _)| what);
+        out.filter(|what| what.split_once('/').is_some_and(|(o, _)| o == owner)).find(|what| !known.iter().any(|k| k.eq_ignore_ascii_case(what)))
     }
 }
 
-/// the repositories on GitHub that a ticket names, by `owner/name`
-fn known(s: &Store) -> Result<Vec<String>> {
-    let dirs: BTreeSet<String> = s.tasks(&TaskFilter { limit: i64::MAX, ..Default::default() })?.into_iter().map(|t| t.repo).filter(|dir| !dir.is_empty()).collect();
-    let names = dirs.iter().rev().filter_map(|dir| sent_to(dir)).filter(|url| on_github(url)).map(|url| slug(&url));
+/// The repositories on GitHub that kfk knows, by `owner/name`: those that a ticket names, or that work is on record in.
+pub(crate) fn known(s: &Store) -> Result<Vec<String>> {
+    let tickets = s.tasks(&TaskFilter { limit: i64::MAX, ..Default::default() })?.into_iter().map(|t| t.repo);
+    let dirs: BTreeSet<String> = tickets.chain(s.landings()?.into_iter().map(|l| l.repo)).filter(|dir| !dir.is_empty()).collect();
+    let names = dirs.iter().rev().flat_map(|dir| sent_to(dir)).filter_map(|url| on_github(&url));
     // (GitHub does not tell small letters from capital ones; the first directory's spelling stands)
     Ok(names.map(|name| (name.to_lowercase(), name)).collect::<BTreeMap<_, _>>().into_values().collect())
 }
 
+/// As whom the work of a repository is sent there, by what the setting says, and by what name; an error says why it is
+/// not sent.
+pub(crate) fn whom(who: &LandAs, g: &Git, known: &[String]) -> Result<(String, String)> {
+    if g.to.len() > 1 {
+        bail!("not sent: a push to origin goes to {} repositories", g.to.len());
+    }
+    let Some(name) = g.to.first().and_then(|url| on_github(url)) else { bail!("not on github.com, so not sent") };
+    if !g.from.eq_ignore_ascii_case(&name) {
+        bail!("not sent: origin is fetched from {}, and a push goes to {name}", g.from);
+    }
+    let Sent::As(login) = who.of(&name) else { bail!(who.of(&name).words()) };
+    let owner = name.split('/').next().unwrap_or_default().to_lowercase();
+    if let Some(lost) = who.lost(&owner, known).filter(|_| !who.names(&name)) {
+        bail!("not sent: land_as keeps {lost} out, and no repository here is called that: say what it is called now, or take it out");
+    }
+    Ok((login.into(), name))
+}
+
 /// Set `land_as`, and say what it means for every repository that kfk knows. A name that is none of them is refused: it
-/// would keep nothing out. So is, in a session, what lets more go than before.
+/// would keep nothing out. (One that was kept out before may stay so: its repository may not be there at the moment.)
+/// So is, in a session, what lets more go than before.
 pub fn set_land_as(s: &Store, to: &str, in_session: bool) -> Result<Vec<String>> {
     let new = LandAs::parse(to)?;
     // (what a hand wrote that is not understood lets nothing go)
@@ -90,7 +113,8 @@ pub fn set_land_as(s: &Store, to: &str, in_session: bool) -> Result<Vec<String>>
     }
     let known = known(s)?;
     let is_known = |what: &str| known.iter().map(|k| k.to_lowercase()).any(|k| k == what || k.split('/').next() == Some(what));
-    if let Some(what) = new.0.keys().find(|what| !is_known(what)) {
+    let stays_out = |what: &String| new.0[what].is_none() && old.0.get(what) == Some(&None);
+    if let Some(what) = new.0.keys().find(|what| !is_known(what) && !stays_out(what)) {
         if known.is_empty() {
             bail!("land_as names {what}, and kfk knows no repository on github.com yet: it knows those that a ticket names");
         }

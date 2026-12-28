@@ -183,10 +183,11 @@ kfk itself makes no network requests, with two exceptions that wait for you:
   trouble ([Notices](diwan.md#notices)). Such a line names seats and what stands in the way, and never a ticket. The
   webhook is kept in the Keychain like a token, and is given to `curl` on its standard input.
 - `kfk land --github` asks GitHub about your repositories, through `gh`, each time you run it and at no other. What goes
-  there are the names of the repository, its main branch and the branches on record. Every question is a GET. The token is
-  the one `gh` keeps for the login that you name in [`land_as`](configuration.md#landing): kfk asks `gh` for it, hands it
-  back in the environment of the process that asks, and keeps it nowhere. Of your own environment `gh` is given only what
-  it needs to find its logins and the network.
+  there are the login's own name, the names of the repository, its main branch and the branches on record, and the ids of
+  commits. Every question is a GET, and `gh` is told not to report on its use. The token is the one `gh` keeps for the
+  login that you name in [`land_as`](configuration.md#landing): kfk asks `gh` for it, hands it back in the environment of
+  the process that asks, and keeps it nowhere. Of your own environment `gh` is given only what it needs to find its
+  logins and the network.
 
 The Claude Code sessions kfk starts talk to Anthropic's service exactly as
 they would if you ran them by hand, and whatever tools an agent runs can reach whatever your network allows. To

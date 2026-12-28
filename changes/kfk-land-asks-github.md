@@ -4,4 +4,4 @@
   so that a slip of the pen keeps out what you meant to keep out; and a session can keep more out, but not let more go.
   `kfk land` lists each repository with it. `kfk land --github` (`-g`) then asks GitHub, through `gh` and as that login,
   whether the branch of a finished milestone is there and how its pull request stands: open (`in review`), merged, closed,
-  or without the commit on record. It asks, and sends and changes nothing.
+  or without the commit on record. A public repository has to be named by itself. It asks, and sends and changes nothing.

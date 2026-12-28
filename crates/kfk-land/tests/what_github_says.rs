@@ -10,9 +10,13 @@ struct Hub {
     r: String,
     s: Store,
 }
+///
+/// Like `gh` it puts something else for `:repo` and its like in a path; here that is no answer.
 const GH: &str = r#"#!/bin/sh
+from=$PWD
 cd "$(dirname "$0")"
 echo "$*" >> asked
+echo "$from $GH_TELEMETRY" > how
 env | sed 's/=.*//' | sort -u > env
 if [ "$1 $2" = "auth token" ]; then
   [ -f "token-$4" ] && cat "token-$4" && exit
@@ -20,6 +24,8 @@ if [ "$1 $2" = "auth token" ]; then
 fi
 [ -f down ] && { cat down >&2; exit 1; }
 eval "at=\${$#}"
+case "$at" in *:owner*|*:repo*|*:branch*|*{*) echo "unable to expand placeholder in path" >&2; exit 1;; esac
+[ -f forbidden ] && [ "$at" != user ] && { cat forbidden >&2; exit 1; }
 [ "$at" = user ] && at="user-$GH_TOKEN"
 at=$(echo "$at" | tr '/?&=:' '_____')
 [ -f "$at" ] && cat "$at" && exit
@@ -66,7 +72,11 @@ impl Hub {
     /// the pull requests of the branch feat/x: number, state, whether merged, at which commit, into what
     fn pulls(&self, all: &[(i64, &str, bool, &str, &str)]) {
         let all: Vec<Value> = all.iter().map(|(n, state, merged, sha, base)| json!({ "number": n, "state": state, "merged_at": merged.then_some("2026-12-28T00:00:00Z"), "html_url": url(*n), "head": { "sha": sha }, "base": { "ref": base } })).collect();
-        self.file("repos_acme_app_pulls_state_all_per_page_100_head_acme_feat_x", &json!(all).to_string());
+        self.file("repos_acme_app_pulls_state_all_per_page_100_head_acme%3Afeat_x", &json!(all).to_string());
+    }
+    /// what GitHub says of one commit as seen from another
+    fn compares(&self, from: &str, to: &str, status: &str) {
+        self.file(&format!("repos_acme_app_compare_{from}...{to}_per_page_1_page_2"), &json!({ "status": status }).to_string());
     }
     fn hub(&self) -> kfk_land::Hub {
         kfk_land::Hub::new(&format!("{}/gh", self.dir))
@@ -123,6 +133,7 @@ fn work_that_is_ready_is_looked_for_there_and_only_asked_about() {
     assert!(!asked.contains("s3cret"), "a token is in no argument");
     // and gh is given nothing of what the caller has in its environment but what it needs
     let env = h.read("env");
+    assert_eq!(h.read("how"), "/ false\n", "(nor is it asked from a directory that means something to it, or let report on its use)");
     assert!(env.lines().any(|l| l == "GH_TOKEN") && !env.contains("KFK_TEST_OF_THE_CALLER") && !env.contains("GITHUB_TOKEN"), "{env}");
     // without the question nothing is asked, also where it is known as whom
     h.file("asked", "");
@@ -148,7 +159,99 @@ fn a_pull_request_says_how_the_work_stands() {
     says(&[(7, "closed", true, &at, "main"), (8, "closed", false, &at, "main")], note(State::InMain, &format!("pull request 7 is merged: {}", url(7))));
     says(&[], note(State::Ready, "the branch is there at this commit, without a pull request"));
     h.at("feat/x", &other);
-    assert_eq!(h.stands(&m), note(State::Held, "the branch is there at 0123456, which is not the commit on record"));
+    assert_eq!(h.stands(&m), note(State::Held, "the branch is there at 0123456, which does not have the commit on record"));
+}
+
+#[test]
+fn a_draft_does_not_wait_for_a_merge() {
+    let h = Hub::new();
+    let m = h.ready();
+    let draft = json!([{ "number": 7, "state": "open", "draft": true, "merged_at": null, "html_url": url(7), "head": { "sha": h.sha("feat/x") }, "base": { "ref": "main" } }]);
+    h.file("repos_acme_app_pulls_state_all_per_page_100_head_acme%3Afeat_x", &draft.to_string());
+    assert_eq!(h.stands(&m), note(State::InReview, &format!("pull request 7 is open as a draft: {}", url(7))));
+}
+
+#[test]
+fn a_commit_that_is_not_here_is_asked_about_there() {
+    let h = Hub::new();
+    let m = h.ready();
+    let (at, updated) = (h.sha("feat/x"), "0123456789".repeat(4));
+    // (main was merged into the branch on GitHub, by its button for that)
+    h.compares(&at, &updated, "ahead");
+    h.pulls(&[(7, "open", false, &updated, "main")]);
+    assert_eq!(h.stands(&m).0, State::InReview);
+    h.pulls(&[(7, "closed", true, &updated, "main")]);
+    assert_eq!(h.stands(&m).0, State::InMain);
+    for (status, has) in [("identical", true), ("behind", false), ("diverged", false)] {
+        h.compares(&at, &updated, status);
+        assert_eq!(h.stands(&m).0 == State::InMain, has, "{status}");
+    }
+    // a commit that is here is not asked about, and no partial clone fetches one for it
+    let more = integrate(&h.s, &h.r, "more", "feat/x");
+    commit(&more, "more.txt", "x", "more");
+    h.pulls(&[(7, "open", false, &h.sha("more"), "main")]);
+    h.file("asked", "");
+    assert_eq!((h.stands(&m).0, h.read("asked").contains("compare")), (State::InReview, false));
+}
+
+#[test]
+fn a_merge_lifts_what_it_settles_and_not_what_is_missing() {
+    let h = Hub::new();
+    let m = milestone(&h.s, &h.r);
+    let (a, _b) = (done(&h.s, &m, &h.r), done(&h.s, &m, &h.r));
+    ran(&h.r, &["branch", "feat/x", &of(&a)]);
+    close(&h.s, &m, "feat/x");
+    h.at("feat/x", &h.sha("feat/x"));
+    h.pulls(&[(7, "closed", true, &h.sha("feat/x"), "main")]);
+    let merged = format!("GitHub: pull request 7 is merged: {}", url(7));
+    assert_eq!(h.stands(&m), (State::Held, vec![lacks(&h.r, "T-2", "feat/x").1[0].clone(), merged.clone()]));
+    // nor what its tickets say
+    let h = Hub::new();
+    let m = h.ready();
+    let t = ticket(&h.s, "", "another", Some(m.id), &h.r);
+    h.s.set_status(t.id, "failed", None).unwrap();
+    h.pulls(&[(7, "closed", true, &h.sha("feat/x"), "main")]);
+    let (state, why) = h.stands(&m);
+    assert_eq!((state, why.len(), &why[1]), (State::Held, 2, &merged), "{why:?}");
+}
+
+#[test]
+fn two_milestones_on_one_branch_go_together_once_it_is_there() {
+    let h = Hub::new();
+    let m = h.ready();
+    let m2 = milestone(&h.s, &h.r);
+    ran(&h.r, &["checkout", "-q", "feat/x"]);
+    let t = done(&h.s, &m2, &h.r);
+    ran(&h.r, &["checkout", "-q", "main"]);
+    ran(&h.r, &["branch", "-f", "feat/x", &of(&t)]);
+    close(&h.s, &m2, "feat/x");
+    h.at("feat/x", &h.sha("feat/x"));
+    let both = |of_m: (State, Vec<String>), of_m2: State| {
+        assert_eq!((h.stands(&m).0, h.stands(&m).1.last().cloned(), h.stands(&m2).0), (of_m.0, of_m.1.last().cloned(), of_m2));
+        let alone = list(&h.s, Some(&h.s.task(m.id).unwrap()), false, Some(&h.hub()), &|_, _| false).unwrap();
+        assert_eq!((alone.repos[0].rows.len(), alone.repos[0].rows[0].state, &alone.repos[0].rows[0].notes), (1, of_m.0, &h.stands(&m).1), "the same is said of one that is asked for by name");
+    };
+    both(note(State::Ready, "the branch is there at what M-2 has on record, without a pull request"), State::Ready);
+    h.s.set_status(m2.id, "todo", None).unwrap();
+    both((State::Held, vec!["work of M-2 on it, which is not to land yet: what it has on record".into()]), State::NotYet);
+}
+
+#[test]
+fn what_is_merged_with_the_branch_of_another_is_merged_too() {
+    let h = Hub::new();
+    let m = h.ready();
+    let m2 = milestone(&h.s, &h.r);
+    ran(&h.r, &["checkout", "-q", "feat/x"]);
+    let t = done(&h.s, &m2, &h.r);
+    ran(&h.r, &["checkout", "-q", "main"]);
+    ran(&h.r, &["branch", "feat/y", &of(&t)]);
+    close(&h.s, &m2, "feat/y");
+    let of_y = json!([{ "number": 8, "state": "closed", "merged_at": "2026-12-28T00:00:00Z", "html_url": url(8), "head": { "sha": h.sha("feat/y") }, "base": { "ref": "main" } }]);
+    h.file("repos_acme_app_pulls_state_all_per_page_100_head_acme%3Afeat_y", &of_y.to_string());
+    assert_eq!(h.stands(&m2), note(State::InMain, &format!("pull request 8 is merged: {}", url(8))));
+    assert_eq!(h.stands(&m), (State::InMain, vec!["GitHub: the branch is not there yet".into(), format!("GitHub: with M-2: pull request 8 is merged: {}", url(8))]));
+    let alone = list(&h.s, Some(&h.s.task(m.id).unwrap()), false, Some(&h.hub()), &|_, _| false).unwrap();
+    assert_eq!(alone.repos[0].rows[0].state, State::InMain);
 }
 
 #[test]
@@ -192,10 +295,11 @@ fn work_whose_pull_request_was_closed_holds_the_work_it_is_on() {
     let t = done(&h.s, &m2, &h.r);
     ran(&h.r, &["branch", "feat/y", &of(&t)]);
     close(&h.s, &m2, "feat/y");
-    h.file("repos_acme_app_pulls_state_all_per_page_100_head_acme_feat_y", "[]");
+    h.file("repos_acme_app_pulls_state_all_per_page_100_head_acme%3Afeat_y", "[]");
     assert_eq!((h.stands(&m).0, h.stands(&m2).0), (State::Ready, State::Ready));
     h.pulls(&[(7, "open", false, &h.sha("feat/x"), "main")]);
     assert_eq!((h.stands(&m).0, h.stands(&m2).0), (State::InReview, State::Ready), "(it lands with that one)");
+    assert!(said(&h.list()).contains(&format!("\n  in review  M-1  feat/x at {}, 1 commit | invoices\n             GitHub: pull request 7 waits", short(&h.r, "feat/x"))));
     h.pulls(&[(7, "closed", false, &h.sha("feat/x"), "main")]);
     assert_eq!((h.stands(&m).0, h.stands(&m2).0), (State::Held, State::Held));
     assert_eq!(h.stands(&m2).1[1], "work of M-1 on it, which is not to land yet: T-1");
@@ -253,14 +357,49 @@ fn what_else_there_is_to_know_is_said_beside_the_repository() {
     assert!(said(&h.list()).contains(&format!(", sent as me\n             {moved}\n  ready ")), "{}", said(&h.list()));
     fs::remove_file(format!("{}/repos_acme_app_git_ref_heads_main", h.dir)).unwrap();
     assert_eq!(h.stands(&m), note(State::Held, "there is no branch main to land on"));
+    // (one that was merged into it is merged, whatever became of it)
+    h.pulls(&[(7, "closed", true, &h.sha("feat/x"), "main")]);
+    assert_eq!(h.stands(&m).0, State::InMain);
+    h.pulls(&[]);
     // a branch that has become what work lands on is no longer one to send work on
     h.at("main", &h.sha("main"));
     h.repo(json!({ "default_branch": "feat/x" }));
     assert_eq!(h.stands(&m), note(State::Held, "feat/x is the main branch there: work is not sent to it itself"));
     // what goes wrong about one row is said there
     h.repo(json!({}));
-    h.file("repos_acme_app_pulls_state_all_per_page_100_head_acme_feat_x", "{");
+    let of_x = "repos_acme_app_pulls_state_all_per_page_100_head_acme%3Afeat_x";
+    h.file(of_x, "{");
     assert_eq!(h.stands(&m), (State::Held, vec!["GitHub could not be asked: gh answered with something that is not JSON".into()]));
+    // a list that is not shown is not an empty one
+    let hidden = (State::Held, vec!["GitHub could not be asked: it does not show me the pull requests of acme/app".to_string()]);
+    h.file(of_x, "{}");
+    assert_eq!(h.stands(&m), hidden);
+    fs::remove_file(format!("{}/{of_x}", h.dir)).unwrap();
+    assert_eq!(h.stands(&m), hidden);
+}
+
+#[test]
+fn a_refusal_of_githubs_is_said_whole_and_does_not_end_the_questions() {
+    let h = Hub::new();
+    h.ready();
+    h.file("forbidden", "gh: Resource protected by organization SAML enforcement. (HTTP 403)\nAuthorize in your web browser: https://github.com/orgs/acme/sso\n");
+    let hub = h.hub();
+    let out = || list(&h.s, None, false, Some(&hub), &|_, _| false).unwrap().repos[0].out.clone();
+    assert_eq!(out().unwrap(), "GitHub could not be asked: gh: Resource protected by organization SAML enforcement. (HTTP 403) Authorize in your web browser: https://github.com/orgs/acme/sso");
+    fs::remove_file(format!("{}/forbidden", h.dir)).unwrap();
+    assert_eq!(out(), None, "the same gh is asked again");
+}
+
+#[test]
+fn a_branch_whose_name_gh_would_change_is_asked_for_as_it_is() {
+    let h = Hub::new();
+    let m = h.ready();
+    for (name, file) in [("repo-split", "repo-split"), ("owner/x", "owner_x"), ("branch", "branch"), ("a{owner}", "a%7Bowner%7D")] {
+        ran(&h.r, &["branch", "-f", name, "feat/x"]);
+        close(&h.s, &m, name);
+        h.file(&format!("repos_acme_app_pulls_state_all_per_page_100_head_acme%3A{file}"), "[]");
+        assert_eq!(h.stands(&m), note(State::Ready, "the branch is not there yet"), "{name}");
+    }
 }
 
 #[test]

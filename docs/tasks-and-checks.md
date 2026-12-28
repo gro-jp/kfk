@@ -404,14 +404,18 @@ $ kfk land --github
   in main    M-9, M-11
 ```
 
-- **ready** stays what has no pull request, where the branch is not there or is at the commit on record.
-- **in review**: a pull request into the right branch is open and has the commit on record. Merged, it counts as **in
-  main**, also before you fetch, and whatever held it here.
+- **ready** stays what has no pull request, where the branch is not there, or is at the commit on record or at that of
+  another milestone on the same branch.
+- **in review**: a pull request into the right branch is open and has the commit on record.
+- **in main** is also what was merged with a pull request, its own or that of a milestone it went in with, before you
+  fetch. That settles commits that none of the milestone's tasks made. It does not settle what is missing: where the work
+  of a task is not on the branch, or a ticket beneath the milestone failed, it stays held, with the merge beside it.
 - **held** is, besides what is held already, a milestone whose pull request was closed, is open into another branch or
   does not have the commit on record; whose branch is there at another commit; or whose branch is the main one there. What
   holds one milestone holds those that its work is on.
 - A repository says why nothing could be sent there: it was renamed or archived, the login may not push or does not see
-  it, or it is public and is named in `land_as` only by its owner. A public repository is to be named by itself.
+  it, or it is public and is named in `land_as` only by its owner. A public repository is to be named by itself. So does
+  one whose `origin` is fetched from one repository and pushed to another, as with a fork, or pushed to several.
 
 kfk asks through [`gh`](https://cli.github.com), only with questions that change nothing, and sends nothing. Where GitHub
 cannot be asked, the repository or the row says why.
