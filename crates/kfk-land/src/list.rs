@@ -1,36 +1,19 @@
 //! every milestone with work that is to land, by repository
-use crate::whose::{beside, Other};
-use crate::{judge, named_in, Git, Left, State};
-use anyhow::Result;
-use kfk_engine::{is_own, places, since, standing, to_record, Since, Stand};
+use crate::aside::Aside;
+use crate::judge::judge;
+use crate::row::hold_for_others;
+use crate::whose::Owners;
+use crate::git::{of_origin, Git};
+use crate::loose::Loose;
+use crate::{git_is_enough, Row, State, Unrecorded};
+use anyhow::{anyhow, Result};
+use kfk_engine::{git_says, repository_at, standing, Stand};
 use kfk_store::{Landing, Store, Task, TaskFilter};
 use serde::Serialize;
-use std::collections::{BTreeMap, HashMap};
-
-/// how many commits of a milestone are listed when it is asked for by name
-const SHOWN: &str = "--max-count=50";
-
-/// the work of one milestone in one repository
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct Row {
-    #[serde(skip)]
-    pub id: i64,
-    pub milestone: String,
-    pub title: String,
-    pub owner: String,
-    pub branch: String,
-    pub commit: String,
-    pub state: State,
-    /// how many commits the main branch does not have
-    pub commits: usize,
-    /// why it is in that state, and what else is to be known about it
-    pub notes: Vec<String>,
-    /// the commits, where the milestone was asked for by name: `3f2a91c who@wrote.it its subject`
-    pub log: Vec<String>,
-    /// whose work is on it beside its own
-    #[serde(skip)]
-    pub others: Vec<Other>,
-}
+use std::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::path::Path;
+use std::rc::Rc;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Repo {
@@ -40,200 +23,161 @@ pub struct Repo {
     pub name: Option<String>,
     /// its main branch there
     pub base: Option<String>,
-    /// when that was fetched last
+    /// when that was fetched last, where that is known
     pub fetched: Option<f64>,
     pub rows: Vec<Row>,
-}
-
-/// a milestone with nothing left to do, and commits in a repository where no branch is on record for it
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct Unrecorded {
-    pub milestone: String,
-    pub title: String,
-    pub owner: String,
-    /// what puts the branch on record; with the branch, where the milestone's result names one that is there
-    pub command: String,
-    /// the branches the result names, where it names several
-    pub several: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct List {
     pub repos: Vec<Repo>,
     pub unrecorded: Vec<Unrecorded>,
+    /// where git could not be asked, by milestone
+    pub unasked: Vec<String>,
+    /// of a milestone that was asked for by name and has nothing to land: how it stands
+    pub nothing: Option<String>,
 }
 
+type Place = Result<Option<(String, String)>, String>;
+
 /// what the list is made of
-struct Asked<'a> {
-    s: &'a Store,
-    aside: String,
+pub(crate) struct Asked<'a> {
+    pub s: &'a Store,
+    pub owners: Owners,
+    /// what is on record, by the repository it is known by
+    pub records: BTreeMap<String, Vec<Landing>>,
+    /// the one milestone that is asked for
+    pub only: Option<i64>,
     /// how the open milestones stand
     stands: HashMap<i64, Stand>,
-    /// what is on record, by the repository it is known by
-    records: HashMap<String, Vec<Landing>>,
-    /// the one milestone that is asked for
-    only: Option<i64>,
+    aside: Aside,
+    /// the repositories, each asked once
+    gits: RefCell<HashMap<String, Result<Rc<Git>, String>>>,
+    /// which repository a directory is in, each asked once
+    places: RefCell<HashMap<String, Place>>,
 }
 
 /// The list; of one milestone alone, with its commits, where one is named. `alive` as in `standing`.
 pub fn list(s: &Store, only: Option<&Task>, alive: &dyn Fn(i64, Option<i64>) -> bool) -> Result<List> {
-    let aside = format!("{}/land.{}", s.kh, std::process::id());
-    std::fs::create_dir_all(&aside)?;
+    git_is_enough(&git_says("/", &["version"]).unwrap_or_default())?;
+    let all = s.landings()?;
+    let owners = Owners::read(s, &all)?;
+    let mut records: BTreeMap<String, Vec<Landing>> = BTreeMap::new();
+    all.into_iter().for_each(|l| records.entry(l.repo.clone()).or_default().push(l));
     let stands = standing(s, alive)?.miles.into_iter().map(|m| (m.task.id, m.stand)).collect();
-    let mut records: HashMap<String, Vec<Landing>> = HashMap::new();
-    s.landings()?.into_iter().for_each(|l| records.entry(l.repo.clone()).or_default().push(l));
-    let made = Asked { s, aside: aside.clone(), stands, records, only: only.map(|m| m.id) }.list();
-    std::fs::remove_dir_all(&aside)?;
-    made
+    let asked = Asked { s, owners, records, only: only.map(|m| m.id), stands, aside: Aside::new(s)?, gits: Default::default(), places: Default::default() };
+    let mut out = List::default();
+    for (repo, records) in &asked.records {
+        out.repos.extend(asked.repo(repo, records)?);
+    }
+    let miles = match only {
+        Some(m) => vec![m.clone()],
+        None => s.tasks(&TaskFilter { kind: Some("milestone".into()), limit: i64::MAX, ..Default::default() })?,
+    };
+    let mut loose = vec![];
+    for m in miles {
+        let l = Loose { below: s.descendants(m.id)?, above: s.ancestors(m.id)?, mile: m };
+        if asked.is_over(&l)? {
+            loose.push(l);
+        }
+    }
+    asked.ask_at_once(&loose)?;
+    for l in &loose {
+        out.unrecorded.extend(asked.unrecorded(l, &mut out.unasked)?);
+    }
+    out.unasked.dedup();
+    if let Some(m) = only.filter(|_| out.repos.is_empty() && out.unrecorded.is_empty() && out.unasked.is_empty()) {
+        out.nothing = Some(match judge(s, m, &s.descendants(m.id)?, &s.ancestors(m.id)?, asked.stands.get(&m.id).copied())? {
+            (_, Some(why)) => format!("{}: no branch on record, and {why}", m.label),
+            _ => format!("{}: no branch on record, and its tasks left no commits that the main branch does not have", m.label),
+        });
+    }
+    Ok(out)
 }
 
 impl Asked<'_> {
-    /// (Of one milestone too all are looked at: whether its work can land can depend on another's that is on its branch.)
-    fn list(&self) -> Result<List> {
-        let miles = self.s.tasks(&TaskFilter { kind: Some("milestone".into()), limit: i64::MAX, ..Default::default() })?;
-        let asked = |id: i64| self.only.is_none_or(|only| only == id);
-        let (mut repos, mut out): (BTreeMap<String, Repo>, List) = Default::default();
-        for m in miles.iter().rev() {
-            let (below, above, on_record) = (self.s.descendants(m.id)?, self.s.ancestors(m.id)?, self.s.landings_of(m.id)?);
-            for l in &on_record {
-                let g = Git { repo: l.repo.clone(), aside: self.aside.clone() };
-                let row = self.row(&g, l, m, &below, &above)?;
-                let new = || Repo { top: l.top.clone(), name: g.origin(), base: g.base(""), fetched: g.fetched(), rows: vec![] };
-                repos.entry(l.top.clone()).or_insert_with(new).rows.push(row);
-            }
-            if asked(m.id) && !std::iter::once(m).chain(&above).any(|t| t.status == "cancelled") && at_rest(&below) {
-                out.unrecorded.extend(self.unrecorded(m, &below, &on_record)?);
-            }
-        }
-        for r in repos.values_mut() {
-            let landable: Vec<i64> = r.rows.iter().filter(|r| matches!(r.state, State::Ready | State::InMain)).map(|r| r.id).collect();
-            r.rows.retain(|r| asked(r.id));
-            r.rows.iter_mut().filter(|r| r.state == State::Ready).for_each(|r| self.hold_for_others(r, &landable));
-            r.rows.sort_by_key(|r| (r.state, r.id));
-        }
-        out.repos = repos.into_values().filter(|r| !r.rows.is_empty()).collect();
-        Ok(out)
+    pub(crate) fn git(&self, repo: &str) -> Result<Rc<Git>> {
+        let mut gits = self.gits.borrow_mut();
+        let commits: Vec<&str> = self.records.get(repo).into_iter().flatten().map(|l| l.sha.as_str()).collect();
+        gits.entry(repo.into()).or_insert_with(|| Git::open(repo, &self.aside.0, &commits).map(Rc::new).map_err(|e| e.to_string())).clone().map_err(|e| anyhow!(e))
+    }
+    /// the top of the repository a directory is in, and what it is known by; none for a plain directory
+    pub(crate) fn repository(&self, dir: &str) -> Result<Option<(String, String)>> {
+        let mut places = self.places.borrow_mut();
+        places.entry(dir.into()).or_insert_with(|| repository_at(dir).map_err(|e| e.to_string())).clone().map_err(|e| anyhow!(e))
+    }
+    pub(crate) fn is_in(&self, t: &Task, repo: &str) -> bool {
+        !t.repo.is_empty() && self.repository(&t.repo).ok().flatten().is_some_and(|(_, of)| of == repo)
+    }
+    /// how a milestone stands that is not closed
+    pub(crate) fn stands_open(&self, m: &Task) -> Option<String> {
+        let found = judge(self.s, m, &self.s.descendants(m.id).ok()?, &self.s.ancestors(m.id).ok()?, self.stands.get(&m.id).copied()).ok()?;
+        found.1.filter(|_| m.status != "done" || found.0 == State::Held)
     }
 
-    /// Work of another milestone's that is not to land itself does not go along with this one's.
-    fn hold_for_others(&self, r: &mut Row, landable: &[i64]) {
-        for other in &r.others {
-            let (what, mile) = match other {
-                Other::Milestone(id) => ("what it has on record".to_string(), self.s.task(*id).ok()),
-                // (a branch of a data home there was before is of no ticket here)
-                Other::Branch(name) => {
-                    let task = self.s.find(name.trim_start_matches("kfk/").split('-').next().unwrap_or(""));
-                    (format!("the work on {name}"), task.and_then(|t| self.s.ancestors(t.id)).unwrap_or_default().into_iter().find(|t| t.kind == "milestone"))
+    /// Ask git about the work of all of them, by what it lands on. What it says is kept, and what goes wrong is said of
+    /// the milestone it is about.
+    fn ask_at_once(&self, loose: &[Loose]) -> Result<()> {
+        let mut tips: BTreeMap<(String, String), Vec<String>> = BTreeMap::new();
+        for l in loose {
+            let work = self.s.work_beneath(&l.below)?;
+            let repos: BTreeSet<String> = work.iter().filter_map(|t| self.repository(&t.repo).ok().flatten()).map(|(_, repo)| repo).collect();
+            for g in repos.iter().filter_map(|r| self.git(r).ok()) {
+                if let Some((_, base)) = self.lands_on(&g, &l.mile) {
+                    tips.entry((g.repo.clone(), base)).or_default().extend(self.tips(&g, &work));
                 }
-            };
-            match mile {
-                Some(m) if landable.contains(&m.id) => continue,
-                Some(m) => r.notes.push(format!("work of {} is on it, which is not to land yet: {what}", m.label)),
-                None => r.notes.push(format!("{what} is on it, and kfk does not know whose that is")),
             }
-            r.state = State::Held;
         }
-    }
-
-    fn row(&self, g: &Git, l: &Landing, m: &Task, below: &[Task], above: &[Task]) -> Result<Row> {
-        let mut r = Row {
-            id: m.id, milestone: m.label.clone(), title: m.title.clone(), owner: m.owner.clone(), branch: l.branch.clone(), commit: l.commit().into(),
-            state: State::NoRemote, commits: 0, notes: vec![], log: vec![], others: vec![],
-        };
-        if !std::path::Path::new(&l.repo).is_dir() {
-            (r.state, r.notes) = (State::Held, vec!["the repository is not there".into()]);
-            return Ok(r);
-        }
-        if g.origin().is_none() {
-            r.notes.push("the repository has no remote called origin, so there is nowhere to send it".into());
-            return Ok(r);
-        }
-        // (whatever git cannot answer about a row is said in that row: the others are listed all the same)
-        if let Err(e) = self.look(g, l, m, (below, above), &mut r) {
-            (r.state, r.notes) = (State::Held, vec![e.to_string()]);
-        }
-        Ok(r)
-    }
-
-    fn look(&self, g: &Git, l: &Landing, m: &Task, (below, above): (&[Task], &[Task]), r: &mut Row) -> Result<()> {
-        let Some(base) = g.base(if is_own(self.s, m, &l.repo) { &m.base } else { "" }).map(|b| format!("refs/remotes/origin/{b}")) else {
-            r.state = State::Held;
-            r.notes.push(format!("the main branch of origin is not known here: git -C {} remote set-head origin --auto", l.top));
-            return Ok(());
-        };
-        let left = g.left(&base, &l.sha)?;
-        if left == Left::Nothing {
-            r.state = State::InMain;
-            return Ok(());
-        }
-        let range = [l.sha.as_str(), "--not", &base];
-        r.commits = g.lines(&[&["rev-list"], &range[..]].concat())?.len();
-        if self.only == Some(m.id) {
-            r.log = g.lines(&[&["log", SHOWN, "--format=%h %ae %s"], &range[..]].concat())?;
-        }
-        let not_yet = judge(self.s, l, m, below, above, self.stands.get(&m.id).copied())?;
-        r.state = if not_yet.is_some() { State::NotYet } else { State::Ready };
-        r.notes.extend(not_yet);
-        let b = beside(g, m, below, l, &self.records[&l.repo])?;
-        if !b.before.is_empty() {
-            r.notes.push(format!("it holds {} from before its tasks began: {}", commits(b.before.len()), first(&b.before)));
-        }
-        if !b.unknown.is_empty() {
-            r.notes.push(format!("git does not say any more where the branches of {} began, so it may hold work from before them", b.unknown.join(", ")));
-        }
-        if r.state == State::Ready && !(b.before.is_empty() && b.unknown.is_empty()) {
-            r.state = State::Held;
-        }
-        r.others = b.others;
-        if left == Left::Conflicts {
-            r.notes.push("it does not merge as it is: there are conflicts".into());
-        }
-        match since(l)? {
-            Since::There => {}
-            Since::Gone => r.notes.push("the branch is gone, and its commit is still there".into()),
-            Since::Moved(now) => r.notes.push(format!("the branch is at {now} now ({} puts that on record)", to_record(&m.label, Some(&l.branch), &l.top))),
-        }
-        if g.has_hook(&l.top) {
-            r.notes.push("a push runs a hook of the repository's (pre-push)".into());
+        for ((repo, base), tips) in &tips {
+            let _ = self.git(repo)?.left(base, &tips.iter().map(String::as_str).collect::<Vec<_>>());
         }
         Ok(())
     }
 
-    /// The repositories in which a milestone's tasks left commits and no branch is on record. Those whose work is in the
-    /// main branch already are left out, as far as it can be told: by the branch that the milestone's result names, or
-    /// by the branches of its tasks.
-    fn unrecorded(&self, m: &Task, below: &[Task], on_record: &[Landing]) -> Result<Vec<Unrecorded>> {
-        let mut out = vec![];
-        for p in places(self.s, m, below)?.all.into_iter().filter(|p| !on_record.iter().any(|l| l.repo == p.repo)) {
-            let g = Git { repo: p.repo.clone(), aside: self.aside.clone() };
-            let (heads, base) = (g.heads()?, g.base(if is_own(self.s, m, &p.repo) { &m.base } else { "" }));
-            let named: Vec<String> = named_in(&m.result, &heads).into_iter().filter(|b| Some(b) != base.as_ref()).collect();
-            let tips: Vec<String> = if named.is_empty() { p.tasks.iter().map(|(_, at)| at.clone()).collect() } else { named.iter().map(|b| format!("refs/heads/{b}")).collect() };
-            let landed = |tip: &String| base.as_ref().is_some_and(|base| g.left(&format!("refs/remotes/origin/{base}"), tip).is_ok_and(|l| l == Left::Nothing));
-            if tips.iter().all(landed) {
-                continue;
-            }
-            let branch = if named.len() == 1 { named.first().map(String::as_str) } else { None };
-            out.push(Unrecorded {
-                milestone: m.label.clone(), title: m.title.clone(), owner: m.owner.clone(), command: to_record(&m.label, branch, &p.top),
-                several: if named.len() > 1 { named.clone() } else { vec![] },
-            });
+    /// The rows of one repository; none where the milestone that is asked for has nothing on record there.
+    fn repo(&self, repo: &str, records: &[Landing]) -> Result<Option<Repo>> {
+        let g = self.git(repo);
+        if let Some((g, base)) = g.as_ref().ok().and_then(|g| Some((g, of_origin(&g.base("")?)))).filter(|_| self.only.is_none()) {
+            let _ = g.left(&base, &records.iter().map(|l| l.sha.as_str()).filter(|sha| !g.gone.contains(*sha)).collect::<Vec<_>>());
         }
-        Ok(out)
+        let mut rows: BTreeMap<i64, Row> = BTreeMap::new();
+        // (of one milestone the others are looked at whose work is on it: whether it can land depends on them)
+        let mut todo: Vec<i64> = records.iter().map(|l| l.task).filter(|id| self.only.is_none_or(|only| only == *id)).collect();
+        while let Some(id) = todo.pop() {
+            let Some(l) = records.iter().find(|l| l.task == id && !rows.contains_key(&id)) else { continue };
+            let r = self.row(g.as_deref(), l)?;
+            todo.extend(r.records.iter().copied().chain(r.others.iter().filter_map(|o| o.0)));
+            rows.insert(id, r);
+        }
+        let mut rows: Vec<Row> = rows.into_values().collect();
+        if let Ok(g) = &g {
+            hold_for_others(self, g, &mut rows)?;
+        }
+        rows.retain(|r| self.only.is_none_or(|only| only == r.id));
+        rows.sort_by_key(|r| (r.state, r.id));
+        let tops: Vec<&String> = records.iter().map(|l| &l.top).collect();
+        let top = tops.iter().find(|t| Path::new(t.as_str()).is_dir()).or(tops.first()).map(|t| t.to_string()).unwrap_or_default();
+        let base = g.as_ref().ok().and_then(|g| g.base(""));
+        let fetched = g.as_ref().ok().zip(base.as_ref()).and_then(|(g, b)| g.fetched(b));
+        Ok((!rows.is_empty()).then(|| Repo { top, name: g.ok().and_then(|g| g.origin.clone()), base, fetched, rows }))
     }
-}
 
-/// there was work beneath a milestone, some of it was done, and nothing is waiting to run or running
-fn at_rest(below: &[Task]) -> bool {
-    below.iter().any(|t| t.status == "done") && !below.iter().any(|t| t.status == "todo" || t.status == "running")
+    /// (Whatever git cannot answer about a row is said in that row: the others are listed all the same.)
+    fn row(&self, g: std::result::Result<&Git, &anyhow::Error>, l: &Landing) -> Result<Row> {
+        let m = self.s.task(l.task)?;
+        let (below, above) = (self.s.descendants(m.id)?, self.s.ancestors(m.id)?);
+        let mut r = Row::new(l, &m, judge(self.s, &m, &below, &above, self.stands.get(&m.id).copied())?);
+        let looked = match g {
+            Ok(g) => self.look(g, l, &m, &below, &mut r),
+            Err(e) => Err(anyhow!("{e}")),
+        };
+        if let Err(e) = looked {
+            r.hold(e.to_string());
+        }
+        Ok(r)
+    }
 }
 
 pub(crate) fn commits(n: usize) -> String {
     format!("{n} commit{}", if n == 1 { "" } else { "s" })
-}
-
-/// the first three of some commits
-fn first(all: &[String]) -> String {
-    let more = if all.len() > 3 { format!(", and {} more", all.len() - 3) } else { String::new() };
-    format!("{}{more}", all.iter().take(3).cloned().collect::<Vec<_>>().join(", "))
 }

@@ -1,80 +1,59 @@
-//! Whose commits a milestone's branch holds. A task's branch begins at what was checked out at the time, so work that
-//! nobody meant to send can be on it: the owner's own, or another milestone's. What tells is the commit each of its
-//! tasks' branches began at, and not the branches there are now: the owner may have amended theirs since, or deleted it.
-use crate::Git;
+//! Which ticket made a commit. A milestone's branch can hold work that nobody meant to send: a task's branch begins at
+//! what was checked out at the time, and more comes with every merge and rebase. So it is asked of every commit on
+//! which branches it was made, by the logs git keeps of them, and which ticket those branches are of.
+use crate::git::Git;
+use crate::history::Commit;
 use anyhow::Result;
-use kfk_engine::{began, branches_of};
-use kfk_store::{Landing, Task};
-use std::collections::HashSet;
+use kfk_engine::branches_of;
+use kfk_store::{Landing, Store, Task};
+use std::collections::HashMap;
 
-/// work of others on a branch: what another milestone has on record, or the branch of one of its tasks
+/// a ticket whose branch it is, and the milestone it is under; that itself, where the branch is on record for it
 #[derive(Debug, Clone, PartialEq)]
-pub enum Other {
-    Milestone(i64),
-    Branch(String),
+pub struct Owner {
+    pub mile: Option<i64>,
+    pub label: String,
+    /// what was done on the branch before the ticket was there is not the ticket's
+    since: f64,
 }
 
-/// what is on a branch beside the work of its milestone
-#[derive(Debug, Default, PartialEq)]
-pub struct Beside {
-    /// commits that were there before the milestone's tasks began, newest first: `3f2a91c its subject`
-    pub before: Vec<String>,
-    pub others: Vec<Other>,
-    /// tasks of which git does not know any longer where their branch began
-    pub unknown: Vec<String>,
+#[derive(Default)]
+pub struct Owners {
+    tasks: HashMap<String, Vec<Owner>>,
+    /// the branches on record, by repository
+    records: HashMap<(String, String), Vec<Owner>>,
 }
 
-/// What is beside the work of milestone `m` on the commit `l` has on record; `below` is what is beneath it, and
-/// `records` is what is on record in the same repository. Only what `origin` does not have is looked at: the rest is
-/// known there already.
-pub fn beside(g: &Git, m: &Task, below: &[Task], l: &Landing, records: &[Landing]) -> Result<Beside> {
-    let (heads, mut out) = (g.heads()?, Beside::default());
-    let new = |args: &[&str]| g.lines(&[&["rev-list"], args, &["--not", "--remotes=origin"]].concat());
-    let (mut own, mut starts, mut names): (HashSet<String>, Vec<String>, HashSet<String>) = Default::default();
-    // (what was merged into a branch is not what was done on it)
-    let done_on = |b: &str, at: &str| new(&["--first-parent", &format!("refs/heads/{b}"), &format!("^{at}")]);
-    for t in below {
-        for b in branches_of(t).into_iter().filter(|b| heads.contains(b)) {
-            match began(&g.repo, &b) {
-                Some(at) => {
-                    own.extend(done_on(&b, &at)?);
-                    starts.push(at);
-                }
-                None => out.unknown.push(t.label.clone()),
+impl Owners {
+    pub fn read(s: &Store, records: &[Landing]) -> Result<Owners> {
+        let all = s.all_tasks()?;
+        let by: HashMap<i64, &Task> = all.iter().map(|t| (t.id, t)).collect();
+        let above = |t: &Task| t.parent.and_then(|p| by.get(&p).copied());
+        let mut out = Owners::default();
+        for t in all.iter().filter(|t| t.kind == "task" || t.kind == "sub") {
+            let mile = std::iter::successors(above(t), |a| above(a)).take(all.len()).find(|a| a.kind == "milestone").map(|m| m.id);
+            for b in branches_of(t) {
+                out.tasks.entry(b).or_default().push(Owner { mile, label: t.label.clone(), since: t.created });
             }
-            names.insert(b);
         }
+        for (l, m) in records.iter().filter_map(|l| by.get(&l.task).map(|m| (l, m))) {
+            out.records.entry((l.repo.clone(), l.branch.clone())).or_default().push(Owner { mile: Some(m.id), label: m.label.clone(), since: m.created });
+        }
+        Ok(out)
     }
-    let starts: Vec<&str> = starts.iter().map(String::as_str).collect();
-    let earlier: HashSet<String> = if starts.is_empty() { HashSet::new() } else { new(&starts)?.into_iter().collect() };
-    let held: HashSet<String> = new(&[&l.sha])?.into_iter().collect();
 
-    let mut theirs: HashSet<String> = HashSet::new();
-    // (one on record at the same commit is no earlier than this one: its tasks tell)
-    for r in records.iter().filter(|r| r.task != l.task && r.sha != l.sha && held.contains(&r.sha)) {
-        theirs.extend(new(&[&r.sha])?);
-        out.others.push(Other::Milestone(r.task));
+    /// the tickets that made a commit; none where no ticket's branch says so
+    pub fn of(&self, g: &Git, c: &Commit) -> Vec<&Owner> {
+        let made = g.made.get(&c.key).map(Vec::as_slice).unwrap_or_default();
+        // (git notes whole seconds)
+        let on = |(branch, at): &(String, f64)| {
+            let all = self.tasks.get(branch).into_iter().chain(self.records.get(&(g.repo.clone(), branch.clone()))).flatten();
+            let at = at + 1.0;
+            all.filter(move |o| at > o.since).collect::<Vec<_>>()
+        };
+        made.iter().flat_map(on).collect()
     }
-    for line in g.lines(&["for-each-ref", "--format=%(objectname) %(refname:lstrip=2)", "refs/heads/kfk/"])? {
-        let (tip, name) = line.split_once(' ').unwrap_or_default();
-        if held.contains(tip) && !names.contains(name) {
-            match began(&g.repo, name) {
-                // (nothing was committed on it: it is at a commit of somebody else's)
-                Some(at) if at == tip => continue,
-                Some(at) => theirs.extend(done_on(name, &at)?),
-                None if own.contains(tip) => continue,
-                None => {}
-            }
-            out.others.push(Other::Branch(name.to_string()));
-        }
+    pub fn is_of(&self, g: &Git, c: &Commit, m: &Task) -> bool {
+        self.of(g, c).iter().any(|o| o.mile == Some(m.id))
     }
-    for line in g.lines(&["log", "--no-merges", "--format=%H %ct %h %s", &l.sha, "--not", "--remotes=origin"])? {
-        let mut parts = line.splitn(3, ' ');
-        let (sha, made, said) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""), parts.next().unwrap_or(""));
-        let old = made.parse::<f64>().is_ok_and(|made| made < m.created);
-        if !own.contains(sha) && !theirs.contains(sha) && (old || earlier.contains(sha)) {
-            out.before.push(said.to_string());
-        }
-    }
-    Ok(out)
 }

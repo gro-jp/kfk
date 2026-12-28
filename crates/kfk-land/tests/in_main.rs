@@ -1,0 +1,101 @@
+//! what is in main already, however it got there, and what is not though it looks so
+mod common;
+use common::*;
+
+#[test]
+fn a_squash_merge_counts_for_good_however_much_is_changed_after_it() {
+    let s = Store::temp();
+    let r = checkout(&s, "app");
+    let m = milestone(&s, &r);
+    let (a, b) = (done(&s, &m, &r), done(&s, &m, &r));
+    let at = integrate(&s, &r, "feat/x", &of(&a));
+    merge(&at, &of(&b));
+    close(&s, &m, "feat/x");
+    assert_eq!(stands(&s, &m), ready());
+    squash(&r, "feat/x", "invoices (#7)");
+    push(&r);
+    assert_eq!(stands(&s, &m), (State::InMain, vec![]));
+    (0..25).for_each(|n| commit(&r, "T-1.txt", &format!("{n}"), &format!("later {n}")));
+    push(&r);
+    assert_eq!(stands(&s, &m), (State::InMain, vec![]));
+    assert_eq!(said(&all(&s)), format!("{r} -> acme/app (main as fetched 0s ago)\n  in main    M-1\n{YOURS}"));
+}
+
+#[test]
+fn a_rebase_merge_counts_too_with_its_first_file_changed_since() {
+    let s = Store::temp();
+    let r = checkout(&s, "app");
+    let m = milestone(&s, &r);
+    let t = done(&s, &m, &r);
+    let tree = workdir(&s, &t).unwrap();
+    commit(&tree, "u.txt", "x", "second");
+    commit(&tree, "v.txt", "x", "third");
+    ran(&r, &["branch", "feat/x", &of(&t)]);
+    close(&s, &m, "feat/x");
+    commit(&r, "main.txt", "x", "main goes on");
+    ran(&r, &["cherry-pick", &format!("main~1..{}", of(&t))]);
+    commit(&r, "T-1.txt", "changed since", "later");
+    push(&r);
+    assert_eq!(stands(&s, &m), (State::InMain, vec![]));
+}
+
+#[test]
+fn another_change_of_the_same_lines_is_a_conflict() {
+    let s = Store::temp();
+    let r = checkout(&s, "app");
+    let m = milestone(&s, &r);
+    let t = done(&s, &m, &r);
+    ran(&r, &["branch", "feat/x", &of(&t)]);
+    close(&s, &m, "feat/x");
+    commit(&r, "T-1.txt", "something else", "in the way");
+    push(&r);
+    assert_eq!(stands(&s, &m), (State::Ready, vec!["it does not merge into main as it is: there are conflicts".into()]));
+    assert!(one(&s, &m).repos[0].rows[0].conflicts);
+}
+
+/// The record alone does not say that the work landed: the milestone has to be done, and its tasks' work to be there.
+#[test]
+fn an_empty_branch_or_one_that_lacks_a_task_has_not_landed() {
+    let s = Store::temp();
+    let r = checkout(&s, "app");
+    let m = milestone(&s, &r);
+    let (a, b) = (done(&s, &m, &r), done(&s, &m, &r));
+    ran(&r, &["branch", "feat/x", "main"]);
+    branch_on_record(&s, &m, "feat/x", None).unwrap();
+    assert_eq!(stands(&s, &m), (State::NotYet, vec!["its own check has not passed: kfk task done M-1".into(), "nothing of what is on record is left to land: it is in main".into()]));
+    s.set_status(m.id, "done", None).unwrap();
+    let lacks = |tasks: &str| held(&format!("the work of {tasks} is neither on it nor in main: merge it, then kfk task branch M-1 feat/x --repo {r}"));
+    assert_eq!(stands(&s, &m), lacks("T-1, T-2"));
+    ran(&r, &["branch", "-f", "feat/x", &of(&a)]);
+    close(&s, &m, "feat/x");
+    assert_eq!(stands(&s, &m), lacks("T-2"));
+    // the one is in main by a merge there, and the other by a squash onto the branch that was changed after it
+    let at = format!("{}/x", s.kh);
+    ran(&r, &["worktree", "add", "-q", &at, "feat/x"]);
+    squash(&at, &of(&b), "two");
+    commit(&at, "T-2.txt", "put right", "after the squash");
+    close(&s, &m, "feat/x");
+    assert_eq!(stands(&s, &m), ready());
+    // one that was picked onto it is on it
+    let c = done(&s, &m, &r);
+    ran(&at, &["cherry-pick", &of(&c)]);
+    close(&s, &m, "feat/x");
+    assert_eq!(stands(&s, &m), ready());
+}
+
+#[test]
+fn a_milestone_that_starts_from_another_branch_of_origin_lands_there() {
+    let s = Store::temp();
+    let r = checkout(&s, "app");
+    ran(&r, &["push", "-q", "origin", "main:release/2"]);
+    let m = milestone(&s, &r);
+    s.set_field(m.id, "base", "origin/release/2").unwrap();
+    let t = done(&s, &m, &r);
+    ran(&r, &["branch", "feat/x", &of(&t)]);
+    close(&s, &s.task(m.id).unwrap(), "feat/x");
+    let sha = short(&r, "feat/x");
+    assert!(said(&all(&s)).contains(&format!("\n  ready      M-1  feat/x at {sha}, 1 commit -> release/2 | invoices\n")));
+    ran(&r, &["push", "-q", "origin", "feat/x:release/2"]);
+    assert_eq!(stands(&s, &m).0, State::InMain);
+    assert!(said(&all(&s)).contains("\n  in release/2  M-1\n"));
+}

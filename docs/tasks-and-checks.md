@@ -332,32 +332,38 @@ that a ticket that is to do does not look as if it still waited for you. Any oth
 /code/app -> acme/app (main as fetched 3h ago)
   ready      M-12  feat/currency at 3f2a91c, 4 commits | Invoices in any currency
   held       M-15  feat/tax at 88aa010, 9 commits | Tax per line
-             it holds 3 commits from before its tasks began: 1a2b3c4 try, 5d6e7f8 try again, 9a8b7c6 notes
+             3 commits on it that none of its tasks made: 1a2b3c4 try, 5d6e7f8 try again, 9a8b7c6 notes
   not yet    M-16  feat/export at 77bb020, 2 commits | Export as CSV
              its own check has not passed: kfk task done M-16
   in main    M-9, M-11
 no branch on record, and work that is not in the main branch: 1
   M-21  Search (o2)
-      kfk task branch M-21 feat/search --repo /code/app
+             kfk task branch M-21 feat/search --repo /code/app
 kfk sends nothing: the push, the pull request and the merge are yours.
 ```
 
-- **ready**: the milestone is done, its check passed, and its branch holds commits that the main branch does not have,
-  all of them its own.
-- **held**: it is done too, and something is for you to look at first. A task's branch begins at what was checked out
-  at the time (unless the task names a `base`), so a milestone's branch can hold commits that nobody meant to send: some
-  of yours that you never pushed, also when you have amended or deleted them on your own branch since, or the work of
-  another milestone that is not to land itself. They are named.
-- **not yet**: the milestone is open, paused or dropped, or a task beneath it was done since the branch was put on record.
+- **ready**: the milestone is done, and its branch holds commits that the main branch does not have. Its tasks made all of
+  them, and nothing its tasks left is missing.
+- **held**: it is done too, and something is for you to look at first. Most often that is a commit nobody meant to send: a
+  task's branch begins at what was checked out at the time (unless the task names a `base`), and more comes with a merge
+  or a rebase. So kfk asks of every commit on which branch it was made, by the logs git keeps, and names those that none
+  of the milestone's tasks made: unpushed ones of yours, or the work of another milestone that is not to land itself. The
+  work of a task that is neither on the branch nor in the main one holds it as well, and so does a failed or blocked
+  ticket beneath it, or a question that git could not answer.
+- **not yet**: the milestone is open, paused or dropped, or a task beneath it was done after it was closed.
 - **no remote**: the repository has no `origin`.
-- **in main**: nothing of it is left to land. A squash merge or a rebase counts as well: what is asked is what merging
-  the commit would still change.
+- **in main**: nothing of it is left to land. A squash merge or a rebase counts as well: what is asked is whether merging
+  the commit would change anything, or would have at some time since. Work that landed and was taken back counts as landed.
 
 What is judged is the commit on record. Where the branch has moved since, or is gone, that is said beside it, and so are
 conflicts with the main branch and a pre-push hook that a push would run. The main branch is the one `origin` had when
-you fetched last, so `git fetch` first where that is long ago. The milestones at the end have nothing left to do and no
-branch on record; where the milestone's result names a branch that is there, the command holds it. `kfk land M-12` says
-the same of one milestone, with its commits and who wrote them.
+you fetched last, so `git fetch` first where that is long ago; a milestone that starts from another branch of `origin`
+(its `base`) lands there. The milestones at the end have no branch on record; where a milestone's result names a branch
+that is there, the command holds it. `kfk land M-12` says the same of one milestone, with its commits and who wrote them.
+
+Two limits. What you commit yourself on the branch that is on record cannot be told from what its orchestrator does there,
+and counts as the milestone's. And git keeps the log of a branch for 90 days, and drops it with the branch: a milestone
+whose tasks' branches are gone is held, and its commits are named.
 
 ## Listing
 

@@ -58,7 +58,7 @@ impl Store {
         Ok(out)
     }
     /// when an attempt of a task passed last
-    fn passed_at(&self, t: &Task) -> Result<Option<f64>> {
+    pub fn passed_at(&self, t: &Task) -> Result<Option<f64>> {
         Ok(self.runs_of(t.id)?.iter().filter(|r| r.status == "pass").filter_map(|r| r.ended).reduce(f64::max))
     }
     /// The tasks beneath the milestone that were done since a branch was put on record: their work may not be on it.

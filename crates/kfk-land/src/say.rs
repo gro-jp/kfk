@@ -2,6 +2,7 @@
 use crate::list::commits;
 use crate::{List, Repo, Row, State};
 use kfk_util::ago;
+use std::collections::BTreeMap;
 
 impl List {
     pub fn lines(&self, now: f64) -> Vec<String> {
@@ -11,8 +12,13 @@ impl List {
         }
         for u in &self.unrecorded {
             out.push(format!("  {}  {}{}", u.milestone, short(&u.title), if u.owner.is_empty() { String::new() } else { format!(" ({})", u.owner) }));
-            out.push(format!("      {}{}", u.command, if u.several.is_empty() { String::new() } else { format!("    # its result names {}", u.several.join(", ")) }));
+            out.extend(u.notes.iter().chain([&u.command]).map(|n| format!("             {n}")));
         }
+        if !self.unasked.is_empty() {
+            out.push("git could not be asked about the work of:".into());
+            out.extend(self.unasked.iter().map(|u| format!("  {u}")));
+        }
+        out.extend(self.nothing.clone());
         if out.is_empty() {
             out.push("no finished work is waiting to land".into());
         }
@@ -23,19 +29,27 @@ impl List {
 
 impl Repo {
     fn lines(&self, now: f64) -> Vec<String> {
-        let main = self.base.as_ref().map(|b| format!(" ({b} as fetched {})", self.fetched.map(|at| format!("{} ago", ago(Some(at), now))).unwrap_or("when it was cloned".into()))).unwrap_or_default();
+        let fetched = self.fetched.map(|at| format!("as fetched {} ago", ago(Some(at), now))).unwrap_or("and when it was fetched is not known".into());
+        let main = self.base.as_ref().map(|b| format!(" ({b} {fetched})")).unwrap_or_default();
         let mut out = vec![format!("{}{}{main}", self.top, self.name.as_ref().map(|n| format!(" -> {n}")).unwrap_or_default())];
-        // (what is in the main branch is only counted, unless nothing else was asked for)
-        let (landed, rest): (Vec<&Row>, Vec<&Row>) = self.rows.iter().partition(|r| r.state == State::InMain);
-        for r in rest {
-            let n = if r.commits == 0 { String::new() } else { format!(", {}", commits(r.commits)) };
-            out.push(format!("  {:<9}  {}  {} at {}{n} | {}", r.state.words(), r.milestone, r.branch, r.commit, short(&r.title)));
-            out.extend(r.notes.iter().map(|n| format!("             {n}")));
-            out.extend(r.log.iter().map(|c| format!("             {c}")));
+        // (what is in the main branch is only named)
+        let mut landed: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+        for r in &self.rows {
+            if r.state == State::InMain {
+                landed.entry(r.base.as_deref().unwrap_or("main")).or_default().push(&r.milestone);
+            } else {
+                out.extend(self.row(r));
+            }
         }
-        if !landed.is_empty() {
-            out.push(format!("  {:<9}  {}", State::InMain.words(), landed.iter().map(|r| r.milestone.as_str()).collect::<Vec<_>>().join(", ")));
-        }
+        out.extend(landed.iter().map(|(base, all)| format!("  {:<9}  {}", format!("{} {base}", State::InMain.words()), all.join(", "))));
+        out
+    }
+    fn row(&self, r: &Row) -> Vec<String> {
+        let n = if r.commits == 0 { String::new() } else { format!(", {}", commits(r.commits)) };
+        let to = r.base.as_ref().filter(|b| Some(*b) != self.base.as_ref()).map(|b| format!(" -> {b}")).unwrap_or_default();
+        let at = r.commit.get(..7).unwrap_or(&r.commit);
+        let mut out = vec![format!("  {:<9}  {}  {} at {at}{n}{to} | {}", r.state.words(), r.milestone, r.branch, short(&r.title))];
+        out.extend(r.notes.iter().chain(&r.log).map(|n| format!("             {n}")));
         out
     }
 }

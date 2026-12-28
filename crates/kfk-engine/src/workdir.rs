@@ -19,11 +19,15 @@ pub fn git_ran(bin: &str, repo: &str, args: &[&str]) -> std::io::Result<(Option<
     Ok((o.status.code(), String::from_utf8_lossy(&o.stdout).trim().to_string(), String::from_utf8_lossy(&o.stderr).trim().to_string()))
 }
 
-/// The same, asked in the git directory that a repository's worktrees share, of a git that has to write objects to
-/// answer: they go into the directory `aside`, and not into the repository.
-pub fn git_aside(aside: &str, repo: &str, args: &[&str]) -> std::io::Result<(Option<i32>, String, String)> {
+/// The same, asked in the git directory that a repository's worktrees share, of a git that is asked on its standard
+/// input and has to write objects to answer: they go into the directory `aside`, and not into the repository.
+pub fn git_aside(aside: &str, repo: &str, args: &[&str], input: &str) -> std::io::Result<(Option<i32>, String, String)> {
+    // (from a file: a git that answers while it is still being asked would wait for a pipe to be read)
+    let ask = format!("{aside}/ask");
+    fs::write(&ask, input)?;
+    let objects = format!("\"{}/objects\"", repo.replace('\\', "\\\\").replace('"', "\\\""));
     let mut c = command("git", repo, args);
-    let o = c.env("GIT_OBJECT_DIRECTORY", aside).env("GIT_ALTERNATE_OBJECT_DIRECTORIES", format!("{repo}/objects")).output()?;
+    let o = c.stdin(File::open(&ask)?).env("GIT_OBJECT_DIRECTORY", aside).env("GIT_ALTERNATE_OBJECT_DIRECTORIES", objects).output()?;
     Ok((o.status.code(), String::from_utf8_lossy(&o.stdout).trim().to_string(), String::from_utf8_lossy(&o.stderr).trim().to_string()))
 }
 

@@ -33,7 +33,7 @@ pub use hold::*;
 pub use installed::*;
 pub use key::*;
 pub use landing::*;
-pub use left::{began, branches_of, is_own, places, Place, Places};
+pub use left::{began, branches_of, found_at, places, repository_at, work_at, work_rev, Place, Places};
 pub use paid::*;
 pub use ping::*;
 pub use proc::*;

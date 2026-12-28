@@ -11,17 +11,15 @@ Examples:
 /// For every milestone with a branch on record (kfk task branch), by
 /// repository, how its work stands towards the main branch of origin:
 ///
-///   ready      done, and every commit is its own
-///   held       done, and something is for you to look at first: commits from
-///              before its tasks began, or work of another milestone that is
-///              not to land yet
+///   ready      done, and its tasks made every commit
+///   held       done, and something is for you to look at first: a commit that
+///              none of its tasks made, or work that is not on the branch
 ///   not yet    not done, paused, dropped, or changed since
 ///   no remote  there is no origin to send it to
 ///   in main    nothing of it is left to land
 ///
-/// Then the milestones with nothing left to do whose work is in no main
-/// branch and which have no branch on record, each with the command that puts
-/// it there. The main branch is looked at as it was fetched last: kfk fetches
+/// Then the finished milestones whose work is in no main branch and which
+/// have no branch on record, each with the command that puts it there. The main branch is looked at as it was fetched last: kfk fetches
 /// nothing, sends nothing and changes no repository.
 #[cfg_attr(test, derive(Debug, PartialEq))]
 #[derive(Args)]

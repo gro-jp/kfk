@@ -1,16 +1,17 @@
-//! how the work of a milestone in one repository stands towards landing
+//! how a milestone stands towards landing, by its tickets alone
 use anyhow::Result;
 use kfk_engine::Stand;
-use kfk_store::{Landing, Store, Task};
+use kfk_store::{some_labels, Store, Task};
 use serde::Serialize;
+use std::collections::HashMap;
 
 /// In the order they are listed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum State {
-    /// closed, with commits that the main branch does not have, all of them its own
+    /// closed, with commits that the main branch does not have, all of them made by its tickets
     Ready,
-    /// as ready, and something about it is for a person to look at first
+    /// closed, and something about it is for a person to look at first
     Held,
     /// the milestone is not done, or not any longer
     NotYet,
@@ -21,38 +22,63 @@ pub enum State {
 }
 
 impl State {
+    /// (what is in the main branch is said with the name of that)
     pub fn words(self) -> &'static str {
         match self {
             State::Ready => "ready",
             State::Held => "held",
             State::NotYet => "not yet",
             State::NoRemote => "no remote",
-            State::InMain => "in main",
+            State::InMain => "in",
         }
     }
 }
 
-/// Why a milestone is not to land yet; none where it is done and nothing speaks against it. `above` are the tickets over
-/// it; `stand` is how it stands while it is open.
-pub fn judge(s: &Store, l: &Landing, m: &Task, below: &[Task], above: &[Task], stand: Option<Stand>) -> Result<Option<String>> {
-    let first = |t: &Task| t.result.lines().next().map(|r| format!(": {}", r.chars().take(100).collect::<String>())).unwrap_or_default();
+/// when a milestone was closed last
+pub(crate) fn closed_at(s: &Store, m: &Task) -> Result<f64> {
+    Ok(s.events(Some(m.id), &["done"], 1)?.first().map_or(m.updated, |e| e.0))
+}
+
+/// Ready, held or not yet, and why. `above` are the tickets over the milestone; `stand` is how it stands while it is
+/// open.
+pub(crate) fn judge(s: &Store, m: &Task, below: &[Task], above: &[Task], stand: Option<Stand>) -> Result<(State, Option<String>)> {
+    let not_yet = |why: String| Ok((State::NotYet, Some(why)));
     if let Some(t) = std::iter::once(m).chain(above).find(|t| t.status == "cancelled") {
-        return Ok(Some(format!("{} was dropped", t.label)));
+        return not_yet(format!("{} was dropped", t.label));
     }
     if let Some(t) = std::iter::once(m).chain(above).find(|t| t.paused) {
-        return Ok(Some(format!("{} is paused", t.label)));
+        return not_yet(format!("{} is paused", t.label));
     }
+    // (what failed or is blocked, and not under a ticket that was closed: nobody waits for that any more)
+    let by: HashMap<i64, &Task> = below.iter().map(|t| (t.id, t)).collect();
+    let over = |t: &Task| t.parent.and_then(|p| by.get(&p).copied());
+    let open = |t: &Task| std::iter::successors(over(t), |a| over(a)).take(below.len()).all(|a| a.status != "done" && a.status != "cancelled");
+    let aside: Vec<&Task> = below.iter().filter(|t| (t.status == "failed" || t.status == "blocked") && open(t)).collect();
+    let aside = (!aside.is_empty()).then(|| format!("{} failed or is blocked beneath it: kfk task cancel <ticket> for each whose work is not needed", some_labels(&aside)));
     if m.status != "done" {
-        return Ok(Some(match stand {
-            _ if m.status == "blocked" || m.status == "failed" => format!("it is {}{}", m.status, first(m)),
+        return not_yet(match stand {
+            _ if m.status == "blocked" || m.status == "failed" => {
+                let first = m.result.lines().next().map(|r| format!(": {}", r.chars().take(100).collect::<String>())).unwrap_or_default();
+                format!("it is {}{first}", m.status)
+            }
             Some(Stand::Finished) => format!("its own check has not passed: kfk task done {}", m.label),
-            Some(stand) => stand.words().to_string(),
-            None => m.status.clone(),
-        }));
+            Some(Stand::Stuck) if aside.is_some() => aside.unwrap_or_default(),
+            Some(Stand::CanStart) => "a task beneath it can start".into(),
+            stand => format!("it is {}", stand.map_or(m.status.clone(), |s| s.words().into())),
+        });
     }
     if s.open_children(m.id)? > 0 {
-        return Ok(Some("there is open work beneath it".into()));
+        return not_yet("there is open work beneath it".into());
     }
-    let late = s.since_then(l, below)?;
-    Ok((!late.is_empty()).then(|| late.trim_start_matches("; ").to_string()))
+    let closed = closed_at(s, m)?;
+    let mut late = vec![];
+    for t in s.work_beneath(below)?.into_iter().filter(|t| t.updated > closed) {
+        if s.passed_at(t)?.unwrap_or(t.updated) > closed {
+            late.push(t);
+        }
+    }
+    if !late.is_empty() {
+        return not_yet(format!("{} was done after it was closed: kfk task done {} runs its check again", some_labels(&late), m.label));
+    }
+    Ok(aside.map_or((State::Ready, None), |why| (State::Held, Some(why))))
 }

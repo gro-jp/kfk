@@ -676,6 +676,7 @@ dependencies = [
  "clap",
  "kfk-diwan",
  "kfk-engine",
+ "kfk-land",
  "kfk-logs",
  "kfk-report",
  "kfk-store",
@@ -719,6 +720,17 @@ dependencies = [
  "kfk-util",
  "libc",
  "uuid",
+]
+
+[[package]]
+name = "kfk-land"
+version = "0.0.57"
+dependencies = [
+ "anyhow",
+ "kfk-engine",
+ "kfk-store",
+ "kfk-util",
+ "serde",
 ]
 
 [[package]]
