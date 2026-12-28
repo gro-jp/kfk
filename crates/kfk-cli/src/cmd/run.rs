@@ -99,10 +99,13 @@ pub fn summary(c: &Ctx, top: &Task) -> Result<i32> {
                        (if k.result.is_empty() { &k.title } else { &k.result }).chars().take(90).collect()]);
     }
     println!("{}", table(&["id", "status", "tries", "last model", "weighted", "result"], &rows));
+    // (where its tasks left commits: work in a plain directory has no branch to name)
+    let (branches, unasked) = if t.all() && top.kind == "milestone" { kfk_engine::branches_to_record(&c.s, top)? } else { Default::default() };
+    unasked.iter().for_each(|e| eprintln!("kfk: note: whether tasks left commits there could not be told: {e}"));
     let some = |n: usize, what: &str| if n > 0 { format!(", {n} {what}") } else { String::new() };
     println!("{}: {}/{} done, {} failed, {} blocked{}{}{} | {} weighted tokens{}", top.label, t.done, t.n, t.failed, t.blocked, some(t.paused, "paused"), some(t.waiting, "waiting on a dependency that did not finish"),
              some(t.skipped.len(), "under a closed ticket and not counted"), ktok(total),
-             if t.all() { format!(" | all of it done: integrate, then kfk task done {}", top.label) } else { String::new() });
+             if t.all() { format!(" | all of it done: integrate, then {}kfk task done {}", branches.iter().map(|b| format!("{b} and ")).collect::<String>(), top.label) } else { String::new() });
     Ok(if t.all() { 0 } else { 3 })
 }
 

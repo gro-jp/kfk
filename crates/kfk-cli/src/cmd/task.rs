@@ -138,6 +138,12 @@ pub fn task(c: &Ctx, cmd: Option<TaskCmd>) -> Result<i32> {
             println!("{} noted", t.label);
             Ok(0)
         }
+        Some(TaskCmd::Branch(a)) => {
+            let on = kfk_engine::branch_on_record(&c.s, &c.s.find(&a.id)?, &a.branch, a.repo.as_deref())?;
+            on.notes.iter().for_each(|n| eprintln!("kfk: note: {n}"));
+            println!("{}", on.said);
+            Ok(0)
+        }
         Some(TaskCmd::Done { id, result, force }) => done(c, &c.s.find(&id)?, result, force),
         Some(TaskCmd::Fail { id, result }) => mark(&id, "failed", result),
         Some(TaskCmd::Block { id, result }) => mark(&id, "blocked", result),

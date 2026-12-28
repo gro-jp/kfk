@@ -389,6 +389,12 @@ pub fn weighted(input: i64, cw: i64, cr: i64, out: i64) -> i64 {
     (input as f64 + 1.25 * cw as f64 + 0.1 * cr as f64 + 5.0 * out as f64) as i64
 }
 
+/// a word of a command that is shown to be run: in quotes where a shell would not take it as it is
+pub fn word(s: &str) -> String {
+    let plain = !s.is_empty() && s.chars().all(|c| c.is_alphanumeric() || "/._-".contains(c));
+    if plain { s.to_string() } else { format!("'{}'", s.replace('\'', "'\\''")) }
+}
+
 pub fn table(head: &[&str], rows: &[Vec<String>]) -> String {
     let mut w: Vec<usize> = head.iter().map(|h| h.chars().count()).collect();
     for r in rows {

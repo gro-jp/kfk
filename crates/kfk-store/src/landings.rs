@@ -1,0 +1,89 @@
+//! landings: the branch that a milestone's work was integrated on, one in each repository it touched, and the commit
+//! that was said to hold it. "Integrated" is said of a commit: what is on the branch later is not on record.
+use crate::{Store, Task};
+use anyhow::Result;
+use rusqlite::params;
+use std::collections::HashMap;
+use std::path::Path;
+
+/// A branch on record. `repo` is what the repository is known by, whichever of its worktrees it is asked in (the git
+/// directory they share); `top` is where a person finds it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Landing {
+    pub task: i64,
+    pub repo: String,
+    pub top: String,
+    pub branch: String,
+    pub sha: String,
+    pub at: f64,
+}
+
+impl Landing {
+    /// the commit, as it is said to people
+    pub fn commit(&self) -> &str {
+        self.sha.get(..7).unwrap_or(&self.sha)
+    }
+}
+
+/// some labels in a line: the first ten, and how many more
+pub fn some_labels(tasks: &[&Task]) -> String {
+    let more = tasks.len().saturating_sub(10);
+    let first = tasks.iter().take(10).map(|t| t.label.as_str()).collect::<Vec<_>>().join(", ");
+    if more == 0 { first } else { format!("{first} and {more} more") }
+}
+
+impl Store {
+    /// the milestone's work in this repository is on that branch, at that commit: in the place of what was on record
+    pub fn landing_put(&self, l: &Landing) -> Result<()> {
+        self.tx(|| {
+            self.c.execute(
+                "insert into landings(task, repo, top, branch, sha, at) values(?1,?2,?3,?4,?5,?6) on conflict(task, repo) do update set top=?3, branch=?4, sha=?5, at=?6",
+                params![l.task, l.repo, l.top, l.branch, l.sha, l.at],
+            )?;
+            self.record(Some(l.task), "branch", &format!("{} at {} in {}", l.branch, l.commit(), l.top))
+        })
+    }
+    /// The tasks beneath a milestone whose commits belong to its work: those that are done, and no reviews, not under a
+    /// ticket that was dropped, and none that was split and done in its parts (what its own attempts left had failed).
+    pub fn work_beneath<'a>(&self, below: &'a [Task]) -> Result<Vec<&'a Task>> {
+        let by: HashMap<i64, &Task> = below.iter().map(|t| (t.id, t)).collect();
+        let over = |t: &Task| t.parent.and_then(|p| by.get(&p).copied());
+        let dropped = |t: &Task| std::iter::successors(over(t), |a| over(a)).take(below.len()).any(|a| a.status == "cancelled");
+        let mut out = vec![];
+        for t in below.iter().filter(|t| t.status == "done" && t.reviews.is_none() && !dropped(t)) {
+            if !below.iter().any(|k| k.parent == Some(t.id) && k.status == "done") || self.passed_at(t)?.is_some() {
+                out.push(t);
+            }
+        }
+        Ok(out)
+    }
+    /// when an attempt of a task passed last
+    fn passed_at(&self, t: &Task) -> Result<Option<f64>> {
+        Ok(self.runs_of(t.id)?.iter().filter(|r| r.status == "pass").filter_map(|r| r.ended).reduce(f64::max))
+    }
+    /// The tasks beneath the milestone that were done since a branch was put on record: their work may not be on it.
+    /// Said behind the branch; nothing where there is none, and nothing of a task that worked in another repository
+    /// with a branch on record.
+    pub fn since_then(&self, l: &Landing, below: &[Task]) -> Result<String> {
+        let elsewhere: Vec<String> = self.landings_of(l.task)?.into_iter().filter(|o| o.repo != l.repo).map(|o| o.top).collect();
+        let mut late = vec![];
+        for t in self.work_beneath(below)?.into_iter().filter(|t| t.updated > l.at) {
+            let within = |top: &String| Path::new(&t.repo).starts_with(top);
+            if self.passed_at(t)?.unwrap_or(t.updated) > l.at && (within(&l.top) || !elsewhere.iter().any(within)) {
+                late.push(t);
+            }
+        }
+        Ok(if late.is_empty() { String::new() } else { format!("; done since: {}", some_labels(&late)) })
+    }
+    /// that branch is on record no longer
+    pub fn landing_drop(&self, l: &Landing) -> Result<()> {
+        self.tx(|| {
+            self.c.execute("delete from landings where task=?1 and repo=?2", params![l.task, l.repo])?;
+            self.record(Some(l.task), "branch", &format!("{} in {} taken off the record", l.branch, l.top))
+        })
+    }
+    /// the branches on record for a ticket, by where their repositories are
+    pub fn landings_of(&self, task: i64) -> Result<Vec<Landing>> {
+        self.list("select task, repo, top, branch, sha, at from landings where task=?1 order by top, repo", [task], |r| Ok(Landing { task: r.get(0)?, repo: r.get(1)?, top: r.get(2)?, branch: r.get(3)?, sha: r.get(4)?, at: r.get(5)? }))
+    }
+}

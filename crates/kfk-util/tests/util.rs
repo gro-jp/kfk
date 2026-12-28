@@ -14,6 +14,13 @@ fn amounts_are_said_in_dollars_and_cents() {
 }
 
 #[test]
+fn a_word_of_a_command_is_quoted_where_a_shell_would_not_take_it_as_it_is() {
+    for (word, shown) in [("/code/my-app/v1.2_b", "/code/my-app/v1.2_b"), ("/Volumes/My Code", "'/Volumes/My Code'"), ("it's", "'it'\\''s'"), ("$HOME", "'$HOME'"), ("", "''")] {
+        assert_eq!(kfk_util::word(word), shown);
+    }
+}
+
+#[test]
 fn ago_units() {
     assert_eq!([0.0, 0.004, 0.5, 4.1, 20.0, 19.999].map(dollars), ["$0", "under $0.01", "$0.50", "$4.10", "$20", "$20.00"]);
     assert_eq!(ago(None, 100.0), "-");
