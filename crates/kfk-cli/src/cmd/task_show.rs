@@ -52,11 +52,11 @@ pub fn show(c: &Ctx, t: &Task, json: bool) -> Result<i32> {
             Ok(Since::There) => String::new(),
             // (a closed milestone's check has seen the commit on record, and not what is on the branch now)
             Ok(Since::Moved(sha)) if matches!(t.status.as_str(), "done" | "cancelled") => format!("; it is at {sha} now"),
-            Ok(Since::Moved(sha)) => format!("; it is at {sha} now ({} puts that on record)", kfk_engine::to_record(&t.label, &l.branch, &l.top)),
+            Ok(Since::Moved(sha)) => format!("; it is at {sha} now ({} puts that on record)", kfk_engine::to_record(&t.label, Some(&l.branch), &l.top)),
             Ok(Since::Gone) => "; there is no such branch now".into(),
             Err(e) => format!("; {e}"),
         };
-        println!("BRANCH: {} at {} in {}{since}{}", l.branch, l.commit(), l.top, l.since_then(&c.s.descendants(t.id)?));
+        println!("BRANCH: {} at {} in {}{since}{}", l.branch, l.commit(), l.top, c.s.since_then(l, &c.s.descendants(t.id)?)?);
     }
     let at = kfk_engine::worktree_of(&c.s, t);
     if t.tree > 0 || runs.iter().any(|r| r.wd == at) {

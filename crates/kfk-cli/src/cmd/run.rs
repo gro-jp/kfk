@@ -100,7 +100,8 @@ pub fn summary(c: &Ctx, top: &Task) -> Result<i32> {
     }
     println!("{}", table(&["id", "status", "tries", "last model", "weighted", "result"], &rows));
     // (where its tasks left commits: work in a plain directory has no branch to name)
-    let branches = if t.all() && top.kind == "milestone" { kfk_engine::branches_to_record(&c.s, top)? } else { vec![] };
+    let (branches, unasked) = if t.all() && top.kind == "milestone" { kfk_engine::branches_to_record(&c.s, top)? } else { Default::default() };
+    unasked.iter().for_each(|e| eprintln!("kfk: note: whether tasks left commits there could not be told: {e}"));
     let some = |n: usize, what: &str| if n > 0 { format!(", {n} {what}") } else { String::new() };
     println!("{}: {}/{} done, {} failed, {} blocked{}{}{} | {} weighted tokens{}", top.label, t.done, t.n, t.failed, t.blocked, some(t.paused, "paused"), some(t.waiting, "waiting on a dependency that did not finish"),
              some(t.skipped.len(), "under a closed ticket and not counted"), ktok(total),

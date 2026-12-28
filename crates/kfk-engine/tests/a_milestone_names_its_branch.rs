@@ -117,6 +117,10 @@ fn only_what_belongs_to_the_work_is_missed_on_the_branch() {
     s.set_status(passed.id, "done", None).unwrap();
     let after = done(&s, &passed, &r, true);
     s.set_status(passed.id, "done", None).unwrap();
+    // one whose only part was dropped: what it did itself is the work
+    let whole = done(&s, &m, &r, true);
+    s.set_status(done(&s, &whole, &r, true).id, "cancelled", None).unwrap();
+    s.set_status(whole.id, "done", None).unwrap();
     // one under a task that was dropped
     let dropped = done(&s, &m, &r, false);
     done(&s, &dropped, &r, true);
@@ -130,15 +134,61 @@ fn only_what_belongs_to_the_work_is_missed_on_the_branch() {
     says(&s, &switched, "branch feat/other, check passed on attempt 1 (sonnet/medium, slot 1)");
     let commit_of = git(&r, &["rev-parse", "--short", "feat/parser"]).1;
     says(&s, &detached, &format!("commit {commit_of}, check passed on attempt 1 (sonnet/medium, slot 1)"));
+    // one that only read an old version, and was left there
+    let read = done(&s, &m, &r, false);
+    says(&s, &read, &format!("commit {}, check passed on attempt 1 (sonnet/medium, slot 1)", git(&r, &["rev-parse", "--short", "HEAD"]).1));
     // (what a person writes is not taken for a name)
     let by_hand = done(&s, &m, &r, true);
     says(&s, &by_hand, "branch and tests are fine, see the notes");
     branch(&r, &["feat/x"]);
     let notes = put(&s, &m, "feat/x", None).notes;
-    assert_eq!(notes, ["feat/x holds no commit that is not in master already: was the work integrated on it?".to_string(), lacks("feat/x", &[&part, &passed, &after, &renamed, &switched, &detached, &by_hand])]);
+    assert_eq!(notes, ["feat/x holds no commit that is not in master already: was the work integrated on it?".to_string(), lacks("feat/x", &[&part, &passed, &after, &whole, &renamed, &switched, &detached, &by_hand])]);
     // on a branch that holds the renamed one's commit the three are not missed any longer
     branch(&r, &["-f", "feat/x", "feat/parser"]);
-    assert_eq!(put(&s, &m, "feat/x", None).notes, [lacks("feat/x", &[&part, &passed, &after, &by_hand])]);
+    assert_eq!(put(&s, &m, "feat/x", None).notes, [lacks("feat/x", &[&part, &passed, &after, &whole, &by_hand])]);
+}
+
+/// The branch of a task may begin at commits that are not in the main one: they are not what the task left.
+#[test]
+fn a_task_that_committed_nothing_left_nothing_wherever_its_branch_began() {
+    let _g = env_lock();
+    let s = Store::temp();
+    let r = repo(&s);
+    assert!(git(&r, &["checkout", "-q", "-b", "develop"]).0);
+    commit(&r);
+    let m = milestone(&s, &r);
+    let read = done(&s, &m, &r, false);
+    s.set_status(read.id, "todo", None).unwrap();
+    workdir(&s, &read).unwrap();
+    s.set_status(read.id, "done", None).unwrap();
+    assert_eq!(branches_to_record(&s, &m).unwrap(), (vec![], vec![]));
+    // the same where kfk knows no branch that the work lands on; and what one did commit there is said
+    branch(&r, &["-m", "master", "trunk"]);
+    assert_eq!(branches_to_record(&s, &m).unwrap(), (vec![], vec![]));
+    let wrote = done(&s, &m, &r, true);
+    assert_eq!(branches_to_record(&s, &m).unwrap().0, [format!("kfk task branch {} <branch> --repo {}", m.label, top(&r))]);
+    branch(&r, &["feat/x"]);
+    assert_eq!(put(&s, &m, "feat/x", None).notes, [lacks("feat/x", &[&wrote])]);
+    // a branch that is no further than the one the milestone starts from, which is further than main
+    branch(&r, &["main", "trunk"]);
+    s.set_field(m.id, "base", "develop").unwrap();
+    assert_eq!(put(&s, &s.task(m.id).unwrap(), "feat/x", None).notes[0], "feat/x holds no commit that is not in develop or main already: was the work integrated on it?");
+}
+
+/// One repository is one place, however many of its worktrees the tasks name; and a command that is shown can be run
+/// as it stands.
+#[test]
+fn a_repository_is_asked_for_once_and_its_place_is_quoted_where_that_is_needed() {
+    let _g = env_lock();
+    let s = Store::temp();
+    let r = repo(&s);
+    branch(&r, &["-M", "main"]);
+    let (bare, a, b) = (format!("{}/my code/.git", s.kh), format!("{}/my code/a", s.kh), format!("{}/my code/b", s.kh));
+    assert!(git(&r, &["clone", "-q", "--bare", &r, &bare]).0);
+    [&a, &b].iter().for_each(|at| assert!(git(&bare, &["worktree", "add", "-q", at]).0));
+    let m = milestone(&s, &a);
+    [&a, &b].iter().for_each(|at| { done(&s, &m, at, true); });
+    assert_eq!(branches_to_record(&s, &m).unwrap(), (vec![format!("kfk task branch {} <branch> --repo '{}'", m.label, top(&a))], vec![]));
 }
 
 /// A task that left commits in another repository than the milestone's needs a branch there; one that only read there,
@@ -160,12 +210,17 @@ fn a_second_repository_is_asked_for_where_there_are_commits() {
     branch(&r, &["feat/x", &branch_of(&mine, 0)]);
     let ten = there[..10].iter().map(|t| t.label.as_str()).collect::<Vec<_>>().join(", ");
     let command = |l: &str, at: &str| format!("kfk task branch {l} <branch> --repo {at}");
-    assert_eq!(put(&s, &m, "feat/x", None).notes, [format!("{ten} and 2 more left commits in {}, where no branch is on record: {}", top(&api), command(l, &top(&api)))]);
+    let away = format!("{}/was-here is not there", s.kh);
+    assert_eq!(put(&s, &m, "feat/x", None).notes, [format!("{ten} and 2 more left commits in {}, where no branch is on record: {}", top(&api), command(l, &top(&api))), format!("whether tasks left commits in another repository could not be told: {away}")]);
     // what is to be put on record, as the summary of the work says it; also of a milestone that is in no repository
-    assert_eq!(branches_to_record(&s, &m).unwrap(), [command(l, &top(&api)), command(l, &top(&r))]);
+    assert_eq!(branches_to_record(&s, &m).unwrap(), (vec![command(l, &top(&api)), command(l, &top(&r))], vec![away.clone()]));
+    s.set_field(gone.id, "repo", &r).unwrap();
     let p = milestone(&s, &plain);
     assert_eq!(refused(&s, &p, "feat/x", None), format!("{0} works in no git repository, so it has no branch to put on record: go on with kfk task done {0} (work in another repository: --repo <dir>)", p.label));
-    assert_eq!(branches_to_record(&s, &p).unwrap(), Vec::<String>::new());
+    assert_eq!(branches_to_record(&s, &p).unwrap(), (vec![], vec![]));
+    let lost = done(&s, &p, &plain, false);
+    s.set_field(lost.id, "repo", &format!("{}/was-here", s.kh)).unwrap();
+    assert_eq!(refused(&s, &p, "feat/x", None), format!("{} itself is in no git repository, and whether its tasks left commits in others could not be told: {away}", p.label));
     done(&s, &p, &api, true);
     assert_eq!(refused(&s, &p, "feat/x", None), format!("{} itself is in no git repository, and its tasks left commits in others: {}", p.label, command(&p.label, &top(&api))));
     // (all of its tasks' branches merged there)

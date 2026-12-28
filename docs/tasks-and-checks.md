@@ -77,7 +77,9 @@ What is on record is the branch and the commit it was at, one branch in each rep
 again, the command puts the branch on record as it is then. As notes it names the tasks whose commits the branch does
 not hold (after a rebase or a squash, or where the work was done another way, nothing is missing), the tasks that left
 commits in a repository without a branch on record, and a branch with nothing on it. Reviews, tasks under a dropped
-ticket, and what a task left that was split and done in its parts are not asked for. Nothing is pushed.
+ticket, and what a task left that was split and done in its parts are not asked for. `kfk task show M-3` and
+`kfk brief` also name the tasks that were done after the branch was put on record: their work may not be on it yet.
+Nothing is pushed.
 
 `kfk task add` and `kfk task set` say on stderr what looks wrong with a task's check (`--watch`, a merge that deletes
 the branch, `false`, a placeholder, what bash cannot parse); they refuse nothing.
