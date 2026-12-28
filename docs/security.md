@@ -87,10 +87,17 @@ costs money when it leaks. On top of what holds for a token:
   `apiKeyHelper`, which is `kfk _key <slot>`. That command gives it to no terminal and to no command that a session
   of Claude Code runs, also not through `kfk as`. This stops the careless case only: as with a token, any process
   running as you can ask the Keychain itself.
-- It is taken out of all that kfk repeats of what Claude Code said, and it is not in the kfk database, a log or an
-  event.
+- It is taken out of all that kfk repeats of what Claude Code said, and it is not in the kfk database or an event. Where
+  the address that an agent's requests go to repeats the key in an answer, it is covered in the files of that run once
+  the agent has gone; the log archive, if you use it, may have copied it before.
 - It is sent where Claude Code sends its requests. Where `ANTHROPIC_BASE_URL` is set, kfk names that host before it
-  uses the key. An `x-api-key` header in your `ANTHROPIC_CUSTOM_HEADERS` is left out of kfk's calls on a key.
+  uses the key. None of the headers in your `ANTHROPIC_CUSTOM_HEADERS` is sent with a key that is stored (while you enter
+  one, all but `x-api-key` are): they can hold a secret, and would have to stand in an argument list. A gateway that
+  needs one takes no key of kfk's.
+- An agent works in a repository, whose own `.claude/settings.json` can name another address for Claude Code's requests,
+  or a credential to send beside the key. For an agent on a key kfk names the address and empties those credentials on
+  the command line, which goes before a repository's settings. Settings that an organization manages go before those of
+  the command line: they can name another address, and kfk does not see it. (No agent is given a key yet.)
 - `kfk rm <slot>` deletes the entry and does not revoke the key: that is done in the Claude Console. The spend limit
   there is the only bound on what a key that leaked can cost.
 

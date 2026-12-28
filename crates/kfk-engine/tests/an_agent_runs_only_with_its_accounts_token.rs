@@ -289,11 +289,11 @@ fn an_account_whose_entry_is_an_api_key_is_one_without_a_token() {
     assert_eq!((s.task(id).unwrap().status.as_str(), started(&s).as_str()), ("done", "tok0: \n"));
 }
 
-/// An account that is on record as one on an API key takes no attempt, whatever its entry holds: an attempt that is on
-/// it all the same (a kfk that knows no kinds chose it) starts no agent and does not look at what is kept there. No
-/// runner goes back to it for a token that it finds.
+/// An account on an API key takes no attempt without its owner's yes to paying, whatever its entry holds: an attempt
+/// that is on it all the same (a kfk that knows no kinds chose it) starts no agent and does not look at what is kept
+/// there. No runner goes back to it for a token that it finds.
 #[test]
-fn an_account_on_an_api_key_takes_no_attempt_whatever_is_kept_for_it() {
+fn an_account_on_an_api_key_takes_no_attempt_without_a_yes_whatever_is_kept_for_it() {
     let _g = env_lock();
     let s = Store::temp();
     pool(&s, &[0]);
@@ -319,7 +319,7 @@ fn an_account_on_an_api_key_takes_no_attempt_whatever_is_kept_for_it() {
     }
     attempt(&s, &Unasked, run).unwrap();
     let runs = || s.runs_of(id).unwrap().iter().map(|r| (r.slot, r.status.clone(), r.note.clone())).collect::<Vec<_>>();
-    let refused = (0, "limit".to_string(), "auth rejected on this account (it is on an API key, and kfk starts nothing on one yet); moved to another".to_string());
+    let refused = (0, "limit".to_string(), "the API key in slot 0 is off; moved to another".to_string());
     assert_eq!((runs(), started(&s).as_str()), (vec![refused.clone()], ""));
     // With it as the only account, the task goes on on the saved login, with no token and no key.
     let store = Store::open(&s.kh).unwrap();

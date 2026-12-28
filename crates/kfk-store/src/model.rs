@@ -15,6 +15,21 @@ pub struct Account {
     pub asof: Option<f64>,
     /// what it said when it was last asked with one small request, by model family (`Store::record_probe`)
     pub probed: Probes,
+    /// on an API key: its owner's yes to paying for what agents do there; none: no agent is started on it
+    pub paid: Option<Paid>,
+    /// on an API key: why kfk took that yes back; empty where it did not
+    pub unpaid: String,
+}
+
+/// An owner's yes to paying for what agents do on an API key (`Store::pay`).
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct Paid {
+    /// the last run there was when it was given: what is spent is counted from the next one on
+    pub after: i64,
+    /// up to how many US dollars, by what kfk counts (`Store::spent`)
+    pub usd: f64,
+    /// the address that the key may be sent to
+    pub to: String,
 }
 
 impl Account {

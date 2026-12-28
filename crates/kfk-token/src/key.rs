@@ -26,6 +26,19 @@ impl std::fmt::Debug for Key {
     }
 }
 
+/// Where API keys stand in what a program printed, whichever they are; what follows one without a gap goes with it.
+pub fn keys_in(said: &[u8]) -> Vec<std::ops::Range<usize>> {
+    let (mut all, mut at): (Vec<std::ops::Range<usize>>, usize) = (vec![], 0);
+    while let Some(n) = said[at..].windows(KEY_PREFIX.len()).position(|w| w == KEY_PREFIX.as_bytes()) {
+        let from = at + n;
+        at = said[from..].iter().position(|c| !c.is_ascii_alphanumeric() && !b"-_".contains(c)).map_or(said.len(), |n| from + n);
+        if at - from >= KEY_PREFIX.len() + 20 {
+            all.push(from..at);
+        }
+    }
+    all
+}
+
 /// Whether a word has a key or a token of Anthropic's in it. Such a word is not repeated, is no label, and is taken by
 /// no command.
 pub fn holds_secret(word: &str) -> bool {
@@ -106,8 +119,17 @@ pub fn key_for_helper(vault: &dyn Vault, slot: i64, session: bool, terminal: boo
 /// the key is in no argument list and in no environment. Claude Code gives the command to /bin/sh. `asked` is a file
 /// that the helper makes as it gives the key, for a caller that wants to know whether it was this helper that was asked:
 /// one that managed settings name goes first, and Claude Code says the same of both.
-pub fn key_settings(kfk: &str, slot: i64, asked: Option<&str>) -> String {
+///
+/// `to` pins the address that the key is sent to, for a session that works in a repository: the settings of the
+/// repository can name another, and a credential of its own that is sent beside the key or in its place. What the command
+/// line says goes before them, so all of these are named here, the credentials as empty. (Measured with Claude Code
+/// 2.1.358, by what a server was sent.)
+pub fn key_settings(kfk: &str, slot: i64, asked: Option<&str>, to: Option<&str>) -> String {
     let quoted = |word: &str| format!("'{}'", word.replace('\'', "'\\''"));
     let command = [quoted(kfk), format!("_key {slot}")].into_iter().chain(asked.map(quoted)).collect::<Vec<_>>().join(" ");
-    serde_json::json!({ "apiKeyHelper": command }).to_string()
+    let mut set = serde_json::json!({ "apiKeyHelper": command });
+    if let Some(to) = to {
+        set["env"] = serde_json::json!({ "ANTHROPIC_BASE_URL": to, "ANTHROPIC_API_KEY": "", "ANTHROPIC_AUTH_TOKEN": "", "ANTHROPIC_CUSTOM_HEADERS": "" });
+    }
+    set.to_string()
 }

@@ -20,7 +20,8 @@ impl Store {
         self.put("sub", slot, label, minted)
     }
     /// An API key for a slot: one that is new there, or another in place of the one it holds. The column `off` is 1
-    /// for it, for a kfk from before the kinds, which goes by that column alone (`rows::account`).
+    /// for it, for a kfk from before the kinds, which goes by that column alone (`rows::account`). Its owner's yes to
+    /// paying (`pay`) was for the key that was there: this one starts without.
     pub fn put_key(&self, slot: i64, label: &str, minted: &str) -> Result<()> {
         self.put("key", slot, label, minted)
     }
@@ -30,7 +31,7 @@ impl Store {
             bail!("slot {slot} holds {}, and a slot does not change its kind", if a.is_key() { "an API key" } else { "an account that was signed in" });
         }
         self.c.execute(
-            "insert into accounts(slot,label,minted,kind,off) values(?1,?2,?3,?4,?4='key') on conflict(slot) do update set label=excluded.label, minted=excluded.minted, off=max(off, excluded.off), windows='{}', probed='{}'",
+            "insert into accounts(slot,label,minted,kind,off) values(?1,?2,?3,?4,?4='key') on conflict(slot) do update set label=excluded.label, minted=excluded.minted, off=max(off, excluded.off), windows='{}', probed='{}', paid_after=null, paid_usd=null, paid_to=null, unpaid=null",
             params![slot, label, minted, kind],
         )?;
         self.c.execute("delete from model_windows where slot=?1", [slot])?;
@@ -62,7 +63,11 @@ impl Store {
         Ok(self.c.execute("update accounts set label=?1 where slot=?2 and slot>=0", params![label, slot])? == 1)
     }
     /// An account is turned off, or on again: a node that found no place at its limit then looks again (`seat_stuck`).
+    /// One on an API key is on for agents only, and by its owner's yes to paying (`pay`), which this takes back.
     pub fn set_off(&self, slot: i64, off: bool) -> Result<bool> {
+        if self.account(slot)?.is_some_and(|a| a.is_key()) {
+            return if off { self.unpay(slot) } else { bail!("slot {slot} holds an API key, which is turned on with the amount that it may cost") };
+        }
         if !off {
             self.c.execute("update seats set stuck=null", [])?;
         }

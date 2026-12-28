@@ -140,6 +140,17 @@ pub const ADDED: &[&str] = &[
     "alter table runs add column kind text",
     "alter table runs add column src text",
     "alter table sessions add column kind text",
+    // Its owner's yes to paying for what agents do on an API key: the last run there was when it was given (what is
+    // spent is counted from the next one on), up to how many dollars, and the address that the key may be sent to; and
+    // why kfk took it back, where it did. Beside `off`, which stays 1 for such an account: an earlier kfk, which goes by
+    // that column, starts nothing on it, and nor does whatever of this one places anything but an agent.
+    "alter table accounts add column paid_after integer",
+    "alter table accounts add column paid_usd real",
+    "alter table accounts add column paid_to text",
+    "alter table accounts add column unpaid text",
+    // A yes ends with the key it was for, and with an owner's `off`: also where a kfk from before does either, which
+    // knows nothing of these columns. (Both write `off`, whatever it was; giving a yes does not.)
+    "create trigger if not exists paid_ends after update of off on accounts when new.kind='key' begin update accounts set paid_after=null, paid_usd=null, paid_to=null, unpaid=null where slot=new.slot; end",
 ];
 
 /// Settings renamed after the first release, each as (the name before, the name now). It is one list, written out

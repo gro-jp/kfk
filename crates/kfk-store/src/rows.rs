@@ -5,6 +5,7 @@ use rusqlite::Row;
 
 pub(crate) fn account(r: &Row) -> rusqlite::Result<Account> {
     let kind = r.get::<_, Option<String>>("kind")?.unwrap_or_else(|| "sub".into());
+    let paid = (r.get::<_, Option<i64>>("paid_after")?, r.get::<_, Option<f64>>("paid_usd")?, r.get::<_, Option<String>>("paid_to")?);
     Ok(Account {
         slot: r.get("slot")?,
         label: r.get::<_, Option<String>>("label")?.unwrap_or_default(),
@@ -13,6 +14,11 @@ pub(crate) fn account(r: &Row) -> rusqlite::Result<Account> {
         // it is off. The column is 1 for such an account as well, for an earlier kfk that knows no kinds; this holds
         // where that was changed.)
         off: r.get::<_, i64>("off")? != 0 || kind == "key",
+        paid: match (kind.as_str(), paid) {
+            ("key", (Some(after), Some(usd), Some(to))) => Some(Paid { after, usd, to }),
+            _ => None,
+        },
+        unpaid: r.get::<_, Option<String>>("unpaid")?.unwrap_or_default(),
         kind,
         wins: usage::parse(&r.get::<_, Option<String>>("windows")?.unwrap_or_default()),
         asof: r.get("asof")?,

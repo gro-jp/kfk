@@ -208,8 +208,9 @@ fn an_account_on_an_api_key_is_off_and_no_choice_and_its_slot_takes_no_sign_in()
     assert_eq!(s.add_account("key", "the key", "2026-12-28", &lowest, &|_| Ok(())).unwrap(), 1);
     assert_eq!(s.c.query_row("select off from accounts where slot=1", [], |r| r.get::<_, i64>(0)).unwrap(), 1);
     assert_eq!((is(1), s.pool().unwrap()[1].off), (("key".into(), true, true), true));
-    // turned on, it is off all the same; it is not chosen beside a full account, and with that one off nothing is on
-    assert!(s.set_off(1, false).unwrap());
+    // turned on by its column, it is off all the same; it is not chosen beside a full account, and with that one off
+    // nothing is on
+    s.c.execute("update accounts set off=0 where slot=1", []).unwrap();
     s.record_windows(0, &win(99.0), "opus").unwrap();
     let pick = || s.pick_slot("opus", &[], 97.0, &HashMap::new()).unwrap();
     assert_eq!((is(1).2, pick()), (true, None));
