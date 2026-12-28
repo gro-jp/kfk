@@ -120,9 +120,12 @@ pub fn exec_stream(s: &Store, root: i64, jobs: usize, round: &mut dyn FnMut(bool
         round(procs.is_empty() && !fleet_held);
         // Without a limit of its own (`jobs` 0) the loop follows max_agents, and a runner whose attempt only waits for
         // its check to say yes or no holds no place. A limit given for this ticket (`--jobs`) counts every runner: one
-        // whose check turns red goes on to its next attempt without asking.
-        let pending = if jobs == 0 { s.pending_tasks()? } else { vec![] };
-        let (cap, busy) = (if jobs == 0 { s.cfgi("max_agents").max(1) as usize } else { jobs }, procs.iter().filter(|p| !pending.contains(&p.0)).count());
+        // whose check turns red goes on to its next attempt without asking. Nor do runners hold a place that wait for one
+        // on an API key, up to as many as there are places: a subscription may have room for the tasks behind theirs.
+        let (pending, spoken) = if jobs == 0 { (s.pending_tasks()?, s.spoken_tasks()?) } else { (vec![], vec![]) };
+        let cap = if jobs == 0 { s.cfgi("max_agents").max(1) as usize } else { jobs };
+        let (wait, work): (Vec<i64>, Vec<i64>) = procs.iter().map(|p| p.0).filter(|id| !pending.contains(id)).partition(|id| spoken.contains(id));
+        let busy = work.len() + wait.len().saturating_sub(cap);
         // No runner is started while the settings file cannot be read: it would stop on the file at once, as every
         // kfk does that starts then, be taken for dead, and after RUNNER_DEATHS its task set aside, over a file that
         // is broken for a moment. What is ready waits as it is (todo, and nobody's) until the file is right; the

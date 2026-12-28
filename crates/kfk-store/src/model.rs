@@ -8,8 +8,8 @@ pub struct Account {
     pub minted: String,
     /// `sub`, a subscription's token, or `key`, an API key
     pub kind: String,
-    /// Nothing new goes to it: its owner turned it off, or it is on an API key, on which kfk starts nothing yet
-    /// (whatever the column `off` says of that one).
+    /// Its owner turned it off, or it is on an API key (whatever the column `off` says of that one): no node goes to it,
+    /// and an agent only to a key that its owner said yes to (`paid`).
     pub off: bool,
     pub wins: Wins,
     pub asof: Option<f64>,
@@ -26,7 +26,7 @@ pub struct Account {
 pub struct Paid {
     /// the last run there was when it was given: what is spent is counted from the next one on
     pub after: i64,
-    /// up to how many US dollars, by what kfk counts (`Store::spent`)
+    /// up to how many US dollars, by what kfk counts (`Store::stand`)
     pub usd: f64,
     /// the address that the key may be sent to
     pub to: String,
@@ -257,6 +257,8 @@ pub struct Run {
     pub kind: Option<String>,
     /// where its session said it had its key from (`apiKeySource` of Claude Code's first line); none where it did not say
     pub src: Option<String>,
+    /// on an API key: up to how many US dollars it may cost, as it was found when it began (`Store::allowed`)
+    pub allowed: Option<f64>,
 }
 
 /// An attempt that was cut short, and the process it had at work: to be stopped.
@@ -343,6 +345,9 @@ pub enum Gate {
     Started { run: i64, slot: i64 },
     Full,
     NoAccount,
+    /// no subscription has room, and beside what is set aside for the attempts at work on the API key in this slot, less is
+    /// left of its amount than one may cost: its runner waits for some of them to end
+    Spoken(i64),
     /// the task, or a ticket above it, is paused: no new attempt begins; its runner waits to be resumed
     Held,
     /// another attempt of this task is still running (the task was put back by hand while its agent worked):

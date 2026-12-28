@@ -18,6 +18,15 @@ pub fn ktok(n: i64) -> String {
     }
 }
 
+/// An amount in US dollars, as it is said: `$20`, `$4.10`; one below a cent as `under $0.01`.
+pub fn dollars(usd: f64) -> String {
+    match usd {
+        x if x > 0.0 && x < 0.01 => "under $0.01".to_string(),
+        x if x.fract() == 0.0 => format!("${x:.0}"),
+        x => format!("${x:.2}"),
+    }
+}
+
 pub fn ago(ts: Option<f64>, now: f64) -> String {
     let Some(ts) = ts else { return "-".into() };
     let s = (now - ts).max(0.0) as i64;

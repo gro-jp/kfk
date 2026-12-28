@@ -77,7 +77,8 @@ pub fn up(c: &Ctx, dir: Option<String>, fresh: bool) -> Result<i32> {
     }
     // (`bar` holds back the loops too, whose agents run on the same accounts: while the token store cannot be read (a
     // Keychain that is still locked after a restart) every agent would only wait for its token, and while no account
-    // that is on holds one, every task would be set aside.)
+    // that is on holds one, every task would be set aside. Also where an API key could take them: agents that cost money
+    // by use would be at work while no node can start that watches them.)
     // whether a node has its place, and can start
     let placed = |seat: &kfk_store::Seat| -> Result<Option<dw::Barred>> {
         let p = dw::place_asked(&c.s, c.v.as_ref(), &seat.seat, None, &asked)?;

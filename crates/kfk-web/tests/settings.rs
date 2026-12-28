@@ -161,7 +161,7 @@ async fn a_value_that_the_file_names_is_marked_as_set_also_at_its_default_and_on
     for (key, least) in LEAST {
         w.s.set_cfg(key, &(least - 1).to_string()).unwrap();
         let page = get(&app, "/settings").await.1;
-        assert!(row(&page, key).contains(&format!("<span class=\"num\">{} seconds</span></p><p class=\"hint\">kfk goes by {least}.</p>", least - 1)), "{key}: {}", row(&page, key));
+        assert!(row(&page, key).contains(&format!("<span class=\"num\">{} {}</span></p><p class=\"hint\">kfk goes by {least}.</p>", least - 1, if key == "key_run_usd" { "US dollars" } else { "seconds" })), "{key}: {}", row(&page, key));
         w.s.set_cfg(key, &least.to_string()).unwrap();
         assert!(!row(&get(&app, "/settings").await.1, key).contains("kfk goes by"), "{key}");
         w.s.unset_cfg(key).unwrap();

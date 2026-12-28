@@ -40,6 +40,8 @@ pub struct Parsed {
     /// has no key, and signs in with a token or with its login; else what gave it one (`apiKeyHelper`,
     /// `ANTHROPIC_API_KEY`, ...). Empty: a Claude Code that does not say.
     pub key_source: String,
+    /// Claude Code ended the session at the limit that it was given for its cost (`--max-budget-usd`).
+    pub over_budget: bool,
     /// What came after the last result, in a run that was cut short after it had given one: its input-token equivalents,
     /// and in how many messages. `cost` does not cover it (the token counts do).
     pub tail: (i64, i64),
@@ -181,7 +183,11 @@ pub fn parse(text: &str) -> Parsed {
                 o.result = true;
                 o.turns += n(&d, "num_turns");
                 o.cost = d.get("total_cost_usd").and_then(Value::as_f64).unwrap_or(0.0);
-                o.text = d.get("result").and_then(Value::as_str).unwrap_or("").to_string();
+                o.over_budget = d.get("subtype").and_then(Value::as_str) == Some("error_max_budget_usd");
+                // (A session that was ended at its limit has no last words, and names the limit elsewhere. Of any other end
+                // that stands there too, but with whatever went wrong on the way, such as a page that answered 401.)
+                let named = || d.get("errors").filter(|_| o.over_budget).and_then(Value::as_array).map(|all| all.iter().filter_map(Value::as_str).collect::<Vec<_>>().join("; "));
+                o.text = d.get("result").and_then(Value::as_str).map(String::from).or_else(named).unwrap_or_default();
                 o.error = d.get("is_error").and_then(Value::as_bool).unwrap_or(false);
                 // (the result names the status and the closer word too; a result that is no error ended on none)
                 let (kind, status) = (word(&d, "api_error"), n(&d, "api_error_status"));
@@ -219,7 +225,8 @@ pub fn parse(text: &str) -> Parsed {
     if !o.result {
         o.text = kfk_util::tail_lines(text, 30, 1500);
     }
-    if o.error || !o.result {
+    // (one that was ended at the limit of its cost was refused nothing, whatever amount it names)
+    if o.error && !o.over_budget || !o.result {
         let auth = Regex::new(r"\b401\b|access token is invalid|authentication_error|Invalid bearer token").unwrap();
         let lim = Regex::new(r"(?i)usage limit|rate limit|limit reached|\b429\b").unwrap();
         let names = Regex::new(r"(?i)\boauth\b|\btoken\b").unwrap();

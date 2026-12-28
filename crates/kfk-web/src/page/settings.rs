@@ -10,7 +10,7 @@ use maud::{html, Markup};
 /// What each setting does, and when a change of it applies, as the code that reads it has it; a sentence or two
 /// each, and docs/configuration.md says the rest. No setting stops an agent or a check that runs; those that
 /// reach a task that waits or a node that is up say so. (`{grown}` and `{pickup}` are the keeper's own numbers.)
-const WORDS: [(&str, &str, &str); 26] = [
+const WORDS: [(&str, &str, &str); 27] = [
     ("max_orchestrators", "How many orchestrators may be up at once: kfk starts them under the names o1 up to this number. Lowering it stops none, and kfk orch start does not count one that is up under a higher name; kfk status counts every one that is up.",
         "A change applies at the next kfk orch start. cos is told the number when its own node next starts; kfk status shows it at once."),
     ("max_agents", "How many agents may run at once, across all streams. An attempt whose check is waiting is not counted. Lowering it stops none.",
@@ -47,6 +47,8 @@ const WORDS: [(&str, &str, &str); 26] = [
         "A change applies in diwan's next round."),
     ("capacity_wait_s", "How many seconds a task waits for an account's window to reset when no account has room, before it is blocked. 0: blocked at once.",
         "A change applies at once, also to tasks that are waiting now: the time a task has waited counts."),
+    ("key_run_usd", "Up to how much one agent may cost that runs on an API key: Claude Code ends its session there, by its own estimate. As much of the amount that the key was turned on with is set aside for each such agent while it is at work.",
+        "A change applies from the next attempt. An agent that is running keeps the limit it began with."),
     ("worktree_wait_s", "How many seconds a task waits for its worktree while git is still making it, before the task is blocked. 0: blocked at once.",
         "A change applies at once, also to tasks that are waiting now: the time a task has waited counts."),
     ("diwan_every", "How many seconds diwan waits between two of its rounds.",
@@ -93,6 +95,7 @@ fn counted(r: &SettingRow) -> String {
         Unit::Hours => if one { "{count} hour" } else { "{count} hours" },
         Unit::Days => if one { "{count} day" } else { "{count} days" },
         Unit::Percent => "{count}%",
+        Unit::Dollars => if one { "{count} US dollar" } else { "{count} US dollars" },
         Unit::Count => "{count}",
     };
     msg(key, &[("count", &r.value)])

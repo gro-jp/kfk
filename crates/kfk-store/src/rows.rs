@@ -10,9 +10,9 @@ pub(crate) fn account(r: &Row) -> rusqlite::Result<Account> {
         slot: r.get("slot")?,
         label: r.get::<_, Option<String>>("label")?.unwrap_or_default(),
         minted: r.get::<_, Option<String>>("minted")?.unwrap_or_default(),
-        // (The one place where an API key is kept from all work: whoever chooses an account, or asks one, asks whether
-        // it is off. The column is 1 for such an account as well, for an earlier kfk that knows no kinds; this holds
-        // where that was changed.)
+        // (By this an API key is kept from nodes, from questions and from `Store::pick_slot`, which all ask whether an
+        // account is off. Agents go to one by its owner's yes alone, `paid`, which ends whenever the column `off` is
+        // written: `schema::ADDED`. That column is 1 for a key as well, for an earlier kfk that knows no kinds.)
         off: r.get::<_, i64>("off")? != 0 || kind == "key",
         paid: match (kind.as_str(), paid) {
             ("key", (Some(after), Some(usd), Some(to))) => Some(Paid { after, usd, to }),
@@ -177,5 +177,6 @@ pub(crate) fn run(r: &Row) -> rusqlite::Result<Run> {
         note: r.get("note")?,
         kind: r.get("kind")?,
         src: r.get("src")?,
+        allowed: r.get("allowed")?,
     })
 }

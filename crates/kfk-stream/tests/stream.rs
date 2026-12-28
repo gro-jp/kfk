@@ -323,3 +323,23 @@ fn a_run_cut_off_before_its_result_ended_on_what_its_last_message_says() {
     assert!(!o.result && !o.error && o.auth && o.unsent);
     assert_eq!((o.api_error.as_str(), o.api_status), ("authentication_failed", 0));
 }
+
+/// A session that Claude Code ended at the limit that it was given for its cost says so in a field of its own. (Printed
+/// by 2.1.358 for a stand-in of the API that named large numbers of tokens.)
+#[test]
+fn a_session_that_reached_the_limit_of_its_cost_is_known_by_that() {
+    let o = parse(include_str!("recorded/budget-reached.jsonl"));
+    assert_eq!((o.over_budget, o.result, o.error, o.auth, o.limited, o.cost, o.text.as_str()), (true, true, true, false, false, 0.68175, "Reached maximum budget ($0.5)"));
+    assert!(!parse(r#"{"type":"result","is_error":false,"result":"done"}"#).over_budget);
+    // (an amount that reads like an error of the API is none)
+    let o = parse(r#"{"type":"result","subtype":"error_max_budget_usd","is_error":true,"errors":["Reached maximum budget ($429)"]}"#);
+    assert_eq!((o.over_budget, o.auth, o.limited), (true, false, false));
+}
+
+/// What went wrong in a session that ended on another error is no word of the server on the account: a page that answered
+/// 401 or 429 to a tool stands there too.
+#[test]
+fn the_errors_that_a_session_met_on_its_way_are_not_read_as_a_refusal() {
+    let o = parse(r#"{"type":"result","subtype":"error_during_execution","is_error":true,"errors":["Request failed with status code 401","429 Too Many Requests"]}"#);
+    assert_eq!((o.error, o.auth, o.limited, o.text.as_str()), (true, false, false, ""));
+}

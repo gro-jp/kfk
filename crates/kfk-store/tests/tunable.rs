@@ -44,7 +44,7 @@ fn every_number_setting_but_the_port_is_listed_once_under_a_heading() {
 fn kfk_goes_by_no_less_than_the_least_of_a_setting_that_has_one() {
     // a second for the two time limits, for the pause between two runs of a check and for the wait between two
     // rounds; no time for how long a check may go on saying "not yet"
-    assert_eq!(LEAST, [("timeout_s", 1), ("check_timeout_s", 1), ("check_retry_s", 1), ("check_wait_s", 0), ("diwan_every", 1)]);
+    assert_eq!(LEAST, [("timeout_s", 1), ("check_timeout_s", 1), ("check_retry_s", 1), ("check_wait_s", 0), ("diwan_every", 1), ("key_run_usd", 1)]);
     for (key, least) in LEAST {
         assert!(TUNABLES.iter().any(|t| t.key == key), "{key} is not listed");
         assert_eq!((goes_by(key, -5), goes_by(key, least - 1), goes_by(key, least), goes_by(key, 90)), (least, least, least, 90), "{key}");

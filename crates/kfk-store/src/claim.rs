@@ -1,5 +1,5 @@
 //! taking a task for running, the concurrency gate, and recovery of orphans
-use crate::{model::{Gate, Left, Task}, rows, Store};
+use crate::{model::{Gate, Left, Task}, paid::Key, rows, Store};
 use anyhow::{bail, Result};
 use kfk_util::now;
 use rusqlite::params;
@@ -65,6 +65,12 @@ impl Store {
     }
     /// the concurrency gate and the account choice in one transaction, for the runner the task belongs to
     pub fn begin_run(&self, tid: i64, runner: i64, attempt: i64, model: &str, effort: &str, exclude: &[i64]) -> Result<Gate> {
+        self.begin_run_or(tid, runner, attempt, model, effort, exclude, &[])
+    }
+    /// The same, for a runner that leaves the accounts `exclude` alone, of which `rested` could take the task by now: they
+    /// refused it, and that is over. It goes back to one of these before the task goes to an API key, or waits for one.
+    #[allow(clippy::too_many_arguments)]
+    pub fn begin_run_or(&self, tid: i64, runner: i64, attempt: i64, model: &str, effort: &str, exclude: &[i64], rested: &[i64]) -> Result<Gate> {
         self.tx(|| {
             if !self.mine(tid, runner)? {
                 return Ok(Gate::Lost);
@@ -82,8 +88,25 @@ impl Store {
             if n >= self.cfgi("max_agents") {
                 return Ok(Gate::Full);
             }
-            let Some(slot) = self.pick_slot(model, exclude, self.cfgi("agent_max_util") as f64, &HashMap::new())? else { return Ok(Gate::NoAccount) };
-            self.c.execute("insert into runs(task,attempt,slot,model,effort,status,started,runner,runner_start,mark) values(?1,?2,?3,?4,?5,'running',?6,?7,?8,lower(hex(randomblob(12))))", params![tid, attempt, slot, model, effort, now(), runner, self.task(tid)?.runner_start])?;
+            // (an API key costs money by use: it is looked at only where no subscription has room)
+            let pick = |leave: &[i64]| self.pick_slot(model, leave, self.cfgi("agent_max_util") as f64, &HashMap::new());
+            let (slot, allowed) = match pick(exclude)? {
+                Some(slot) => (slot, None),
+                None => {
+                    let key = self.pick_key(tid, model, exclude)?;
+                    let back = match key {
+                        Key::None => None,
+                        _ => pick(&exclude.iter().copied().filter(|slot| !rested.contains(slot)).collect::<Vec<_>>())?,
+                    };
+                    match (back, key) {
+                        (Some(slot), _) => (slot, None),
+                        (None, Key::Slot(slot, usd)) => (slot, Some(usd)),
+                        (None, Key::Later(slot)) => return Ok(Gate::Spoken(slot)),
+                        (None, Key::None) => return Ok(Gate::NoAccount),
+                    }
+                }
+            };
+            self.c.execute("insert into runs(task,attempt,slot,model,effort,status,started,runner,runner_start,mark,allowed) values(?1,?2,?3,?4,?5,'running',?6,?7,?8,lower(hex(randomblob(12))),?9)", params![tid, attempt, slot, model, effort, now(), runner, self.task(tid)?.runner_start, allowed])?;
             let run = self.c.last_insert_rowid();
             self.c.execute("update tasks set attempts=?1, updated=?2 where id=?3", params![attempt, now(), tid])?;
             Ok(Gate::Started { run, slot })
