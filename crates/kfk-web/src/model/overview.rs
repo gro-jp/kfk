@@ -22,6 +22,19 @@ pub struct NodeRow {
     pub blocked: i64,
 }
 
+impl NodeRow {
+    /// What diwan noted on it, while it holds. (That its process is alive holds no longer once that has ended, though
+    /// diwan has not looked since; nor that tmux does not show it, once it does.)
+    pub fn note(&self) -> Option<String> {
+        let holds = match self.state.as_str() {
+            "unknown" => self.seat.note != kfk_diwan::NOT_SEEN || self.seat.at_work(),
+            "up" => self.seat.note != kfk_diwan::NOT_SEEN,
+            _ => false,
+        };
+        (holds && !self.seat.note.is_empty()).then(|| node_note(&self.seat.note))
+    }
+}
+
 pub struct AgentRow {
     pub run: Run,
     /// the label of the task it works on
@@ -49,7 +62,8 @@ pub struct Need {
 }
 
 pub struct Overview {
-    pub fleet_up: bool,
+    /// `None`: tmux gives no answer
+    pub fleet_up: Option<bool>,
     pub diwan: bool,
     pub project: String,
     pub home: String,
@@ -120,7 +134,7 @@ pub fn overview(s: &Store, p: &dyn Probe) -> Result<Overview> {
     let t = now();
     let nodes = s.seats()?.into_iter().map(|seat| node_row(s, p, seat)).collect::<Result<Vec<_>>>()?;
     let f = forest(s)?;
-    let mut needs: Vec<Need> = nodes.iter().filter(|n| matches!(n.state.as_str(), "up" | "unknown") && !n.seat.note.is_empty()).map(|n| Need { who: n.seat.seat.clone(), what: node_note(&n.seat.note), href: format!("/node/{}", n.seat.seat) }).collect();
+    let mut needs: Vec<Need> = nodes.iter().filter_map(|n| Some(Need { who: n.seat.seat.clone(), what: n.note()?, href: format!("/node/{}", n.seat.seat) })).collect();
     // a milestone, or a task that stands alone, that waits for the owner; the question is on it or on something beneath it.
     // A goal is listed when the question is its own (one under it is listed with its milestone).
     for i in f.items.iter().rev().filter(|i| i.asks && i.lane != Lane::Done && i.lane != Lane::Dropped && (i.task.kind == "milestone" || (i.task.kind == "task" && i.parent.is_none()) || (i.task.kind == "goal" && i.task.status == "blocked"))) {

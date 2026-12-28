@@ -12,7 +12,7 @@ pub fn shell_usable(s: &Store, local: bool) -> Result<(), &'static str> {
 
 pub struct ShellView {
     pub seat: String,
-    /// up | dead | down | stopped
+    /// up | dead | down | stopped | unknown
     pub state: String,
     pub usable: Result<(), &'static str>,
 }
@@ -26,7 +26,7 @@ pub fn shell_view(s: &Store, p: &dyn Probe, local: bool, name: &str) -> Result<S
 /// a node to pick on the page of several terminals
 pub struct TermRow {
     pub seat: String,
-    /// up | dead | down | stopped
+    /// up | dead | down | stopped | unknown
     pub state: String,
     /// its open milestones, by label and title: which node a reader wants is mostly a matter of what it works on
     pub on: String,
@@ -60,6 +60,11 @@ pub fn has_window(state: &str) -> bool {
     matches!(state, "up" | "dead")
 }
 
+/// why no terminal is shown for a node in this state
+pub fn no_terminal(state: &str) -> &'static str {
+    if state == "unknown" { "tmux does not show this node." } else { "The node is not up." }
+}
+
 pub struct Open<'a> {
     pub local: bool,
     pub seat: &'a str,
@@ -77,7 +82,7 @@ pub fn shell_open(s: &Store, p: &dyn Probe, o: &Open) -> Result<Vec<String>, (u1
     let seat = Some(o.seat).filter(|n| seat_ok(n)).and_then(|n| s.seat(n).ok().flatten()).ok_or_else(|| (404, msg("There is no node {seat}.", &[("seat", o.seat)])))?;
     match p.node_state(s, &seat).as_str() {
         state if has_window(state) => Ok(attach_args(o.socket, &s.cfg("tmux_session"), &seat.seat, o.id)),
-        "unknown" => Err((409, msg("tmux shows no window of {seat}, but its process is alive: no terminal can be opened on it now.", &[("seat", &seat.seat)]))),
+        "unknown" => Err((409, tr(no_terminal("unknown")).to_string())),
         state => Err((409, msg("{seat} is {state}, so it has no terminal. Start the fleet with kfk up. cos starts orchestrators.", &[("seat", &seat.seat), ("state", tr(state))]))),
     }
 }

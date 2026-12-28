@@ -11,7 +11,7 @@ pub fn ls(c: &Ctx) -> Result<i32> {
     let mut rows = vec![];
     for s in c.s.seats()? {
         let a = c.s.account(s.slot.unwrap_or(LOGIN))?;
-        rows.push(vec![s.seat.clone(), kfk_diwan::node_state(&c.s, &s).to_string(), pinned_slot(&s), a.as_ref().map(|a| a.label.clone()).unwrap_or_else(|| "?".into()),
+        rows.push(vec![s.seat.clone(), kfk_diwan::shown_state(&c.s, &s).to_string(), pinned_slot(&s), a.as_ref().map(|a| a.label.clone()).unwrap_or_else(|| "?".into()),
                        a.map(|a| fmt(&a.wins, now())).unwrap_or_else(|| "-".into()), format!("{}/{}", s.model, s.effort), s.ctx.map(ktok).unwrap_or_else(|| "-".into()), ago(s.since, now())]);
     }
     println!("{}", table(&["seat", "node", "slot", "account", "usage", "model", "ctx", "since"], &rows));

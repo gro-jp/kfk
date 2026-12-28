@@ -22,14 +22,17 @@ pub fn up(c: &Ctx, dir: Option<String>, fresh: bool) -> Result<i32> {
     }
     // A node that is at work where tmux shows no window of it is not started a second time. Where tmux shows nothing of
     // the fleet at all, it is another tmux than the one the fleet is on, or cannot be asked: there is nothing to do here.
+    let was = dw::session_there(&c.s);
+    if let dw::There::Unasked(why) = &was {
+        bail!("{why}, so which nodes are up is not known. Nothing was changed: kfk up again once tmux ls answers");
+    }
     let unseen = dw::unseen(&c.s)?;
     if !unseen.is_empty() {
         let said = dw::not_seen(&unseen);
-        match dw::session_there(&c.s) {
-            dw::There::Yes => println!("kfk: {said}. Not started a second time"),
-            dw::There::Gone => bail!("{said}. Nothing was changed"),
-            dw::There::Unasked(why) => bail!("{why}. {said}. Nothing was changed"),
+        if was == dw::There::Gone {
+            bail!("{said}. Nothing was changed");
         }
+        println!("kfk: {said}. Not started a second time");
     }
     let dir = start_dir(c, dir)?;
     // Called in a directory that is gone, kfk goes to the one it starts in before it starts anything. What it
@@ -51,7 +54,7 @@ pub fn up(c: &Ctx, dir: Option<String>, fresh: bool) -> Result<i32> {
     // A node that is up is not moved: it stays where it was started. Said of every node that stands somewhere else
     // than this start is in, whether the default was changed just now or by `kfk config` before; asked before
     // this command starts anything, because what it starts is started there.
-    let stay: Vec<String> = c.s.seats()?.into_iter().filter(|s| dw::node_state(&c.s, s) == "up" && real(&dw::pane_dir(&c.s, &s.seat)).as_deref() != Some(dir.as_str())).map(|s| s.seat).collect();
+    let stay: Vec<String> = c.s.seats()?.into_iter().filter(|s| dw::node_state(&c.s, s) == "up" && dw::pane_dir(&c.s, &s.seat).is_ok_and(|at| real(&at).as_deref() != Some(dir.as_str()))).map(|s| s.seat).collect();
     if !stay.is_empty() {
         let (is, it) = if stay.len() == 1 { ("is up and stays", "it was") } else { ("are up and stay", "they were") };
         println!("kfk: note - {} {is} in the directory {it} started in; a node starts in {dir} when it is next started{}", stay.join(", "), if stay.iter().any(|s| s == "cos") { " (cos: kfk down, then kfk up)" } else { "" });
@@ -129,6 +132,7 @@ pub fn up(c: &Ctx, dir: Option<String>, fresh: bool) -> Result<i32> {
         loops = super::resume::loops(c, &[])?;
     }
     let start = |seat: &kfk_store::Seat| -> Result<()> {
+        dw::answers(&c.s).map_err(|e| anyhow!("{} was not started: {e}", seat.seat))?;
         // A node takes its session up again while that is small. One that has grown is not taken up (`spent`), and
         // neither is the one of cos when a new one is asked for: the node starts a new session, which picks its
         // work up from the store (kfk brief).
@@ -141,10 +145,12 @@ pub fn up(c: &Ctx, dir: Option<String>, fresh: bool) -> Result<i32> {
         dw::start_node(&c.s, &seat.seat, (seat.sid.is_some() && new.is_none()).then_some(if seat.state == "down" { "kfk up, after kfk down" } else { "kfk up" }))
     };
     let begun: Vec<String> = go.iter().map(|seat| seat.seat.clone()).collect();
-    // One that tmux refuses holds up no other. Where there is no fleet then (tmux gave no window at all, or does not
-    // answer), that is the end of it.
+    // One that tmux refuses holds up no other. Where there is no fleet then (tmux gave no window at all, or there was
+    // none and tmux stopped answering before the first), that is the end of it: diwan starts no node in a fleet that is
+    // not there. Where tmux stopped answering later, nodes may well be up, and the loops are: diwan sees to the rest.
     let mut refused: Vec<(kfk_store::Seat, anyhow::Error)> = go.into_iter().filter_map(|seat| Some((seat.clone(), start(seat).err()?))).collect();
-    if !refused.is_empty() && !dw::session_up(&c.s) {
+    let none = was == dw::There::Gone && refused.len() == begun.len();
+    if !refused.is_empty() && (none || dw::session_there(&c.s) == dw::There::Gone) {
         return Err(refused.remove(0).1);
     }
     for (seat, e) in &refused {
@@ -187,7 +193,7 @@ pub fn up(c: &Ctx, dir: Option<String>, fresh: bool) -> Result<i32> {
 /// A node that tmux did not start for `kfk up`: it is to be up like the others, so diwan starts it in a later round.
 fn left_to_diwan(c: &Ctx, seat: &kfk_store::Seat, e: &anyhow::Error) -> Result<()> {
     println!("kfk: {e}; diwan tries it again");
-    // (not one that has a process on record: diwan sees by itself whether that is alive, or it has just started it)
+    // (a process on record stays there: diwan sees by itself whether that is alive, or it has just started it)
     c.s.seat_starting(&seat.seat, None)
 }
 
@@ -195,7 +201,7 @@ fn left_to_diwan(c: &Ctx, seat: &kfk_store::Seat, e: &anyhow::Error) -> Result<(
 fn first_screen(c: &Ctx) -> Option<dw::Wait> {
     for _ in 0..20 {
         std::thread::sleep(std::time::Duration::from_millis(500));
-        let pane = dw::capture(&c.s, "cos");
+        let pane = dw::capture(&c.s, "cos").ok()?;
         let wait = dw::pane_wait(&pane);
         if wait.is_some() || pane.contains("ctx ") {
             return wait;
@@ -205,6 +211,7 @@ fn first_screen(c: &Ctx) -> Option<dw::Wait> {
 }
 
 pub fn attach(c: &Ctx) -> Result<i32> {
+    dw::answers(&c.s).map_err(|e| anyhow!("{e}, so whether the fleet is up is not known: kfk attach again once tmux ls answers"))?;
     if !dw::session_up(&c.s) {
         bail!("the fleet is not up (kfk up)");
     }
@@ -230,6 +237,7 @@ pub fn attach(c: &Ctx) -> Result<i32> {
 pub fn orch(c: &Ctx, cmd: OrchCmd) -> Result<i32> {
     match cmd {
         OrchCmd::Start { model, effort } => {
+            dw::answers(&c.s).map_err(|e| anyhow!("{e}: no orchestrator was started"))?;
             if !dw::session_up(&c.s) {
                 bail!("the fleet is not up (kfk up)");
             }

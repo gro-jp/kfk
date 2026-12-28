@@ -260,8 +260,10 @@ fn a_node_that_is_up_already_is_not_marked_as_one_that_starts() {
     assert_eq!(pid(), None, "the process it had is gone with the window");
     s.seat_started("o1", "s-1", 12).unwrap();
     s.seat_starting("o1", Some(11)).unwrap();
-    s.seat_starting("o1", None).unwrap();
     assert_eq!(pid(), Some(12), "it was quicker");
+    s.c.execute("update seats set since=1", []).unwrap();
+    s.seat_starting("o1", None).unwrap();
+    assert!(pid() == Some(12) && s.seat("o1").unwrap().unwrap().since.unwrap() > 1.0, "nothing says that it has ended, and its window may start again at any moment");
     // (the process before it may have signed off by then: the time to come up counts from now all the same)
     s.seat_exited("o1", 12).unwrap();
     s.c.execute("update seats set since=1", []).unwrap();

@@ -12,7 +12,14 @@ pub fn round(s: &Store, vault: &dyn Vault) -> Result<Vec<String>> {
     for seat in s.seats()? {
         // (as it stands now: the nodes before it may have taken a while, and it may have been stopped or started)
         let Some(seat) = s.seat(&seat.seat)? else { continue };
-        let st = node_state(s, &seat);
+        // (a tmux that does not answer for one answers for none)
+        let st = match look(s, &seat) {
+            Ok(st) => st,
+            Err(e) => {
+                acts.push(format!("{e}: the nodes were not looked at"));
+                break;
+            }
+        };
         let act = match st {
             "stopped" => Ok(vec![]),
             "unknown" => out_of_sight(s, &seat),
@@ -61,7 +68,7 @@ pub fn round(s: &Store, vault: &dyn Vault) -> Result<Vec<String>> {
 fn said(s: &Store, vault: &dyn Vault) -> Result<Option<String>> {
     let seats: Vec<(Seat, &str)> = s.seats()?.into_iter().map(|seat| (node_state(s, &seat), seat)).map(|(st, seat)| (seat, st)).collect();
     let t = now();
-    notify(s, vault, &curl_bin(), &troubles(session_up(s), s.fleet_hold()?.is_some(), &seats, t), t)
+    notify(s, vault, &curl_bin(), &troubles(&session_there(s), s.fleet_hold()?.is_some(), &seats, t), t)
 }
 
 /// A node that is at work where tmux shows no window of it is left as it is. That stands on its seat until the window
@@ -81,8 +88,16 @@ fn recent(seat: &Seat, t: f64) -> Vec<f64> {
 }
 
 /// a node whose claude or window is gone is started again, at most 3 times an hour, on the account that suits it
-/// now (`place`); not while nothing can be started on the accounts that are on, which uses up none of the three
+/// now (`place`); not while nothing can be started on the accounts that are on, which uses up none of the three, and
+/// not in the moment in which a tmux that hung goes on: a window that it was told to open before is only coming up
 fn revive(s: &Store, vault: &dyn Vault, seat: &Seat, st: &str) -> Result<Option<String>> {
+    if just_back() {
+        return Ok(None);
+    }
+    // (one that was to be stopped as idle: tmux gave no answer to that, and closed the window later)
+    if let Some(act) = idle(s, seat)? {
+        return Ok(Some(act));
+    }
     let (t, mut hist) = (now(), recent(seat, now()));
     if t - seat.since.unwrap_or(0.0) < 20.0 || hist.len() >= 3 {
         return Ok(None);
@@ -95,6 +110,7 @@ fn revive(s: &Store, vault: &dyn Vault, seat: &Seat, st: &str) -> Result<Option<
     if s.seat(&seat.seat)?.is_none_or(|x| x.state != "up" || x.pid != seat.pid) {
         return Ok(None);
     }
+    answers(s)?;
     hist.push(t);
     // Its session is taken up again, unless it is one that has grown (`spent`) or the node keeps exiting with it: then
     // the node starts a new one, and picks its work up from the store.
@@ -121,7 +137,7 @@ fn tend(s: &Store, vault: &dyn Vault, seat: &Seat) -> Result<Vec<String>> {
         Some(Renewal::Kept(why)) => acts.push(why), // (the node goes on, and is looked after as any)
         None => {}
     }
-    let pane = capture(s, &seat.seat);
+    let pane = capture(s, &seat.seat)?;
     let wait = pane_wait(&pane);
     // (no more than three restarts an hour: one that has had them is not asked about either until the oldest of the
     // three is an hour old, and a limit that comes on its screen meanwhile is noted in words that say so)
@@ -175,12 +191,13 @@ fn renewed(s: &Store, vault: &dyn Vault, seat: &Seat) -> Result<Option<Renewal>>
     // while, accounts are asked for them, and a turn may have begun in this one since)
     let Some(seat) = s.seat(&seat.seat)? else { return Ok(None) };
     let Some((why, forced)) = renew_now(&seat, s.cfgi("node_compactions"), s.cfgi("node_fresh")) else { return Ok(None) };
-    if !forced && typed_ago(s, &seat.seat).is_some_and(|ago| ago < ATTENDED_S) {
+    if !forced && typed_ago(s, &seat.seat)?.is_some_and(|ago| ago < ATTENDED_S) {
         return Ok(None);
     }
     if let Some(b) = barred_for(s, vault, &seat)? {
         return Ok(Some(Renewal::Kept(format!("{} keeps its session for now ({why}): a new one cannot start: {b}", seat.seat))));
     }
+    answers(s)?;
     // (a session whose turn had ended is given up only while that still holds: a turn that begins in this very
     // moment keeps it, and it is replaced when that turn ends)
     if forced {

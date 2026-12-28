@@ -102,7 +102,7 @@ fn the_history_pager_walks_from_newest_to_oldest_and_keeps_the_period() {
 
 #[test]
 fn the_terminal_component_says_what_it_is_and_how_to_use_it() {
-    let t = term_part("o1", true, false).into_string();
+    let t = term_part("o1", true, "up", false).into_string();
     for needle in ["data-term=\"o1\"", "data-auto=\"1\"", "role=\"status\"", "Full screen", "#icon-fullscreen", "href=\"/shell/o1\"", "mouse wheel scrolls", "/assets/xterm.js", "/assets/term.js", "needs JavaScript",
         "data-cols=\"80\"", "data-rows=\"24\"", "data-screen=\"Terminal screen of o1\""] {
         assert!(t.contains(needle), "{needle:?}");
@@ -110,7 +110,7 @@ fn the_terminal_component_says_what_it_is_and_how_to_use_it() {
     // the way back from the terminal is always in sight, not folded away with the rest of the controls
     assert!(t.find("id=\"term-keys\"").unwrap() < t.find("<details").unwrap() && t.contains("Ctrl+Shift+Enter"));
     assert!(!t.contains("term-max"));
-    let alone = term_part("cos", false, true).into_string();
+    let alone = term_part("cos", false, "down", true).into_string();
     assert!(alone.contains("term-max") && alone.contains("data-auto=\"0\"") && alone.contains("Back to cos") && !alone.contains("data-term-full aria-pressed"));
 }
 

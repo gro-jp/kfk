@@ -665,3 +665,24 @@ fn a_node_that_takes_its_session_up_again_is_told_why_and_what_is_gone() {
     let said = resume_prompt("kfk up, after kfk down", "o3");
     assert!(said.starts_with("kfk: this node was restarted (kfk up, after kfk down); your session is kept.") && said.contains("scheduled wake-ups, are gone") && said.contains("`kfk exec <ticket>` joins the loop") && said.ends_with("Read `kfk status` and `kfk task ls --owner o3 --open`, then continue from the task states."), "{said}");
 }
+
+/// A session is given up for a new one only where nothing works in it: a node whose process is alive is at work, whatever
+/// tmux shows of it. The number of a process that has ended can be another one's by now, which started at another time.
+#[test]
+fn a_session_is_not_given_up_while_the_process_of_its_node_is_alive() {
+    let s = Store::temp();
+    s.put_seat("o1", "orch", "opus", "high").unwrap();
+    assert!(!may_renew(&seat(&s, "o1")), "it has none");
+    s.seat_started("o1", "s-1", std::process::id() as i64).unwrap();
+    assert!(!may_renew(&seat(&s, "o1")));
+    s.c.execute("update seats set born=born-100", []).unwrap();
+    assert!(may_renew(&seat(&s, "o1")), "another process has its number");
+    let mut ended = std::process::Command::new("/bin/sleep").arg("60").spawn().unwrap();
+    s.seat_started("o1", "s-1", ended.id() as i64).unwrap();
+    assert!(!may_renew(&seat(&s, "o1")));
+    ended.kill().and_then(|_| ended.wait()).unwrap();
+    assert!(may_renew(&seat(&s, "o1")));
+    s.seat_started("o1", "s-1", 1).unwrap();
+    s.seat_exited("o1", 1).unwrap();
+    assert!(may_renew(&seat(&s, "o1")), "it has signed off");
+}

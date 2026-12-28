@@ -204,6 +204,7 @@ pub fn rm(c: &Ctx, slot: i64, yes: bool) -> Result<i32> {
     // (a node that tmux does not show cannot be moved off it)
     let unseen: Vec<_> = kfk_diwan::unseen(&c.s)?.into_iter().filter(|s| s.slot == Some(slot)).collect();
     if !unseen.is_empty() {
+        kfk_diwan::answers(&c.s).map_err(|e| anyhow!("{e}. Nothing was removed"))?;
         bail!("{}. Nothing was removed", kfk_diwan::not_seen(&unseen));
     }
     c.v.del(slot);
@@ -214,9 +215,17 @@ pub fn rm(c: &Ctx, slot: i64, yes: bool) -> Result<i32> {
     c.s.del_account(slot)?;
     c.s.event(None, "rm", &format!("slot {slot} {}", a.label));
     say_none_on(c)?;
+    // (the account is gone: one node that could not be moved keeps no other on it)
+    let mut code = 0;
     for s in seats {
-        println!("{}", kfk_diwan::move_seat(&c.s, c.v.as_ref(), &s, None, true, "its account was removed")?);
+        match kfk_diwan::move_seat(&c.s, c.v.as_ref(), &s, None, true, "its account was removed") {
+            Ok(said) => println!("{said}"),
+            Err(e) => {
+                eprintln!("kfk: {s} was not moved off slot {slot}: {e}. kfk swap {s} tries it again");
+                code = 1;
+            }
+        }
     }
     println!("slot {slot} removed");
-    Ok(0)
+    Ok(code)
 }

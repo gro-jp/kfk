@@ -86,7 +86,12 @@ pub fn start_node(s: &Store, seat: &str, resume: Option<&str>) -> Result<()> {
     };
     // (The seat stays as it is then: a node that is at work is not lost to a tmux that does not answer. One whose
     // session was given up for this has no process on record any more, `Store::seat_renewed`, and is started again.)
-    if !o.status.success() {
+    if is_late(&o) {
+        // It was given the order, and carries it out once it goes on: the node is one that starts. (A process that is on
+        // record stays so: it is alive until then, and for longer if that tmux is ended before it gets to the order.)
+        eprintln!("kfk: {}: {seat} starts once it does", String::from_utf8_lossy(&o.stderr));
+        return s.seat_starting(seat, None);
+    } else if !o.status.success() {
         return Err(refused(String::from_utf8_lossy(&o.stderr).trim()));
     }
     s.seat_starting(seat, was)?;
@@ -166,6 +171,7 @@ pub fn orch_start(s: &Store, vault: &dyn Vault, model: Option<&str>, effort: Opt
     let (dm, de) = (s.cfg("orch_model"), s.cfg("orch_effort"));
     let (model, effort) = (model.unwrap_or(&dm), effort.unwrap_or(&de));
     let asked = warm(s, vault, &[model], s.cfgi("probe_fresh_s") as f64)?;
+    answers(s).map_err(|e| anyhow!("{e}: no orchestrator was started"))?;
     let name = s.free_orch(max)?.ok_or_else(full)?;
     s.put_seat(&name, "orch", model, effort)?;
     // The name may be one that still owns open work (its node was stopped with it): the new session is told to pick

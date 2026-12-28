@@ -45,7 +45,7 @@ pub fn node_page(v: &NodeView) -> Markup {
     html! {
         nav.crumbs aria-label=(tr("Breadcrumb")) { a href="/nodes" { (tr("Nodes")) } }
         h1 { (name) " " span.muted.small { (role(&v.row.seat.role)) } }
-        @if v.term.is_ok() { (term_part(name, v.row.state == "up", false)) }
+        @if v.term.is_ok() { (term_part(name, v.row.state == "up", &v.row.state, false)) }
         div #live hx-get=(format!("/part/node/{name}")) hx-trigger="every 3s" hx-swap="innerHTML" { (node_part(v)) }
         section aria-labelledby="h-sess" {
             h2 #h-sess { (tr("Sessions")) }
@@ -75,7 +75,7 @@ pub fn node_part(v: &NodeView) -> Markup {
         @if let Err(why) = v.term {
             section aria-labelledby="h-now" {
                 h2 #h-now { (tr("What it is doing now")) }
-                @if v.pane.is_empty() { (empty(tr("The node is not up, so there is no screen to show."))) }
+                @if v.pane.is_empty() { (empty(tr(if v.row.state == "unknown" { "tmux does not show this node, so there is no screen to show." } else { "The node is not up, so there is no screen to show." }))) }
                 @else { pre.pane aria-label=(tr("The last lines of the node's screen")) { (v.pane) } }
                 p.hint { (tr(why)) }
             }

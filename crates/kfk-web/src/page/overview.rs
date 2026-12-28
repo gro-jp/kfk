@@ -1,7 +1,7 @@
 //! the overview: what needs the owner, where the work stands, the day's numbers
 use super::parts::*;
 use crate::lane::Lane;
-use crate::model::{node_note, NodeRow, Overview};
+use crate::model::{NodeRow, Overview};
 use kfk_report::Summary;
 use crate::i18n::{msg, number, percent, tr};
 use super::icon;
@@ -15,12 +15,12 @@ pub fn overview_page(o: &Overview) -> Markup {
 }
 
 pub fn overview_part(o: &Overview) -> Markup {
-    let up = o.nodes.iter().filter(|n| n.state == "up").count();
+    let up = if o.fleet_up.is_none() { "?".to_string() } else { number(o.nodes.iter().filter(|n| n.state == "up").count() as i64) };
     html! {
         div.fleet-strip {
-            span data-watch="fleet" { span.strip-label { (tr("Fleet")) } " " (state_badge(if o.fleet_up { "up" } else { "down" })) }
+            span data-watch="fleet" { span.strip-label { (tr("Fleet")) } " " (state_badge(match o.fleet_up { Some(true) => "up", Some(false) => "down", None => "unknown" })) }
             span data-watch="diwan" { span.strip-label { "diwan" } " " (state_badge(if o.diwan { "on" } else { "off" })) }
-            a href="/nodes" data-watch="nodes" { (msg("{up} of {total} nodes up", &[("up", &number(up as i64)), ("total", &number(o.nodes.len() as i64))])) }
+            a href="/nodes" data-watch="nodes" { (msg("{up} of {total} nodes up", &[("up", &up), ("total", &number(o.nodes.len() as i64))])) }
             a href="/agents" data-watch="agents" {
                 // a slow pulse while agents are at work: the one thing on the page that moves by itself
                 @if !o.agents.is_empty() { span.pulse aria-hidden="true" {} }
@@ -28,6 +28,7 @@ pub fn overview_part(o: &Overview) -> Markup {
             }
             span { span.strip-label { (tr("Project")) } " " code { (dash(&o.project)) } }
         }
+        @if o.fleet_up.is_none() { p.hint { (tr("tmux does not answer, so whether the nodes are up is not known.")) } }
         // each question is watched by itself, so that a new one is named when it comes
         section.needs.calm[o.needs.is_empty()] aria-labelledby="h-needs" {
             h2 #h-needs { (icon(if o.needs.is_empty() { "done" } else { "needs" })) " " (tr("Needs you")) }
@@ -72,7 +73,7 @@ pub fn nodes_table<'a>(nodes: impl Iterator<Item = &'a NodeRow>) -> Markup {
                 // a row is marked as changed when what it says of the node changes, not on every turn of its meters
                 tbody { @for n in nodes { tr data-watch=(n.seat.seat) data-value=(format!("{}:{}/{}:{}:{}:{}:{}", n.state, n.seat.model, n.seat.effort, n.account, n.running, n.todo, n.blocked)) {
                     th scope="row" { a.id href=(format!("/node/{}", n.seat.seat)) { (n.seat.seat) } }
-                    td { (state_badge(&n.state)) @if !n.seat.note.is_empty() && matches!(n.state.as_str(), "up" | "unknown") { " " span.note { (node_note(&n.seat.note)) } } }
+                    td { (state_badge(&n.state)) @if let Some(note) = n.note() { " " span.note { (note) } } }
                     td { (n.seat.model) "/" (n.seat.effort) }
                     td { (n.account) }
                     td { (meter(n.util, tr("account usage"))) }

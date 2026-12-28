@@ -52,9 +52,10 @@ impl Store {
         Ok(())
     }
     /// The node's window was just asked to start: up, no pid yet, and the clock that gives it time to come up. `was` is
-    /// the process it had before that: where another one is on record by now, the node is up already, and stays so.
+    /// the process it had before that: where another one is on record by now, the node is up already, and stays so. (So
+    /// does the one it had, given none: tmux has the order, and has not said that it got to it.)
     pub fn seat_starting(&self, name: &str, was: Option<i64>) -> Result<()> {
-        self.c.execute("update seats set state='up', pid=null, since=?1 where seat=?2 and (state<>'up' or pid is null or pid is ?3)", params![now(), name, was])?;
+        self.c.execute("update seats set state='up', since=?1, pid=case when state='up' and pid is not ?3 then pid end where seat=?2", params![now(), name, was])?;
         Ok(())
     }
     /// The node is up on this session. A session other than the one the seat had starts with nothing counted against

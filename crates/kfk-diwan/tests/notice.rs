@@ -1,4 +1,4 @@
-use kfk_diwan::{curl_bin, curl_config, not_seen, notify, send, troubles, webhook_ok, Wait, WEBHOOK, WEBHOOK_LABEL};
+use kfk_diwan::{curl_bin, curl_config, not_seen, notify, send, troubles, webhook_ok, There, Wait, WEBHOOK, WEBHOOK_LABEL};
 use kfk_store::{Seat, Store};
 use kfk_token::{FileVault, Vault};
 use std::os::unix::fs::PermissionsExt;
@@ -35,29 +35,34 @@ fn what_is_wrong_with_the_fleet_is_told_by_its_seats() {
     let t = 100_000.0;
     let all_up = [(cos.clone(), "up"), (o1.clone(), "up"), (o2.clone(), "stopped")];
     // nothing is wrong while every node that is to run is up
-    assert!(troubles(true, false, &all_up, t).is_empty());
+    assert!(troubles(&There::Yes, false, &all_up, t).is_empty());
     // The tmux session is gone, and with it every node that was to run: one line for the fleet, and none for each
     // node. Not while the fleet is held, which is its owner's doing, and not when no node was to run.
     let gone = [(cos.clone(), "down"), (o1.clone(), "down"), (o2.clone(), "stopped")];
-    assert_eq!(troubles(false, false, &gone, t), [("fleet".to_string(), "the fleet is down: its tmux session is gone, and its nodes with it (cos, o1). kfk up starts them again.".to_string())]);
-    assert!(troubles(false, true, &gone, t).is_empty() && troubles(true, true, &gone, t).is_empty());
-    assert!(troubles(false, false, &[(o2.clone(), "stopped")], t).is_empty() && troubles(false, false, &[], t).is_empty());
+    assert_eq!(troubles(&There::Gone, false, &gone, t), [("fleet".to_string(), "the fleet is down: its tmux session is gone, and its nodes with it (cos, o1). kfk up starts them again.".to_string())]);
+    assert!(troubles(&There::Gone, true, &gone, t).is_empty() && troubles(&There::Yes, true, &gone, t).is_empty());
+    assert!(troubles(&There::Gone, false, &[(o2.clone(), "stopped")], t).is_empty() && troubles(&There::Gone, false, &[], t).is_empty());
     // tmux shows no window of nodes that are at work: that is said, and neither that the fleet is down nor that they
     // are not running. What is wrong with the others is said beside it, where the session is there.
     let at_work = |seat: &Seat, pid: i64| Seat { pid: Some(pid), ..seat.clone() };
     let hidden = [(at_work(&cos, 71), "unknown"), (at_work(&o1, 72), "unknown"), (o2.clone(), "down")];
     let line = "tmux shows no window of cos (process 71), o1 (process 72), whose processes are alive; look whether this is the tmux the fleet is on (kfk config tmux_session, KFK_TMUX_SOCKET, PATH). diwan neither moves nor restarts what it does not see.";
-    assert_eq!(troubles(false, false, &hidden, t), [("tmux".to_string(), line.to_string())]);
-    assert_eq!(troubles(true, false, &hidden, t).iter().map(|x| x.0.as_str()).collect::<Vec<_>>(), ["tmux", "node:o2"]);
-    assert!(troubles(false, true, &hidden, t).is_empty());
+    assert_eq!(troubles(&There::Gone, false, &hidden, t), [("tmux".to_string(), line.to_string())]);
+    assert_eq!(troubles(&There::Yes, false, &hidden, t).iter().map(|x| x.0.as_str()).collect::<Vec<_>>(), ["tmux", "node:o2"]);
+    assert!(troubles(&There::Gone, true, &hidden, t).is_empty());
     assert!(not_seen(&[at_work(&o1, 72)]).starts_with("tmux shows no window of o1 (process 72), whose process is alive; look "));
+    // and where tmux gives no answer nothing is known of any
+    let late = There::Unasked("tmux did not answer within 10s".into());
+    let line = "tmux did not answer within 10s, so whether the nodes are up is not known (cos, o1, o2). diwan starts and moves none of them until it does.";
+    assert_eq!(troubles(&late, false, &hidden, t), [("silent".to_string(), line.to_string())]);
+    assert!(troubles(&late, true, &hidden, t).is_empty() && troubles(&late, false, &[(o2.clone(), "stopped")], t).is_empty());
     // A node at a usage limit that no other account has room for: one line for all of them.
     let stuck = |seat: &Seat| Seat { stuck: Some(t - 60.0), ..seat.clone() };
-    assert_eq!(troubles(true, false, &[(stuck(&cos), "up"), (o1.clone(), "up"), (stuck(&o2), "up")], t), [("limit".to_string(), "at a usage limit, and no other account has room: cos, o2. kfk accounts says when one resets, or has to be signed in.".to_string())]);
+    assert_eq!(troubles(&There::Yes, false, &[(stuck(&cos), "up"), (o1.clone(), "up"), (stuck(&o2), "up")], t), [("limit".to_string(), "at a usage limit, and no other account has room: cos, o2. kfk accounts says when one resets, or has to be signed in.".to_string())]);
     // A node that is to run and is not up: with how often diwan started it within the hour, where it did.
     let tried = Seat { restarts: vec![t - 4000.0, t - 900.0, t - 600.0, t - 300.0], ..o1.clone() };
     assert_eq!(
-        troubles(true, false, &[(cos.clone(), "up"), (tried, "dead"), (stuck(&o2), "down")], t),
+        troubles(&There::Yes, false, &[(cos.clone(), "up"), (tried, "dead"), (stuck(&o2), "down")], t),
         [
             ("node:o1".to_string(), "o1 is not running (dead), after 3 restart(s) within the hour. kfk status shows it; what was tried is in log/diwan.log of the data home.".to_string()),
             ("node:o2".to_string(), "o2 is not running (down), and diwan has not started it again. kfk status shows it; what was tried is in log/diwan.log of the data home.".to_string()),
@@ -67,13 +72,13 @@ fn what_is_wrong_with_the_fleet_is_told_by_its_seats() {
     // its screen is diwan's to see to, and is said only when no account has room.
     let waits = |seat: &Seat, w: Wait| Seat { note: w.note().to_string(), ..seat.clone() };
     assert_eq!(
-        troubles(true, false, &[(waits(&cos, Wait::Trust), "up"), (waits(&o1, Wait::Login), "up"), (waits(&o2, Wait::Limit), "up")], t),
+        troubles(&There::Yes, false, &[(waits(&cos, Wait::Trust), "up"), (waits(&o1, Wait::Login), "up"), (waits(&o2, Wait::Limit), "up")], t),
         [
             ("node:cos".to_string(), "cos cannot work: waiting for the owner: accept the folder trust dialog (kfk attach).".to_string()),
             ("node:o1".to_string(), "o1 cannot work: its account needs a new sign-in (kfk auth <slot>, then kfk swap).".to_string()),
         ]
     );
-    assert_eq!(troubles(true, false, &[(waits(&cos, Wait::Bypass), "up")], t)[0].1, "cos cannot work: waiting for the owner: accept bypass-permissions mode (kfk attach).");
+    assert_eq!(troubles(&There::Yes, false, &[(waits(&cos, Wait::Bypass), "up")], t)[0].1, "cos cannot work: waiting for the owner: accept bypass-permissions mode (kfk attach).");
 }
 
 #[test]

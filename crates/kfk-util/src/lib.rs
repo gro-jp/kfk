@@ -291,26 +291,80 @@ pub fn listed(program: &str, args: &[&str], secs: u64) -> Option<String> {
 /// The same of a command that is made already, with its arguments, its environment and the place its errors go
 /// to: it is given no input, and what it prints is read.
 pub fn said(command: &mut std::process::Command, secs: u64) -> Option<String> {
-    let mut it = command.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).spawn().ok()?;
-    let mut out = it.stdout.take()?;
-    let (said, hear) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        let mut text = vec![];
-        let whole = std::io::Read::read_to_end(&mut out, &mut text).is_ok();
-        let _ = said.send(whole.then_some(text));
-    });
-    let end = std::time::Instant::now() + std::time::Duration::from_secs(secs);
-    while !matches!(it.try_wait(), Ok(Some(_))) {
-        if std::time::Instant::now() >= end {
-            let _ = it.kill();
-            let _ = it.wait();
+    let heard = match heard(command, std::time::Duration::from_secs(secs)).ok()? {
+        Ok(heard) => heard,
+        Err(mut late) => {
+            let _ = late.kill();
+            let _ = late.wait();
             return None;
         }
-        std::thread::sleep(std::time::Duration::from_millis(10));
+    };
+    (heard.whole && heard.status.success()).then(|| String::from_utf8_lossy(&heard.out).into_owned())
+}
+
+/// How a command ended that was given a limit (`heard`), and what it printed.
+pub struct Heard {
+    pub status: std::process::ExitStatus,
+    pub out: Vec<u8>,
+    /// empty where its errors were not to be read (`Command::stderr`)
+    pub err: Vec<u8>,
+    /// what it printed was read to the end: nothing that it left behind holds that open
+    pub whole: bool,
+}
+
+/// Run a command, with no input, for `limit` at the longest: one that has not ended by then is handed back as it is
+/// (`Err`), for the caller to end or to wait for, and nothing it prints is read any more. What it printed is not
+/// waited for after its end: another process can hold that open for as long as it likes. The outer error: it could not
+/// be run.
+pub fn heard(command: &mut std::process::Command, limit: std::time::Duration) -> std::io::Result<Result<Heard, std::process::Child>> {
+    use std::process::Stdio;
+    use std::time::{Duration, Instant};
+    let mut it = command.stdin(Stdio::null()).stdout(Stdio::piped()).spawn()?;
+    let mut pipes = [it.stdout.take().map(std::os::fd::OwnedFd::from), it.stderr.take().map(std::os::fd::OwnedFd::from)].map(|end| end.map(at_once));
+    let mut read = [vec![], vec![]];
+    let (mut end, mut ended) = (Instant::now() + limit, None);
+    loop {
+        for (pipe, text) in pipes.iter_mut().zip(&mut read) {
+            if pipe.as_mut().is_some_and(|pipe| at_its_end(pipe, text)) {
+                *pipe = None;
+            }
+        }
+        let whole = pipes.iter().all(Option::is_none);
+        match ended {
+            Some(status) if whole || Instant::now() >= end => {
+                let [out, err] = read;
+                return Ok(Ok(Heard { status, out, err, whole }));
+            }
+            Some(_) => {}
+            None => {
+                ended = it.try_wait()?;
+                if ended.is_some() {
+                    // (what it printed last is still in the pipe)
+                    end = Instant::now() + Duration::from_secs(1);
+                    continue;
+                }
+                if Instant::now() >= end {
+                    return Ok(Err(it));
+                }
+            }
+        }
+        std::thread::sleep(Duration::from_millis(3));
     }
-    let well = it.wait().ok()?.success();
-    let text = hear.recv_timeout(std::time::Duration::from_secs(1)).ok()??;
-    well.then(|| String::from_utf8_lossy(&text).into_owned())
+}
+
+/// this end of a pipe, read without waiting for what is not there yet
+fn at_once(end: std::os::fd::OwnedFd) -> std::fs::File {
+    use std::os::fd::AsRawFd;
+    unsafe { libc::fcntl(end.as_raw_fd(), libc::F_SETFL, libc::O_NONBLOCK) };
+    end.into()
+}
+
+/// Read what is there now; true at the end of it.
+fn at_its_end(pipe: &mut std::fs::File, text: &mut Vec<u8>) -> bool {
+    match std::io::Read::read_to_end(pipe, text) {
+        Err(e) => e.kind() != std::io::ErrorKind::WouldBlock,
+        Ok(_) => true,
+    }
 }
 
 /// From two listings of `ps`, one of command lines alone and one with each process's environment after its command

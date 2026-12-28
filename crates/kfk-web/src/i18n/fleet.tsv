@@ -130,6 +130,9 @@ Connected to {seat}.	{seat} に接続しました。	{seat} bağlantısı kuruld
 Disconnected.	切断されました。	Bağlantı kesildi.
 Not connected. {reason}	接続できませんでした。{reason}	Bağlantı kurulamadı. {reason}
 The web view is not answering.	Web 画面が応答しません。	Web arayüzü yanıt vermiyor.
+tmux does not show this node.	tmux にこのノードが見つかりません。	tmux bu düğümü göstermiyor.
+tmux does not show this node, so there is no screen to show.	tmux にこのノードが見つからないため、画面を表示できません。	tmux bu düğümü göstermediği için görüntülenecek ekran yok.
+tmux does not answer, so whether the nodes are up is not known.	tmux が応答しないため、ノードが稼働しているかどうかわかりません。	tmux yanıt vermediği için düğümlerin çalışıp çalışmadığı bilinmiyor.
 The node is not up.	ノードは停止しています。	Düğüm çalışmıyor.
 Connect	接続	Bağlan
 Back to {seat}	{seat} に戻る	{seat} düğümüne dön
@@ -171,6 +174,5 @@ waiting for the owner: accept the folder trust dialog (kfk attach)	オーナー�
 waiting for the owner: accept bypass-permissions mode (kfk attach)	オーナー待ち：権限確認をスキップするモード（bypass permissions）を承認してください（kfk attach）	sahibini bekliyor: izinleri atlama (bypass permissions) modunu onaylayın (kfk attach)
 its account needs a new sign-in (kfk auth <slot>, then kfk swap)	アカウントの再ログインが必要です（kfk auth <slot> のあと kfk swap）	hesabı için yeniden oturum açılması gerekiyor (kfk auth <slot>, ardından kfk swap)
 tmux shows no window of it, but its process is alive	tmux にウィンドウが見つかりませんが、プロセスは動いています	tmux penceresini göstermiyor, ama süreci çalışıyor
-tmux shows no window of {seat}, but its process is alive: no terminal can be opened on it now.	tmux に {seat} のウィンドウが見つかりませんが、プロセスは動いています。今はターミナルを開けません。	tmux {seat} düğümünün penceresini göstermiyor, ama süreci çalışıyor: şu anda terminali açılamıyor.
 its account hit a usage limit	アカウントが使用上限に達しました	hesabı kullanım sınırına ulaştı
 its account hit a usage limit; diwan restarted it 3 times in the last hour, and does not move it before {time}	アカウントが使用上限に達しました。diwan は直近1時間に3回再起動したため、{time}まではほかのアカウントへ移しません	hesabı kullanım sınırına ulaştı; diwan onu son bir saatte 3 kez yeniden başlattığı için {time} öncesinde başka hesaba taşımayacak

@@ -49,3 +49,20 @@ fn a_trouble_is_due_once_it_has_lasted_and_is_said_once_while_it_lasts() {
     assert_eq!(s.notices_seen(&["fleet", "node:o3", "limit"], later + 210.0, 0.0).unwrap(), ["fleet", "limit"]);
     assert_eq!(s.notice("limit").unwrap().map(|n| n.since), Some(Some(later + 210.0)));
 }
+
+/// A round to which tmux gave no answer could not see whether anything else had ended: what was wrong before goes on, and
+/// is due when it would have been. It ends once nobody has looked for long. A round that tmux answered did look, also
+/// where one node is out of its sight.
+#[test]
+fn a_round_that_could_not_look_ends_no_trouble() {
+    let s = Store::temp();
+    let round = |found: &[&str], t: f64| s.notices_seen(found, t, 180.0).unwrap();
+    assert!(round(&["node:o3"], 1000.0).is_empty());
+    assert!(round(&["silent"], 1060.0).is_empty());
+    assert_eq!(round(&["node:o3"], 1190.0), ["node:o3"]);
+    assert!(round(&["silent"], 1200.0).is_empty(), "the silence itself is a trouble like any: it had ended meanwhile");
+    assert_eq!(round(&["silent"], 1390.0), ["silent"]);
+    assert!(round(&["limit"], 2000.0).is_empty() && round(&["silent"], 2050.0).is_empty() && round(&["limit"], 2700.0).is_empty(), "too long ago");
+    assert!(round(&["tmux", "node:o4"], 5000.0).is_empty() && round(&["tmux"], 5100.0).is_empty());
+    assert_eq!(round(&["tmux", "node:o4"], 5200.0), ["tmux"], "o4 was well in between");
+}

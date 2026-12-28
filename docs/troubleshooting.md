@@ -165,6 +165,14 @@ The file is there and kfk may not read it. Give it back to your user (`chmod u+r
 the file is kept elsewhere the message names that file too, `<data home>/settings.json (a link to <file>) cannot
 be read`, and that is the one to give back.
 
+**`tmux did not answer within 10s`, or `kfk status` says `fleet: unknown`**
+The tmux server hangs. (On macOS that happens to every terminal at once when the system opens no new ones.) The nodes may
+well be at work, so kfk changes nothing: `kfk up`, `kfk down`, `kfk attach`, `kfk swap`, `kfk fresh`, `kfk orch start` and
+`kfk orch stop` say so and end with 1, and diwan starts and moves no node. (An account that was removed with `kfk rm` just
+before is gone all the same: the command names the nodes it could not move, and `kfk swap <seat>` moves them.) `tmux ls` shows whether it answers again; often
+it does by itself, and there is nothing to do then. If it does not, restart the machine: what is at work then is taken up
+again by `kfk up`, as after any restart that no `kfk down` came before ([Taking the fleet down](shutdown.md)).
+
 **A node is `unknown`, or kfk says `tmux shows no window of cos (process 4711), whose process is alive`**
 The node is at work, and tmux does not show it to kfk. kfk then changes nothing about it: diwan neither restarts nor
 moves it, `kfk down`, `kfk swap` and `kfk rm` refuse, and `kfk up` starts it no second time, as two would work on one
