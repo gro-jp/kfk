@@ -48,6 +48,12 @@ settings	設定	ayarlar
 config	設定変更	ayar değişikliği
 rotate	アカウント移行	hesap geçişi
 rm	削除	silindi
+renew	セッションの置き換え	oturum değişikliği
+compact	コンテキストの圧縮	bağlam sıkıştırma
+handoff	引き継ぎ	devir notu
+hold	フリートの停止状態	filo durdurma
+notice	通知	bildirim
+tidy	作業ツリーの整理	çalışma ağacı temizliği
 node-stop	ノード停止	düğüm durduruldu
 node-start	ノード起動	düğüm başlatıldı
 label	ラベル変更	etiket değişikliği
