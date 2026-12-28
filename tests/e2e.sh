@@ -1050,6 +1050,17 @@ sqlite3 -cmd ".timeout 5000" "$KFK_HOME/kfk.db" "update seats set restarts='[]' 
 ASKED_AGAIN="asked 1 account about fable: 1 has room (for cos, whose screen shows a usage limit)"
 for i in $(seq 120); do tail -n +$((LOGN + 1)) "$KFK_HOME/log/diwan.log" | grep -qF "$ASKED_AGAIN" && break; sleep 0.5; done
 ok "a limit that comes while diwan may not move a node is noted so, and its account is asked as soon as diwan may" 'grep -qF "$HELD" "$T/status-held.out" && tail -n +$((LOGN + 1)) "$KFK_HOME/log/diwan.log" | grep -qF "$ASKED_AGAIN" && $K status | grep -qxF "cos: its account hit a usage limit" && [ "$(seat_slot)" = "$CS" ]'
+# The account gives no answer when the limit is new on the screen: cos leaves it, and nothing on record would keep other
+# work off it. So what the screen says does: until the reset it names or, where that is long past as here, for a
+# quarter of an hour. An answer of the account takes that off.
+answers "$(tok $CS) fable unknown" "* * room"; LOGN=$(wc -l < "$KFK_HOME/log/diwan.log")
+sqlite3 -cmd ".timeout 5000" "$KFK_HOME/kfk.db" "update seats set note='', restarts='[]' where seat='cos'"
+for i in $(seq 240); do NS=$(seat_slot); [ -n "$NS" ] && [ "$NS" != "$CS" ] && tail -n +$((LOGN + 1)) "$KFK_HOME/log/diwan.log" | grep -qF "is left alone" && break; sleep 0.5; done
+$K accounts > "$T/accounts-marked.out"
+ok "an account that gives no answer is left alone for what the screen of its node says" '[ "$NS" != "$CS" ] && tail -n +$((LOGN + 1)) "$KFK_HOME/log/diwan.log" | grep -qE " slot $CS is left alone for fable until [A-Z][a-z]{2} [0-9:]{5}: cos is at a limit there, and the account gave no answer\$" && grep -E "^$CS " "$T/accounts-marked.out" | grep -qF "blocked@fable FULL" && ! grep -vE "^$CS " "$T/accounts-marked.out" | grep -qF "blocked@"'
+answers "* * room"; $K check -m fable "$CS" >/dev/null; $K accounts > "$T/accounts-answered.out"
+ok "an answer of that account about the model takes the mark off" '! grep -qF "blocked@" "$T/accounts-answered.out"'
+CS=$NS; sqlite3 -cmd ".timeout 5000" "$KFK_HOME/kfk.db" "update seats set restarts='[]' where seat='cos'"
 # Its account becomes full for fable while it runs. diwan asks the account under a node again once its answer is
 # older than probe_fresh_s (a few seconds here), and moves the node, with its session kept. cos is started again
 # first, with a screen that shows no limit: so that what moves it is diwan's question (the sweep, which says so in
@@ -1193,7 +1204,7 @@ paid_sql "delete from runs where task=901; delete from tasks where id=901"
 paid_task "with the key off"
 ok "a key that its owner turned off is off, and no agent runs on it" '[ "$(paid_sql "select paid_usd is null from accounts where slot=1")" = 1 ] && pay accounts > "$T/keyed.out" && says "slot 1 holds an API key: off, no agent runs on it" && [ "$(its_task $PT status)" = blocked ] && [ -z "$(runs_of $PT)" ]'
 pay on 1 --usd 20 > /dev/null; cp "$T/pay.json" "$T/pay.aside"; echo '{"0":"tok-sub"}' > "$T/pay.json"; pay accounts > "$T/no-key.out"; cp "$T/pay.aside" "$T/pay.json"
-paid_sql "update accounts set windows='{\"blocked@sonnet\":{\"util\":100.0,\"reset\":1999999999,\"status\":\"rejected\"}}' where slot=0; insert into runs(task,attempt,slot,model,effort,status,started,note) values(1,1,0,'sonnet','m','limit',0,'auth rejected on this account (revoked); moved to another')"
+paid_sql "update accounts set windows='{\"blocked@sonnet\":{\"util\":100.0,\"reset\":1999999999,\"status\":\"rejected\"}}' where slot=0; insert into runs(task,attempt,slot,model,effort,status,started,ended,note) values(1,1,0,'sonnet','m','limit',0,strftime('%s','now'),'auth rejected on this account (revoked); moved to another')"
 ok "a key that is on and not in the store says NO KEY, and status names a subscription whose sign-in sends work to a key" 'grep -qE "^1 +api-key +[0-9-]+ +NO KEY +key " "$T/no-key.out" && pay status > "$T/keyed.out" && says "slot 0 was refused at sign-in, which its owner mends: until then its work goes elsewhere, also to an API key" && pay off 1 > /dev/null && pay status > "$T/keyed.out" && ! grep -q "refused at sign-in, which" "$T/keyed.out"'
 paid_sql "delete from runs where note like 'auth rejected%'; update accounts set windows='{}' where slot=0"
 # (what another terminal does while the key is asked: another key in its slot, or the key turned off)

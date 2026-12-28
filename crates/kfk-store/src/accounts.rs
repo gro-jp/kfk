@@ -84,6 +84,9 @@ impl Store {
             Ok(gone)
         })
     }
+    /// Fold windows into those on an account's record (`usage::merge`). On the saved login a new mark of kfk's own takes
+    /// the place of the one that stands, also when it ends sooner: its owner signs it in again without kfk, so that
+    /// nothing takes the hour of a refused sign-in off there.
     pub fn record_windows(&self, slot: i64, wins: &Wins, model: &str) -> Result<()> {
         if wins.is_empty() {
             return Ok(());
@@ -92,6 +95,9 @@ impl Store {
         let cur: Option<String> = self.c.query_row("select windows from accounts where slot=?1", [slot], |r| r.get(0)).optional()?;
         if let Some(cur) = cur {
             let mut w = usage::parse(&cur);
+            if slot == usage::LOGIN && wins.contains_key("blocked") {
+                w.remove(&format!("blocked@{}", usage::fam(model)));
+            }
             usage::merge(&mut w, wins, model);
             self.c.execute("update accounts set windows=?1, asof=?2 where slot=?3", params![serde_json::to_string(&w)?, now(), slot])?;
         }

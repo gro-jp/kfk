@@ -52,6 +52,31 @@ pub fn until(ts: Option<f64>) -> String {
     ts.map(|t| stamp(t, "%a %H:%M")).unwrap_or_else(|| "-".into())
 }
 
+/// When a limit resets, as Claude Code writes it on a screen: "1:24pm (Asia/Tokyo)", "Dec 9 at 6pm", and "Jan 3, 2027 at
+/// 6:18am" when that is another year. In seconds since the epoch, by this machine's clock: the zone that it names is the
+/// one it runs in, and a session of kfk's runs here. `None` when it cannot be read, or is no time in the week and a day
+/// to come (no window of an account is longer than a week). A time with no date is the next one, unless that is almost a
+/// day away: it has just passed then.
+pub fn reset_at(said: &str, now: f64) -> Option<f64> {
+    let said = said.split(['(', '.']).next()?.replace(',', " ").to_lowercase();
+    let words: Vec<&str> = said.split_whitespace().filter(|w| *w != "at").collect();
+    let (clock, date) = words.split_last()?;
+    let (hour, half) = clock.split_at_checked(clock.len().checked_sub(2)?)?;
+    let minutes = if hour.contains(':') { "" } else { ":00" };
+    let time = chrono::NaiveTime::parse_from_str(&format!("{hour}{minutes} {half}"), "%I:%M %p").ok()?;
+    let today = chrono::Local.timestamp_opt(now as i64, 0).single()?.date_naive();
+    let day = |year: i32, date: &[&str]| chrono::NaiveDate::parse_from_str(&format!("{year} {}", date.join(" ")), "%Y %b %d").ok();
+    let year = chrono::Datelike::year(&today);
+    let (days, most) = match date {
+        [] => (vec![Some(today), today.succ_opt()], 23.0 * 3600.0),
+        [_, _] => (vec![day(year, date), day(year + 1, date)], 8.0 * 86400.0),
+        [month, of, year] => (vec![day(year.parse().ok()?, &[month, of])], 8.0 * 86400.0),
+        _ => return None,
+    };
+    let at = |d: chrono::NaiveDate| chrono::Local.from_local_datetime(&d.and_time(time)).earliest().map(|t| t.timestamp() as f64);
+    days.into_iter().flatten().filter_map(at).find(|t| *t > now).filter(|t| t - now <= most)
+}
+
 /// slots are numbered from 0 to this
 pub const LAST_SLOT: i64 = 99;
 

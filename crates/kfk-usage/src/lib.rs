@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 
 pub const LOGIN: i64 = -1; // pseudo-slot: the login saved in ~/.claude (no token injected)
+pub const FAMILIES: [&str; 4] = ["fable", "opus", "sonnet", "haiku"]; // of models; a window of one binds that one
 pub const GENERAL: [&str; 2] = ["seven_day", "five_hour"]; // these bind every model; any other window is model-scoped
 
 /// How the words for a refused credential begin where no new sign-in mends it (`kfk_stream::Parsed::refusal`): a key
@@ -33,18 +34,22 @@ pub struct Win {
 pub type Wins = BTreeMap<String, Win>;
 
 pub fn fam(model: &str) -> &str {
-    ["fable", "opus", "sonnet", "haiku"].into_iter().find(|f| model.contains(f)).unwrap_or(model)
+    FAMILIES.into_iter().find(|f| model.contains(f)).unwrap_or(model)
 }
 
 pub fn parse(json: &str) -> Wins {
     serde_json::from_str(json).unwrap_or_default()
 }
 
-/// fold freshly seen windows into the stored ones; a model-scoped window is keyed `<name>@<family>`
+/// Fold freshly seen windows into the stored ones; a model-scoped window is keyed `<name>@<family>`. Of two marks of
+/// kfk's own for a family (`blocked`), the one that ends later stands: one may be a guess of a quarter of an hour, and the
+/// other the time that a node's screen named.
 pub fn merge(cur: &mut Wins, new: &Wins, model: &str) {
     for (name, w) in new {
         let key = if GENERAL.contains(&name.as_str()) || name.contains('@') { name.clone() } else { format!("{name}@{}", fam(model)) };
-        cur.insert(key, w.clone());
+        if !(key.starts_with("blocked@") && cur.get(&key).is_some_and(|had| had.reset > w.reset)) {
+            cur.insert(key, w.clone());
+        }
     }
 }
 

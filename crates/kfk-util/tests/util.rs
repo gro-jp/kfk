@@ -317,3 +317,43 @@ fn the_answer_to_the_question_of_up_is_a_number_or_a_path() {
     assert_eq!((dir_answer("\n", 3), dir_answer("   ", 3)), (Nothing, Nothing));
     assert_eq!((dir_answer("~/code/app\n", 3), dir_answer("./7", 3), dir_answer("/my\\ data", 0)), (Path("~/code/app".into()), Path("./7".into()), Path("/my data".into())));
 }
+
+#[test]
+fn the_time_a_limit_resets_is_read_from_the_words_on_a_screen() {
+    let local = |s: &str| chrono::TimeZone::from_local_datetime(&chrono::Local, &chrono::NaiveDateTime::parse_from_str(s, "%Y-%m-%d %H:%M").unwrap()).earliest().unwrap().timestamp() as f64;
+    let read = |now: &str, said: &str| kfk_util::reset_at(said, local(now)).map(|t| kfk_util::stamp(t, "%Y-%m-%d %H:%M"));
+    for (now, said, at) in [
+        // (as Claude Code 2.1.358 writes them)
+        ("2026-12-28 11:24", "1:24pm (Asia/Tokyo)", "2026-12-28 13:24"),
+        ("2026-12-28 11:24", "1:24pm", "2026-12-28 13:24"),
+        ("2026-12-28 11:24", "Dec 30 at 6:57pm (Asia/Tokyo)", "2026-12-30 18:57"),
+        ("2026-12-28 11:24", "Jan 3, 2027 at 6:18am (Asia/Tokyo)", "2027-01-03 06:18"),
+        ("2026-12-08 09:00", "Dec 9 at 6pm (Asia/Tokyo). Switch to another model to continue.", "2026-12-09 18:00"),
+        // no date: the next such time; no year: the next such day
+        ("2026-12-28 22:00", "3am", "2026-12-29 03:00"),
+        ("2026-12-28 22:00", "12am", "2026-12-29 00:00"),
+        ("2026-12-28 09:00", "12pm", "2026-12-28 12:00"),
+        ("2026-12-28 22:00", "Jan 2 at 6pm", "2027-01-02 18:00"),
+    ] {
+        assert_eq!(read(now, said).as_deref(), Some(at), "{said}, read at {now}");
+    }
+    // one that has just passed, or is over, one too far away for any window, and what is no time at all
+    for (now, said) in [
+        ("2026-12-28 13:25", "1:24pm (Asia/Tokyo)"),
+        ("2026-12-28 11:24", "Dec 9 at 6pm"),
+        ("2026-12-28 11:24", "Dec 27, 2026 at 6pm"),
+        ("2026-12-28 11:24", "Jan 20, 2027 at 6pm"),
+        ("2026-12-28 11:24", "Dec 30"),
+        ("2026-12-28 11:24", "Dec 30 at"),
+        ("2026-12-28 11:24", "Feb 30 at 6pm"),
+        ("2026-12-28 11:24", "Dec 30, next at 6pm"),
+        ("2026-12-28 11:24", "on Wed Dec 30 at 6pm"),
+        ("2026-12-28 11:24", "13pm"),
+        ("2026-12-28 11:24", "soon"),
+        ("2026-12-28 11:24", "m"),
+        ("2026-12-28 11:24", "時m"),
+        ("2026-12-28 11:24", ""),
+    ] {
+        assert_eq!(read(now, said), None, "{said}, read at {now}");
+    }
+}

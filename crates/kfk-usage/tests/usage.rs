@@ -23,6 +23,19 @@ fn merge_scopes_model_windows() {
     assert!(cur.contains_key("seven_day") && cur.contains_key("seven_day_oi@fable") && cur.contains_key("x@opus"));
 }
 
+/// kfk's own mark for a family: of two, the one that ends later stands; a window that the server named is the newest
+#[test]
+fn of_two_marks_for_a_family_the_later_end_stands() {
+    let mut cur = Wins::new();
+    let end = |cur: &Wins, k: &str| cur[k].reset;
+    for (seen, stands) in [(5000.0, 5000.0), (900.0, 5000.0), (6000.0, 6000.0)] {
+        merge(&mut cur, &wins(&[("blocked", w(Some(100.0), Some(seen), Some("rejected"))), ("seven_day_oi", w(Some(100.0), Some(seen), Some("rejected")))]), "fable");
+        assert_eq!((end(&cur, "blocked@fable"), end(&cur, "seven_day_oi@fable")), (Some(stands), Some(seen)));
+    }
+    merge(&mut cur, &wins(&[("blocked", w(Some(100.0), Some(900.0), Some("rejected")))]), "opus");
+    assert_eq!((end(&cur, "blocked@fable"), end(&cur, "blocked@opus")), (Some(6000.0), Some(900.0)));
+}
+
 #[test]
 fn util_picks_worst_live_window_in_scope() {
     let ws = wins(&[
