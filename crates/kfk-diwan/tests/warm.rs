@@ -709,7 +709,7 @@ fn only_an_account_that_was_asked_and_said_nothing_is_marked_by_a_screen() {
         a.account(slot, tok);
     }
     let fable = notice("Fable", "");
-    let mut round = |slot: Option<i64>, said: &LimitNotice| {
+    let round = |slot: Option<i64>, said: &LimitNotice| {
         a.seat("cos", "fable", slot, true);
         let (t, seat) = (kfk_util::now(), a.s.seat("cos").unwrap().unwrap());
         off_limit(&a.s, &a.v, &seat, true).unwrap();
