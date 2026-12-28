@@ -61,11 +61,14 @@ impl LandAs {
     /// What it lets go that another does not, or as somebody else. (What neither names goes by its owner, which is
     /// asked about too. To name a repository by itself lets it go where it is public: `There::open`.)
     fn more_than(&self, other: &LandAs) -> Option<String> {
-        self.0.keys().chain(other.0.keys()).find_map(|what| match self.of(what) {
+        // (what is kept out may have another name by now, under which something else here lets it go)
+        let freed = || other.kept_out().find(|what| self.0.get(*what) != Some(&None)).filter(|_| self.0.values().any(Option::is_some));
+        let named = self.0.keys().chain(other.0.keys()).find_map(|what| match self.of(what) {
             now @ Sent::As(_) if now != other.of(what) => Some(format!("{what} would be {}", now.words())),
             Sent::As(_) if what.contains('/') && !other.names(what) => Some(format!("{what} would be named by itself, and so go where it is public too")),
             _ => None,
-        })
+        });
+        named.or_else(|| Some(format!("{} would be kept out no longer", freed()?)))
     }
     /// the repositories that it keeps out by their names
     pub(crate) fn kept_out(&self) -> impl Iterator<Item = &String> {

@@ -412,14 +412,16 @@ land_as = acme=me acme/secret=no
 - With `kfk config`, a name is refused that is no repository, or owner of one, that a ticket of this fleet names or has
   work on record in and that goes to github.com: `acme/secert=no` would keep nothing out. In the file any name stands, so
   look at `kfk land` after an edit by hand. What cannot be understood there lets nothing go, and `kfk land` says so.
-- A repository that is kept out stays out when it is renamed or moved to another owner: `kfk land --github` asks what
-  became of `acme/secret`, and says so where the repository at hand is what that is called now. Plain `kfk land` does not
-  ask, and goes by the name.
+- A repository that is kept out by its name stays out when it is renamed or moved to another owner: `kfk land --github`
+  asks GitHub what became of `acme/secret`, and says so where the repository at hand is what that is called now. Where
+  GitHub has none of that name, only what is named by itself goes. Say the new name all the same: once another repository
+  is given the old one, GitHub cannot tell any more. Nor does kfk follow what moves away from an owner that is kept out as
+  a whole (`acme=no`). Plain `kfk land` does not ask, and goes by the names.
 - A public repository goes only where it is named by itself, `acme/site=me`. kfk learns that it is public when it asks
   GitHub, too.
 - cos, an orchestrator, an agent or a session of Claude Code can keep more out, and can empty the setting. A login that
-  lets more go than before is refused there, and so is naming a repository by itself: that is yours to say, in a terminal
-  of your own. This is a bar to a slip, no wall: what runs as you can write the file.
+  lets more go than before is refused there, and so is naming a repository by itself or taking one off that is kept out:
+  that is yours to say, in a terminal of your own. This is a bar to a slip, no wall: what runs as you can write the file.
 - Where the repository's address for a push is not one of github.com, nothing goes there. A host that only your ssh
   configuration knows as GitHub counts as another one, and so does an address in an unusual form.
 

@@ -1,8 +1,8 @@
 //! What GitHub has of the work that is to land there: the repository, the branch and its pull requests.
-use crate::git::{of_origin, Git};
+use crate::git::{of_origin, on_github, Git};
 use crate::hub::{in_an_address, Hub};
 use crate::row::Row;
-use crate::whom::LandAs;
+use crate::whom::{LandAs, Sent};
 use crate::State;
 use anyhow::{anyhow, bail, Result};
 use kfk_engine::{git_ran, git_says};
@@ -35,14 +35,15 @@ impl Pull {
     }
 }
 
-/// how work stands there, and what says so; the commit that was merged, where it is
-struct Is {
-    state: State,
+/// a commit that was merged into a branch, with whose pull request
+struct Merged {
+    base: String,
+    head: String,
     why: String,
-    merged: Option<String>,
 }
-fn is(state: State, why: String) -> Result<Is> {
-    Ok(Is { state, why, merged: None })
+/// how work stands there, and what says so
+fn is(state: State, why: String) -> Result<(State, String)> {
+    Ok((state, why))
 }
 
 /// How work stands that is to land on `base` and is not merged there, by the pull requests of its branch, the newest
@@ -85,7 +86,9 @@ impl There<'_> {
         };
         let now = text(&r["full_name"]);
         if !now.eq_ignore_ascii_case(name) {
-            let url = |old: &str| if old.starts_with("https:") { format!("https://github.com/{now}.git") } else { format!("git@github.com:{now}.git") };
+            // (in the form it has, but for what an https address can hold: a token)
+            let form = |old: &str| on_github(old).and_then(|name| old.rfind(&name)).filter(|_| !old.starts_with("https:")).map(|at| old[..at].to_string());
+            let url = |old: &str| format!("{}{now}.git", form(old).unwrap_or("https://github.com/".into()));
             let set = |more: &str, old: &str| format!("git -C {} remote set-url {more}origin {}", kfk_util::word(top), url(old));
             let own = git_says(&g.repo, &["config", "--get-all", "remote.origin.pushurl"]).map(|_| format!(" && {}", set("--push ", &g.to[0]))).unwrap_or_default();
             return not(format!("GitHub calls it {now} now: {}{own}", set("", &g.from)));
@@ -100,10 +103,17 @@ impl There<'_> {
             return not(format!("it is public, so it is to be named by itself: kfk config land_as '{said} {name}={login}'"));
         }
         // (what stays out does so under every name it had: GitHub knows what became of a repository that was renamed or
-        // moved, and nothing here does)
+        // moved, and nothing here does. This login sees the one at hand, whatever it was called; if it sees nothing of
+        // the old name, that of the old owner may.)
         for old in who.kept_out() {
-            if hub.called(login, old).map_err(unasked)?.is_some_and(|now| now.eq_ignore_ascii_case(name)) {
-                return not(format!("land_as keeps {old} out, and GitHub calls that {name} now: say so there"));
+            let mut now = hub.called(login, old).map_err(unasked)?;
+            if let (None, Sent::As(other)) = (&now, who.of(old.split('/').next().unwrap_or_default())) {
+                now = hub.called(other, old).map_err(unasked)?;
+            }
+            match now {
+                Some(now) if now.eq_ignore_ascii_case(name) => return not(format!("land_as keeps {old} out, and GitHub calls that {name} now: say so there")),
+                None if !who.names(name) => return not(format!("land_as keeps {old} out, and GitHub has none of that name to say what became of it: name {name} by itself if it is another one")),
+                _ => {}
             }
         }
         let admin = r["permissions"]["admin"] == true && r["owner"]["type"] != "User";
@@ -135,26 +145,24 @@ impl There<'_> {
     pub fn look(&mut self, g: &Git, top: &str, rows: &mut BTreeMap<i64, Row>) {
         let mut bases: BTreeMap<String, Result<Option<String>, String>> = BTreeMap::new();
         let on: Vec<(i64, String, String, String)> = rows.values().map(|r| (r.id, r.milestone.clone(), r.branch.clone(), r.commit.clone())).collect();
-        let mut merged: Vec<(i64, String, String)> = vec![];
+        let mut merged: Vec<Merged> = vec![];
         for r in rows.values_mut().filter(|r| matches!(r.state, State::Ready | State::Held)) {
             // (one without a base is held for that)
             let Some(base) = r.base.clone() else { continue };
             let there = bases.entry(base.clone()).or_insert_with(|| self.at(&base).map_err(|e| e.to_string())).clone();
-            match there.map_err(|e| anyhow!(e)).and_then(|there| self.row(g, r, &base, there.is_some(), &on)) {
-                Ok(is) => {
-                    merged.extend(is.merged.map(|head| (r.id, head, is.why.clone())));
-                    r.is_there(is.state, format!("GitHub: {}", is.why));
-                }
+            match there.map_err(|e| anyhow!(e)).and_then(|there| self.row(g, r, &base, there.is_some(), &on, &mut merged)) {
+                Ok((state, why)) => r.is_there(state, format!("GitHub: {why}")),
                 Err(e) => r.hold(unasked(e).to_string()),
             }
         }
-        // (whatever else was on a branch went in with it, whether it was on record there or came later)
-        for (id, head, why) in merged {
-            let (label, base) = (rows[&id].milestone.clone(), rows[&id].base.clone());
-            for r in rows.values_mut().filter(|r| !r.merged && r.base == base && matches!(r.state, State::Ready | State::InReview | State::Held)) {
-                if self.has(g, &r.commit, &head).unwrap_or(false) {
-                    r.is_there(State::InMain, format!("GitHub: with {label}: {why}"));
-                }
+        // (whatever else was on a branch that was merged went in with it, whether it was on record there or came later)
+        for r in rows.values_mut().filter(|r| !r.merged && matches!(r.state, State::Ready | State::InReview | State::Held)) {
+            let into = merged.iter().filter(|m| Some(&m.base) == r.base.as_ref());
+            let said: Vec<(Result<bool>, &String)> = into.map(|m| (self.has(g, &r.commit, &m.head), &m.why)).collect();
+            if let Some((_, why)) = said.iter().find(|(has, _)| matches!(has, Ok(true))) {
+                r.is_there(State::InMain, format!("GitHub: with {why}"));
+            } else if let Some(e) = said.into_iter().find_map(|(has, _)| has.err()) {
+                r.hold(unasked(e).to_string());
             }
         }
         for (base, there) in bases {
@@ -163,8 +171,9 @@ impl There<'_> {
             }
         }
     }
-    /// `on` are all that is on record here: whose, which, on which branch and at which commit
-    fn row(&self, g: &Git, r: &mut Row, base: &str, base_is_there: bool, on: &[(i64, String, String, String)]) -> Result<Is> {
+    /// `on` are all that is on record here: whose, which, on which branch and at which commit. What was merged from the
+    /// branch, with this work or before it, is put with `merged`.
+    fn row(&self, g: &Git, r: &mut Row, base: &str, base_is_there: bool, on: &[(i64, String, String, String)], merged: &mut Vec<Merged>) -> Result<(State, String)> {
         let owner = self.name.split('/').next().unwrap_or_default();
         // (a colon as it is would have gh put the name of a repository for `:repo`)
         let said = self.hub.get(self.login, &format!("repos/{}/pulls?state=all&per_page=100&head={owner}%3A{}", self.name, in_an_address(&r.branch)))?;
@@ -181,8 +190,10 @@ impl There<'_> {
             });
         }
         pulls.sort_by_key(|p| std::cmp::Reverse(p.number));
-        if let Some(p) = pulls.iter().find(|p| p.merged && p.has && p.base == base) {
-            return Ok(Is { state: State::InMain, why: p.says("is merged"), merged: Some(p.head.clone()) });
+        let in_base = |p: &&Pull| p.merged && p.base == base;
+        merged.extend(pulls.iter().filter(in_base).map(|p| Merged { base: base.into(), head: p.head.clone(), why: format!("{}: {}", r.milestone, p.says("is merged")) }));
+        if let Some(p) = pulls.iter().filter(in_base).find(|p| p.has) {
+            return is(State::InMain, p.says("is merged"));
         }
         if !base_is_there {
             return is(State::Held, format!("there is no branch {base} to land on"));

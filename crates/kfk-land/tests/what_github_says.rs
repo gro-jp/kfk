@@ -28,6 +28,7 @@ case "$at" in *:owner*|*:repo*|*:branch*|*{*) echo "unable to expand placeholder
 [ -f forbidden ] && [ "$at" != user ] && { cat forbidden >&2; exit 1; }
 [ "$at" = user ] && at="user-$GH_TOKEN"
 at=$(echo "$at" | tr '/?&=:' '_____')
+[ -f "as-${GH_TOKEN}_$at" ] && at="as-${GH_TOKEN}_$at"
 [ -f "$at" ] && cat "$at" && exit
 echo '{"message":"Not Found","status":"404"}'; echo "gh: Not Found (HTTP 404)" >&2; exit 1
 "#;
@@ -262,7 +263,19 @@ fn what_is_merged_with_the_branch_of_another_is_merged_too() {
     let of_w = json!([{ "number": 9, "state": "closed", "merged_at": "2026-12-28T00:00:00Z", "html_url": url(9), "head": { "sha": h.sha("feat/w") }, "base": { "ref": "main" } }]);
     h.file("repos_acme_app_pulls_state_all_per_page_100_head_acme%3Afeat_w", &of_w.to_string());
     h.file("repos_acme_app_pulls_state_all_per_page_100_head_acme%3Afeat_y", "[]");
-    assert_eq!((h.stands(&m).0, h.stands(&m).1.last().unwrap().as_str()), (State::InMain, format!("GitHub: with M-3: pull request 9 is merged: {}", url(9)).as_str()));
+    let with = |of: &Task| (h.stands(of).0, h.stands(of).1.last().cloned().unwrap());
+    let merged = (State::InMain, format!("GitHub: with M-3: pull request 9 is merged: {}", url(9)));
+    assert_eq!(with(&m), merged);
+    // and also where that branch went on since, and its milestone is no longer in what was merged
+    commit(&on, "later.txt", "x", "later");
+    branch_on_record(&h.s, &m3, "feat/w", None).unwrap();
+    assert_eq!((h.stands(&m3).0, with(&m)), (State::Held, merged));
+    // where GitHub does not say what is in what was merged, that is not taken for a no
+    let of_w = json!([{ "number": 9, "state": "closed", "merged_at": "2026-12-28T00:00:00Z", "html_url": url(9), "head": { "sha": "0123456789".repeat(4) }, "base": { "ref": "main" } }]);
+    h.file("repos_acme_app_pulls_state_all_per_page_100_head_acme%3Afeat_w", &of_w.to_string());
+    assert_eq!(h.stands(&m).0, State::Ready, "(it knows no such commit)");
+    h.file(&format!("repos_acme_app_compare_{}...{}_per_page_1_page_2", h.sha("feat/x"), "0123456789".repeat(4)), "{");
+    assert_eq!(with(&m), (State::Held, "GitHub could not be asked: gh answered with something that is not JSON".into()));
 }
 
 #[test]
@@ -413,7 +426,7 @@ fn a_repository_that_was_renamed_is_sent_again_after_the_command_that_kfk_names(
     h.file("repos_acme_new", &json!({ "full_name": "acme/new", "default_branch": "main", "private": true, "permissions": { "push": true } }).to_string());
     let at = |args: &[&str]| ran(&h.r, args);
     let https = "https://github.com/acme/app.git";
-    for (origin, push) in [(https, None), (https, Some(https)), ("git@github.com:acme/app.git", None)] {
+    for (origin, push) in [(https, None), (https, Some(https)), ("git@github.com:acme/app.git", None), ("ssh://git@ssh.github.com:443/acme/app.git", None), ("https://me:gho_x1@github.com/acme/app", None)] {
         at(&["remote", "set-url", "origin", origin]);
         push.iter().for_each(|url| { at(&["remote", "set-url", "--push", "origin", url]); });
         h.repo(json!({ "full_name": "acme/new" }));
@@ -421,7 +434,8 @@ fn a_repository_that_was_renamed_is_sent_again_after_the_command_that_kfk_names(
         let told = why.strip_prefix("not sent: GitHub calls it acme/new now: ").unwrap();
         assert!(std::process::Command::new("sh").args(["-c", told]).status().unwrap().success(), "{told}");
         assert_eq!(h.whole().0.as_deref(), Some("me"), "after {told}");
-        assert_eq!(at(&["remote", "get-url", "origin"]).starts_with("git@"), origin.starts_with("git@"));
+        let want = if origin.contains("gho_x1") { "https://github.com/acme/new.git".into() } else { origin.replace("acme/app", "acme/new") };
+        assert_eq!(at(&["remote", "get-url", "origin"]), want, "(what else is in it stays, but for a token, which is not to be printed)");
         push.iter().for_each(|_| { at(&["config", "--unset-all", "remote.origin.pushurl"]); });
     }
 }
@@ -431,19 +445,32 @@ fn what_is_kept_out_stays_out_under_the_name_it_has_now() {
     let h = Hub::new();
     h.ready();
     set_land_as(&h.s, "acme=me", false).unwrap();
+    let known = |name: &str, now: &str| h.file(&format!("repos_{}", name.replace('/', "_")), &json!({ "full_name": now }).to_string());
     // (acme/secret became acme/app, wherever it was before and whatever is still called so on this machine)
     for (was, land_as) in [("acme/secret", "acme=me acme/secret=no"), ("old/secret", "old/secret=no acme=me"), ("acme/secret", "acme/app=me acme/secret=no")] {
         h.s.set_cfg("land_as", land_as).unwrap();
-        assert_eq!(h.whole().0.as_deref(), Some("me"), "GitHub has none of that name that me can see");
-        let file = format!("repos_{}", was.replace('/', "_"));
-        h.file(&file, &json!({ "full_name": "acme/elsewhere" }).to_string());
+        known(was, "acme/elsewhere");
         assert_eq!(h.whole().0.as_deref(), Some("me"));
-        h.file(&file, &json!({ "full_name": "Acme/App" }).to_string());
+        known(was, "Acme/App");
         assert_eq!(h.whole().1.unwrap(), format!("not sent: land_as keeps {was} out, and GitHub calls that acme/app now: say so there"));
+        let file = format!("repos_{}", was.replace('/', "_"));
         h.file(&file, "{");
         assert_eq!(h.whole().1.unwrap(), "GitHub could not be asked: gh answered with something that is not JSON");
         fs::remove_file(format!("{}/{file}", h.dir)).unwrap();
     }
+    // of a name that GitHub knows nothing of nobody can say what it is now: only what is named by itself goes then
+    assert_eq!(h.whole().0.as_deref(), Some("me"), "acme/app=me acme/secret=no");
+    h.s.set_cfg("land_as", "acme=me old/secret=no").unwrap();
+    let lost = "not sent: land_as keeps old/secret out, and GitHub has none of that name to say what became of it: name acme/app by itself if it is another one";
+    assert_eq!(h.whole().1.unwrap(), lost);
+    // (the login of its own owner may see it where this one does not)
+    h.s.set_cfg("land_as", "acme=me old=you old/secret=no").unwrap();
+    assert_eq!(h.whole().1.unwrap(), "GitHub could not be asked: gh knows no login you on this machine (gh auth login)");
+    h.file("token-you", "s3cret-of-you");
+    h.file("user-s3cret-of-you", "{\"login\":\"you\"}");
+    assert_eq!(h.whole().1.unwrap(), lost);
+    h.file("as-s3cret-of-you_repos_old_secret", &json!({ "full_name": "old/secret" }).to_string());
+    assert_eq!(h.whole().0.as_deref(), Some("me"));
 }
 
 #[test]
@@ -497,6 +524,7 @@ fn a_login_that_gh_does_not_know_is_looked_for_once() {
     assert_eq!(h.read("asked").lines().count(), 1);
     // nor is what stays out asked about once for each
     h.file("repos_acme_other", &json!({ "full_name": "acme/other", "default_branch": "main", "private": true, "permissions": { "push": true } }).to_string());
+    h.file("repos_acme_secret", &json!({ "full_name": "acme/secret" }).to_string());
     h.s.set_cfg("land_as", "acme=me acme/secret=no").unwrap();
     assert_eq!(h.list().repos.iter().filter(|r| r.login.is_some()).count(), 2);
     assert_eq!(h.read("asked").lines().filter(|l| l.ends_with("repos/acme/secret")).count(), 1);

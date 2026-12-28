@@ -103,6 +103,11 @@ fn a_session_can_keep_more_out_and_let_nothing_go() {
     assert_eq!(no(&s, "acme=me acme/app=me", true), owners("acme/app would be named by itself, and so go where it is public too"));
     set_land_as(&s, "acme=me acme/app=me", false).unwrap();
     set_land_as(&s, "acme=me acme/app=me acme/secret=no", true).unwrap();
+    // what is kept out may be what another name stands for now, so to take it off lets more go as well
+    s.set_cfg("land_as", "acme/app=me old/secret=no").unwrap();
+    assert_eq!(no(&s, "acme/app=me", true), owners("old/secret would be kept out no longer"));
+    set_land_as(&s, "old/secret=no", true).unwrap();
+    s.set_cfg("land_as", "acme=me acme/secret=no").unwrap();
     // what was written by hand and is not understood lets nothing go, so anything is more than that
     fs::write(kfk_store::settings::settings_path(&s.kh), "{\"land_as\": \"acme:me\"}").unwrap();
     let s = Store::open(&s.kh).unwrap();
