@@ -4,29 +4,45 @@ use crate::prelude::*;
 /// how long a node whose window was closed a moment ago is given to end
 const ENDING_S: f64 = 5.0;
 
-/// The seats of which tmux shows no window though their process is alive (`node_state`: unknown). One whose window was
-/// closed a moment ago is about to end, and is waited for.
-pub fn unseen(s: &Store) -> Result<Vec<Seat>> {
-    let end = now() + ENDING_S;
-    loop {
-        let seats: Vec<Seat> = s.seats()?.into_iter().filter(|seat| node_state(s, seat) == "unknown").collect();
-        if seats.is_empty() || now() >= end {
-            return Ok(seats);
-        }
-        std::thread::sleep(std::time::Duration::from_millis(200));
-    }
+/// End what is left of a node whose window was closed: its Claude Code did not end with it. `kfk _node`, which ran in
+/// the window and started it, is gone, so no tmux shows it and nobody can reach it. (The process of a node in another
+/// tmux still has its `kfk _node`, and is left alone.) True when there was such a one.
+pub fn end_left_over(seat: &Seat) -> bool {
+    let Some(pid) = seat.pid.filter(|pid| seat.at_work() && kfk_util::left_over(*pid)) else { return false };
+    unsafe { libc::kill(pid as i32, libc::SIGKILL) };
+    true
 }
 
-/// No window of a seat was seen: an error where its node is at work all the same, once it was given time to end.
-fn ended(s: &Store, seat: &str, then: &str) -> Result<()> {
-    let end = now() + ENDING_S;
-    while let Some(at_work) = s.seat(seat)?.filter(Seat::at_work) {
+/// The nodes that `look` finds at work without a window. One whose window was closed a moment ago is about to end, and
+/// is waited for; what is left over then is ended.
+fn still_there(look: &dyn Fn() -> Result<Vec<Seat>>) -> Result<Vec<Seat>> {
+    let mut end = now() + ENDING_S;
+    let mut again = true;
+    loop {
+        let seats = look()?;
+        if seats.is_empty() {
+            return Ok(seats);
+        }
         if now() >= end {
-            bail!("{}: {then}", not_seen(&[at_work]));
+            let ended = seats.iter().filter(|seat| end_left_over(seat)).count();
+            if ended == 0 || !std::mem::replace(&mut again, false) {
+                return Ok(seats);
+            }
+            end = now() + ENDING_S;
         }
         std::thread::sleep(std::time::Duration::from_millis(100));
     }
-    Ok(())
+}
+
+/// The seats of which tmux shows no window though their process is alive (`node_state`: unknown).
+pub fn unseen(s: &Store) -> Result<Vec<Seat>> {
+    still_there(&|| Ok(s.seats()?.into_iter().filter(|seat| node_state(s, seat) == "unknown").collect()))
+}
+
+/// No window of a seat was seen: an error where its node is at work all the same.
+fn ended(s: &Store, seat: &str, then: &str) -> Result<()> {
+    let there = still_there(&|| Ok(s.seat(seat)?.into_iter().filter(Seat::at_work).collect()))?;
+    if there.is_empty() { Ok(()) } else { bail!("{}: {then}", not_seen(&there)) }
 }
 
 pub fn start_node(s: &Store, seat: &str, resume: Option<&str>) -> Result<()> {
@@ -78,11 +94,20 @@ pub fn start_node(s: &Store, seat: &str, resume: Option<&str>) -> Result<()> {
 }
 
 pub fn stop_node(s: &Store, seat: &str, why: &str) -> Result<()> {
-    if window_there(s, seat) == There::Yes {
-        tmux(&["kill-window", "-t", &format!("={}:={}", s.cfg("tmux_session"), seat)]);
-    } else {
-        ended(s, seat, "it was not stopped")?;
+    let refused = |why: &str| anyhow!("tmux could not stop {seat}: {why}");
+    match window_there(s, seat) {
+        There::Yes => {
+            let o = tmux(&["kill-window", "-t", &format!("={}:={}", s.cfg("tmux_session"), seat)]);
+            // (one that closed by itself in this moment is what was wanted)
+            if !o.status.success() && window_there(s, seat) != There::Gone {
+                return Err(refused(String::from_utf8_lossy(&o.stderr).trim()));
+            }
+        }
+        There::Unasked(why) => return Err(refused(&why)),
+        There::Gone => {}
     }
+    // (while its process is on record: once the seat is stopped, nothing would tell a start that it is still there)
+    ended(s, seat, "it was not stopped")?;
     s.seat_state(seat, "stopped")?;
     s.event(None, "node-stop", &format!("{seat}: {why}"));
     Ok(())

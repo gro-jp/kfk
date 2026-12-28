@@ -284,7 +284,15 @@ fn a_node_is_at_work_while_the_very_process_it_was_started_as_is_alive() {
     assert!(!at_work(), "another process has its id now");
     s.c.execute("update seats set born=null", []).unwrap();
     assert!(!at_work(), "a kfk before put no start on record, and an id alone does not say it");
+    // (diwan puts it there once it has seen the node up; a start that is on record stays, whatever the id is now)
+    let seen = |born: &str| {
+        s.c.execute(&format!("update seats set born={born}"), []).unwrap();
+        s.seat_born(&s.seat("o1").unwrap().unwrap()).unwrap();
+        s.seat("o1").unwrap().unwrap().born
+    };
+    assert!(seen("null") == kfk_util::started(me) && at_work());
+    assert!(seen("5") == Some(5) && !at_work());
     s.seat_started("o1", "s-1", me).unwrap();
     s.seat_exited("o1", me).unwrap();
-    assert!(!at_work());
+    assert!(seen("null").is_none() && !at_work());
 }

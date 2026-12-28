@@ -32,6 +32,9 @@ pub fn down(c: &Ctx, a: DownArgs) -> Result<i32> {
         bail!("kfk down is the owner's to run, in a terminal of their own: run by {seat} it would stop the node that runs it, and itself halfway. Nothing was changed.");
     }
     // (looked at before anything is changed: a node that tmux does not show cannot be stopped)
+    if let (dw::There::Unasked(why), true) = (dw::session_there(&c.s), c.s.seats()?.iter().any(|s| s.state == "up")) {
+        bail!("{why}: no node can be stopped. Nothing was changed");
+    }
     let unseen = dw::unseen(&c.s)?;
     if !unseen.is_empty() {
         bail!("{}. Nothing was changed", dw::not_seen(&unseen));
@@ -40,7 +43,7 @@ pub fn down(c: &Ctx, a: DownArgs) -> Result<i32> {
         // as it always was: the nodes only, at once. What runs goes on by itself, and nothing is held.
         stop_diwan(c);
         for s in c.s.seats()?.into_iter().filter(|s| s.state == "up") {
-            dw::stop_node(&c.s, &s.seat, "kfk down --nodes")?;
+            dw::stop_node(&c.s, &s.seat, "kfk down --nodes").map_err(|e| anyhow!("{e}. diwan is stopped: kfk down --nodes again, or kfk up to go on"))?;
             // (not `stopped`: what this command stops with open work, `kfk up` starts again)
             c.s.seat_state(&s.seat, "down")?;
         }

@@ -46,11 +46,11 @@ fn what_is_wrong_with_the_fleet_is_told_by_its_seats() {
     // are not running. What is wrong with the others is said beside it, where the session is there.
     let at_work = |seat: &Seat, pid: i64| Seat { pid: Some(pid), ..seat.clone() };
     let hidden = [(at_work(&cos, 71), "unknown"), (at_work(&o1, 72), "unknown"), (o2.clone(), "down")];
-    let line = "tmux shows no window of cos (process 71), o1 (process 72), whose processes are alive (kfk attach shows whether the fleet is there; kill <process> ends a node that is not). diwan neither moves nor restarts what it does not see.";
+    let line = "tmux shows no window of cos (process 71), o1 (process 72), whose processes are alive; look whether this is the tmux the fleet is on (kfk config tmux_session, KFK_TMUX_SOCKET, PATH). diwan neither moves nor restarts what it does not see.";
     assert_eq!(troubles(false, false, &hidden, t), [("tmux".to_string(), line.to_string())]);
     assert_eq!(troubles(true, false, &hidden, t).iter().map(|x| x.0.as_str()).collect::<Vec<_>>(), ["tmux", "node:o2"]);
     assert!(troubles(false, true, &hidden, t).is_empty());
-    assert!(not_seen(&[at_work(&o1, 72)]).starts_with("tmux shows no window of o1 (process 72), whose process is alive ("));
+    assert!(not_seen(&[at_work(&o1, 72)]).starts_with("tmux shows no window of o1 (process 72), whose process is alive; look "));
     // A node at a usage limit that no other account has room for: one line for all of them.
     let stuck = |seat: &Seat| Seat { stuck: Some(t - 60.0), ..seat.clone() };
     assert_eq!(troubles(true, false, &[(stuck(&cos), "up"), (o1.clone(), "up"), (stuck(&o2), "up")], t), [("limit".to_string(), "at a usage limit, and no other account has room: cos, o2. kfk accounts says when one resets, or has to be signed in.".to_string())]);

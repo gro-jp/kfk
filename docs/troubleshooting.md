@@ -167,11 +167,10 @@ be read`, and that is the one to give back.
 
 **A node is `unknown`, or kfk says `tmux shows no window of cos (process 4711), whose process is alive`**
 The node is at work, and tmux does not show it to kfk. kfk then changes nothing about it: diwan neither restarts nor
-moves it, `kfk down` and `kfk swap` refuse, and `kfk up` starts it no second time, as two would work on one session.
-Where it is all nodes, kfk most likely asks another tmux than the one the fleet is on: another `tmux_session` (the
-next entry), another `KFK_TMUX_SOCKET` in this shell, or no tmux on the `PATH`. Where it is one node, its window was
-closed and its Claude Code did not end: `kill <process>` ends it, and diwan starts it again. A node that a kfk before
-v0.0.55 started is not known in this way until it has been started again.
+moves it, `kfk down`, `kfk swap` and `kfk rm` refuse, and `kfk up` starts it no second time, as two would work on one
+session. kfk most likely asks another tmux than the one the fleet is on: another `tmux_session` (the next entry),
+another `KFK_TMUX_SOCKET` in this shell, or no tmux on the `PATH`. (A node whose window was closed and whose Claude Code
+did not end with it is not one of these: diwan ends what is left of it, and starts the node again.)
 
 **`kfk status` says `fleet: down` and shows every node as `unknown`, and the nodes are running**
 `tmux_session` has another value than the fleet was started with: it was changed under the running fleet, or the
@@ -179,12 +178,6 @@ settings file that named it was moved away or deleted. kfk looks for its nodes i
 now, and they are in the one it named then (`tmux ls` shows it). Until that is put right, diwan looks after none
 of them, and `kfk down` and `kfk up` change nothing. Give the setting the name it had
 (`kfk config tmux_session <old name>`), and `kfk status` shows the fleet again.
-
-Nodes that a kfk before v0.0.55 started show as `down` instead, and `kfk up` starts a second one beside each. If
-`kfk down` or `kfk up` was run in between, kfk has let go of the nodes in the old session, and they are still running.
-Leave the setting as it is now, and end them by hand: `tmux kill-session -t '=<old name>'`. Keep the `=` and the
-quotes: without the `=`, tmux takes a session whose name only begins that way when none has the name itself, and `kfk`
-begins `kfk-work`.
 
 To rename the session of a fleet, do it while the fleet is down: `kfk down`, then
 `kfk config tmux_session <name>`, then `kfk up`.

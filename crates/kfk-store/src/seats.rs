@@ -73,6 +73,13 @@ impl Store {
         self.c.execute(&sql, params![sid, pid, now(), name, kfk_util::started(pid)])?;
         Ok(())
     }
+    /// Since when the process of a node has been running is put on record where it is not: a kfk before v0.0.55 started
+    /// the node. For one that was just seen at work.
+    pub fn seat_born(&self, seat: &Seat) -> Result<()> {
+        let Some(pid) = seat.pid.filter(|_| seat.born.is_none()) else { return Ok(()) };
+        self.c.execute("update seats set born=?1 where seat=?2 and pid=?3", params![kfk_util::started(pid), seat.seat, pid])?;
+        Ok(())
+    }
     pub fn seat_exited(&self, name: &str, pid: i64) -> Result<()> {
         self.c.execute("update seats set pid=null where seat=?1 and pid=?2", params![name, pid])?;
         Ok(())

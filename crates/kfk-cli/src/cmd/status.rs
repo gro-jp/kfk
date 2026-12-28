@@ -37,17 +37,20 @@ pub fn status(c: &Ctx, json: bool) -> Result<i32> {
     if let Some(hold) = c.s.fleet_hold()? {
         println!("held since {} (kfk down): no agent starts and no attempt begins; kfk up lifts the hold and goes on with the work", kfk_util::stamp(hold.since, "%m-%d %H:%M"));
     }
-    let mut rows = vec![];
+    let (mut rows, mut notes) = (vec![], vec![]);
     for s in &seats {
+        let node = kfk_diwan::node_state(&c.s, s);
+        // (that a process is alive is no longer so once it has ended, though diwan has not looked since)
+        if !s.note.is_empty() && s.state == "up" && (s.note != kfk_diwan::NOT_SEEN || node == "unknown") {
+            notes.push(format!("{}: {}", s.seat, s.note));
+        }
         let u = c.s.account(s.slot.unwrap_or(LOGIN))?.and_then(|a| util(&a.wins, &s.model, now()).0);
         let (r, t, b) = c.s.open_counts(&s.seat)?;
-        rows.push(vec![s.seat.clone(), kfk_diwan::node_state(&c.s, s).to_string(), super::seats::pinned_slot(s), u.map(|u| format!("{}%", u as i64)).unwrap_or_else(|| "?".into()), format!("{}/{}", s.model, s.effort),
+        rows.push(vec![s.seat.clone(), node.to_string(), super::seats::pinned_slot(s), u.map(|u| format!("{}%", u as i64)).unwrap_or_else(|| "?".into()), format!("{}/{}", s.model, s.effort),
                        s.ctx.map(ktok).unwrap_or_else(|| "-".into()), r.to_string(), t.to_string(), b.to_string()]);
     }
     println!("{}", table(&["seat", "node", "slot", "usage", "model", "ctx", "running", "todo", "blocked"], &rows));
-    for s in seats.iter().filter(|s| !s.note.is_empty() && s.state == "up") {
-        println!("{}: {}", s.seat, s.note);
-    }
+    notes.iter().for_each(|note| println!("{note}"));
     let waiting = running.iter().filter(|r| r.pending_since.is_some()).count();
     println!("\norchestrators up: {} of at most {} (max_orchestrators)", seats.iter().filter(|s| s.role == "orch" && s.state == "up").count(), c.s.cfgi("max_orchestrators"));
     println!("agents running: {} of {}{}", running.len() - waiting, c.s.cfgi("max_agents"), if waiting > 0 { format!(" (and {waiting} check(s) that wait for something outside: no agent, no place)") } else { String::new() });

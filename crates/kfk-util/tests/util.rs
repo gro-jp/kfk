@@ -127,6 +127,18 @@ fn the_machine_was_started_before_every_process_that_runs_on_it() {
     assert!(started(std::process::id() as i64).unwrap() > up);
 }
 
+/// what a process started and left behind is the system's to look after
+#[test]
+fn a_process_whose_starter_has_ended_is_left_over() {
+    let o = std::process::Command::new("/bin/sh").args(["-c", "sleep 60 > /dev/null 2>&1 & echo $!"]).output().unwrap();
+    let left: i64 = String::from_utf8_lossy(&o.stdout).trim().parse().unwrap();
+    let mut mine = std::process::Command::new("sleep").arg("60").spawn().unwrap();
+    assert!(left_over(left) && !left_over(mine.id() as i64) && !left_over(0));
+    unsafe { libc::kill(left as i32, libc::SIGKILL) };
+    mine.kill().unwrap();
+    mine.wait().unwrap();
+}
+
 /// a process id is given out again; together with when the process started it names one process for good
 #[test]
 fn a_process_is_known_by_its_id_and_its_start() {

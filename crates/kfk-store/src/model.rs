@@ -50,7 +50,8 @@ pub struct Seat {
     pub slot: Option<i64>,
     pub sid: Option<String>,
     pub pid: Option<i64>,
-    /// when that process started (`kfk_util::started`); not on record for a node that a kfk before v0.0.55 started
+    /// when that process started (`kfk_util::started`); not on record for a node that a kfk before v0.0.55 started, until
+    /// diwan has seen it at work (`Store::seat_born`)
     pub born: Option<i64>,
     pub since: Option<f64>,
     pub ctx: Option<i64>,

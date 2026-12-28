@@ -128,13 +128,9 @@ node start, whether it was made with `kfk config`, in the file or on the Setting
   ```
 
   kfk finds its nodes by the name this setting has at that moment. Changed under a fleet that is running, the
-  nodes go on in the session of the old name and kfk does not find them there: `kfk status` says `fleet: down`,
-  diwan looks after none of them, `kfk down` does not stop them, and `kfk up` starts a second cos, and a second
-  of every orchestrator that was up, in a session of the new name, each with `--resume` of the session the first
-  one is still in. If it has happened and nothing was started or stopped since, give the setting its old name
-  again: kfk finds the fleet again. If `kfk down` or `kfk up` was run in between, leave the setting as it is and
-  end what is left in the old session by hand: `tmux kill-session -t '=<old name>'`
-  ([Troubleshooting](troubleshooting.md#settings)).
+  nodes go on in the session of the old name and kfk does not find them there: `kfk status` says `fleet: down` and
+  shows them as `unknown`, diwan looks after none of them, and `kfk down` and `kfk up` change nothing. Give the
+  setting its old name again, and kfk finds the fleet ([Troubleshooting](troubleshooting.md#settings)).
 
 ## What a value may be
 
@@ -271,8 +267,8 @@ rights you had taken away.
   setting is at its default, **the flags included**: if you had narrowed `node_flags` or `agent_flags`, sessions
   that start from then on run with `--dangerously-skip-permissions` again until you set them. The name of the tmux
   session is at its default as well: if you had set `tmux_session` and the fleet is up, set it again before
-  anything else. Until then kfk looks for the fleet in a session named `kfk`, reports it as down, and a `kfk up`
-  would start a second cos ([When a change applies](#when-a-change-applies)). Deleting `settings.json` of the
+  anything else. Until then kfk looks for the fleet in a session named `kfk` and reports it as down, and `kfk up`
+  changes nothing ([When a change applies](#when-a-change-applies)). Deleting `settings.json` of the
   data home under a running fleet does the same, and is no error; after an install that is the link, and deleting
   the file it leads to is an error instead.
 

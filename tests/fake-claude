@@ -109,5 +109,7 @@ case " $* " in
      if [ "${said%% *}" = screen-limit ]; then
        printf '%s\n' "❯ Reply with the single word OK." "  ⎿  You've hit your Fable limit · resets Dec 9 at 6pm (Asia/Tokyo)" "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔" "  What do you want to do?" "  ❯ 1. Stop and wait for limit to reset" "    2. Wait here, then continue automatically at Dec 9 at 6pm" "  Enter to confirm · Esc to cancel"
      fi
+     # (one that does not end when its window is closed, while the test asks for that)
+     [ -e "${KFK_HOME:-/nowhere}/deaf" ] && { trap '' HUP; exec sleep 100000; }
      sleep 100000 ;;
 esac

@@ -103,9 +103,9 @@ said (`kfk: tmux could not start o2: ...; diwan tries it again`), starts the res
 starts that node in one of its next rounds. Where tmux starts no window at all, `kfk up` ends with what tmux said; the
 hold is off by then, and the loops are started: run it again once tmux answers.
 
-A node that is at work while tmux shows no window of it is not started a second time. Where tmux shows nothing of the
-fleet, `kfk up` and `kfk down` change nothing, name the nodes and their processes, and end with 1
-([what to do](troubleshooting.md)).
+A node that is at work while tmux shows no window of it is not started a second time: `kfk up` names it with its
+process, starts the others, and ends with 1; where tmux shows nothing of the fleet at all, it changes nothing. `kfk down`
+changes nothing as long as there is such a node: it could not stop it ([what to do](troubleshooting.md)).
 
 ## What a node is told
 

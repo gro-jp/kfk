@@ -111,14 +111,32 @@ pub enum Proc {
     Hidden,
 }
 
+#[cfg(target_os = "macos")]
+fn told_of(pid: i64) -> Option<libc::proc_bsdinfo> {
+    let mut b: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
+    let size = std::mem::size_of::<libc::proc_bsdinfo>() as i32;
+    let in_range = pid > 0 && pid <= i32::MAX as i64;
+    (in_range && unsafe { libc::proc_pidinfo(pid as i32, libc::PROC_PIDTBSDINFO, 0, &mut b as *mut libc::proc_bsdinfo as *mut libc::c_void, size) } == size).then_some(b)
+}
+
+/// The process that started this one has ended, and the system looks after it now. False where that cannot be told
+/// (see `process`).
+#[cfg(target_os = "macos")]
+pub fn left_over(pid: i64) -> bool {
+    told_of(pid).is_some_and(|b| b.pbi_ppid == 1)
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn left_over(_: i64) -> bool {
+    false
+}
+
 /// Ask the system about a process id. A process id is given out again once its process has ended; a process id
 /// together with its start is not, so the two name one process for good.
 #[cfg(target_os = "macos")]
 pub fn process(pid: i64) -> Proc {
     let in_range = pid > 0 && pid <= i32::MAX as i64;
-    let mut b: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
-    let size = std::mem::size_of::<libc::proc_bsdinfo>() as i32;
-    if in_range && unsafe { libc::proc_pidinfo(pid as i32, libc::PROC_PIDTBSDINFO, 0, &mut b as *mut libc::proc_bsdinfo as *mut libc::c_void, size) } == size {
+    if let Some(b) = told_of(pid) {
         return Proc::Live(b.pbi_start_tvsec as i64 * 1_000_000 + b.pbi_start_tvusec as i64, b.pbi_pgid as i64);
     }
     // Why not, said before anything else is asked: of a process that is not there, and of one that has ended and
