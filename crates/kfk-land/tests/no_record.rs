@@ -126,8 +126,37 @@ fn a_milestone_that_is_asked_for_by_name_is_answered_for() {
     assert_eq!(nothing(&m), "M-1: no branch on record, and a task beneath it can start");
     s.set_status(t.id, "done", None).unwrap();
     s.set_status(m.id, "done", None).unwrap();
-    assert_eq!(nothing(&m), "M-1: no branch on record, and its tasks left no commits that the main branch does not have");
+    assert_eq!(nothing(&m), "M-1: no branch on record, and kfk found no commits of its tasks that the main branch does not have");
     let (other, _) = finished(&s, &r, "");
     assert_eq!((one(&s, &other).unrecorded.len(), one(&s, &m).unrecorded.len()), (1, 0));
     assert_eq!(said(&one(&s, &m)), format!("{}\n{YOURS}", nothing(&m)));
+}
+
+#[test]
+fn an_empty_branch_hides_nothing_and_a_main_branch_that_is_not_known_is_said() {
+    let s = Store::temp();
+    let r = checkout(&s, "app");
+    // one task did the work and its branch is gone; the other only looked
+    let m = milestone(&s, &r);
+    let (did, looked) = (done(&s, &m, &r), ticket(&s, "", "look", Some(m.id), &r));
+    workdir(&s, &looked).unwrap();
+    s.set_status(looked.id, "done", None).unwrap();
+    ran(&r, &["branch", "feat/kept", &of(&did)]);
+    s.set_status(m.id, "done", Some("branch feat/kept")).unwrap();
+    ran(&r, &["worktree", "remove", &workdir(&s, &did).unwrap()]);
+    ran(&r, &["branch", "-q", "-D", &of(&did)]);
+    attempted(&s, &did);
+    assert_eq!(listed(&s), [row(&m, "feat/kept", &r, &[])]);
+    s.set_status(m.id, "done", Some("done")).unwrap();
+    assert_eq!(said(&one(&s, &m)), format!("M-1: no branch on record, and kfk found no commits of its tasks that the main branch does not have (the branch of T-1 is gone)\n{YOURS}"));
+    s.set_status(m.id, "done", Some("branch feat/kept")).unwrap();
+    // neither origin's main branch nor one here goes by a name that is known
+    ran(&r, &["branch", "-q", "-m", "main", "trunk"]);
+    ran(&r, &["update-ref", "refs/remotes/origin/trunk", "trunk"]);
+    ran(&r, &["update-ref", "-d", "refs/remotes/origin/main"]);
+    assert_eq!(all(&s).unasked, [format!("M-1: the main branch of origin is not known here: git -C {r}/.git remote set-head origin --auto")]);
+    ran(&r, &["remote", "remove", "origin"]);
+    assert_eq!(all(&s).unasked, [format!("M-1: which branch is the main one of {r}/.git is not known: kfk task set M-1 base=<branch>")]);
+    s.set_field(m.id, "base", "trunk").unwrap();
+    assert_eq!(all(&s).unrecorded.len(), 1);
 }

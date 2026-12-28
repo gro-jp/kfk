@@ -1,7 +1,7 @@
 //! how a milestone stands towards landing, by its tickets alone
 use anyhow::Result;
 use kfk_engine::Stand;
-use kfk_store::{some_labels, Store, Task};
+use kfk_store::{some_labels, Closing, Store, Task};
 use serde::Serialize;
 use std::collections::HashMap;
 
@@ -9,7 +9,7 @@ use std::collections::HashMap;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum State {
-    /// closed, with commits that the main branch does not have, all of them made by its tickets
+    /// closed, with commits that the main branch does not have, all of them made by its tickets as far as git's logs say
     Ready,
     /// closed, and something about it is for a person to look at first
     Held,
@@ -34,14 +34,9 @@ impl State {
     }
 }
 
-/// when a milestone was closed last
-pub(crate) fn closed_at(s: &Store, m: &Task) -> Result<f64> {
-    Ok(s.events(Some(m.id), &["done"], 1)?.first().map_or(m.updated, |e| e.0))
-}
-
 /// Ready, held or not yet, and why. `above` are the tickets over the milestone; `stand` is how it stands while it is
-/// open.
-pub(crate) fn judge(s: &Store, m: &Task, below: &[Task], above: &[Task], stand: Option<Stand>) -> Result<(State, Option<String>)> {
+/// open, and `closed` how it went when it was to be closed last.
+pub(crate) fn judge(s: &Store, m: &Task, below: &[Task], above: &[Task], stand: Option<Stand>, closed: Option<&Closing>) -> Result<(State, Option<String>)> {
     let not_yet = |why: String| Ok((State::NotYet, Some(why)));
     if let Some(t) = std::iter::once(m).chain(above).find(|t| t.status == "cancelled") {
         return not_yet(format!("{} was dropped", t.label));
@@ -70,7 +65,10 @@ pub(crate) fn judge(s: &Store, m: &Task, below: &[Task], above: &[Task], stand: 
     if s.open_children(m.id)? > 0 {
         return not_yet("there is open work beneath it".into());
     }
-    let closed = closed_at(s, m)?;
+    if let Some(said) = closed.and_then(|c| c.refused.as_ref()) {
+        return not_yet(format!("its check was run again and refused it ({said}): kfk task done {}", m.label));
+    }
+    let closed = closed.map_or(m.updated, |c| c.at);
     let mut late = vec![];
     for t in s.work_beneath(below)?.into_iter().filter(|t| t.updated > closed) {
         if s.passed_at(t)?.unwrap_or(t.updated) > closed {

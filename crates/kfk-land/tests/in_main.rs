@@ -99,3 +99,62 @@ fn a_milestone_that_starts_from_another_branch_of_origin_lands_there() {
     assert_eq!(stands(&s, &m).0, State::InMain);
     assert!(said(&all(&s)).contains("\n  in release/2  M-1\n"));
 }
+
+#[test]
+fn a_squash_counts_where_main_had_renamed_the_file_and_changed_it_since() {
+    let s = Store::temp();
+    let r = checkout(&s, "app");
+    let lines = |one: &str| (0..20).map(|n| if n == 9 { format!("{one}\n") } else { format!("line {n}\n") }).collect::<String>();
+    commit(&r, "app.py", &lines("a"), "app");
+    push(&r);
+    let m = milestone(&s, &r);
+    let t = ticket(&s, "", "part", Some(m.id), &r);
+    commit(&workdir(&s, &t).unwrap(), "app.py", &lines("b"), "put right");
+    s.set_status(t.id, "done", None).unwrap();
+    ran(&r, &["branch", "feat/x", &of(&t)]);
+    close(&s, &m, "feat/x");
+    ran(&r, &["mv", "app.py", "moved.py"]);
+    ran(&r, &["commit", "-q", "-m", "moved"]);
+    squash(&r, "feat/x", "put right (#2)");
+    commit(&r, "moved.py", &lines("c"), "later");
+    push(&r);
+    assert_eq!(stands(&s, &m), (State::InMain, vec![]));
+}
+
+#[test]
+fn work_that_landed_in_parts_is_for_a_person_to_look_at() {
+    let s = Store::temp();
+    let r = checkout(&s, "app");
+    let m = milestone(&s, &r);
+    let (a, b) = (done(&s, &m, &r), done(&s, &m, &r));
+    let at = integrate(&s, &r, "feat/x", &of(&a));
+    merge(&at, &of(&b));
+    close(&s, &m, "feat/x");
+    squash(&r, &of(&a), "one part");
+    commit(&r, "T-1.txt", "changed since", "later");
+    squash(&r, &of(&b), "the other part");
+    push(&r);
+    let (state, notes) = stands(&s, &m);
+    assert_eq!((state, notes[0].as_str()), (State::Held, "every part of it is in main by itself: look whether anything is left to land"));
+}
+
+#[test]
+fn what_is_begun_on_work_that_landed_since_is_not_held_for_it() {
+    let s = Store::temp();
+    let r = checkout(&s, "app");
+    let (one, two) = (milestone(&s, &r), milestone(&s, &r));
+    let a = done(&s, &one, &r);
+    let tree = workdir(&s, &a).unwrap();
+    commit(&tree, "T-1.txt", "put right", "the same line again");
+    let b = ticket(&s, "", "next", Some(two.id), &r);
+    s.set_field(b.id, "base", &of(&a)).unwrap();
+    let b = s.task(b.id).unwrap();
+    commit(&workdir(&s, &b).unwrap(), "next.txt", "x", "next");
+    s.set_status(b.id, "done", None).unwrap();
+    ran(&r, &["branch", "feat/two", &of(&b)]);
+    close(&s, &two, "feat/two");
+    assert_eq!(stands(&s, &two), held("work of M-1 on it, which is not to land yet: T-1"));
+    squash(&r, &of(&a), "one (#1)");
+    push(&r);
+    assert_eq!(stands(&s, &two), ready());
+}

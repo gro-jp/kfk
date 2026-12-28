@@ -32,7 +32,25 @@ pub fn some_labels(tasks: &[&Task]) -> String {
     if more == 0 { first } else { format!("{first} and {more} more") }
 }
 
+/// how it went when a ticket was to be closed last
+#[derive(Debug, Clone, PartialEq)]
+pub struct Closing {
+    pub at: f64,
+    /// what its check said, where that refused it: `check exit 1`
+    pub refused: Option<String>,
+}
+
 impl Store {
+    /// when each ticket was closed last, or its check refused that, by its id; asked once for all of them (the events
+    /// have no index)
+    pub fn closings(&self) -> Result<HashMap<i64, Closing>> {
+        let last = "select max(id) from events where kind in ('done','done-refused') and task is not null group by task";
+        let all = self.list(&format!("select task, ts, kind, data from events where id in ({last})"), [], |r| {
+            let kind: String = r.get(2)?;
+            Ok((r.get(0)?, Closing { at: r.get(1)?, refused: if kind == "done" { None } else { r.get(3)? } }))
+        })?;
+        Ok(all.into_iter().collect())
+    }
     /// the milestone's work in this repository is on that branch, at that commit: in the place of what was on record
     pub fn landing_put(&self, l: &Landing) -> Result<()> {
         self.tx(|| {

@@ -343,27 +343,40 @@ kfk sends nothing: the push, the pull request and the merge are yours.
 ```
 
 - **ready**: the milestone is done, and its branch holds commits that the main branch does not have. Its tasks made all of
-  them, and nothing its tasks left is missing.
-- **held**: it is done too, and something is for you to look at first. Most often that is a commit nobody meant to send: a
+  them, as far as the logs of the branches say, and nothing its tasks left is missing.
+- **held**: it is done too, and something is for you to look at first. Most often that is work nobody meant to send. A
   task's branch begins at what was checked out at the time (unless the task names a `base`), and more comes with a merge
   or a rebase. So kfk asks of every commit on which branch it was made, by the logs git keeps, and names those that none
-  of the milestone's tasks made: unpushed ones of yours, or the work of another milestone that is not to land itself. The
-  work of a task that is neither on the branch nor in the main one holds it as well, and so does a failed or blocked
-  ticket beneath it, or a question that git could not answer.
-- **not yet**: the milestone is open, paused or dropped, or a task beneath it was done after it was closed.
+  of the milestone's tasks made: unpushed ones of yours, or the work of another milestone that does not land on the same
+  branch itself. It looks for what a squash brought as well. What also holds a milestone: the work of a task that is
+  neither on its branch nor in the main one, a failed or blocked ticket beneath it, and a question git could not answer.
+- **not yet**: the milestone is open, paused or dropped, a task beneath it was done after it was closed, or its check was
+  run again and refused it.
 - **no remote**: the repository has no `origin`.
 - **in main**: nothing of it is left to land. A squash merge or a rebase counts as well: what is asked is whether merging
-  the commit would change anything, or would have at some time since. Work that landed and was taken back counts as landed.
+  the commit would change anything, or would have at some time since.
 
 What is judged is the commit on record. Where the branch has moved since, or is gone, that is said beside it, and so are
 conflicts with the main branch and a pre-push hook that a push would run. The main branch is the one `origin` had when
 you fetched last, so `git fetch` first where that is long ago; a milestone that starts from another branch of `origin`
 (its `base`) lands there. The milestones at the end have no branch on record; where a milestone's result names a branch
 that is there, the command holds it. `kfk land M-12` says the same of one milestone, with its commits and who wrote them.
+With `--json` the states are `ready`, `held`, `not-yet`, `no-remote` and `in-main`; the milestones without a record are
+under `unrecorded`, and what git could not be asked about under `unasked`.
 
-Two limits. What you commit yourself on the branch that is on record cannot be told from what its orchestrator does there,
-and counts as the milestone's. And git keeps the log of a branch for 90 days, and drops it with the branch: a milestone
-whose tasks' branches are gone is held, and its commits are named.
+**Look at the commits before you push all the same.** Git keeps no record of where a line came from, so some things
+cannot be seen:
+
+- What you commit yourself on the branch that is on record counts as the milestone's: it cannot be told from what its
+  orchestrator does there.
+- What was copied into a commit by hand, under a new subject, is that commit's: a file of yours that an agent added to
+  its own work, say.
+- The log of a branch goes with the branch, and after 90 days. Then its commits are nobody's and hold the milestone; a
+  squash of a branch that is gone holds it as well.
+- Work that landed and was taken back counts as landed. Work that was squashed onto another branch, and changed there
+  before that was merged into the main one, does not.
+- In a partial clone (`git clone --filter`) git fetches the files it lacks from `origin` to answer. Without a network the
+  rows it cannot answer are held.
 
 ## Listing
 

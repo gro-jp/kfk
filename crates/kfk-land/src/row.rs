@@ -1,14 +1,13 @@
 //! the work of one milestone in one repository: what its commit on record holds, and what it lacks
 use crate::git::{of_origin, Git};
 use crate::history::{Commit, Key, Left};
-use crate::judge::closed_at;
 use crate::list::{commits, Asked};
 use crate::State;
 use anyhow::Result;
 use kfk_engine::{to_record, work_at, work_rev};
 use kfk_store::{some_labels, Landing, Task};
 use serde::Serialize;
-use std::collections::{BTreeMap, HashSet};
+use std::collections::HashMap;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Row {
@@ -31,35 +30,40 @@ pub struct Row {
     pub notes: Vec<String>,
     /// the commits, where the milestone was asked for by name: `3f2a91c who@wrote.it its subject`
     pub log: Vec<String>,
-    /// the work of other tickets on it: the milestone each is under, its label, and the commit
+    /// the work of others that is on it
     #[serde(skip)]
-    pub(crate) others: Vec<(Option<i64>, String, Commit)>,
+    pub(crate) others: Vec<Other>,
     /// the milestones whose commit on record is on it
     #[serde(skip)]
     pub(crate) records: Vec<i64>,
+    /// its commits by what they keep when they are copied, and when each was committed as it is
     #[serde(skip)]
-    pub(crate) keys: HashSet<Key>,
+    pub(crate) keys: HashMap<Key, i64>,
+}
+
+/// a commit that a ticket of another milestone made, or one of none
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Other {
+    pub mile: Option<i64>,
+    pub label: String,
+    pub commit: Commit,
 }
 
 impl Row {
     pub(crate) fn new(l: &Landing, m: &Task, (state, why): (State, Option<String>)) -> Row {
         Row {
             id: m.id, milestone: m.label.clone(), title: m.title.clone(), owner: m.owner.clone(), branch: l.branch.clone(), commit: l.sha.clone(), state,
-            base: None, commits: 0, conflicts: false, notes: why.into_iter().collect(), log: vec![], others: vec![], records: vec![], keys: HashSet::new(),
+            base: None, commits: 0, conflicts: false, notes: why.into_iter().collect(), log: vec![], others: vec![], records: vec![], keys: HashMap::new(),
         }
-    }
-    /// what is on it of others, and would go along: the milestone it is under, and what it is
-    fn goes_along<'a>(&'a self, lands: &'a BTreeMap<i64, HashSet<Key>>) -> impl Iterator<Item = (Option<i64>, String)> + 'a {
-        let not = |o: &&(Option<i64>, String, Commit)| !o.0.and_then(|m| lands.get(&m)).is_some_and(|keys| keys.contains(&o.2.key));
-        let records = self.records.iter().filter(|m| !lands.contains_key(m)).map(|m| (Some(*m), ON_RECORD.to_string()));
-        self.others.iter().filter(not).map(|o| (o.0, o.1.clone())).chain(records)
     }
     /// something that a person is to look at first: what is ready is so no longer
     pub(crate) fn hold(&mut self, why: String) {
         if matches!(self.state, State::Ready | State::InMain) {
             self.state = State::Held;
         }
-        self.notes.push(why);
+        if !self.notes.contains(&why) {
+            self.notes.push(why);
+        }
     }
 }
 
@@ -81,7 +85,12 @@ impl Asked<'_> {
             r.notes.push("the repository has no remote called origin, so there is nowhere to send it".into());
             return Ok(());
         }
-        let Some(name) = g.base(if self.is_in(m, &l.repo) { &m.base } else { "" }) else {
+        // (where that is not known the base is not to be guessed)
+        if let Some(e) = self.repository(&m.repo).err().filter(|_| !m.base.is_empty() && !m.repo.is_empty()) {
+            r.hold(format!("where it lands cannot be told: {e}"));
+            return Ok(());
+        }
+        let Some(name) = g.base(if self.is_in(g, m) { &m.base } else { "" }) else {
             r.hold(g.no_base());
             return Ok(());
         };
@@ -90,51 +99,61 @@ impl Asked<'_> {
         let all = g.commits(&base, &[&l.sha], &[])?;
         let on_it: Vec<&Commit> = all.iter().filter(|c| !c.merge).collect();
         r.commits = on_it.len();
-        r.keys = on_it.iter().map(|c| c.key.clone()).collect();
+        r.keys = on_it.iter().map(|c| (c.key.clone(), c.when)).collect();
         if self.only == Some(m.id) {
             r.log = on_it.iter().take(50).map(|c| format!("{} {} {}", c.short, c.who, c.subject)).collect();
         }
         let left = g.left(&base, &[&l.sha])?[0];
+        r.conflicts = left == Left::Conflicts;
         if r.state == State::NotYet {
             if left == Left::Nothing {
                 r.notes.push(format!("nothing of what is on record is left to land: it is in {name}"));
             }
             return Ok(());
         }
-        // what its tasks left: is it on it, or in the base? And did a squash bring what a task's branch began on?
-        let tips: Vec<(&Task, String)> = self.s.work_beneath(below)?.into_iter().filter(|t| self.is_in(t, &l.repo)).filter_map(|t| tip_of(g, t).map(|tip| (t, tip))).collect();
-        let beside = g.commits(&base, &tips.iter().map(|(_, tip)| tip.as_str()).collect::<Vec<_>>(), &[&l.sha])?;
-        let beside: Vec<&Commit> = beside.iter().filter(|c| !c.merge && !r.keys.contains(&c.key)).collect();
-        if beside.iter().any(|c| self.owners.is_of(g, c, m)) {
-            let missing = self.missing(g, m, &tips, &l.sha, &base, &r.keys)?;
-            if !missing.is_empty() {
-                r.hold(format!("the work of {} is neither on it nor in {name}: merge it, then {}", some_labels(&missing), to_record(&m.label, Some(&l.branch), &l.top)));
-            }
+
+        let work: Vec<&Task> = self.s.work_beneath(below)?.into_iter().filter(|t| self.is_in(g, t)).collect();
+        let tips: Vec<(&Task, String)> = work.iter().filter_map(|t| tip_of(g, t).map(|tip| (*t, tip))).collect();
+        let missing = self.missing(g, m, l, &tips, &base, r)?;
+        if !missing.is_empty() {
+            r.hold(missing);
         }
         if left == Left::Nothing {
             r.state = if r.state == State::Ready { State::InMain } else { r.state };
             return Ok(());
         }
-        let strange: Vec<&Commit> = beside.into_iter().filter(|c| !self.owners.is_of(g, c, m)).collect();
-        let shas: Vec<&str> = strange.iter().map(|c| c.sha.as_str()).collect();
-        let on = g.left_beside(&base, &l.sha, &shas)?.into_iter().zip(g.left(&base, &shas)?);
-        let brought = strange.into_iter().zip(on).filter(|(_, (beside, left))| *beside == Left::Nothing && *left != Left::Nothing).map(|(c, _)| c);
-        self.explain(g, m, &base, on_it.iter().copied().chain(brought).collect(), r)?;
-        let on: HashSet<&str> = all.iter().map(|c| c.sha.as_str()).collect();
-        r.records = self.records[&l.repo].iter().filter(|o| o.task != m.id && on.contains(o.sha.as_str())).map(|o| o.task).collect();
-        self.remarks(g, l, m, left, &name, r)
+        let brought = self.brought(g, m, l, below, &base, r)?;
+        self.explain(g, m, &base, on_it.iter().copied().chain(&brought).collect(), r)?;
+        let gone = self.gone(g, &work)?;
+        if !gone.is_empty() {
+            let by_hand = |c: &&Commit| { let who = self.owners.of(g, c); !who.is_empty() && who.iter().all(|o| !o.is_task) };
+            let why = format!("the branch of {} is gone", some_labels(&gone));
+            if on_it.iter().any(by_hand) { r.hold(format!("{why}, so what else a squash of it brought cannot be told")) } else { r.notes.push(format!("{why}, so whether its work is on it cannot be told")) }
+        }
+        // (each task by itself, and what was made on the branch: then the rest is most likely what main changed since)
+        let each: Vec<&str> = tips.iter().map(|(_, tip)| tip.as_str()).chain(on_it.iter().map(|c| c.sha.as_str())).collect();
+        if r.state == State::Ready && g.left(&base, &each)?.iter().all(|l| *l == Left::Nothing) {
+            r.hold(format!("every part of it is in {name} by itself: look whether anything is left to land"));
+        }
+        let (shas, on) = self.records[&l.repo].iter().filter(|o| o.task != m.id && all.iter().any(|c| c.sha == o.sha)).map(|o| (o.sha.as_str(), o.task)).unzip::<_, _, Vec<_>, Vec<_>>();
+        r.records = on.into_iter().zip(g.left(&base, &shas)?).filter(|(_, left)| *left != Left::Nothing).map(|(m, _)| m).collect();
+        self.remarks(g, l, m, &name, r)
     }
 
-    fn missing<'a>(&self, g: &Git, m: &Task, tips: &[(&'a Task, String)], sha: &str, base: &str, keys: &HashSet<Key>) -> Result<Vec<&'a Task>> {
-        let mut own = vec![];
-        for (t, tip) in tips {
-            if g.commits(base, &[tip], &[sha])?.into_iter().any(|c| !c.merge && !keys.contains(&c.key) && self.owners.is_of(g, &c, m)) {
-                own.push((*t, tip.as_str()));
+    /// the tasks that an agent worked on and whose work is nowhere
+    pub(crate) fn gone<'a>(&self, g: &Git, work: &[&'a Task]) -> Result<Vec<&'a Task>> {
+        let mut out = vec![];
+        for t in work.iter().filter(|t| tip_of(g, t).is_none()) {
+            if !self.s.runs_of(t.id)?.is_empty() {
+                out.push(*t);
             }
         }
-        let shas: Vec<&str> = own.iter().map(|o| o.1).collect();
-        let left = g.left_beside(base, sha, &shas)?.into_iter().zip(g.left(base, &shas)?);
-        Ok(own.iter().zip(left).filter(|(_, (beside, left))| *beside != Left::Nothing && *left != Left::Nothing).map(|((t, _), _)| *t).collect())
+        Ok(out)
+    }
+    /// Whether that is work of the milestone's: made by its tickets, or in what one of them left, and no log says by
+    /// whom.
+    pub(crate) fn is_its(&self, g: &Git, c: &Commit, m: &Task) -> bool {
+        !c.merge && (self.owners.is_of(g, c, m) || !g.logs.knows(&c.key))
     }
 
     /// Every commit is to be one that the milestone's tickets made. What others made is looked at once all rows are
@@ -145,29 +164,25 @@ impl Asked<'_> {
             match self.owners.of(g, c).as_slice() {
                 [] => nobody.push(c),
                 who if who.iter().any(|o| o.mile == Some(m.id)) => {}
-                who => r.others.extend(who.iter().map(|o| (o.mile, o.label.clone(), c.clone()))),
+                who => r.others.extend(who.iter().map(|o| Other { mile: o.mile, label: o.label.clone(), commit: c.clone() })),
             }
         }
+        let shas: Vec<&str> = nobody.iter().map(|c| c.sha.as_str()).collect();
+        let mut left = g.left(base, &shas)?.into_iter();
+        nobody.retain(|_| left.next() != Some(Left::Nothing));
         if nobody.is_empty() {
             return Ok(());
         }
-        // (what origin has on another branch is known there: that is said, and is no reason to hold it)
-        let tips: Vec<&str> = nobody.iter().map(|c| c.sha.as_str()).collect();
-        let private: HashSet<String> = g.commits(base, &tips, &g.remotes.iter().map(String::as_str).collect::<Vec<_>>())?.into_iter().map(|c| c.sha).collect();
-        let (private, known): (Vec<&Commit>, Vec<&Commit>) = nobody.into_iter().partition(|c| private.contains(&c.sha));
-        if !private.is_empty() {
-            r.hold(format!("{} on it that none of its tasks made: {}", commits(private.len()), first(&private)));
-        }
-        if !known.is_empty() {
-            r.notes.push(format!("{} on it that none of its tasks made, and that origin has on another branch: {}", commits(known.len()), first(&known)));
-        }
+        let shas: Vec<&str> = nobody.iter().map(|c| c.sha.as_str()).collect();
+        let private = g.commits(base, &shas, &g.remotes.iter().map(String::as_str).collect::<Vec<_>>())?;
+        let known = if nobody.iter().any(|c| private.contains(c)) { "" } else { " (origin has them on another branch)" };
+        r.hold(format!("{} on it that none of its tasks made{known}: {}", commits(nobody.len()), first(&nobody)));
         Ok(())
     }
 
     /// what does not hold it, and is to be known
-    fn remarks(&self, g: &Git, l: &Landing, m: &Task, left: Left, base: &str, r: &mut Row) -> Result<()> {
-        if left == Left::Conflicts {
-            r.conflicts = true;
+    fn remarks(&self, g: &Git, l: &Landing, m: &Task, base: &str, r: &mut Row) -> Result<()> {
+        if r.conflicts {
             r.notes.push(format!("it does not merge into {base} as it is: there are conflicts"));
         }
         match g.heads.get(&l.branch) {
@@ -175,7 +190,7 @@ impl Asked<'_> {
             Some(now) => r.notes.push(format!("the branch is at {} now: what is on record is what is meant here", now.chars().take(7).collect::<String>())),
             None => r.notes.push("the branch is gone, and its commit is still there".into()),
         }
-        if l.at > closed_at(self.s, m)? + 1.0 {
+        if self.closed.get(&m.id).is_some_and(|c| l.at > c.at + 1.0) {
             r.notes.push(format!("put on record after it was closed: its check has not run since (kfk task done {} runs it)", m.label));
         }
         if let Some(main) = g.heads.get(base) {
@@ -183,7 +198,7 @@ impl Asked<'_> {
                 r.notes.push(format!("it is on your {base} already, which origin does not have yet"));
             }
         }
-        if g.has_hook(&l.top) {
+        if g.has_hook(&self.top(&l.repo)) {
             r.notes.push("a push runs a hook of the repository's (pre-push)".into());
         }
         Ok(())
@@ -191,53 +206,7 @@ impl Asked<'_> {
 }
 
 /// the first three of some commits
-fn first(all: &[&Commit]) -> String {
+pub(crate) fn first(all: &[&Commit]) -> String {
     let more = if all.len() > 3 { format!(", and {} more", all.len() - 3) } else { String::new() };
     format!("{}{more}", all.iter().take(3).map(|c| format!("{} {}", c.short, c.subject)).collect::<Vec<_>>().join(", "))
-}
-
-/// The work of others that is on some rows of a repository: it goes along only where it lands with a milestone of its
-/// own, as it is here, or has landed.
-pub(crate) fn hold_for_others(asked: &Asked, g: &Git, rows: &mut [Row]) -> Result<()> {
-    for r in rows.iter_mut() {
-        let base = of_origin(r.base.as_deref().unwrap_or_default());
-        if !r.others.is_empty() {
-            let left = g.left(&base, &r.others.iter().map(|o| o.2.sha.as_str()).collect::<Vec<_>>())?;
-            let mut left = left.into_iter();
-            r.others.retain(|_| left.next() != Some(Left::Nothing));
-        }
-    }
-    // (one that is held for another's work holds those that its own is on)
-    loop {
-        let lands = lands(rows);
-        let held: Vec<i64> = rows.iter().filter(|r| r.state == State::Ready && r.goes_along(&lands).next().is_some()).map(|r| r.id).collect();
-        rows.iter_mut().filter(|r| held.contains(&r.id)).for_each(|r| r.state = State::Held);
-        if held.is_empty() {
-            break;
-        }
-    }
-    let lands = lands(rows);
-    for r in rows.iter_mut().filter(|r| r.state == State::Held) {
-        let mut why: BTreeMap<String, Vec<String>> = BTreeMap::new();
-        for (mile, what) in r.goes_along(&lands) {
-            let of = match mile {
-                Some(m) if lands.contains_key(&m) => format!("work on it that {} does not land", asked.s.task(m)?.label),
-                Some(m) => format!("work of {} on it, which is not to land yet", asked.s.task(m)?.label),
-                None => "work on it of tickets that are under no milestone".into(),
-            };
-            let all = why.entry(of).or_default();
-            // (what is on record is said where no ticket's work is)
-            if !all.contains(&what) && (what != ON_RECORD || all.is_empty()) {
-                all.push(what);
-            }
-        }
-        r.notes.extend(why.into_iter().map(|(of, all)| format!("{of}: {}", all.join(", "))));
-    }
-    Ok(())
-}
-const ON_RECORD: &str = "what it has on record";
-
-/// the milestones that are to land, or have, and what each has on record
-fn lands(rows: &[Row]) -> BTreeMap<i64, HashSet<Key>> {
-    rows.iter().filter(|r| matches!(r.state, State::Ready | State::InMain)).map(|r| (r.id, r.keys.clone())).collect()
 }

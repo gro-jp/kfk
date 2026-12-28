@@ -19,8 +19,9 @@ Examples:
 ///   in main    nothing of it is left to land
 ///
 /// Then the finished milestones whose work is in no main branch and which
-/// have no branch on record, each with the command that puts it there. The main branch is looked at as it was fetched last: kfk fetches
-/// nothing, sends nothing and changes no repository.
+/// have no branch on record, each with the command that puts it there. The
+/// main branch is looked at as it was fetched last: kfk fetches nothing,
+/// sends nothing and changes no repository.
 #[cfg_attr(test, derive(Debug, PartialEq))]
 #[derive(Args)]
 #[command(after_help = EX_LAND, verbatim_doc_comment)]

@@ -101,3 +101,20 @@ pub fn said(l: &List) -> String {
     l.lines(l.repos.first().and_then(|r| r.fetched).unwrap_or_else(kfk_util::now)).join("\n")
 }
 pub const YOURS: &str = "kfk sends nothing: the push, the pull request and the merge are yours.";
+/// an agent worked on it
+pub fn attempted(s: &Store, t: &Task) {
+    s.c.execute("insert into runs(task,attempt,slot,model,effort,status,started,ended) values(?1,1,0,'m','e','pass',0,1)", [t.id]).unwrap();
+}
+/// a commit of the owner's own, on a branch that is checked out where tasks begin
+pub fn private(r: &str, text: &str) {
+    ran(r, &["checkout", "-q", "-b", "wip"]);
+    commit(r, "own.txt", text, "the owner's, not sent");
+}
+/// what no ticket made, named
+pub fn nobody(r: &str, revs: &[&str]) -> (State, Vec<String>) {
+    let named = revs.iter().map(|rev| ran(r, &["log", "-1", "--format=%h %s", rev])).collect::<Vec<_>>().join(", ");
+    held(&format!("{} commit{} on it that none of its tasks made: {named}", revs.len(), if revs.len() == 1 { "" } else { "s" }))
+}
+pub fn lacks(r: &str, tasks: &str, branch: &str) -> (State, Vec<String>) {
+    held(&format!("the work of {tasks} is neither on it nor in main: merge it, then kfk task branch M-1 {branch} --repo {r}"))
+}

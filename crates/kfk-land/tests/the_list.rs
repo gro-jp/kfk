@@ -32,8 +32,12 @@ fn work_that_is_done_and_its_own_is_ready() {
     // a hook of the repository's that a push would run, wherever it keeps them; and a main that was not pushed
     ran(&r, &["config", "core.hooksPath", ".husky"]);
     fs::create_dir_all(format!("{r}/.husky")).unwrap();
-    fs::write(format!("{r}/.husky/pre-push"), "").unwrap();
+    let hook = format!("{r}/.husky/pre-push");
+    fs::write(&hook, "").unwrap();
     ran(&r, &["merge", "-q", "--ff-only", &of(&t)]);
+    // (git runs none that is not a program)
+    assert_eq!(stands(&s, &m).1[1..], ["it is on your main already, which origin does not have yet"]);
+    fs::set_permissions(&hook, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
     assert_eq!(stands(&s, &m).1[1..], ["it is on your main already, which origin does not have yet", "a push runs a hook of the repository's (pre-push)"]);
     // put on record again long after it was closed
     ran(&r, &["branch", "feat/x", &of(&t)]);
@@ -83,6 +87,11 @@ fn what_is_not_done_or_not_any_longer_is_not_yet_to_land_and_says_why() {
     s.c.execute("insert into runs(task,attempt,slot,model,effort,status,started,ended) values(?1,1,0,'m','e','pass',0,1)", [t.id]).unwrap();
     set(&t, "done", "said better");
     assert_eq!(stands(&s, &m), ready());
+    // its check is run again, and refuses it: it is done no longer, though that is what its ticket says
+    s.event(Some(m.id), "done-refused", "check exit 1");
+    not_yet("its check was run again and refused it (check exit 1): kfk task done M-1");
+    set(&m, "done", "");
+    assert_eq!(stands(&s, &m), ready());
     // paused, or dropped, itself or what it is for; and opened again
     s.pause(g.id, How::Finish).unwrap();
     not_yet("G-1 is paused");
@@ -116,7 +125,10 @@ fn what_git_cannot_answer_is_said_in_the_row_it_is_about() {
     ran(&workdir(&s, &t).unwrap(), &["fetch", "-q", "origin"]);
     fs::write(format!("{r}/.git/FETCH_HEAD"), "").unwrap();
     assert!(all(&s).repos[0].fetched.is_some());
-    fs::remove_file(format!("{r}/.git/worktrees/T1/FETCH_HEAD")).unwrap();
+    // (one of another remote's branch of that name says nothing of origin's)
+    let note = format!("{r}/.git/worktrees/T1/FETCH_HEAD");
+    fs::write(&note, "0123456789012345678901234567890123456789\t\tbranch 'main' of https://example.com/upstream/app\n").unwrap();
+    assert_eq!(all(&s).repos[0].fetched, None);
     assert!(said(&all(&s)).starts_with(&format!("{r} -> acme/app (main and when it was fetched is not known)\n")));
     // its commit is not there any more; there is no remote; the repository is gone
     s.c.execute("update landings set sha='0123456789012345678901234567890123456789'", []).unwrap();
@@ -130,7 +142,7 @@ fn what_git_cannot_answer_is_said_in_the_row_it_is_about() {
     s.set_status(m.id, "todo", None).unwrap();
     assert_eq!(stands(&s, &m), (State::NotYet, vec!["its own check has not passed: kfk task done M-1".into(), none]));
     fs::rename(&r, format!("{r}-moved")).unwrap();
-    assert_eq!(stands(&s, &m).1[1], format!("the repository is not there: {r}/.git"));
+    assert_eq!(stands(&s, &m).1[1], format!("the repository is not there: {r}/.git (where that is for good, kfk task branch M-1 '' --repo {r} takes it off the record)"));
 }
 
 #[test]
@@ -150,9 +162,7 @@ fn a_repository_without_a_checkout_of_its_own_is_one_whatever_worktree_the_work_
     let r = checkout(&s, "app");
     let bare = format!("{}/beside/.git", s.kh);
     ran(&r, &["clone", "-q", "--bare", &r, &bare]);
-    ran(&bare, &["config", "remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*"]);
     ran(&bare, &["config", "core.logAllRefUpdates", "true"]);
-    ran(&bare, &["fetch", "-q", "origin"]);
     let trees: Vec<String> = ["a", "b"].iter().map(|n| { let at = format!("{}/beside/{n}", s.kh); ran(&bare, &["worktree", "add", "-q", &at]); at }).collect();
     for (at, branch) in trees.iter().zip(["feat/a", "feat/b"]) {
         let m = milestone(&s, at);
@@ -160,7 +170,14 @@ fn a_repository_without_a_checkout_of_its_own_is_one_whatever_worktree_the_work_
         ran(&bare, &["branch", branch, &of(&t)]);
         close(&s, &m, branch);
     }
-    assert_eq!(all(&s).repos.iter().map(|r| r.rows.len()).collect::<Vec<_>>(), [2]);
+    // (such a clone keeps nothing of what origin has, until it is told to)
+    let keep = format!("git -C {bare} config remote.origin.fetch '+refs/heads/*:refs/remotes/origin/*' && git -C {bare} fetch origin");
+    let bare = fs::canonicalize(&bare).unwrap().to_str().unwrap().to_string();
+    let keep = keep.replace(&format!("{}/beside/.git", s.kh), &bare);
+    let first = all(&s).repos[0].rows[0].notes.clone();
+    assert_eq!(first, [format!("what origin has is not kept here: {keep}")]);
+    assert!(std::process::Command::new("sh").args(["-c", &keep]).status().unwrap().success());
+    assert_eq!(all(&s).repos.iter().map(|r| r.rows.iter().map(|r| r.state).collect::<Vec<_>>()).collect::<Vec<_>>(), [[State::Ready; 2]]);
     fs::rename(&trees[0], format!("{}-away", trees[0])).unwrap();
     assert!(all(&s).repos[0].top.ends_with("/beside/b"));
 }

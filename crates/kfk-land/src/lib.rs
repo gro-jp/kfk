@@ -3,11 +3,14 @@
 //!
 //! What is said to be ready is what somebody will send. So every commit has to be explained: one that no ticket made
 //! holds the row it is in and is named there, and so does whatever git could not answer.
+mod along;
 mod aside;
+mod content;
 mod git;
 mod history;
 mod judge;
 mod list;
+mod logs;
 mod loose;
 mod row;
 mod say;

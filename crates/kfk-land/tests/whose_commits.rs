@@ -2,11 +2,6 @@
 mod common;
 use common::*;
 
-fn nobody(r: &str, revs: &[&str]) -> (State, Vec<String>) {
-    let named = revs.iter().map(|rev| ran(r, &["log", "-1", "--format=%h %s", rev])).collect::<Vec<_>>().join(", ");
-    held(&format!("{} commit{} on it that none of its tasks made: {named}", revs.len(), if revs.len() == 1 { "" } else { "s" }))
-}
-
 #[test]
 fn what_the_owner_had_not_sent_when_the_tasks_began_holds_it_also_once_they_took_it_back() {
     let s = Store::temp();
@@ -26,9 +21,9 @@ fn what_the_owner_had_not_sent_when_the_tasks_began_holds_it_also_once_they_took
     ran(&r, &["checkout", "-q", "main"]);
     ran(&r, &["branch", "-q", "-D", "wip"]);
     assert_eq!(stands(&s, &m), want);
-    // once origin has them on another branch that is said, and holds nothing
+    // origin has them on another branch: they are not to go to main for that
     ran(&r, &["push", "-q", "origin", "feat/x~1:refs/heads/shared"]);
-    assert_eq!(stands(&s, &m), (State::Ready, vec![format!("4 commits on it that none of its tasks made, and that origin has on another branch: {tries}, and 1 more")]));
+    assert_eq!(stands(&s, &m), held(&format!("4 commits on it that none of its tasks made (origin has them on another branch): {tries}, and 1 more")));
 }
 
 #[test]
@@ -170,10 +165,10 @@ fn a_dropped_task_of_a_milestone_that_lands_and_one_under_no_milestone_hold_it()
     let at = integrate(&s, &r, "feat/two", &of(&b));
     merge(&at, &of(&dropped));
     close(&s, &two, "feat/two");
-    assert_eq!(stands(&s, &two), held("work on it that M-1 does not land: T-2"));
+    assert_eq!(stands(&s, &two), held("work on it that M-1 does not land as it is here: T-2"));
     merge(&at, &of(&alone));
     close(&s, &two, "feat/two");
-    assert_eq!(stands(&s, &two).1, ["work on it of tickets that are under no milestone: T-4", "work on it that M-1 does not land: T-2"]);
+    assert_eq!(stands(&s, &two).1, ["work on it of tickets that are under no milestone: T-4", "work on it that M-1 does not land as it is here: T-2"]);
 }
 
 #[test]
@@ -189,7 +184,7 @@ fn two_milestones_squashed_onto_one_branch_land_together_or_not_at_all() {
     close(&s, &two, "kfk/both");
     assert_eq!((stands(&s, &one), stands(&s, &two)), (ready(), ready()));
     s.pause(one.id, How::Finish).unwrap();
-    assert_eq!(stands(&s, &two), held("work of M-1 on it, which is not to land yet: what it has on record"));
+    assert_eq!(stands(&s, &two), held("work of M-1 on it, which is not to land yet: T-1"));
     // (another task that was only moved up to it made nothing)
     s.resume(one.id).unwrap();
     let third = milestone(&s, &r);

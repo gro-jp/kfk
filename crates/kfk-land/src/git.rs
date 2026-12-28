@@ -1,10 +1,12 @@
 //! a repository, and the questions to git about commits that are to land
-use crate::history::{History, Key};
+use crate::history::History;
+use crate::logs::{self, Logs};
 use anyhow::{anyhow, Result};
 use kfk_engine::{git_ran, git_says, why};
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
-use std::path::Path;
+use std::collections::{BTreeSet, HashMap, HashSet};
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
 
 /// A repository, by the git directory that its worktrees share, with what is asked of it once.
 pub struct Git {
@@ -17,13 +19,16 @@ pub struct Git {
     /// of the commits that were asked for when it was opened, those that it does not have any more
     pub gone: HashSet<String>,
     /// all of these commits
-    pub(crate) refs: Vec<String>,
+    pub(crate) refs: HashSet<String>,
     /// by the base they are read against
     pub(crate) histories: RefCell<HashMap<String, History>>,
-    /// on which branches a commit was made, and when: as the logs of the branches have it
-    pub made: HashMap<Key, Vec<(String, f64)>>,
+    pub logs: Logs,
     /// `owner/name` of the repository work is sent to; none where there is none
     pub origin: Option<String>,
+    /// and of the one it is fetched from, which can be another
+    from: String,
+    /// the default branch of that, where it is known
+    default: String,
     /// what `base` said, by what it was asked for
     bases: RefCell<HashMap<String, Option<String>>>,
     hooks: RefCell<HashMap<String, bool>>,
@@ -42,9 +47,11 @@ impl Git {
         if !Path::new(repo).is_dir() {
             return Err(anyhow!("the repository is not there: {repo}"));
         }
-        let origin = git_says(repo, &["remote", "get-url", "origin"]).map(|url| slug(&url));
+        let origin = git_says(repo, &["remote", "get-url", "--push", "origin"]).map(|url| slug(&url));
+        let from = git_says(repo, &["remote", "get-url", "origin"]).map(|url| slug(&url)).unwrap_or_default();
+        let default = git_says(repo, &["symbolic-ref", "--short", "refs/remotes/origin/HEAD"]).unwrap_or_default().trim_start_matches("origin/").to_string();
         let mut g = Git {
-            repo: repo.into(), aside: aside.into(), heads: HashMap::new(), remotes: vec![], gone: HashSet::new(), refs: vec![], histories: Default::default(), made: HashMap::new(), origin,
+            repo: repo.into(), aside: aside.into(), heads: HashMap::new(), remotes: vec![], gone: HashSet::new(), refs: HashSet::new(), histories: Default::default(), logs: Logs::default(), origin, from, default,
             bases: Default::default(), hooks: Default::default(),
         };
         for l in g.lines(&["for-each-ref", "--format=%(objectname) %(refname)", "refs/heads/", "refs/remotes/origin/"])? {
@@ -53,42 +60,14 @@ impl Git {
                 None => g.remotes.extend(l.split(' ').next().map(String::from)),
             }
         }
-        let known: HashSet<&str> = g.heads.values().chain(&g.remotes).map(String::as_str).collect();
-        let others: Vec<&str> = commits.iter().copied().filter(|c| !known.contains(c)).collect();
-        let there = g.asked(&["cat-file", "--batch-check"], &others.iter().map(|c| format!("{c}\n")).collect::<String>())?;
+        g.logs = Logs::read(&g.lines(&["reflog", "show", "--all", "--date=unix", logs::FORMAT])?);
+        // (what a branch has been at may be there still, and so may a commit on record that no branch has)
+        let ask: BTreeSet<&str> = g.heads.values().chain(&g.remotes).map(String::as_str).chain(g.logs.all_places()).chain(commits.iter().copied()).collect();
+        let there = g.asked(&["cat-file", "--batch-check"], &ask.iter().map(|c| format!("{c}\n")).collect::<String>())?;
         let there: HashSet<&str> = there.lines().filter_map(|l| l.split_once(" commit ")).map(|(sha, _)| sha).collect();
-        let (there, gone): (Vec<&str>, Vec<&str>) = others.iter().partition(|c| there.contains(*c));
-        let refs = known.into_iter().chain(there).map(String::from).collect();
-        g.gone = gone.into_iter().map(String::from).collect();
-        g.refs = refs;
-        g.read_logs()?;
+        g.gone = commits.iter().filter(|c| !there.contains(*c)).map(|c| c.to_string()).collect();
+        g.refs = there.into_iter().map(String::from).collect();
         Ok(g)
-    }
-
-    /// The commits that were made on a branch, and not only came to be on it: by a merge, a rebase, a reset or a
-    /// cherry-pick, or because the branch began there.
-    fn read_logs(&mut self) -> Result<()> {
-        // (what each branch was at, and whether that was made on it)
-        let mut last: HashMap<String, (String, bool)> = HashMap::new();
-        for line in self.lines(&["reflog", "show", "--all", "--date=unix", "--format=%gD%x1f%at %ae %s%x1f%gs"])?.iter().rev() {
-            let mut parts = line.splitn(3, '\x1f');
-            let (at, key, how) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""), parts.next().unwrap_or(""));
-            let Some((branch, when)) = at.strip_prefix("refs/heads/").and_then(|b| b.strip_suffix('}')).and_then(|b| b.rsplit_once("@{")) else { continue };
-            let was = last.get(branch).is_some_and(|w| w.1);
-            let made = match how.split(':').next().unwrap_or("") {
-                "commit" | "commit (initial)" | "commit (merge)" | "revert" | "am" => true,
-                // (one that was made elsewhere stays what it was when it is amended)
-                "commit (amend)" => was,
-                _ => false,
-            };
-            if made {
-                self.made.entry(key.to_string()).or_default().push((branch.to_string(), when.parse().unwrap_or(0.0)));
-            }
-            // (another name for the branch, or a rebase, changes nothing about the commit it is at)
-            let here = made || (was && last.get(branch).is_some_and(|w| w.0 == key));
-            last.insert(branch.to_string(), (key.to_string(), here));
-        }
-        Ok(())
     }
 
     pub fn lines(&self, args: &[&str]) -> Result<Vec<String>> {
@@ -105,9 +84,16 @@ impl Git {
         self.bases.borrow_mut().entry(own.into()).or_insert_with(|| self.find_base(own)).clone()
     }
     fn find_base(&self, own: &str) -> Option<String> {
-        let default = git_says(&self.repo, &["symbolic-ref", "--short", "refs/remotes/origin/HEAD"]).unwrap_or_default();
-        let names = [own, &default, "main", "master"].map(|n| n.strip_prefix("origin/").unwrap_or(n).to_string());
+        let names = [own, &self.default, "main", "master"].map(|n| n.strip_prefix("origin/").unwrap_or(n).to_string());
         names.into_iter().filter(|n| !n.is_empty()).find(|n| self.is(&of_origin(n)).is_some())
+    }
+    /// whether that commit is there, of those that were asked about at once
+    pub fn has(&self, sha: &str) -> bool {
+        self.refs.contains(sha)
+    }
+    /// whether work lands on the branch of that name, or can
+    pub fn is_main(&self, branch: &str) -> bool {
+        [&self.default, "main", "master"].contains(&branch)
     }
     /// that, and what git knows it by. Where there is none the work goes no further than the main branch here.
     pub fn lands_on(&self, own: &str) -> Option<(String, String)> {
@@ -119,6 +105,10 @@ impl Git {
     pub fn no_base(&self) -> String {
         match self.lines(&["for-each-ref", "--count=1", "refs/remotes/origin/"]) {
             Ok(any) if !any.is_empty() => format!("the main branch of origin is not known here: git -C {} remote set-head origin --auto", kfk_util::word(&self.repo)),
+            _ if git_says(&self.repo, &["config", "--get-all", "remote.origin.fetch"]).is_none() => {
+                let at = kfk_util::word(&self.repo);
+                format!("what origin has is not kept here: git -C {at} config remote.origin.fetch '+refs/heads/*:refs/remotes/origin/*' && git -C {at} fetch origin")
+            }
             _ => format!("origin was never fetched here: git -C {} fetch origin", kfk_util::word(&self.repo)),
         }
     }
@@ -127,14 +117,17 @@ impl Git {
     pub fn fetched(&self, base: &str) -> Option<f64> {
         let trees = std::fs::read_dir(format!("{}/worktrees", self.repo)).into_iter().flatten().flatten().map(|e| e.path());
         let notes = trees.chain([Path::new(&self.repo).to_path_buf()]).map(|d| d.join("FETCH_HEAD"));
-        let of_it = notes.filter(|n| std::fs::read_to_string(n).is_ok_and(|t| t.contains(&format!("branch '{base}' of "))));
+        let line = format!("branch '{base}' of ");
+        let is_it = |text: String| text.lines().filter_map(|l| l.split_once(&line)).any(|(_, of)| slug(of) == self.from);
+        let of_it = notes.filter(|n| std::fs::read_to_string(n).is_ok_and(is_it));
         let times = of_it.filter_map(|n| std::fs::metadata(n).ok()?.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok());
         times.map(|d| d.as_secs_f64()).reduce(f64::max)
     }
 
     /// whether a push from there would run a hook of the repository's (its place may be relative to the checkout)
     pub fn has_hook(&self, top: &str) -> bool {
-        let there = || git_says(top, &["rev-parse", "--git-path", "hooks/pre-push"]).is_some_and(|hook| Path::new(top).join(hook).exists());
+        let runs = |hook: PathBuf| std::fs::metadata(hook).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0);
+        let there = || git_says(top, &["rev-parse", "--git-path", "hooks/pre-push"]).is_some_and(|hook| runs(Path::new(top).join(hook)));
         *self.hooks.borrow_mut().entry(top.into()).or_insert_with(there)
     }
 }
