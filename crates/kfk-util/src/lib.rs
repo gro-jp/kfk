@@ -291,7 +291,14 @@ pub fn listed(program: &str, args: &[&str], secs: u64) -> Option<String> {
 /// The same of a command that is made already, with its arguments, its environment and the place its errors go
 /// to: it is given no input, and what it prints is read.
 pub fn said(command: &mut std::process::Command, secs: u64) -> Option<String> {
-    let heard = heard(command, std::time::Duration::from_secs(secs)).ok()??;
+    let heard = match heard(command, std::time::Duration::from_secs(secs)).ok()? {
+        Ok(heard) => heard,
+        Err(mut late) => {
+            let _ = late.kill();
+            let _ = late.wait();
+            return None;
+        }
+    };
     (heard.whole && heard.status.success()).then(|| String::from_utf8_lossy(&heard.out).into_owned())
 }
 
@@ -305,11 +312,11 @@ pub struct Heard {
     pub whole: bool,
 }
 
-/// Run a command, with no input, for `limit` at the longest: one that has not ended by then is made to, and there is
-/// no answer (`None`). What it printed is not waited for then: another process can hold that open for as long as it
-/// likes (a tmux server that hangs has been handed the output of the client that was ended). An error: it could not be
-/// run.
-pub fn heard(command: &mut std::process::Command, limit: std::time::Duration) -> std::io::Result<Option<Heard>> {
+/// Run a command, with no input, for `limit` at the longest: one that has not ended by then is handed back as it is
+/// (`Err`), for the caller to end or to wait for, and nothing it prints is read any more. What it printed is not
+/// waited for after its end: another process can hold that open for as long as it likes. The outer error: it could not
+/// be run.
+pub fn heard(command: &mut std::process::Command, limit: std::time::Duration) -> std::io::Result<Result<Heard, std::process::Child>> {
     use std::process::Stdio;
     use std::time::{Duration, Instant};
     let mut it = command.stdin(Stdio::null()).stdout(Stdio::piped()).spawn()?;
@@ -326,7 +333,7 @@ pub fn heard(command: &mut std::process::Command, limit: std::time::Duration) ->
         match ended {
             Some(status) if whole || Instant::now() >= end => {
                 let [out, err] = read;
-                return Ok(Some(Heard { status, out, err, whole }));
+                return Ok(Ok(Heard { status, out, err, whole }));
             }
             Some(_) => {}
             None => {
@@ -337,9 +344,7 @@ pub fn heard(command: &mut std::process::Command, limit: std::time::Duration) ->
                     continue;
                 }
                 if Instant::now() >= end {
-                    let _ = it.kill();
-                    let _ = it.wait();
-                    return Ok(None);
+                    return Ok(Err(it));
                 }
             }
         }

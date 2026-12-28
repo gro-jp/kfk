@@ -50,7 +50,9 @@ fn main() {
     if let cli::Cmd::Key { slot, asked } = &a.cmd {
         std::process::exit(cmd::key::helper(*slot, asked.as_deref()));
     }
-    match ctx::Ctx::open().and_then(|c| cmd::dispatch(&c, a.cmd)) {
+    let done = ctx::Ctx::open().and_then(|c| cmd::dispatch(&c, a.cmd));
+    kfk_diwan::hang_up();
+    match done {
         Ok(code) => std::process::exit(code),
         Err(e) => {
             eprintln!("kfk: {e}");

@@ -52,8 +52,10 @@ kfk diwan once      # one round now, in the foreground, and what it did; no copy
 
    Where tmux gives no answer within 10 seconds (its server hangs), or cannot be run, the round looks at no node: it
    starts, moves and renews none, says so in its log (`tmux did not answer within 10s: the nodes were not looked at`),
-   and goes on with the steps that need no tmux. A tmux that hangs while it opens a window has been given that order and
-   carries it out once it goes on: after 30 seconds the node counts as one that starts, and is not started again.
+   and goes on with the steps that need no tmux. The question that got no answer goes on waiting, and diwan sends no
+   other while it does (for ten minutes at most, then a new one). A tmux that hangs while it opens a window has been
+   given that order and carries it out once it goes on: after 30 seconds the node counts as one that starts, and it is
+   not started again, nor in the first 20 seconds after tmux answers.
 
 3. **Ask the accounts**, while a node is up: the account each running node runs on when its answer for the node's
    model is older than `probe_fresh_s` (600 s), and every other account that is on, about the models of the
@@ -158,9 +160,9 @@ The rules, which call no model:
 
 - A trouble is said once it has lasted `notice_after_s` (180 seconds), round after round, so a node that diwan
   starts again in its next round is not one. It is said once, however long it lasts. A trouble that a round no
-  longer sees has ended (but not by a round to which tmux did not show the nodes), and so has one that no round
-  looked at for ten minutes (diwan was not running): when it
-  comes back it has to last again, and it is not said twice within an hour.
+  longer sees has ended (but not by a round that got no answer from tmux: it could not look), and so has one that no
+  round looked at for ten minutes (diwan was not running): when it comes back it has to last again, and it is not said
+  twice within an hour.
 - A line names seats and what stands in the way. It never carries a ticket's title, spec, notes or result. Questions
   about tickets reach you through cos, as ever.
 - Nothing is said while the fleet is held (`kfk down` is your doing), and nothing of a node that was stopped.

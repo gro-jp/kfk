@@ -22,12 +22,14 @@ pub fn up(c: &Ctx, dir: Option<String>, fresh: bool) -> Result<i32> {
     }
     // A node that is at work where tmux shows no window of it is not started a second time. Where tmux shows nothing of
     // the fleet at all, it is another tmux than the one the fleet is on, or cannot be asked: there is nothing to do here.
-    let known = || dw::answers(&c.s).map_err(|e| anyhow!("{e}, so which nodes are up is not known. Nothing was changed: kfk up again once tmux ls answers"));
-    known()?;
+    let was = dw::session_there(&c.s);
+    if let dw::There::Unasked(why) = &was {
+        bail!("{why}, so which nodes are up is not known. Nothing was changed: kfk up again once tmux ls answers");
+    }
     let unseen = dw::unseen(&c.s)?;
     if !unseen.is_empty() {
         let said = dw::not_seen(&unseen);
-        if !dw::session_up(&c.s) {
+        if was == dw::There::Gone {
             bail!("{said}. Nothing was changed");
         }
         println!("kfk: {said}. Not started a second time");
@@ -143,10 +145,12 @@ pub fn up(c: &Ctx, dir: Option<String>, fresh: bool) -> Result<i32> {
         dw::start_node(&c.s, &seat.seat, (seat.sid.is_some() && new.is_none()).then_some(if seat.state == "down" { "kfk up, after kfk down" } else { "kfk up" }))
     };
     let begun: Vec<String> = go.iter().map(|seat| seat.seat.clone()).collect();
-    // One that tmux refuses holds up no other. Where there is no fleet then (tmux gave no window at all), that is the
-    // end of it. Where tmux stopped answering, nodes may well be up, and the loops are: diwan sees to the rest.
+    // One that tmux refuses holds up no other. Where there is no fleet then (tmux gave no window at all, or there was
+    // none and tmux stopped answering before the first), that is the end of it: diwan starts no node in a fleet that is
+    // not there. Where tmux stopped answering later, nodes may well be up, and the loops are: diwan sees to the rest.
     let mut refused: Vec<(kfk_store::Seat, anyhow::Error)> = go.into_iter().filter_map(|seat| Some((seat.clone(), start(seat).err()?))).collect();
-    if !refused.is_empty() && dw::session_there(&c.s) == dw::There::Gone {
+    let none = was == dw::There::Gone && refused.len() == begun.len();
+    if !refused.is_empty() && (none || dw::session_there(&c.s) == dw::There::Gone) {
         return Err(refused.remove(0).1);
     }
     for (seat, e) in &refused {

@@ -30,7 +30,8 @@ pub fn not_seen(seats: &[Seat]) -> String {
 /// (`kfk down` is its owner's doing), and nothing of a node that was stopped.
 ///
 /// - `fleet`: the tmux session is gone, and with it every node that was to run. diwan starts none of them again.
-/// - `tmux`: tmux gives no answer, or shows no window of nodes that are at work. Said in place of the fleet that is down, and of the node
+/// - `silent`: tmux gives no answer, and nothing is known of any node. It ends no other trouble (`Store::notices_seen`).
+/// - `tmux`: tmux shows no window of nodes that are at work. Said in place of the fleet that is down, and of the node
 ///   that is not running, as neither is known.
 /// - `limit`: a node is at a usage limit, and no other account has room for it (`Seat::stuck`).
 /// - `node:<seat>`: a node that is to run is not up, or waits for what only the owner can give.
@@ -51,7 +52,7 @@ pub fn troubles(session: &There, held: bool, seats: &[(Seat, &str)], t: f64) -> 
     }
     if let There::Unasked(why) = session {
         let all: Vec<&(Seat, &str)> = unseen.iter().chain(&wanted).copied().collect();
-        return vec![("tmux".into(), format!("{why}, so whether the nodes are up is not known ({}). diwan starts and moves none of them until it does.", names(&all)))];
+        return vec![("silent".into(), format!("{why}, so whether the nodes are up is not known ({}). diwan starts and moves none of them until it does.", names(&all)))];
     }
     if *session == There::Gone && !found.is_empty() {
         return found;

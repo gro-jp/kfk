@@ -93,7 +93,9 @@ pub fn ensure_slot(s: &Store, vault: &dyn Vault, seat: &Seat) -> Result<i64> {
 pub fn move_seat(s: &Store, vault: &dyn Vault, name: &str, slot: Option<i64>, restart: bool, why: &str) -> Result<String> {
     let seat = s.seat(name)?.ok_or_else(|| anyhow!("no seat {name} (kfk seat ls)"))?;
     let show = |x: Option<i64>| match x { None | Some(LOGIN) => "login".to_string(), Some(n) => n.to_string() };
-    let state = node_state(s, &seat);
+    let unmoved = |e: anyhow::Error| anyhow!("{e}: nothing was changed");
+    let state = if restart { look(s, &seat).map_err(unmoved)? } else { node_state(s, &seat) };
+    let live = matches!(state, "up" | "unknown");
     if restart && state == "unknown" {
         bail!("{}: nothing was changed", not_seen(&[seat]));
     }
@@ -121,14 +123,18 @@ pub fn move_seat(s: &Store, vault: &dyn Vault, name: &str, slot: Option<i64>, re
             (x, format!(", pinned (kfk seat auto {name} lets kfk choose again)"))
         }
         None => {
-            let p = place(s, vault, name, Some(usage::Tier::Unread))?;
+            let asked = warm(s, vault, &[&seat.model], s.cfgi("probe_fresh_s") as f64)?;
+            // (accounts may have been asked, which takes a while)
+            if live && restart {
+                answers(s).map_err(unmoved)?;
+            }
+            let p = place_asked(s, vault, name, Some(usage::Tier::Unread), &asked)?;
             if !p.moved() {
                 bail!("{} (kfk accounts)", p.why);
             }
             (p.slot.unwrap_or(LOGIN), if seat.pinned { ", not pinned any more".to_string() } else { String::new() })
         }
     };
-    let live = matches!(state, "up" | "unknown");
     if live && restart {
         start_node(s, name, Some(why))?;
     }

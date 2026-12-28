@@ -210,6 +210,16 @@ fn what_diwan_noted_on_a_node_is_said_in_the_readers_language() {
 #[test]
 fn a_node_that_is_at_work_out_of_sight_is_the_owners_to_look_at() {
     let w = world();
+    // (that its process is alive is not said of one that has ended since diwan looked, nor that tmux does not show it
+    // once it does)
+    let mut ended = std::process::Command::new("/bin/sleep").arg("60").spawn().unwrap();
+    w.s.seat_started("o1", "sid-o1", ended.id() as i64).unwrap();
+    w.s.seat_note("o1", kfk_diwan::NOT_SEEN).unwrap();
+    let said = |unseen: bool| overview(&w.s, &Fake { unseen, ..Fake::default() }).unwrap().needs.iter().any(|n| n.who == "o1" && n.what == kfk_diwan::NOT_SEEN);
+    assert_eq!((said(true), said(false)), (true, false));
+    ended.kill().and_then(|_| ended.wait()).unwrap();
+    assert!(!said(true));
+    w.s.seat_started("o1", "sid-o1", std::process::id() as i64).unwrap();
     w.s.seat_note("o1", kfk_diwan::NOT_SEEN).unwrap();
     let o = overview(&w.s, &Fake { unseen: true, ..Fake::default() }).unwrap();
     assert_eq!((o.nodes[1].seat.seat.as_str(), o.nodes[1].state.as_str()), ("o1", "unknown"));
@@ -220,6 +230,7 @@ fn a_node_that_is_at_work_out_of_sight_is_the_owners_to_look_at() {
     use kfk_web::page::{node_part, overview_part, term_part};
     let strip = overview_part(&o).into_string();
     assert!(o.fleet_up.is_none() && strip.contains("tmux does not answer, so whether the nodes are up is not known."), "{strip}");
+    assert!(strip.contains(">? of 3 nodes up<"), "{strip}");
     assert!(!overview_part(&overview(&w.s, &Fake::default()).unwrap()).into_string().contains("tmux does not answer"));
     assert!(term_part("o1", false, "unknown", false).into_string().contains(">tmux does not show this node.</span>"));
     let still = node_view(&w.s, &Fake { unseen: true, ..Fake::default() }, false, "o1").unwrap();

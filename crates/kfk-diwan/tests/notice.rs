@@ -54,7 +54,7 @@ fn what_is_wrong_with_the_fleet_is_told_by_its_seats() {
     // and where tmux gives no answer nothing is known of any
     let late = There::Unasked("tmux did not answer within 10s".into());
     let line = "tmux did not answer within 10s, so whether the nodes are up is not known (cos, o1, o2). diwan starts and moves none of them until it does.";
-    assert_eq!(troubles(&late, false, &hidden, t), [("tmux".to_string(), line.to_string())]);
+    assert_eq!(troubles(&late, false, &hidden, t), [("silent".to_string(), line.to_string())]);
     assert!(troubles(&late, true, &hidden, t).is_empty() && troubles(&late, false, &[(o2.clone(), "stopped")], t).is_empty());
     // A node at a usage limit that no other account has room for: one line for all of them.
     let stuck = |seat: &Seat| Seat { stuck: Some(t - 60.0), ..seat.clone() };

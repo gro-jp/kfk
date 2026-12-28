@@ -104,8 +104,9 @@ starts that node in one of its next rounds. Where tmux starts no window at all, 
 hold is off by then, and the loops are started: run it again once tmux answers.
 
 Where tmux gives no answer within 10 seconds, or cannot be run, `kfk up` and `kfk down` change nothing, say so and end
-with 1. If it stops answering while `kfk up` is starting nodes, the hold is off and the loops run by then: diwan is
-started, and starts the rest once tmux answers. If it does while `kfk down` waits for a turn to end, the fleet stays held
+with 1. If it stops answering while `kfk up` is starting nodes, the hold is off and the loops run by then. Where the
+fleet's tmux session is there, or was asked for with the first node, diwan is started, and starts the rest once tmux
+answers; where not even that was done, `kfk up` ends there: run it again once tmux answers. If it stops while `kfk down` waits for a turn to end, the fleet stays held
 and diwan is stopped, which the command says: run it again.
 
 A node that is at work while tmux shows no window of it is not started a second time: `kfk up` names it with its

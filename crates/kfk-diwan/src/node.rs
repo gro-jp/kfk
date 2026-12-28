@@ -87,8 +87,10 @@ pub fn start_node(s: &Store, seat: &str, resume: Option<&str>) -> Result<()> {
     // (The seat stays as it is then: a node that is at work is not lost to a tmux that does not answer. One whose
     // session was given up for this has no process on record any more, `Store::seat_renewed`, and is started again.)
     if is_late(&o) {
-        // (it was given the order, and carries it out once it goes on: the node is one that starts)
+        // It was given the order, and carries it out once it goes on: the node is one that starts. (A process that is on
+        // record stays so: it is alive until then, and for longer if that tmux is ended before it gets to the order.)
         eprintln!("kfk: {}: {seat} starts once it does", String::from_utf8_lossy(&o.stderr));
+        return s.seat_starting(seat, None);
     } else if !o.status.success() {
         return Err(refused(String::from_utf8_lossy(&o.stderr).trim()));
     }

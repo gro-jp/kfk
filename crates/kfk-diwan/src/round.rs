@@ -88,10 +88,15 @@ fn recent(seat: &Seat, t: f64) -> Vec<f64> {
 }
 
 /// a node whose claude or window is gone is started again, at most 3 times an hour, on the account that suits it
-/// now (`place`); not while nothing can be started on the accounts that are on, which uses up none of the three
+/// now (`place`); not while nothing can be started on the accounts that are on, which uses up none of the three, and
+/// not in the moment in which a tmux that hung goes on: a window that it was told to open before is only coming up
 fn revive(s: &Store, vault: &dyn Vault, seat: &Seat, st: &str) -> Result<Option<String>> {
+    // (one that was to be stopped as idle: tmux gave no answer to that, and closed the window later)
+    if let Some(act) = idle(s, seat)? {
+        return Ok(Some(act));
+    }
     let (t, mut hist) = (now(), recent(seat, now()));
-    if t - seat.since.unwrap_or(0.0) < 20.0 || hist.len() >= 3 {
+    if just_back() || t - seat.since.unwrap_or(0.0) < 20.0 || hist.len() >= 3 {
         return Ok(None);
     }
     let p = place(s, vault, &seat.seat, None)?;

@@ -44,9 +44,9 @@ pub fn status(c: &Ctx, json: bool) -> Result<i32> {
     }
     let (mut rows, mut notes) = (vec![], vec![]);
     for s in &seats {
-        let node = kfk_diwan::node_state(&c.s, s);
+        let node = kfk_diwan::shown_state(&c.s, s);
         // (that a process is alive is no longer so once it has ended, though diwan has not looked since)
-        if !s.note.is_empty() && s.state == "up" && (s.note != kfk_diwan::NOT_SEEN || node == "unknown") {
+        if !s.note.is_empty() && s.state == "up" && (s.note != kfk_diwan::NOT_SEEN || node == "unknown" && s.at_work()) {
             notes.push(format!("{}: {}", s.seat, s.note));
         }
         let u = c.s.account(s.slot.unwrap_or(LOGIN))?.and_then(|a| util(&a.wins, &s.model, now()).0);

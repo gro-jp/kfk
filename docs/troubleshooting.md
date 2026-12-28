@@ -168,7 +168,8 @@ be read`, and that is the one to give back.
 **`tmux did not answer within 10s`, or `kfk status` says `fleet: unknown`**
 The tmux server hangs. (On macOS that happens to every terminal at once when the system opens no new ones.) The nodes may
 well be at work, so kfk changes nothing: `kfk up`, `kfk down`, `kfk attach`, `kfk swap`, `kfk fresh`, `kfk orch start` and
-`kfk orch stop` say so and end with 1, and diwan starts and moves no node. `tmux ls` shows whether it answers again; often
+`kfk orch stop` say so and end with 1, and diwan starts and moves no node. (An account that was removed with `kfk rm` just
+before is gone all the same: the command names the nodes it could not move, and `kfk swap <seat>` moves them.) `tmux ls` shows whether it answers again; often
 it does by itself, and there is nothing to do then. If it does not, restart the machine: what is at work then is taken up
 again by `kfk up`, as after any restart that no `kfk down` came before ([Taking the fleet down](shutdown.md)).
 

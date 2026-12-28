@@ -1,6 +1,7 @@
 //! the tmux session that holds the nodes
 use crate::prelude::*;
 use std::os::unix::process::ExitStatusExt;
+use std::process::Child;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -12,10 +13,54 @@ const LATE: i32 = 124;
 /// started, or a tmux configuration with much in it, takes its time over that.
 const ASK_S: u64 = 10;
 const ACT_S: u64 = 30;
-/// how long a tmux that did not answer is not asked again by this process: a status asks about every node, and would
-/// wait for each of them
-const SILENT_S: u64 = 30;
-static SILENT: Mutex<Option<Instant>> = Mutex::new(None);
+/// how long the question that got no answer is left waiting for one before another is sent in its place
+const AGAIN: Duration = Duration::from_secs(600);
+
+/// A tmux that gave no answer. The client that asked is not ended: it ends by itself as tmux goes on (measured with
+/// tmux 3.8), and while it waits no other is sent. Each one that was sent and ended would stay in the queue of a
+/// server that hangs, and with 128 in it the next is told that there is no server.
+struct Silence {
+    waits: Option<(Child, Instant)>,
+    /// when tmux was seen to go on
+    over: Option<Instant>,
+}
+static SILENCE: Mutex<Silence> = Mutex::new(Silence { waits: None, over: None });
+
+fn silence() -> std::sync::MutexGuard<'static, Silence> {
+    SILENCE.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn end(mut client: Child) {
+    let _ = client.kill();
+    let _ = client.wait();
+}
+
+/// Whether the question that got no answer still waits for one.
+fn silent() -> bool {
+    let mut it = silence();
+    let Some((mut client, since)) = it.waits.take() else { return false };
+    if matches!(client.try_wait(), Ok(None)) {
+        if since.elapsed() < AGAIN {
+            it.waits = Some((client, since));
+            return true;
+        }
+        end(client);
+    }
+    it.over = Some(Instant::now());
+    false
+}
+
+/// tmux has only just gone on: what it was told to open while it hung is only now coming up
+pub fn just_back() -> bool {
+    silence().over.is_some_and(|at| at.elapsed() < Duration::from_secs(20))
+}
+
+/// A command that ends leaves no question behind it. (An order that tmux was given stays given.)
+pub fn hang_up() {
+    if let Some((client, _)) = silence().waits.take() {
+        end(client);
+    }
+}
 
 /// What tmux answers. Where it cannot be run (it is not on the PATH, or the machine starts no process now), or gives no
 /// answer in time, that is an answer like any refusal, and says why.
@@ -29,16 +74,19 @@ pub fn tmux(args: &[&str]) -> Output {
     if let Ok(s) = std::env::var("KFK_TMUX_SOCKET") {
         c.args(["-L", &s]);
     }
-    let silent = || SILENT.lock().unwrap_or_else(|e| e.into_inner());
-    if silent().is_some_and(|at| at.elapsed().as_secs() < SILENT_S) {
+    if silent() {
         return late(ASK_S);
     }
     let secs = if matches!(args.first(), Some(&("new-session" | "new-window" | "respawn-window" | "kill-window"))) { ACT_S } else { ASK_S };
-    let heard = kfk_util::heard(c.args(args).stderr(std::process::Stdio::piped()), Duration::from_secs(secs));
-    *silent() = matches!(heard, Ok(None)).then(Instant::now);
-    match heard {
-        Ok(Some(x)) => Output { status: x.status, stdout: x.out, stderr: x.err },
-        Ok(None) => late(secs),
+    match kfk_util::heard(c.args(args).stderr(std::process::Stdio::piped()), Duration::from_secs(secs)) {
+        Ok(Ok(x)) => Output { status: x.status, stdout: x.out, stderr: x.err },
+        Ok(Err(client)) => {
+            // (of several that asked at the same moment, one is left waiting)
+            if let Some((other, _)) = silence().waits.replace((client, Instant::now())) {
+                end(other);
+            }
+            late(secs)
+        }
         Err(e) => not(NOT_RUN, format!("tmux could not be run: {e}")),
     }
 }
@@ -106,6 +154,12 @@ pub fn look(s: &Store, seat: &Seat) -> Result<&'static str> {
         There::Yes if seat.pid.map(alive).unwrap_or(false) => "up",
         There::Yes => "dead",
     })
+}
+
+/// The state of a node as it is shown: where tmux gives no answer it is not known of any that is to run, also of one
+/// that has no process on record. (`node_state` tells those apart for who starts nodes.)
+pub fn shown_state(s: &Store, seat: &Seat) -> &'static str {
+    look(s, seat).unwrap_or("unknown")
 }
 
 /// What tmux prints; an error where it cannot be asked, or gives no answer. What it refuses is an empty text.

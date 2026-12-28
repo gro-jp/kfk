@@ -27,16 +27,16 @@ impl Store {
     ///
     /// A trouble lasts from the round that first saw it for as long as every round sees it: one that a round does
     /// not see has ended, and seen again it is a new one. (So two short sightings of a node that was started
-    /// again twice are not one long trouble. A round to which tmux did not show the nodes, `tmux`, ends none of the
-    /// others: it could not look.) One that no round looked at for `NOTICE_GAP_S` has ended as well:
+    /// again twice are not one long trouble. A round to which tmux gave no answer, `silent`, ends none of the others:
+    /// it could not look.) One that no round looked at for `NOTICE_GAP_S` has ended as well:
     /// a diwan that was stopped for an hour does not find, in its first round, a trouble that has lasted an hour.
     /// It is due once it has lasted `after` seconds, if it was not said since it began, nothing was said of the
     /// same trouble in the last `NOTICE_AGAIN_S`, and the last try to say it is `NOTICE_RETRY_S` old.
     pub fn notices_seen(&self, found: &[&str], t: f64, after: f64) -> Result<Vec<String>> {
         self.tx(|| {
             let marks = vec!["?"; found.len()].join(",");
-            // (a round to which tmux did not show the nodes has not seen that anything else ended)
-            if !found.contains(&"tmux") {
+            // (a round to which tmux gave no answer has not seen that anything else ended)
+            if !found.contains(&"silent") {
                 self.c.execute(&format!("update notices set since=null where what not in ({marks})"), rusqlite::params_from_iter(found.iter()))?;
             }
             let mut due = vec![];

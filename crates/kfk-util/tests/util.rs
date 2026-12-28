@@ -247,9 +247,10 @@ fn a_command_with_a_limit_ends_or_gives_no_answer() {
     assert_eq!((both.status.code(), both.out.as_slice(), both.err.as_slice(), both.whole), (Some(3), &b"one\n"[..], &b"two\n"[..], true));
     let much = sh("head -c 300000 /dev/zero; head -c 300000 /dev/zero >&2", 10).unwrap().unwrap();
     assert_eq!((much.out.len(), much.err.len(), much.whole), (300_000, 300_000, true), "more than a pipe holds");
-    // it does not end, and another process holds its output open: neither is waited for
+    // it does not end, and another process holds its output open: neither is waited for, and it is the caller's to end
     let began = Instant::now();
-    assert!(sh("sleep 6 & echo half; sleep 7", 1).unwrap().is_none());
+    let mut late = sh("sleep 6 & echo half; sleep 7", 1).unwrap().err().unwrap();
+    assert!(late.try_wait().unwrap().is_none() && late.kill().is_ok() && !late.wait().unwrap().success());
     assert!(began.elapsed() < Duration::from_secs(4), "{:?}", began.elapsed());
     let left = sh("sleep 6 & echo said", 5).unwrap().unwrap();
     assert_eq!((left.out.as_slice(), left.whole), (&b"said\n"[..], false));
