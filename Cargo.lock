@@ -724,7 +724,7 @@ dependencies = [
 
 [[package]]
 name = "kfk-land"
-version = "0.0.57"
+version = "0.0.58"
 dependencies = [
  "anyhow",
  "kfk-engine",
