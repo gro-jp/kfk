@@ -3,6 +3,12 @@
 Versions are `v<0-99>.<0-99>.<0-99>`, counting up by one with every release. Newest first. The release job writes
 this file, from what the pull requests say under [`changes/`](changes/README.md).
 
+## v0.0.70 (2026-12-29)
+
+- **The side bar of the web view can be collapsed.** *Collapse side bar* at its foot makes it as narrow as its icons, and the
+  page takes the room: the board, the grid and the terminals get wider. The word of an icon shows beside it under the
+  pointer or the keyboard. The browser keeps the choice, and the next page opens with it.
+
 ## v0.0.69 (2026-12-29)
 
 - **The web view says which kfk it is.** The number of the release stands at the foot of the side bar, and in a narrower window
