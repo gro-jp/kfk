@@ -181,8 +181,13 @@ Sessions talk through Claude Code's own cross-session messages, and the protocol
 
 | From | To | Message |
 | --- | --- | --- |
-| cos | orchestrator | `M-7` |
+| cos | orchestrator | `M-7`, or `M-7: <decision>` |
 | orchestrator | cos | `M-7 done`, `M-7 failed: <why>` or `M-7 ask: <question>` |
+
+A message wakes the session that gets it, which reads its whole conversation again for it, so its length hardly matters
+and the number of messages does. Each role is told to collect what one session has to act on into one message
+(`M-7 done; M-9 ask: <question>`), and to send nothing that asks for no action. Orchestrators write to each other only what
+changes the other's open work now, or an answer.
 
 Everything else is in the store, where it costs nothing to keep and nothing to re-read.
 
