@@ -260,10 +260,11 @@ try:
     check(f"side bar: on a large screen the page takes the room as well ({large})", large == [1728, 1600])
     # a low window, in which the side bar scrolls: the word goes with its icon, whichever way it is scrolled
     call("Emulation.setDeviceMetricsOverride", width=1500, height=420, deviceScaleFactor=1, mobile=False)
-    for selector, first, then in (("header nav a[href='/settings']", 9999, -12), ("header nav a[href='/goals']", 0, 12)):
-        js(f"document.querySelector('header.top').scrollTop = {first}; 1")
-        hover(selector)
-        # (a little further, so that the pointer stays on the icon)
+    hover("main h1")
+    for before, selector, first, then in (("/history", "header nav a[href='/settings']", 9999, -12), ("/", "header nav a[href='/goals']", 0, 12)):
+        js(f"document.querySelector('header.top').scrollTop = {first}; document.querySelector(\"header nav a[href='{before}']\").focus({{preventScroll: true}}); 1")
+        key("Tab", 9)
+        # (by the keyboard: a pointer comes to another part of the icon as it scrolls, and the word is measured for that)
         at = js(f"(() => {{ const bar = document.querySelector('header.top'); bar.scrollTop += {then}; return bar.scrollTop; }})()")
         wait(f"the word stands beside its icon ({selector}, scrolled to {at})", f"(() => {{ const a = document.querySelector({json.dumps(selector)}), b = a.getBoundingClientRect(), w = a.querySelector('span').getBoundingClientRect(); return {at} > 0 && w.width > 30 && Math.abs(b.top + b.height / 2 - w.top - w.height / 2) < 2; }})()", 4)
     check("side bar: scrolled in a low window, the word goes with its icon", True)
