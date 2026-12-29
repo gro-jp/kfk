@@ -3,6 +3,11 @@
 Versions are `v<0-99>.<0-99>.<0-99>`, counting up by one with every release. Newest first. The release job writes
 this file, from what the pull requests say under [`changes/`](changes/README.md).
 
+## v0.0.69 (2026-12-29)
+
+- **The web view says which kfk it is.** The number of the release stands at the foot of the side bar, and in a narrower window
+  at the foot of the page. After an upgrade it shows at a glance whether the web view was started again.
+
 ## v0.0.68 (2026-12-29)
 
 - **`kfk rm` says when the token of the account may still be in the Keychain.** Where the Keychain did not delete the entry,
