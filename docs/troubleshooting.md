@@ -591,6 +591,11 @@ The small call did not get as far as a verdict on the token. In the brackets is 
 in 60s`: then it was stopped. Is the network up? Does `claude -p hello` answer in a terminal? `kfk auth` makes the same call
 before it stores a token, and where the call fails it says so and stores the token all the same.
 
+**`kfk rm`: "the token of slot N may still be kept"**
+The account is out of the pool, and the Keychain did not delete its entry: it is locked, as a rule. The token in it works
+until it expires. Unlock the Keychain (`security unlock-keychain`) and take the entry away with the command that kfk
+names. An account on an API key stays in such a case, as a key does not expire: `kfk rm N` again.
+
 **`kfk auth`: "passed over slot(s) N"**
 Slot N holds no account here, and a token or an API key in the Keychain all the same: another data home put it there (the
 Keychain is one for all of them), or a data home that was deleted left it. kfk does not write over it by itself

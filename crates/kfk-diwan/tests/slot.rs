@@ -33,7 +33,7 @@ fn a_seat_gets_the_account_with_headroom_and_keeps_one_it_can_use() {
     s.set_off(2, true).unwrap();
     assert!(!usable(&s, &v, Some(2)));
     assert_eq!(ensure_slot(&s, &v, &seat()).unwrap(), 1);
-    v.del(1);
+    v.del(1).unwrap();
     assert!(!usable(&s, &v, Some(1)));
     // An account past the node limit is still better than no node, and than one without a token (slot 1, which has
     // more room): there the node would run on the saved login, on record as slot 1's.
@@ -41,7 +41,7 @@ fn a_seat_gets_the_account_with_headroom_and_keeps_one_it_can_use() {
     s.record_windows(2, &full(99.0), "fable").unwrap();
     assert_eq!(ensure_slot(&s, &v, &seat()).unwrap(), 2);
     // no account that is on holds one: no node, and the seat stays where it is
-    v.del(2);
+    v.del(2).unwrap();
     assert_eq!(ensure_slot(&s, &v, &seat()).unwrap_err().to_string(), "no account that is on holds a token (kfk auth <slot>: 1, 2); cos is not started");
     assert_eq!(seat().slot, Some(2));
     s.set_off(1, true).unwrap();
@@ -188,7 +188,7 @@ impl Vault for Unread {
     fn relabel(&self, _: i64, _: &str) -> anyhow::Result<bool> {
         unreachable!()
     }
-    fn del(&self, _: i64) {}
+    fn del(&self, _: i64) -> anyhow::Result<()> { Ok(()) }
 }
 
 #[test]
@@ -259,7 +259,7 @@ fn a_node_whose_token_is_taken_away_as_it_starts_does_not_start_without() {
         fn relabel(&self, _: i64, _: &str) -> anyhow::Result<bool> {
             unreachable!()
         }
-        fn del(&self, _: i64) {}
+        fn del(&self, _: i64) -> anyhow::Result<()> { Ok(()) }
     }
     let s = Store::temp();
     s.put_account(0, "a@b", "").unwrap();
@@ -288,7 +288,7 @@ fn whether_a_node_could_start_is_asked_of_its_own_account_first() {
         fn relabel(&self, _: i64, _: &str) -> anyhow::Result<bool> {
             unreachable!()
         }
-        fn del(&self, _: i64) {}
+        fn del(&self, _: i64) -> anyhow::Result<()> { Ok(()) }
     }
     let s = Store::temp();
     for slot in 0..3 {
@@ -349,7 +349,7 @@ fn a_node_goes_to_no_account_on_an_api_key() {
         fn relabel(&self, _: i64, _: &str) -> anyhow::Result<bool> {
             unreachable!()
         }
-        fn del(&self, _: i64) {}
+        fn del(&self, _: i64) -> anyhow::Result<()> { Ok(()) }
     }
     for yes in [false, true] {
         let s = Store::temp();

@@ -946,6 +946,9 @@ ok "nor is a seat put on a number that holds no account, by kfk seat set or by k
 # only then is a trouble due at once, so that no round of the diwan that is being stopped says it first)
 logged_out; rm -f "$T/curl.stdin"; $K config notice_after_s 0 > /dev/null
 ok "a fleet whose tmux session is gone is said at the webhook once, by its seats" '$K diwan once | grep -q "^said to the owner: kfk: the fleet is down: its tmux session is gone, and its nodes with it (cos" && grep -q "kfk: the fleet is down" "$T/curl.stdin" && rm "$T/curl.stdin" && ! $K diwan once | grep -q "to the owner" && [ ! -e "$T/curl.stdin" ] && $K notify | grep -q "kfk: the fleet is down" && $K diwan status | grep -q " notice kfk: the fleet is down" && ! grep -rq secret123 "$KFK_HOME"'
+chmod 400 "$KFK_TOKEN_FILE"
+ok "a webhook that may still be kept is said to be" '! $K notify off > "$T/notify-kept.out" 2>&1 && grep -q "^kfk: notices are off, but the webhook may still be kept: .*kfk notify off tries it again$" "$T/notify-kept.out" && [ "$($K config notify)" = off ]'
+chmod 600 "$KFK_TOKEN_FILE"
 ok "kfk notify off forgets the webhook" '$K notify off | grep -qx "notices are off, and the webhook is forgotten" && ! grep -q "$HOOK" "$KFK_TOKEN_FILE" && [ "$($K config notify)" = off ] && ! $K notify test 2> /dev/null'
 $K config notice_after_s --unset > /dev/null; unset KFK_CURL
 # kfk tidy: the worktrees of closed tasks are removed, by git and never forced, and their branches stay. Without
@@ -1181,6 +1184,10 @@ sqlite3 -cmd ".timeout 5000" "$T/as/kfk.db" "insert into accounts(slot,label) va
 python3 -c 'import json, sys; m = json.load(open(sys.argv[1])); m["6"] = "tok-last"; json.dump(m, open(sys.argv[1], "w"))' "$T/key-store.json"
 ok "beside an account that answers, it does not make kfk check a failure" 'KFK_FAKE_ANSWERS= keyed with_key check && [ "$(cat "$T/keyed.out")" = "$(printf "%s\n" "$KEYSAYS" "slot 6: ok")" ] && KFK_FAKE_ANSWERS= keyed with_key check all'
 ok "kfk off of the last account that is on, and kfk rm of it, say that new work runs on the saved login" 'keyed with_key off 6 && grep -qx "kfk: note - no account in the pool is on: new work runs on the login that Claude Code has saved" "$T/keyed.out" && with_key on 6 > /dev/null && keyed with_key rm 6 -y && grep -qx "kfk: note - no account in the pool is on: new work runs on the login that Claude Code has saved" "$T/keyed.out"'
+sqlite3 -cmd ".timeout 5000" "$T/as/kfk.db" "insert into accounts(slot,label) values(7,'stays@x')"
+python3 -c 'import json, sys; m = json.load(open(sys.argv[1])); m["7"] = "tok-stays"; json.dump(m, open(sys.argv[1], "w"))' "$T/key-store.json"; chmod 400 "$T/key-store.json"
+ok "a token that may still be kept after kfk rm is said to be, and its account is gone" '! keyed with_key rm 7 -y && grep -qx "slot 7 removed" "$T/keyed.out" && grep -q "^kfk: the token of slot 7 may still be kept: .* cannot be written: .*: security delete-generic-password -s kfk -a slot7$" "$T/keyed.out" && [ "$(sqlite3 "$T/as/kfk.db" "select count(*) from accounts where slot=7")" = 0 ]'
+chmod 600 "$T/key-store.json"
 ok "a key that is let go goes with its account" 'mv "$T/key-store.json" "$T/key-store.aside" && echo "{}" > "$T/key-store.json" && with_key label 5 key2@x | grep -qx "kfk: note - no key is kept for slot 5, so only the pool has the label (kfk auth --api-key 5 takes one)" && mv "$T/key-store.aside" "$T/key-store.json" && keyed with_key rm 5 -y && grep -qx "slot 5 removed" "$T/keyed.out" && ! grep -q api03 "$T/key-store.json" && [ "$(sqlite3 "$T/as/kfk.db" "select count(*) from accounts where slot>=0")" = 0 ]'
 # An API key is entered by its owner, tried with one small call, and kept. (kfk is run here under a path that a shell
 # has to be given in quotes, and without what a session sets: this script may itself run in one.)

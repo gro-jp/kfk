@@ -94,7 +94,7 @@ fn file_vault_round_trip() {
     assert!(v.put(4, "t4", "e@f").unwrap_err().to_string().contains(".labels cannot be written: "));
     std::fs::remove_dir(format!("{}.labels", f.display())).unwrap();
     std::fs::rename(&aside, format!("{}.labels", f.display())).unwrap();
-    v.del(3);
+    v.del(3).unwrap();
     assert_eq!(labels(), "{\"4\":\"a@b\"}");
     assert_eq!(v.get(3), None);
     assert_eq!(v.get(4).as_deref(), Some("t4"));
@@ -114,6 +114,8 @@ fn a_file_vault_that_cannot_be_read_is_not_one_without_tokens() {
     // login holds no token whatever the file says
     std::fs::write(&f, "not json").unwrap();
     assert!(v.read(3).unwrap_err().to_string().starts_with(&format!("{} cannot be read: ", f.display())));
+    assert!(v.del(3).unwrap_err().to_string().starts_with(&format!("{} cannot be read: ", f.display())));
+    assert_eq!(std::fs::read_to_string(&f).unwrap(), "not json");
     assert_eq!((v.get(3), v.read(-1).unwrap()), (None, None));
     std::fs::remove_file(&f).unwrap();
     std::fs::create_dir(&f).unwrap();
@@ -123,9 +125,26 @@ fn a_file_vault_that_cannot_be_read_is_not_one_without_tokens() {
 }
 
 #[test]
+fn a_token_that_a_file_vault_cannot_let_go_is_said_to_be_kept() {
+    use std::os::unix::fs::PermissionsExt;
+    let f = std::env::temp_dir().join(format!("kfk-vault-{}.json", uuid::Uuid::new_v4()));
+    let v = FileVault(f.to_string_lossy().into_owned());
+    // (where nothing is kept there is nothing to take away, and no file is made for it)
+    v.del(3).unwrap();
+    assert!(!f.exists());
+    v.put(3, "t3", "a@b").unwrap();
+    std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o400)).unwrap();
+    assert!(v.del(3).unwrap_err().to_string().starts_with(&format!("{} cannot be written: ", f.display())));
+    assert_eq!(v.get(3).as_deref(), Some("t3"));
+    v.del(4).unwrap();
+    std::fs::remove_file(format!("{}.labels", f.display())).unwrap();
+    std::fs::remove_file(&f).unwrap();
+}
+
+#[test]
 fn keychain_round_trip_under_a_test_service() {
     let k = Keychain("kfk-selftest");
-    k.del(7);
+    k.del(7).unwrap();
     assert_eq!(k.get(7), None);
     assert_eq!(k.get(-1), None);
     let t = tok(95);
@@ -134,11 +153,11 @@ fn keychain_round_trip_under_a_test_service() {
     let t2 = tok(96);
     k.put(7, &t2, "a@b").unwrap(); // replaces
     assert_eq!(k.get(7).as_deref(), Some(t2.as_str()));
-    k.del(7);
+    k.del(7).unwrap();
     assert_eq!(k.get(7), None);
     // a write that cannot be read back is an error, not a silent loss
     assert!(k.put(-1, &t, "a@b").unwrap_err().to_string().contains("did not read back"));
-    k.del(-1);
+    k.del(-1).unwrap();
 }
 
 /// is there an entry for the slot at all, whatever it holds
@@ -152,8 +171,8 @@ fn another_label_on_a_keychain_entry_leaves_its_token_as_it_is() {
     // touching the token. Two slots of this run's own, so that two runs at once do not meet.
     let k = Keychain("kfk-selftest");
     let (a, b) = (1000 + (std::process::id() as i64 % 4000) * 2, 1001 + (std::process::id() as i64 % 4000) * 2);
-    k.del(a);
-    k.del(b);
+    k.del(a).unwrap();
+    k.del(b).unwrap();
     let t = tok(95);
     k.put(a, &t, "a.a@b").unwrap();
     assert_eq!(k.label(a).as_deref(), Some("a.a@b"));
@@ -171,7 +190,7 @@ fn another_label_on_a_keychain_entry_leaves_its_token_as_it_is() {
     // the token is still the one that was there
     assert!(k.relabel(a, "\u{e9}@b").unwrap_err().to_string().contains(&format!("the Keychain entry of slot {a} did not take the label")));
     assert_eq!(k.get(a).as_deref(), Some(t.as_str()));
-    k.del(a);
+    k.del(a).unwrap();
     assert!(!entry("kfk-selftest", a) && k.label(a).is_none());
 }
 
@@ -209,7 +228,7 @@ fn whether_the_store_can_be_read_is_said_by_the_first_slot_that_says_something()
         fn relabel(&self, _: i64, _: &str) -> anyhow::Result<bool> {
             unreachable!()
         }
-        fn del(&self, _: i64) {}
+        fn del(&self, _: i64) -> anyhow::Result<()> { Ok(()) }
     }
     for (slots, says, asked) in [(&[0, 2, 1][..], Some("locked at slot 2"), &[0, 2][..]), (&[0, 1, 2], None, &[0, 1]), (&[0, 3], None, &[0, 3]), (&[4, 2], Some("locked at slot 2"), &[4, 2]), (&[4], None, &[4]), (&[], None, &[])] {
         let v = Said(Default::default());

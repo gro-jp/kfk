@@ -25,7 +25,9 @@ impl Vault for Kept {
     fn relabel(&self, _: i64, _: &str) -> anyhow::Result<bool> {
         unreachable!()
     }
-    fn del(&self, _: i64) {}
+    fn del(&self, _: i64) -> anyhow::Result<()> {
+        Ok(())
+    }
 }
 
 #[test]

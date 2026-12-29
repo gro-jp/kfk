@@ -85,7 +85,9 @@ pub trait Vault {
     /// Another label on what holds the token of a slot, where that carries one; the token itself is not written.
     /// `false`: no token is kept for the slot, so there is nothing to carry a label.
     fn relabel(&self, slot: i64, label: &str) -> Result<bool>;
-    fn del(&self, slot: i64);
+    /// Take away what is kept for a slot; where nothing is, that is done already. The error: it is still kept, or whether
+    /// it is cannot be known.
+    fn del(&self, slot: i64) -> Result<()>;
 }
 
 /// Why the token store cannot be read, by the first of these slots that says something of it: a slot for which no token
@@ -142,11 +144,14 @@ impl Vault for FileVault {
         }
         self.labelled(slot, Some(label)).map(|_| true)
     }
-    fn del(&self, slot: i64) {
+    fn del(&self, slot: i64) -> Result<()> {
+        if self.read(slot)?.is_none() {
+            return Ok(());
+        }
         let mut m = self.load();
         m.remove(&slot.to_string());
-        let _ = std::fs::write(&self.0, serde_json::to_string(&m).unwrap_or_default());
-        let _ = self.labelled(slot, None);
+        std::fs::write(&self.0, serde_json::to_string(&m)?).map_err(|e| anyhow::anyhow!("{} cannot be written: {e}", self.0))?;
+        self.labelled(slot, None)
     }
 }
 
@@ -219,8 +224,12 @@ impl Vault for Keychain {
         }
         Ok(true)
     }
-    fn del(&self, slot: i64) {
-        let _ = Command::new("security").args(["delete-generic-password", "-s", self.0, "-a", &format!("slot{slot}")]).output();
+    fn del(&self, slot: i64) -> Result<()> {
+        let said = Command::new("security").args(["delete-generic-password", "-s", self.0, "-a", &format!("slot{slot}")]).output()?.status;
+        if !said.success() && said.code() != Some(44) {
+            bail!("the Keychain did not delete the entry of slot {slot} (Keychain locked? security unlock-keychain)");
+        }
+        Ok(())
     }
 }
 

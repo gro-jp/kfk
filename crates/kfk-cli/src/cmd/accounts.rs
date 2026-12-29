@@ -212,9 +212,9 @@ pub fn rm(c: &Ctx, slot: i64, yes: bool) -> Result<i32> {
         kfk_diwan::answers(&c.s).map_err(|e| anyhow!("{e}. Nothing was removed"))?;
         bail!("{}. Nothing was removed", kfk_diwan::not_seen(&unseen));
     }
-    c.v.del(slot);
+    let kept = c.v.del(slot).err();
     // (a key does not run out, so one that is still kept is not one to forget)
-    if a.is_key() && !matches!(c.v.read(slot), Ok(None)) {
+    if a.is_key() && (kept.is_some() || !matches!(c.v.read(slot), Ok(None))) {
         bail!("the key of slot {slot} is still kept, or the token store cannot be asked (security unlock-keychain): the account stays; then again: kfk rm {slot}");
     }
     c.s.del_account(slot)?;
@@ -232,5 +232,10 @@ pub fn rm(c: &Ctx, slot: i64, yes: bool) -> Result<i32> {
         }
     }
     println!("slot {slot} removed");
+    // (a token runs out, and an account that is to go is not held back by it: its nodes are to leave it)
+    if let Some(e) = kept {
+        eprintln!("kfk: the token of slot {slot} may still be kept: {e}. It works until it expires; this takes it away: security delete-generic-password -s kfk -a slot{slot}");
+        code = 1;
+    }
     Ok(code)
 }
