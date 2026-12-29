@@ -96,11 +96,6 @@ try:
     check("it goes when the pointer leaves", there["box"] == there["row"] and there["at"] == begins("price", 5) and box("price") is None)
     move("tasks", 10)
     shown = box("tasks") is not None
-    window(1100)
-    check("and when the window changes its width, in which it was placed", shown and box("tasks") is None)
-    window(1500)
-    move("tasks", 10)
-    shown = box("tasks") is not None
     js("scrollBy(0, document.getElementById('plot-runs').getBoundingClientRect().top - document.getElementById('plot-tasks').getBoundingClientRect().top); 1")
     wait("the box of a chart that was scrolled away from under the pointer is gone", "!document.querySelector('.ch-tip')")
     check("and when the page is scrolled away under a pointer that rests", shown)
@@ -112,6 +107,9 @@ try:
     check("a finger brings it, it stays when the finger is lifted, and goes with a touch elsewhere", stays is not None and stays["here"] and box("runs") is None)
     finger("pointerdown", "#plot-runs"); shown = box("runs") is not None; finger("pointercancel", "#plot-runs")
     check("a finger that turns out to scroll the page leaves none", shown and box("runs") is None)
+    finger("pointerdown", "#plot-runs"); shown = box("runs") is not None
+    window(1100)
+    check("a phone that is turned loses it: it was placed in the width that its plot had", shown and box("runs") is None)
     window(340)
     for column in (0, 14, -1):
         move("tokens", column)
