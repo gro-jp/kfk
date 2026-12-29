@@ -3,6 +3,13 @@
 Versions are `v<0-99>.<0-99>.<0-99>`, counting up by one with every release. Newest first. The release job writes
 this file, from what the pull requests say under [`changes/`](changes/README.md).
 
+## v0.0.66 (2026-12-29)
+
+- **`kfk check` and `kfk auth` no longer wait without end for Claude Code.** The small call that says whether a token works
+  has 60 seconds; then it is stopped, with everything it started. It could also wait for something that Claude Code had left
+  running. A call that fails now says why, as in `slot 2: call failed (no answer in 60s)`, where it said only that it was
+  not an auth error.
+
 ## v0.0.65 (2026-12-28)
 
 - **The History page names every kind of event in Japanese and Turkish.** Six were left in English: `compact`, `handoff`,
