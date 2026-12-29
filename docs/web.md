@@ -32,6 +32,11 @@ kfk web stop && kfk web start
 `kfk down` leaves the web view running, so history stays browsable while the fleet is down. `kfk down --all` stops
 it too, before a restart of the machine.
 
+Which kfk serves the pages stands at the foot of the navigation (in a narrower window, at the foot of the page): the
+number that `kfk --version` prints. The web view is the kfk it was started as: one that was running before an upgrade
+goes on showing its own number (an earlier kfk's, from before this line: nothing) until it is started again
+(`kfk web stop && kfk web start`). A page that was open then keeps the line it was loaded with until you load it again.
+
 > The web view has **no login**. It listens on localhost only by default. If you bind it to another address, anyone
 > who can reach that address can read every task, prompt and transcript (terminals turn themselves off there). Put
 > it behind something that authenticates, or use an SSH tunnel: `ssh -L 7878:127.0.0.1:7878 your-machine`.

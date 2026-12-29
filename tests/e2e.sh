@@ -603,6 +603,7 @@ $K task done $MS >/dev/null
 ok "kfk up starts the node again in the window it kept, and the keeper" '$K status | grep -qE "^cos +up" && [ "$(tmux -L $KFK_TMUX_SOCKET list-windows -t "=kfk" -F "#{window_name}" | grep -cx cos)" = 1 ] && grep -q "^diwan started" "$T/up-again.out" && $K diwan | grep -q running && ! grep -q "a number, or" "$T/up-again.out"'
 $K diwan once >/dev/null; $K status >/dev/null; $K status --json >/dev/null; $K report >/dev/null; $K seat ls >/dev/null; $K task ls >/dev/null; $K config >/dev/null
 ok "web starts and serves the overview" '$K web start | grep -qE "web (started|already running)" && sleep 1 && curl -sf http://127.0.0.1:$PORT/ | grep -q "Needs you" && curl -sf http://127.0.0.1:$PORT/goals | grep -q "ship it" && curl -sf "http://127.0.0.1:$PORT/goals?open=*" | grep -q "milestone one" && curl -sf http://127.0.0.1:$PORT/node/cos | grep -q "data-term=\"cos\""'
+ok "a page says which kfk serves it, by the number kfk --version prints" 'curl -sf http://127.0.0.1:$PORT/ | grep -qF "<p class=\"release\">v$($K --version | cut -d" " -f2)</p>"'
 ok "a web terminal types into the node, both ways" '[ "$("$(dirname "$KFK_CLAUDE")/ws-type" $PORT cos "cos.settings.json" typed-in-the-web)" = typed ] && tmux -L $KFK_TMUX_SOCKET capture-pane -p -t "=kfk:=cos" | grep -q typed-in-the-web'
 # Another window comes to cos's place in the fleet's session, as tmux's window menu can have it: a session keeps to a
 # window by its place, so tmux itself would go on, with the other window under the name of cos.

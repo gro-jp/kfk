@@ -42,7 +42,8 @@ kfk (tickets, notes, attempts, hand-offs), not in the processes that are stopped
 6. **The loops of `kfk exec` are ended.** Their records stay in the store, marked as ended by `kfk down`: `kfk up`
    starts them again by those.
 7. With `--all`, the web view and the PostgreSQL of the log archive are stopped too. Without it they keep running,
-   so history stays browsable while the fleet is down.
+   so history stays browsable while the fleet is down; after an upgrade the web view is then still the earlier
+   kfk, until `kfk web stop && kfk web start`.
 
 What is left: no node, no agent, no loop and no diwan; the store, the worktrees and branches, and the transcripts.
 The machine can be restarted.

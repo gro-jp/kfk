@@ -26,6 +26,12 @@ fn languages() -> Markup {
     }
 }
 
+/// Which kfk serves these pages. It stands twice in a page and is seen once: at the foot of the navigation where
+/// that is a rail, at the foot of the page where it is not.
+fn release() -> Markup {
+    html! { p.release { "v" (env!("CARGO_PKG_VERSION")) } }
+}
+
 /// `title` is localized by the caller. `here` is the nav entry this page belongs to.
 pub fn layout(title: &str, here: &str, body: Markup) -> Markup {
     html! {
@@ -56,6 +62,7 @@ pub fn layout(title: &str, here: &str, body: Markup) -> Markup {
                             (icon("paused")) span { (tr("Pause updates")) }
                         }
                         (languages())
+                        (release())
                     }
                 }
                 main #main tabindex="-1" {
@@ -78,7 +85,7 @@ pub fn layout(title: &str, here: &str, body: Markup) -> Markup {
                         (icon("copy")) span { (tr("Copy")) }
                     }
                 }
-                footer { (icon("terminal")) span { (tr("Talk to cos in your terminal.")) } code { "kfk attach" } }
+                footer { (icon("terminal")) span { (tr("Talk to cos in your terminal.")) } code { "kfk attach" } (release()) }
             }
         }
     }
