@@ -441,10 +441,17 @@ RECORD = r"""(() => {
   document.addEventListener('animationstart', note, true);
   document.addEventListener('transitionrun', note, true);
   // What started is also taken from the event itself: on a busy machine a short animation can be over before
-  // note() asks for the animations that run, and would not be seen at all (CI missed the drawer's opening once, its
-  // closing once). These entries carry no duration: the check of what lasts too long reads the ones above.
+  // note() asks for the animations that run. These entries carry no duration: the check of what lasts too long reads
+  // the others.
   document.addEventListener('animationstart', e => window.__motion.push({name: e.animationName, duration: 0, delay: 0}), true);
   document.addEventListener('transitionrun', e => window.__motion.push({name: e.propertyName, duration: 0, delay: 0}), true);
+  // The drawer's two are taken from what the page asks for, in the moment it asks: it closes the drawer by the clock,
+  // and a machine that draws no frame in that time never starts the animation, so that there is no event either.
+  const drawer = document.getElementById('drawer');
+  new MutationObserver(() => {
+    const a = getComputedStyle(drawer);
+    if (drawer.open && a.animationName !== 'none') window.__motion.push({name: a.animationName, duration: parseFloat(a.animationDuration) * 1000, delay: 0});
+  }).observe(drawer, {attributes: true, attributeFilter: ['open', 'class']});
   // and when the page first shows a change as changed, and when nothing is shown so any more (in the page's own clock)
   window.__tint = []; let was = false;
   new MutationObserver(() => { const on = !!document.querySelector('.changed'); if (on !== was) { window.__tint.push([performance.now(), on]); was = on; } })
@@ -469,15 +476,10 @@ def motion(scheme):
         media(scheme, pref)
         goto("/board?levels=4&lang=en")
         js(RECORD)
-        # (With motion allowed the drawer is opened and closed again, three times at most, until both were seen: a
-        # busy machine has missed one now and then. One that never moves is still flagged below.)
-        for _ in range(3 if pref == "no-preference" else 1):
-            click("[id='bt-T-5.2']")
-            wait("the drawer opens", "document.getElementById('drawer').open && document.querySelector('#drawer .item')")
-            key("Escape", "Escape", 27)
-            wait("the drawer closes", "document.getElementById('drawer').hidden")
-            if {"drawer-in", "drawer-out"} <= {m["name"] for m in js("window.__motion")}:
-                break
+        click("[id='bt-T-5.2']")
+        wait("the drawer opens", "document.getElementById('drawer').open && document.querySelector('#drawer .item')")
+        key("Escape", "Escape", 27)
+        wait("the drawer closes", "document.getElementById('drawer').hidden")
         box = js("(() => { const r = document.querySelector(\"[data-watch='T-7']\").getBoundingClientRect(); return [r.x + r.width / 2, r.y + 8]; })()")
         call("Input.dispatchMouseEvent", type="mouseMoved", x=box[0], y=box[1])
         sql("update tasks set title = title || ' (renamed)', updated = strftime('%s','now') + 1 where label = 'T-5.2'")
