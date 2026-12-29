@@ -134,6 +134,12 @@ usage windows and who is on it.
 
 ![The accounts page: three example accounts with their five-hour and weekly usage, one at its limit](docs/images/accounts.png)
 
+The analytics page shows how the work goes over a day, a week, a month or three: what passed, what it took and who used
+it, and how the runs ended.
+
+![The analytics page: five figures for 30 days beside those of the 30 days before, and charts of the tasks passed and
+the tokens by role, a column for each day](docs/images/analytics.png)
+
 <details>
 <summary>In Japanese, in Turkish, and on a phone</summary>
 
@@ -145,8 +151,8 @@ usage windows and who is on it.
 
 </details>
 
-The pictures come from the demo data that the browser checks use, with example accounts; `tests/screenshots.sh`
-takes them again.
+The pictures come from the demo data that the browser checks use, with example accounts, and for the analytics page
+ten weeks of made-up work; `tests/screenshots.sh` takes them again.
 
 You do not need cos to use the engine. A single task can be run directly:
 

@@ -205,7 +205,7 @@ try:
     goto("/agents")
     check("agents: the two attempts at work", js("document.querySelectorAll('main tbody tr').length") == 2)
     nav = js("[...document.querySelectorAll('header nav a')].map(a => a.textContent)")
-    check("navigation: a page for each view", nav == ["Overview", "Goals", "Board", "Grid", "Agents", "Nodes", "Terminals", "Accounts", "History", "Settings"])
+    check("navigation: a page for each view", nav == ["Overview", "Goals", "Board", "Grid", "Agents", "Nodes", "Terminals", "Accounts", "Analytics", "History", "Settings"])
 
     # ---- the side bar, as narrow as its icons
     def rail():

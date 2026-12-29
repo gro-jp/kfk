@@ -3,9 +3,9 @@ use super::{icon, icons::symbols, MARK, MARK_AT};
 use crate::i18n::{lang, msg, narrow_rail, switch_url, tr};
 use maud::{html, Markup, PreEscaped, DOCTYPE};
 
-pub const NAV: [(&str, &str); 10] = [
+pub const NAV: [(&str, &str); 11] = [
     ("/", "Overview"), ("/goals", "Goals"), ("/board", "Board"), ("/grid", "Grid"), ("/agents", "Agents"), ("/nodes", "Nodes"), ("/terminals", "Terminals"), ("/accounts", "Accounts"),
-    ("/history", "History"), ("/settings", "Settings"),
+    ("/analytics", "Analytics"), ("/history", "History"), ("/settings", "Settings"),
 ];
 
 fn languages() -> Markup {

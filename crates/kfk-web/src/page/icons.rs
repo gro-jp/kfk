@@ -20,6 +20,7 @@ const PATHS: &[(&str, &str)] = &[
     ("terminals", "M7 7V3h15v13h-4M2 7h16v14H2zM6 11.5l2.5 2.5L6 16.5m5 0h4"),
     ("accounts", "M3 6h18v14H3zM3 10h18M7 15h4"),
     ("history", "M4 7a9 9 0 1 1-1 7M3 3v5h5m4-1v6l4 2"),
+    ("analytics", "M3 3v18h18M8 17v-5m5 5V7m5 10v-7"),
     ("settings", "M3 6h11m4 0h3M3 12h3m4 0h11M3 18h9m4 0h5M18 6a2 2 0 1 1-4 0 2 2 0 0 1 4 0zM10 12a2 2 0 1 1-4 0 2 2 0 0 1 4 0zM16 18a2 2 0 1 1-4 0 2 2 0 0 1 4 0z"),
     ("language", "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0zM3 12h18m-9-9c5 5 5 13 0 18-5-5-5-13 0-18z"),
     ("chevron", "m7 9 5 5 5-5"),

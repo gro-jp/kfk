@@ -23,7 +23,7 @@ pub struct App {
     pub local: bool,
 }
 
-type Q = Query<HashMap<String, String>>;
+pub(crate) type Q = Query<HashMap<String, String>>;
 
 /// run `f` off the async threads (SQLite, files and tmux block); an error becomes a page, not a blank
 pub(crate) async fn render<F>(app: App, f: F) -> Response
@@ -277,6 +277,8 @@ pub fn router(app: App) -> Router {
         .route("/part/node/{seat}", get(node_part))
         .route("/shell/{seat}", get(shell))
         .route("/terminals", get(crate::terms::page))
+        .route("/analytics", get(crate::analytics::page))
+        .route("/part/analytics", get(crate::analytics::part))
         .route("/part/terminals", get(crate::terms::part))
         .route("/ws/node/{seat}", get(crate::ws::ws_node))
         .route("/session/{sid}", get(session))
@@ -289,6 +291,8 @@ pub fn router(app: App) -> Router {
         .route("/assets/xterm.js", get(xterm))
         .route("/assets/xterm.css", get(xterm_css))
         .route("/assets/term.js", get(term_js))
+        .route("/assets/analytics.js", get(crate::analytics::js))
+        .route("/assets/analytics.css", get(crate::analytics::css))
         .route("/assets/terms.js", get(crate::terms::js))
         .route("/assets/terms.css", get(crate::terms::css))
         .route("/assets/app.js", get(app_js))

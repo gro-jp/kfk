@@ -45,7 +45,7 @@ async fn every_page_renders_and_drills_down() {
     for needle in ["one@x", "a running child", "milestone in flight"] {
         assert!(!home.contains(needle), "the overview still holds {needle:?}");
     }
-    for href in ["/goals", "/board", "/grid", "/agents", "/nodes", "/terminals", "/accounts", "/history", "/settings"] {
+    for href in ["/goals", "/board", "/grid", "/agents", "/nodes", "/terminals", "/accounts", "/analytics", "/history", "/settings"] {
         assert!(home.contains(&format!("<li><a href=\"{href}\">")), "{href}");
     }
     let (st, part) = get(&app, "/part/overview").await;
@@ -206,7 +206,7 @@ async fn every_page_can_be_read_without_seeing_it() {
     for part in ["<?xml", "<style", "<script", "<title", " id=", "href", " on"] {
         assert!(!mark.contains(part), "the mark holds {part:?}");
     }
-    for path in ["/".to_string(), "/goals?open=*".into(), "/board?levels=4".into(), "/grid".into(), "/grid?q=nothing-has-this".into(), "/agents".into(), "/nodes".into(), "/node/cos".into(), "/terminals".into(), "/accounts".into(), "/history".into(), "/settings".into(), "/task/M-1".into(), "/task/T-2".into(), format!("/run/{run}"), "/session/sid-cos".into(), "/no-such-page".into()] {
+    for path in ["/".to_string(), "/goals?open=*".into(), "/board?levels=4".into(), "/grid".into(), "/grid?q=nothing-has-this".into(), "/agents".into(), "/nodes".into(), "/node/cos".into(), "/terminals".into(), "/analytics".into(), "/accounts".into(), "/history".into(), "/settings".into(), "/task/M-1".into(), "/task/T-2".into(), format!("/run/{run}"), "/session/sid-cos".into(), "/no-such-page".into()] {
         let page = get(&app, &path).await.1;
         assert!(page.contains("<html lang=\"en\">") && page.contains("<a class=\"skip\" href=\"#main\">Skip to content</a>") && page.contains("<main id=\"main\" tabindex=\"-1\">") && page.contains("<nav aria-label=\"Main\">"), "{path}: the frame");
         // which kfk serves the page: once at the foot of the navigation and once at the foot of the page, of which a
@@ -250,7 +250,7 @@ async fn a_tab_is_named_kfk_and_then_its_page() {
     let w = world();
     let app = App { kh: w.s.kh.clone(), probe: Arc::new(Fake::default()), local: true };
     let task = "kfk: T-2 a failed child".to_string();
-    for (path, title) in [("/", "kfk: Overview"), ("/nodes", "kfk: Nodes"), ("/node/cos", "kfk: cos"), ("/terminals", "kfk: Terminals"), ("/accounts", "kfk: Accounts"), ("/history", "kfk: History"), ("/settings", "kfk: Settings"), ("/goals", "kfk: Goals"), ("/board", "kfk: Board"), ("/grid", "kfk: Grid"), ("/agents", "kfk: Agents"), ("/task/T-2", &*task), ("/shell/o1", "kfk: o1 terminal"), ("/nope", "kfk: Not here")] {
+    for (path, title) in [("/", "kfk: Overview"), ("/nodes", "kfk: Nodes"), ("/node/cos", "kfk: cos"), ("/terminals", "kfk: Terminals"), ("/accounts", "kfk: Accounts"), ("/analytics", "kfk: Analytics"), ("/history", "kfk: History"), ("/settings", "kfk: Settings"), ("/goals", "kfk: Goals"), ("/board", "kfk: Board"), ("/grid", "kfk: Grid"), ("/agents", "kfk: Agents"), ("/task/T-2", &*task), ("/shell/o1", "kfk: o1 terminal"), ("/nope", "kfk: Not here")] {
         let body = get(&app, path).await.1;
         assert!(body.contains(&format!("<title>{title}</title>")), "{path}: {:?}", body.split("<title>").nth(1).and_then(|x| x.split("</title>").next()));
     }
@@ -584,7 +584,7 @@ async fn the_language_follows_the_request_through_pages_fragments_and_actions() 
     for (language, goals, close) in [("en", "Goals", "Close"), ("ja", "目標", "閉じる"), ("tr", "Hedefler", "Kapat")] {
         let cookie = format!("kfk_lang={language}");
         let headers = [("cookie", cookie.as_str()), ("accept-language", "de")];
-        for path in ["/", "/goals", "/board", "/grid", "/agents", "/nodes", "/node/cos", "/shell/o1", "/terminals", "/accounts", "/history", "/settings", "/session/sid-cos", "/run/1", "/task/T-2", "/missing"] {
+        for path in ["/", "/goals", "/board", "/grid", "/agents", "/nodes", "/node/cos", "/shell/o1", "/terminals", "/accounts", "/analytics", "/history", "/settings", "/session/sid-cos", "/run/1", "/task/T-2", "/missing"] {
             let (status, page) = get_with(&app, path, &headers).await;
             assert_eq!(status, if path == "/missing" { StatusCode::NOT_FOUND } else { StatusCode::OK }, "{path} {language}");
             assert!(page.contains(&format!("<html lang=\"{language}\">")) && page.contains(goals), "{path} {language}");
@@ -762,7 +762,7 @@ async fn japanese_and_turkish_pages_have_no_english_left_in_them() {
         let mut look = |what: &str, html: &str| look(language, &w.s.kh, what, html);
         let run = format!("/run/{}", w.run);
         let pages = ["/", "/goals", "/goals?open=*", "/board", "/board?levels=4", "/grid", "/grid?q=nothing-is-called-this", "/grid?lane=flight&sort=3&dir=desc", "/agents", "/nodes", "/node/cos", "/node/o2", "/shell/o1", "/shell/o2", "/terminals",
-            "/accounts", "/history", "/history?days=7", "/settings", "/session/sid-cos", "/session/sid-o1", &run, &format!("{run}?all=1"), "/task/T-2", "/task/M-1", "/task/G-1", "/task/M-6", "/missing", "/task/nine", "/task/T-99", "/run/x", "/node/nobody", "/session/none", "/task/%FF",
+            "/accounts", "/analytics", "/analytics?days=1", "/analytics?days=30", "/analytics?days=90", "/part/analytics", "/history", "/history?days=7", "/settings", "/session/sid-cos", "/session/sid-o1", &run, &format!("{run}?all=1"), "/task/T-2", "/task/M-1", "/task/G-1", "/task/M-6", "/missing", "/task/nine", "/task/T-99", "/run/x", "/node/nobody", "/session/none", "/task/%FF",
             "/part/overview", "/part/goals", "/part/kids/G-1", "/part/kids/X-1", "/part/board", "/part/grid?q=zzz", "/part/agents", "/part/nodes", "/part/node/cos", "/part/terminals", "/part/task/T-2", "/part/item/T-2", "/part/item/M-1", "/part/item/G-1", "/part/item/T-99"];
         let cookie = format!("kfk_lang={language}");
         let with = [("cookie", cookie.as_str())];
@@ -805,7 +805,7 @@ async fn japanese_and_turkish_pages_have_no_english_left_in_them() {
         w.s.c.execute_batch("drop trigger full").unwrap();
         let empty = kfk_store::Store::temp();
         let bare = App { kh: empty.kh.clone(), probe: Arc::new(Fake { up: false, ..Default::default() }), local: true };
-        for path in ["/", "/goals", "/board", "/grid", "/agents", "/nodes", "/terminals", "/accounts", "/history", "/settings"] {
+        for path in ["/", "/goals", "/board", "/grid", "/agents", "/nodes", "/terminals", "/accounts", "/analytics", "/history", "/settings"] {
             // (where the empty home keeps its settings is a path, as the one of the fleet above is data)
             look(&format!("empty {path}"), &get_with(&bare, path, &with).await.1.replace(&kfk_store::kept::file_of(&empty.kh), ""));
         }

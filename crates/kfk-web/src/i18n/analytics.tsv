@@ -1,0 +1,38 @@
+Analytics	分析	Analiz
+{full} of {total} accounts at a limit	上限に達したアカウント {full}/{total}	{total} hesaptan {full} tanesi sınırda
+From {from} until now. The last column is still filling.	{from}から現在までの集計です。最後の列は途中までの値です。	{from} ile şu an arası. Son sütun henüz tamamlanmadı.
+The record begins on {date}, so there are no columns before it.	記録は{date}に始まるため、それより前の列はありません。	Veriler {date} tarihinde başlıyor; öncesine ait sütun yok.
+“Before” is the same stretch of time one period earlier.	「前の期間」は、1期間分さかのぼった同じ長さの期間です。	“Önceki dönem”, bir dönem öncesindeki aynı uzunluktaki zaman aralığıdır.
+An agent run counts when it ends. Overview and History count it by when it began, and count a review that passed as a task.	エージェント実行は終了した時点で数えます。「概要」と「履歴」は開始した時点で数え、合格したレビューもタスクに含めます。	Bir ajan çalıştırması bittiği ana göre sayılır. Genel bakış ve Geçmiş ise başladığı ana göre sayar ve başarılı incelemeleri de görev sayar.
+Before: {value}	前の期間：{value}	Önceki dönem: {value}
+Agent runs: {runs}	エージェント実行 {runs}回	Ajan çalıştırmaları: {runs}
+Reviews that passed, not among these tasks: {count}	合格したレビュー {count}件（タスク数には含みません）	Görev sayısına katılmayan başarılı incelemeler: {count}
+passed at the first try	初回合格率	ilk denemede başarı oranı
+First tries judged: {judged} · Passed: {passed}	初回の判定 {judged}件 · 合格 {passed}件	Değerlendirilen ilk deneme: {judged} · Başarılı: {passed}
+Weighted tokens by role	役割別の重み付きトークン	Role göre ağırlıklı token
+At the first try	初回で合格	İlk denemede
+After more tries	再試行後に合格	Sonraki denemelerde
+Agent runs by outcome	結果別のエージェント実行回数	Sonuca göre ajan çalıştırmaları
+Agents at work at once	同時に稼働したエージェント数	Aynı anda çalışan ajan sayısı
+Weighted tokens per passed task	合格したタスクあたりの重み付きトークン	Başarılı görev başına ağırlıklı token
+Weighted tokens by model	モデル別の重み付きトークン	Modele göre ağırlıklı token
+Orchestrators	オーケストレーター	Orkestratörler
+Set aside or cut short	集計対象外・中断	Değerlendirme dışı veya yarıda kalan
+On average	平均	Ortalama
+At most	最大	En çok
+Limit now	現在の上限	Şu anki sınır
+Total	合計	Toplam
+Tasks passed	合格したタスク	Başarılı görevler
+Values: {chart}	値の一覧：{chart}	Değerler: {chart}
+Week from {date}	{date}からの週	{date} haftası
+{when}, so far	{when}（途中）	{when} (şu ana kadar)
+The tokens of a run are added when it ends, its check included. Not over yet: {count}.	実行のトークンは、チェックも含めて終了した時点で加算されます。未終了：{count}件。	Bir çalıştırmanın tokenları, denetimi de bitince eklenir. Henüz bitmeyen: {count}.
+Reviews took {share} of what the agents used.	エージェントの使用量のうち{share}はレビューによるものです。	Ajanların kullandığı tokenların {share} kadarı incelemelere gitti.
+Reviews that asked for changes, among those set aside: {count}.	集計対象外のうち{count}件は、修正を求めたレビューです。	Değerlendirme dışı olanlar içinde değişiklik isteyen incelemeler: {count}.
+An average counts idle hours too.	平均には、稼働していない時間も含みます。	Ortalamaya boş geçen saatler de dahildir.
+The column that is still filling has no value, nor has one in which no task passed.	途中の列と、合格したタスクのない列には値がありません。	Henüz tamamlanmayan sütunun ve başarılı görev olmayan sütunların değeri yoktur.
+A node counts under the model its session began with.	ノードは、セッションを開始したときのモデルで集計しています。	Düğümler, oturumlarının başladığı modele göre sayılır.
+None in this period.	この期間にはありません。	Bu dönemde yok.
+No value yet: no task has passed in a column that is over.	値はまだありません。終了した列に、合格したタスクがありません。	Henüz değer yok: tamamlanan sütunlarda başarılı görev bulunmuyor.
+Nothing is on record yet. Figures appear here once an agent or a node has worked.	まだ記録がありません。エージェントまたはノードが稼働すると、ここに数値が表示されます。	Henüz veri yok. Bir ajan veya düğüm çalıştığında sayılar burada görünür.
+By node, by class and by milestone: History	ノード別・クラス別・マイルストーン別の数値：履歴	Düğüme, sınıfa ve kilometre taşına göre sayılar: Geçmiş

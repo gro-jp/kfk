@@ -124,8 +124,10 @@ CONTRAST = r"""((focus = false, scope = null) => {
     const name = e.getAttribute('aria-label') || e.textContent.trim() || e.id || e.tagName;
     if (boundary < 3) out.push(boundary.toFixed(2) + ':1 control boundary "' + name.slice(0, 45) + '"');
   }
-  for (const fill of [...root.querySelectorAll('.meter > .bar, .bars > .hbar')].filter(visible)) {
-    const amount = ratio(backdrop(fill), backdrop(fill.parentElement));
+  for (const fill of [...root.querySelectorAll('.meter > .bar, .bars > .hbar, .ch-cols i, .ch-dot, .ch-legend i, .rank i')].filter(visible)) {
+    // (the last column of a chart lies on a tint, which is no parent of it)
+    const plot = fill.closest('.ch-plot'), last = plot && plot.querySelector('.ch-open'), open = last && fill.getBoundingClientRect().left >= last.getBoundingClientRect().left;
+    const amount = ratio(backdrop(fill), backdrop(open ? last : fill.parentElement));
     if (amount < 3) out.push(amount.toFixed(2) + ':1 meter fill against track: ' + (fill.parentElement.getAttribute('aria-label') || fill.className));
   }
   const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
@@ -617,6 +619,24 @@ def live():
     key("Escape", "Escape", 27)
 
 
+def ticket_grows():
+    """A ticket's page has more below the part that refreshes itself: what is read in that part stays where it is when a
+    refresh brings a row more, and is not pushed up by the browser holding on to what comes after it."""
+    call("Emulation.setDeviceMetricsOverride", width=1500, height=500, deviceScaleFactor=1, mobile=False)
+    goto(f"/task/{TICKET}?lang=en")
+    js("document.activeElement && document.activeElement.blur(); 1")
+    js("(() => { const rows = document.querySelectorAll('#live tbody tr'); window.__was = document.getElementById('live').firstElementChild; rows[rows.length - 1].scrollIntoView({block: 'center'}); })(); 1")
+    time.sleep(0.3)
+    top, below = js("scrollY"), js("(() => { const next = document.getElementById('live').nextElementSibling.getBoundingClientRect(); return next.top < innerHeight; })()")
+    sql(f"insert into runs(task,attempt,slot,model,effort,status,started,ended,check_rc,note) select id,9,0,'opus','high','fail',strftime('%s','now')-60,strftime('%s','now'),1,'one more' from tasks where label='{TICKET}'")
+    wait("the ticket's page refreshes itself", "document.getElementById('live').firstElementChild !== window.__was", 14)
+    time.sleep(0.3)
+    print(f"  the ticket's page, scrolled to {top}, stands at {js('scrollY')} with a row more")
+    if not top or not below or js("scrollY") != top:
+        flag("ticket", f"a refresh that brought a row moved the page from {top} to {js('scrollY')} (what comes after the part in view: {below})")
+    call("Emulation.clearDeviceMetricsOverride")
+
+
 def check_page(path, name, language, scheme):
     goto(path + ("&" if "?" in path else "?") + "lang=" + language)
     if js("document.documentElement.lang") != language:
@@ -644,6 +664,14 @@ def check_page(path, name, language, scheme):
     key("Enter", "Enter", 13)
     if js("document.activeElement.id") != "main":
         flag(name, "activating the skip link did not focus main")
+    if path.startswith("/analytics"):
+        # the tables of the charts, each opened (on the page anew, for the walk begins where the keyboard is)
+        goto(path + ("&" if "?" in path else "?") + "lang=" + language)
+        js("document.querySelectorAll('.ch-values').forEach(d => { d.open = true; }); 1")
+        for finding in js(STRUCTURE) + js(CONTRAST):
+            flag(name + " tables", finding)
+        ax(name + " tables")
+        keyboard(name + " tables")
     if path == "/terminals":
         # the list and the terminals with the whole window: another layout, and nothing else on the page to reach
         js("document.querySelector('[data-terms-full]').click(); 1")
@@ -664,14 +692,15 @@ try:
     js("document.body.insertAdjacentHTML('beforeend', " + json.dumps('<p id="probe-bad" style="color:#999;background:#fff">probe grey</p><p id="probe-good" style="color:#000;background:#fff">probe black</p>') + "); 1")
     probe = [c for c in js(CONTRAST) if "probe" in c]
     assert len(probe) == 1 and "probe grey" in probe[0] and probe[0].startswith("2.85"), probe
-    js("""document.body.insertAdjacentHTML('beforeend', '<div id="ui-probes" style="background:#fff"><button style="background:#fff;color:#000;border:1px solid #aaa">probe boundary</button><span class="meter" role="meter" aria-label="probe meter" style="background:#fff;border-color:#000"><span class="bar" style="background:#aaa"></span></span></div>'); 1""")
+    js("""document.body.insertAdjacentHTML('beforeend', '<div id="ui-probes" style="background:#fff"><button style="background:#fff;color:#000;border:1px solid #aaa">probe boundary</button><span class="meter" role="meter" aria-label="probe meter" style="background:#fff;border-color:#000"><span class="bar" style="background:#aaa"></span></span><div class="ch-cols"><i class="probe-column" style="display:block;width:9px;height:9px;background:#aaa"></i></div></div>'); 1""")
     probes = js(CONTRAST)
     assert any('control boundary "probe boundary"' in finding for finding in probes), probes
     assert any('meter fill against track: probe meter' in finding for finding in probes), probes
+    assert any('meter fill against track: probe-column' in finding for finding in probes), probes
     js("document.getElementById('ui-probes').remove(); 1")
     js("sessionStorage.setItem('kfk-terminals', JSON.stringify(['cos'])); 1")   # the page of several terminals shows this one
     paths = ["/", "/goals?open=G-1", "/board", "/board?levels=4", "/grid?n=40", "/grid?q=no-such-word-anywhere",
-             "/agents", "/nodes", "/node/cos", "/shell/cos", "/terminals", "/accounts", "/history", "/settings", f"/task/{TICKET}",
+             "/agents", "/nodes", "/node/cos", "/shell/cos", "/terminals", "/accounts", "/analytics", "/analytics?days=1", "/history", "/settings", f"/task/{TICKET}",
              "/run/3", "/session/demo", "/no-such-page"]
     for language in ("en", "ja", "tr"):
         for scheme in ("light", "dark"):
@@ -707,6 +736,29 @@ try:
     print("  after its refresh:", kept)
     if not (kept["inside"] and kept["same"]):
         flag("agents", f"the page refreshed itself and took the keyboard's place away: {kept}")
+    # nor does the page move under it: a low window that is scrolled, with the keyboard on a link in the middle
+    call("Emulation.setDeviceMetricsOverride", width=1500, height=500, deviceScaleFactor=1, mobile=False)
+    goto("/")
+    js("(() => { const part = document.getElementById('live'), links = [...part.querySelectorAll('a[href]')], on = links[links.length >> 1]; window.__was = part.firstElementChild; on.focus(); on.scrollIntoView({block: 'center'}); })(); 1")
+    top = js("scrollY")
+    wait("the overview refreshes itself", "document.getElementById('live').firstElementChild !== window.__was", 14)
+    time.sleep(0.3)
+    print(f"  the overview, scrolled to {top}, stands at {js('scrollY')} after its refresh")
+    if not top or js("scrollY") != top:
+        flag("overview", f"a refresh moved the page from {top} to {js('scrollY')} with the keyboard on a link")
+    # what is read stays where it is when the note on paused updates comes above it, and when it goes
+    place = "Math.round([...document.querySelectorAll('#live a[href]')].at(-1).getBoundingClientRect().top)"
+    js("document.activeElement.blur(); [...document.querySelectorAll('#live a[href]')].at(-1).scrollIntoView({block: 'center'}); 1")
+    time.sleep(0.3)
+    stood = [js(place)]
+    for _ in range(2):
+        js("document.querySelector('header .refresh-toggle').click(); 1")
+        time.sleep(0.3)
+        stood.append(js(place))
+    print(f"  what is read stands at {stood[0]}, with updates paused at {stood[1]}, and resumed at {stood[2]}")
+    if max(stood) - min(stood) > 1:
+        flag("overview", f"pausing the updates moved what is read: {stood}")
+    call("Emulation.clearDeviceMetricsOverride")
     for language in ("en", "ja", "tr"):
         language_menu_closes(language)
         for scheme in ("light", "dark"):
@@ -718,6 +770,7 @@ try:
     motion("light")
     motion("dark")
     live()
+    ticket_grows()
     errors = [e for e in events if e.get("method") == "Runtime.exceptionThrown"]
     if errors:
         flag("script", f"{len(errors)} script error(s): " + json.dumps(errors[0].get("params"))[:300])

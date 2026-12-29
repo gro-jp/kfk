@@ -1,5 +1,6 @@
 //! what each page shows, read from the store
 mod accounts;
+mod analytics;
 mod grid;
 mod history;
 mod node;
@@ -11,6 +12,7 @@ mod task;
 mod tree;
 
 pub use accounts::*;
+pub use analytics::*;
 pub use grid::*;
 pub use history::*;
 pub use node::*;

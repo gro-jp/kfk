@@ -67,13 +67,13 @@ real account.
    Without PostgreSQL the archive checks are skipped and say so.
 
 3. **The browser checks** (`tests/browser.sh`, with what it runs in `tests/browser/`). The page scripts (`app.js`
-   and, for the terminals, `term.js` and `terms.js`, in `crates/kfk-web/src/assets/`) run only in a browser, so
-   nothing above reaches them. Four passes drive headless Chrome over its debugging protocol, with Python's standard
+   and, for the terminals, `term.js` and `terms.js`, and `analytics.js`, in `crates/kfk-web/src/assets/`) run only in
+   a browser, so nothing above reaches them. Five passes drive headless Chrome over its debugging protocol, with Python's standard
    library and nothing else, each against the built binary on a throwaway data home and a spare port:
 
    - `a11y`: for each page the demo data shows (overview, goals, board, grid, agents, nodes, one node and its
-     terminal, the page of several terminals, accounts, history, settings, a ticket's page, one attempt, one
-     session, the not-found page): the accessibility tree (a name for everything that can be operated), headings,
+     terminal, the page of several terminals, accounts, analytics, history, settings, a ticket's page, one attempt,
+     one session, the not-found page): the accessibility tree (a name for everything that can be operated), headings,
      tables, duplicate ids, text contrast in the light and the dark scheme; the language menu; the keyboard through
      the page, the tree and the drawer, with nothing covering what has the focus; that a narrow window does not
      scroll sideways, and that the tables it lays out as blocks are still tables to a screen reader; three pages
@@ -88,10 +88,13 @@ real account.
      the page of several terminals, with windows of a tmux server of its own for nodes: what is picked, laid out,
      typed, given the whole window (one and all of them), closed, lost and connected again, and what tmux says of it.
      Headless Chrome refuses the browser's own full screen, so a stand-in answers for that part.
+   - `analytics`: the Analytics page with 30 days of data: that a column is as high as its number, the box beside the
+     pointer, what a refresh leaves as it was, and that the labels of the axes have room at six widths, in three
+     languages and with letters of twice the size.
    - `scale`: the tree and the grid with 5,000 tickets.
 
    ```sh
-   cargo build && tests/browser.sh              # all four
+   cargo build && tests/browser.sh              # all five
    tests/browser.sh pages                       # one of them
    KFK_CHROME=/path/to/chrome tests/browser.sh  # where Chrome is, if not in the usual place
    KFK_BROWSER_TIMED=1 tests/browser.sh scale   # also fail on what takes too long (use a release build)
@@ -99,12 +102,13 @@ real account.
    ```
 
    Without Chrome the checks are skipped and say so; CI sets `KFK_BROWSER_REQUIRED=1`, which makes that a
-   failure, and keeps what a failed run left as an artifact of the workflow run. The times `scale` measures are
-   printed, and fail the run only when asked: they say as much about the machine as about kfk. Chrome is the one
-   browser that is checked. The checks change the data home they run on, so they refuse any but the throwaway
-   one the script makes: a data home that is in use (a fleet's `KFK_HOME` in the shell you start it from) is
-   never read or touched. The page script is compiled into the binary: the script refuses a `target/debug/kfk`
-   that is older than the sources. When you change `app.js`, `term.js`, `terms.js` or the markup they work on, add a check here.
+   failure, and keeps what a failed run left as an artifact of the workflow run. The times `scale` and
+   `analytics` measure are printed, and fail the run only when asked: they say as much about the machine as about
+   kfk. Chrome is the one browser that is checked. The checks change the data home they run on, so they refuse any
+   but the throwaway one the script makes: a data home that is in use (a fleet's `KFK_HOME` in the shell you start
+   it from) is never read or touched. The page scripts are compiled into the binary: the script refuses a
+   `target/debug/kfk` that is older than the sources. When you change `app.js`, `term.js`, `terms.js`,
+   `analytics.js` or the markup they work on, add a check here.
 
 4. **Checks with real Claude** ([`tests/manual/`](../tests/manual/README.md)). Not automated: they start real
    sessions and spend tokens. `survive.sh` proves that work outlives the Claude Code session that started it,

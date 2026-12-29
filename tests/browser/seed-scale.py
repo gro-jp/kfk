@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Write SQL that fills a kfk data home with N tickets in four levels, in every state, with attempts.
+"""Write SQL that fills a kfk data home with N tickets in four levels, in every state, with attempts, and with a month
+   of what cos and five orchestrators used (for the Analytics page).
    seed-scale.py <tickets> > seed.sql      (apply with sqlite3 to a data home the binary has created)"""
 import random, sys, time
 
@@ -65,6 +66,18 @@ for g in range(goals):
             if split:
                 for part in range(1, 4):
                     add("sub", t_id, f"T-{count['task']}.{part}", part, status(), owner)
+# What the Analytics page shows beside that. By a generator of its own: the tickets above stay as they were, and with
+# them what the checks of the tree and the grid look for.
+more = random.Random(11)
+for seat, role, model, busy in [("cos", "cos", "fable", 0.5)] + [(f"o{i}", "orch", "opus", 0.9 - 0.12 * i) for i in range(1, 6)]:
+    out.append(f"insert into sessions(sid,seat,role,slot,model,effort,started) values('scale-{seat}',{q(seat)},{q(role)},1,{q(model)},'high',{now - 30 * 86400});")
+    for back in range(30 * 24):
+        if more.random() < busy:
+            hour = int(now // 3600) - back
+            out.append(f"insert into spend(sid,hour,in_tok,cw_tok,cr_tok,out_tok,turns) values('scale-{seat}',{hour},{more.randint(500, 9000)},{more.randint(9000, 90000)},{more.randint(100000, 5000000)},{more.randint(1000, 20000)},{more.randint(3, 60)});")
+# some of the attempts that failed did so for a reason that is no verdict on the work
+for i, (st, rc) in enumerate([("limit", "null"), ("lost", "null"), ("fail", "75")]):
+    out.append(f"update runs set status={q(st)}, check_rc={rc} where status='fail' and id%7={i};")
 out.append("commit;")
 print("\n".join(out))
 print(f"-- {tid} tickets, {runs} attempts", file=sys.stderr)
