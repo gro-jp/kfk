@@ -316,7 +316,8 @@ What is counted, and how:
 - *A period begins with a whole column*: 7 days are today and the six days before it, 90 days this week (from Monday)
   and the twelve before it. Days begin at midnight on the clock of the machine that kfk runs on.
 - *An agent run counts when it ends*, its check included, with all its tokens, because only then is it known how it
-  went. A node's tokens count in the hour they were used.
+  went. A node's tokens count in the hour they were used; those are whole hours of UTC, so in a zone that is a
+  part of an hour off, the first minutes of a day count for the day before.
 - *A task counts once, when an agent run of it passes its check for the first time.* One that is closed by hand
   (`kfk task done`) is not counted, as no run of it passed. Nor is a review that passed. kfk knows a review by the
   ticket it names (`--reviews`, since v0.0.24); one that names none counts as a task.

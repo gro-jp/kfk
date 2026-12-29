@@ -619,6 +619,24 @@ def live():
     key("Escape", "Escape", 27)
 
 
+def ticket_grows():
+    """A ticket's page has more below the part that refreshes itself: what is read in that part stays where it is when a
+    refresh brings a row more, and is not pushed up by the browser holding on to what comes after it."""
+    call("Emulation.setDeviceMetricsOverride", width=1500, height=500, deviceScaleFactor=1, mobile=False)
+    goto(f"/task/{TICKET}?lang=en")
+    js("document.activeElement && document.activeElement.blur(); 1")
+    js("(() => { const rows = document.querySelectorAll('#live tbody tr'); window.__was = document.getElementById('live').firstElementChild; rows[rows.length - 1].scrollIntoView({block: 'center'}); })(); 1")
+    time.sleep(0.3)
+    top, below = js("scrollY"), js("(() => { const next = document.getElementById('live').nextElementSibling.getBoundingClientRect(); return next.top < innerHeight; })()")
+    sql(f"insert into runs(task,attempt,slot,model,effort,status,started,ended,check_rc,note) select id,9,0,'opus','high','fail',strftime('%s','now')-60,strftime('%s','now'),1,'one more' from tasks where label='{TICKET}'")
+    wait("the ticket's page refreshes itself", "document.getElementById('live').firstElementChild !== window.__was", 14)
+    time.sleep(0.3)
+    print(f"  the ticket's page, scrolled to {top}, stands at {js('scrollY')} with a row more")
+    if not top or not below or js("scrollY") != top:
+        flag("ticket", f"a refresh that brought a row moved the page from {top} to {js('scrollY')} (what comes after the part in view: {below})")
+    call("Emulation.clearDeviceMetricsOverride")
+
+
 def check_page(path, name, language, scheme):
     goto(path + ("&" if "?" in path else "?") + "lang=" + language)
     if js("document.documentElement.lang") != language:
@@ -728,6 +746,18 @@ try:
     print(f"  the overview, scrolled to {top}, stands at {js('scrollY')} after its refresh")
     if not top or js("scrollY") != top:
         flag("overview", f"a refresh moved the page from {top} to {js('scrollY')} with the keyboard on a link")
+    # what is read stays where it is when the note on paused updates comes above it, and when it goes
+    place = "Math.round([...document.querySelectorAll('#live a[href]')].at(-1).getBoundingClientRect().top)"
+    js("document.activeElement.blur(); [...document.querySelectorAll('#live a[href]')].at(-1).scrollIntoView({block: 'center'}); 1")
+    time.sleep(0.3)
+    stood = [js(place)]
+    for _ in range(2):
+        js("document.querySelector('header .refresh-toggle').click(); 1")
+        time.sleep(0.3)
+        stood.append(js(place))
+    print(f"  what is read stands at {stood[0]}, with updates paused at {stood[1]}, and resumed at {stood[2]}")
+    if max(stood) - min(stood) > 1:
+        flag("overview", f"pausing the updates moved what is read: {stood}")
     call("Emulation.clearDeviceMetricsOverride")
     for language in ("en", "ja", "tr"):
         language_menu_closes(language)
@@ -740,6 +770,7 @@ try:
     motion("light")
     motion("dark")
     live()
+    ticket_grows()
     errors = [e for e in events if e.get("method") == "Runtime.exceptionThrown"]
     if errors:
         flag("script", f"{len(errors)} script error(s): " + json.dumps(errors[0].get("params"))[:300])

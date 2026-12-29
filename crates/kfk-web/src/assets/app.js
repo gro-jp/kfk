@@ -345,10 +345,16 @@
     if (status >= 400 && (cfg.verb === 'post' || (into === body && wanted))) { e.detail.shouldSwap = true; e.detail.isError = false; }
     // an answer that arrives after the drawer was closed is not shown
     if (into === body && !wanted) e.detail.shouldSwap = false;
+    // A browser that scrolls along when something above grows holds on to what has the keyboard. The swap puts another
+    // element in its place, and the page would jump by as much as it could: the browser is told to leave this part out
+    // of it. Only for the swap: at other times the part is what keeps the reader's place, when the note on paused
+    // updates comes above it, say.
+    if (inside && e.detail.shouldSwap) into.style.overflowAnchor = 'none';
   });
   document.body.addEventListener('htmx:afterSwap', function (e) {
     var into = e.detail.target, previous = swaps.get(e.detail.xhr) || {};
     swaps.delete(e.detail.xhr);
+    if (into.style.overflowAnchor) requestAnimationFrame(function () { requestAnimationFrame(function () { into.style.overflowAnchor = ''; }); });
     changes(into);
     beat(into);
     copyControls(into);

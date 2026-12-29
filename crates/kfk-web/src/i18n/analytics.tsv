@@ -26,7 +26,7 @@ Tasks passed	合格したタスク	Başarılı görevler
 Values: {chart}	値の一覧：{chart}	Değerler: {chart}
 Week from {date}	{date}からの週	{date} haftası
 {when}, so far	{when}（途中）	{when} (şu ana kadar)
-The tokens of a run are added when it ends, its check included. Not over yet: {count}.	実行のトークンは、チェックも含めて終了した時点で加算されます。未終了：{count}件。	Bir çalıştırmanın tokenları, kontrolü de bitince eklenir. Henüz bitmeyen: {count}.
+The tokens of a run are added when it ends, its check included. Not over yet: {count}.	実行のトークンは、チェックも含めて終了した時点で加算されます。未終了：{count}件。	Bir çalıştırmanın tokenları, denetimi de bitince eklenir. Henüz bitmeyen: {count}.
 Reviews took {share} of what the agents used.	エージェントの使用量のうち{share}はレビューによるものです。	Ajanların kullandığı tokenların {share} kadarı incelemelere gitti.
 Reviews that asked for changes, among those set aside: {count}.	集計対象外のうち{count}件は、修正を求めたレビューです。	Değerlendirme dışı olanlar içinde değişiklik isteyen incelemeler: {count}.
 An average counts idle hours too.	平均には、稼働していない時間も含みます。	Ortalamaya boş geçen saatler de dahildir.
