@@ -277,7 +277,9 @@ nothing.)
 **A setting I changed does not reach diwan or the web view after an upgrade**
 A diwan or a web view that was started before the upgrade is still the earlier kfk and reads its settings from the
 database. Restart them: `kfk diwan stop && kfk diwan start`, and `kfk web stop && kfk web start`. The nodes stay
-up through both.
+up through both. A web view says which kfk it is at the foot of its navigation (in a narrower window, at the foot
+of the page); one that says nothing there is a kfk from before that line. Load the page again before you read
+it: a page that was open keeps the line it was loaded with.
 
 ## Tasks
 

@@ -191,6 +191,8 @@ async fn an_empty_home_explains_itself_and_a_broken_one_is_an_error_page() {
 #[tokio::test]
 async fn every_page_can_be_read_without_seeing_it() {
     let w = world();
+    // (the number is the one this very build has, not one written down here)
+    let release = concat!("<p class=\"release\">v", env!("CARGO_PKG_VERSION"), "</p>");
     let app = App { kh: w.s.kh.clone(), probe: Arc::new(Fake::default()), local: true };
     // (the Settings page with its fields and buttons, which it has only where the switch is on)
     w.s.set_cfg("web_settings", "on").unwrap();
@@ -207,6 +209,10 @@ async fn every_page_can_be_read_without_seeing_it() {
     for path in ["/".to_string(), "/goals?open=*".into(), "/board?levels=4".into(), "/grid".into(), "/grid?q=nothing-has-this".into(), "/agents".into(), "/nodes".into(), "/node/cos".into(), "/terminals".into(), "/accounts".into(), "/history".into(), "/settings".into(), "/task/M-1".into(), "/task/T-2".into(), format!("/run/{run}"), "/session/sid-cos".into(), "/no-such-page".into()] {
         let page = get(&app, &path).await.1;
         assert!(page.contains("<html lang=\"en\">") && page.contains("<a class=\"skip\" href=\"#main\">Skip to content</a>") && page.contains("<main id=\"main\" tabindex=\"-1\">") && page.contains("<nav aria-label=\"Main\">"), "{path}: the frame");
+        // which kfk serves the page: once at the foot of the navigation and once at the foot of the page, of which a
+        // screen shows one
+        assert_eq!(page.matches(release).count(), 2, "{path}: the release, {release}");
+        assert!(page.contains(&format!("</details>{release}</div></header>")) && page.contains(&format!("{release}</footer>")), "{path}: where the release stands");
         let drawer = page.split_once("<dialog ").unwrap().1.split('>').next().unwrap();
         for attr in ["id=\"drawer\"", "aria-modal=\"true\"", "role=\"dialog\"", "aria-label=\"Ticket detail\""] {
             assert!(drawer.contains(attr), "{path}: the drawer lacks {attr}");
