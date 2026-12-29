@@ -12,7 +12,7 @@ fn series(key: &'static str, name: &'static str, values: &[Option<f64>]) -> Seri
     Series { key, name, whole: "12".into(), values: values.to_vec() }
 }
 fn stacked(series: Vec<Series>) -> Chart {
-    Chart { key: "runs", title: "Agent runs by outcome", says: vec![], form: Form::Stacked, unit: Unit::Whole, series, limit: None, beside: None, empty: "Nothing was recorded in this period." }
+    Chart { key: "runs", title: "Agent runs by outcome", says: vec![], form: Form::Stacked, unit: Unit::Whole, series, limit: None, beside: None, empty: "None in this period." }
 }
 fn days(n: u64) -> Time {
     Time { step: Step::Day, starts: day_starts(kfk_util::now(), 1, n) }
@@ -133,6 +133,8 @@ fn a_chart_carries_its_values_as_a_table() {
         "<details class=\"ch-values\" id=\"values-runs\">", "Values: Agent runs by outcome", "aria-labelledby=\"sum-runs\" tabindex=\"0\""] {
         assert!(html.contains(needle), "the chart lacks {needle:?}");
     }
+    // the tint of the column that is not over lies under the lines of the scale, or they would end before it
+    assert!(html.contains("<div class=\"ch-plot\" id=\"plot-runs\"><i class=\"ch-open\" aria-hidden=\"true\"></i><div class=\"ch-rules\""));
     // Turkish writes 12,5 for 12.5, and a browser drops a rule that says so: heights are written as a browser reads them
     let tr = Lang::Tr.with(|| chart(&c, &time).into_string());
     assert!(tr.contains("<td class=\"num\">1.200</td>"));
@@ -161,6 +163,6 @@ fn lines_have_their_limit_in_the_plot_and_in_the_foot_of_the_table() {
 
 #[test]
 fn nothing_recorded_is_said_and_not_drawn() {
-    let html = chart(&stacked(vec![series("pass", "Pass", &[Some(0.0), Some(0.0)])]), &days(2)).into_string();
-    assert!(html.contains("<p class=\"empty\">Nothing was recorded in this period.</p>") && !html.contains("ch-body") && !html.contains("<table"));
+    let html = chart(&Chart { says: vec!["Not over yet: 1.".into()], ..stacked(vec![series("pass", "Pass", &[Some(0.0), Some(0.0)])]) }, &days(2)).into_string();
+    assert!(html.contains("<p class=\"empty\">None in this period.</p>") && html.contains("<p class=\"hint\">Not over yet: 1.</p>") && !html.contains("ch-body") && !html.contains("<table"));
 }

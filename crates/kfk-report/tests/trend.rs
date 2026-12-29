@@ -157,6 +157,25 @@ fn the_time_before_is_there_only_where_the_record_covers_it() {
 }
 
 #[test]
+fn the_time_before_ends_at_the_same_minute_and_not_in_the_period() {
+    let s = Store::temp();
+    let a = task(&s, "a");
+    ran(&s, a, "pass", Some(0), ago(1000.0), 1);
+    // A node that uses the same in every hour: the one that is under way has half of it by now, half an hour in. Three
+    // hours earlier that hour is over, and of it too only the half up to that minute is taken.
+    for hour in 0..12 {
+        node(&s, "cos", "fable", ago(f64::from(hour) * 60.0), if hour == 0 { 500 } else { 1000 });
+    }
+    let t = of(&s);
+    assert_eq!((t.whole.cos, t.before.unwrap().cos), (2500, 2500));
+    // A day of 25 hours lies in the period, which is longer by that hour than the days it is counted back by: what
+    // is compared with it ends where it begins, and nothing counts in both.
+    ran(&s, a, "limit", None, starts()[0] + 60.0, 7);
+    let t = trend(&s, starts(), 2.0 * HOUR, NOW).unwrap().unwrap();
+    assert_eq!((t.whole.limit, t.before.unwrap().limit), (1, 0));
+}
+
+#[test]
 fn no_column_stands_before_the_record() {
     let s = Store::temp();
     let a = task(&s, "a");
@@ -182,7 +201,7 @@ fn nothing_passed_is_no_price_and_nothing_used_is_no_share() {
     assert!(t.models.is_empty(), "a model that used nothing is not among them");
 }
 
-/// What the page says of a period and what `kfk report` says of it differ in three things, which the page names:
+/// What the page says of a period and what `kfk report` says of it differ in three things, which docs/web.md names:
 /// reviews are no tasks, a task passes once, and an attempt counts by when it ended.
 #[test]
 fn the_page_and_the_report_differ_only_in_reviews_repeats_and_when_a_run_counts() {

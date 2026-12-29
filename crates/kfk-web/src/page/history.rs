@@ -12,7 +12,7 @@ pub fn history_page(h: &History) -> Markup {
         h1 { (tr("History")) }
         nav.pager aria-label=(tr("Period")) {
             span { (tr("Period")) }
-            @for d in [1, 7, 30, 365] {
+            @for d in [1, 7, 30, 90, 365] {
                 a href=(format!("/history?days={d}")) aria-current=[(f64::from(d) == h.days).then_some("true")] {
                     (msg(if d == 1 { "{count} day" } else { "{count} days" }, &[("count", &d.to_string())]))
                 }

@@ -140,7 +140,7 @@ impl Longest {
 /// time they are compared with. `None`: nothing is on record.
 pub fn trend(s: &Store, mut starts: Vec<f64>, back: f64, now: f64) -> Result<Option<Trend>> {
     let Some(begins) = s.record_begins()? else { return Ok(None) };
-    let before = (begins <= starts[0] - back).then_some((starts[0] - back, now - back));
+    let before = (begins <= starts[0] - back).then_some((starts[0] - back, (now - back).min(starts[0])));
     // (the column in which the record begins is the first that has something to show)
     let empty = starts.partition_point(|t| *t <= begins).saturating_sub(1);
     let starts = starts.split_off(empty);
@@ -148,17 +148,23 @@ pub fn trend(s: &Store, mut starts: Vec<f64>, back: f64, now: f64) -> Result<Opt
     let (runs, hours) = (s.past_runs(since)?, s.past_hours(since)?);
     let longest = Longest { timeout_s: s.cfgi("timeout_s"), check_s: s.cfgi("check_timeout_s") };
     let spans: Vec<(f64, f64)> = runs.iter().map(|r| (r.started, longest.left(r, now))).collect();
-    let tally = |edges: &[f64]| tally(&runs, &hours, &spans, edges, begins);
     let edges: Vec<f64> = starts.iter().copied().chain([now]).collect();
     Ok(Some(Trend {
         begins,
         cut: empty > 0,
-        columns: tally(&edges),
-        whole: tally(&[starts[0], now]).remove(0),
-        before: before.map(|(from, to)| tally(&[from, to]).remove(0)),
+        columns: tally(&runs, &hours, &spans, &edges, begins),
+        whole: tally(&runs, &hours, &spans, &[starts[0], now], begins).remove(0),
+        before: before.map(|(from, to)| tally(&runs, &until(&hours, to), &spans, &[from, to], begins).remove(0)),
         models: by_model(&runs, &hours, starts[0], now),
         starts,
     }))
+}
+
+/// The hours of the nodes as they stood at `to`: an hour is on record as one number, and of the one that `to` lies in
+/// only the part before it is taken. The hour that is under way now is on record in part as well, so what is used at
+/// an even pace comes out as even.
+fn until(hours: &[PastHour], to: f64) -> Vec<PastHour> {
+    hours.iter().map(|h| PastHour { weighted: (h.weighted as f64 * ((to - h.at) / 3600.0).clamp(0.0, 1.0)) as i64, ..h.clone() }).collect()
 }
 
 /// One column between each edge and the next. What lies on an edge belongs to the column that begins there. An attempt

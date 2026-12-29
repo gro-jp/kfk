@@ -1,8 +1,13 @@
 #!/usr/bin/env python3
 """Ten weeks of made-up work for the picture of the Analytics page: a fleet that works on weekdays, less at night, and
-gets more done as it grows. Always the same work, laid back from the time it is run.   seed-month.py <kfk.db>
-Written on top of the demo data (seed-demo.sh), as tests/screenshots.sh does."""
-import math, random, sqlite3, sys, time
+gets more done as it grows, laid back from the hour and the weekday it is run at.   seed-month.py <kfk.db>
+Written on top of the demo data (seed-demo.sh), as tests/screenshots.sh does. Only into a throwaway data home: the
+database must lie under KFK_BROWSER_TMP."""
+import math, os, random, sqlite3, sys, time
+
+tmp = os.environ.get("KFK_BROWSER_TMP")
+if not tmp or not os.path.realpath(sys.argv[1]).startswith(os.path.realpath(tmp) + os.sep):
+    raise SystemExit("seed-month.py writes only into a throwaway data home (one under KFK_BROWSER_TMP)")
 
 r, now, DAYS = random.Random(5), time.time(), 70
 NODES = [("cos", "cos", "fable")] + [(f"o{i}", "orch", "opus") for i in range(1, 5)]

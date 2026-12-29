@@ -1,7 +1,8 @@
 #!/bin/bash
 # The pictures of the web view that the README shows (docs/images/*.png), taken in headless Chrome from the demo
 # data the browser checks use (tests/browser/seed-demo.sh), with three example accounts added and cos up (a tmux
-# window of this run's own that shows example text, tests/browser/node-screen, not Claude).
+# window of this run's own that shows example text, tests/browser/node-screen, not Claude). Under the picture of the
+# Analytics page lie ten weeks of made-up work (tests/browser/seed-month.py).
 #   tests/screenshots.sh            writes docs/images/*.png
 # Needs a built kfk (target/debug/kfk, or KFK_BIN), python3, sqlite3, curl, git, tmux, Chrome (KFK_CHROME, or
 # where macOS has it) and sips (macOS) to make the files smaller.

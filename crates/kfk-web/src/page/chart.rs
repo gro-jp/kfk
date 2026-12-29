@@ -22,8 +22,9 @@ pub fn chart(c: &Chart, t: &Time) -> Markup {
                 div.ch-body style=(format!("--n:{n}")) {
                     div.ch-y aria-hidden="true" { @for v in scale.ticks() { span { (short(v, scale.top())) } } }
                     div.ch-plot #{"plot-" (key)} {
-                        div.ch-rules aria-hidden="true" { @for _ in scale.ticks() { i {} } }
+                        // (each lies on the one before it: the tint of the open column under the lines of the scale)
                         i.ch-open aria-hidden="true" {}
+                        div.ch-rules aria-hidden="true" { @for _ in scale.ticks() { i {} } }
                         @if c.form == Form::Stacked { (columns(c, &scale, n)) }
                         // (over the columns and under the lines)
                         @if let Some(limit) = c.limit {
@@ -35,7 +36,10 @@ pub fn chart(c: &Chart, t: &Time) -> Markup {
                         @for (i, fit) in fits(n, t.anchor()).into_iter().enumerate() { @if let Some(f) = fit { span.{"fit-" (f)} style=(format!("--i:{i}")) { (t.label(i)) } } }
                     }
                 }
-                @if !c.says.is_empty() { p.hint { (c.says.join(" ")) } }
+            }
+            // (also where nothing is drawn: that something is not over yet is why)
+            @if !c.says.is_empty() { p.hint { (c.says.join(" ")) } }
+            @if peak > 0.0 {
                 details.ch-values #{"values-" (key)} {
                     summary #{"sum-" (key)} { (msg("Values: {chart}", &[("chart", tr(c.title))])) }
                     div.tablewrap #{"rows-" (key)} role="region" aria-labelledby=(format!("sum-{key}")) tabindex="0" { (values(c, t)) }

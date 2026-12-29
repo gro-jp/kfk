@@ -79,7 +79,7 @@ fn tiles(c: &Column, before: Option<&Column>) -> Markup {
     // the value of the time before is said as it is: a rise is not good or bad by itself, and the reader can see it
     let note = |was: &dyn Fn(&Column) -> String, rest: String| before.map(|b| msg("Before: {value}", &[("value", &was(b))])).into_iter().chain([rest]).collect::<Vec<_>>().join(" · ");
     let runs = msg("Agent runs: {runs}", &[("runs", &number(c.runs()))]);
-    let runs = if c.reviews > 0 { format!("{runs} · {}", msg("Reviews that passed, not counted here: {count}", &[("count", &number(c.reviews))])) } else { runs };
+    let runs = if c.reviews > 0 { format!("{runs} · {}", msg("Reviews that passed, not among these tasks: {count}", &[("count", &number(c.reviews))])) } else { runs };
     let (passed, of_price, of_first, of_share) = (number(c.tasks), price(c), first(c), share(c));
     html! {
         div.stats {
@@ -108,7 +108,7 @@ fn models(models: &[ModelUse]) -> Markup {
     html! {
         section.chart aria-labelledby="h-models" {
             h2 #h-models { (tr("Weighted tokens by model")) }
-            @if models.is_empty() { (empty(tr("Nothing was recorded in this period."))) }
+            @if models.is_empty() { (empty(tr("None in this period."))) }
             @else {
                 div.tablewrap #rows-models role="region" aria-labelledby="h-models" tabindex="0" {
                     table.rank aria-labelledby="h-models" {

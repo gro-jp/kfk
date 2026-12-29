@@ -293,14 +293,16 @@ A key is turned on and off in a terminal only.
 How the work goes over time: 24 hours by the hour, 7 or 30 days by the day, 90 days by the week
 (`/analytics?days=30`; 7 without one). The last column is still filling, and is drawn on a tint. The page refreshes
 itself once a minute. At its top stands how things are now: the nodes that are up, the agents at work of the most that
-may be, the milestones that are stuck or wait for you, and the accounts at a limit, each a link to its page.
+may be, what is stuck or waits for you, counted as on the [board](#board-board) (a goal stands in the lane of what is
+beneath it), and the accounts at a limit. Each is a link to its page.
 
 Under that are five figures, each with its value for the same stretch of time one period earlier ("Before"), and then
 the charts:
 
 - **Tasks passed**, at the first try or after more.
 - **Weighted tokens by role**: agents, orchestrators and cos.
-- **Agent runs by outcome**: passed, failed, ended at a limit, and set aside or cut short, which count neither way.
+- **Agent runs by outcome**: passed; failed; turned away by the account, at its usage limit or because its sign-in or
+  key was refused (*Limit*); and set aside or cut short, which counts neither way.
 - **Agents at work at once**: at most and on average, with `max_agents` as it is now.
 - **Weighted tokens per passed task**, with what cos and the orchestrators used. Not in the view of 24 hours: what an
   hour used and what passed in that hour have little to do with each other.
@@ -311,26 +313,38 @@ the same numbers as a table, which needs neither a pointer nor JavaScript.
 
 What is counted, and how:
 
-- *An agent run counts when it ends*, with all its tokens, because only then is it known how it went. A node's tokens
-  count in the hour they were used. Overview, History and `kfk report` count a run by when it began, so their figures
-  for the same days differ a little.
-- *A task counts once, when it passes its check for the first time.* A review that passed is no passed task here; in
-  Overview, History and `kfk report` it is one. On a fleet with many reviews that difference is large.
-- *The first try* of a task is the first run of it that its check judged. One that ended at a limit or was cut short
+- *A period begins with a whole column*: 7 days are today and the six days before it, 90 days this week (from Monday)
+  and the twelve before it. Days begin at midnight on the clock of the machine that kfk runs on.
+- *An agent run counts when it ends*, its check included, with all its tokens, because only then is it known how it
+  went. A node's tokens count in the hour they were used.
+- *A task counts once, when an agent run of it passes its check for the first time.* One that is closed by hand
+  (`kfk task done`) is not counted, as no run of it passed. Nor is a review that passed. kfk knows a review by the
+  ticket it names (`--reviews`, since v0.0.24); one that names none counts as a task.
+- *The first try* of a task is the first run of it that its check judged, also when that run was stopped at its own
+  time limit. One that its account turned away, that was stopped or lost, or that its check set aside (exit 69 or 75)
   does not use it up.
 - *Weighted tokens* are those of the rest of kfk: input is the unit, cache writes count 1.25, cache reads 0.1 and
   output 5.
-- Days begin at midnight on the clock of the machine that kfk runs on.
-- A period that reaches back before the first thing on record begins with that, and has no "Before".
+- A period that reaches back before the first thing on record begins with that. "Before" is there only where the record
+  covers the whole stretch one period earlier too: for 7 days, once it is about two weeks old.
+
+So the figures are not those of Overview, History and `kfk report` for the same number of days. Those go back that many
+times 24 hours from now, and count a run by when it began. They count a review that passed as a task, and a task that
+was opened again each time it passes; and their first try is attempt number 1, which begins again when a task is opened
+again. On a fleet with many reviews the difference is large.
 
 What the page cannot show, because it is not on record: how full the accounts' usage windows were in the past (each
-reading replaces the one before; [Accounts](#accounts-accounts) has the current one), and which `max_agents` applied
-earlier. kfk counts all the tokens of an agent since v0.0.12; runs of an earlier one show fewer than they used, so the
-upgrade can look like a step upwards.
+reading replaces the one before; [Accounts](#accounts-accounts) has the current one), which `max_agents` applied earlier
+(only a change made on the Settings page is an event under [History](#history-history)), and what an agent on a
+subscription had used when kfk or the machine went down under it.
+
+Two upgrades can look like a change in the work. Since v0.0.12 kfk counts all the tokens of an agent, and each message
+of a node once: before it, agents show fewer tokens than they used and nodes can show more. Before v0.0.24 no review
+named its ticket, so each that passed counts as a task.
 
 ### History `/history`
 
-Numbers for the last 1, 7, 30 or 365 days (`/history?days=7`): node spend, agent runs by class and model with
+Numbers for the last 1, 7, 30, 90 or 365 days (`/history?days=7`): node spend, agent runs by class and model with
 pass rates, the milestones touched, and the event log (starts, stops, rotations, swaps, notes, results, and the
 number settings that were changed on the Settings page).
 

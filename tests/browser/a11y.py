@@ -718,6 +718,17 @@ try:
     print("  after its refresh:", kept)
     if not (kept["inside"] and kept["same"]):
         flag("agents", f"the page refreshed itself and took the keyboard's place away: {kept}")
+    # nor does the page move under it: a low window that is scrolled, with the keyboard on a link in the middle
+    call("Emulation.setDeviceMetricsOverride", width=1500, height=500, deviceScaleFactor=1, mobile=False)
+    goto("/")
+    js("(() => { const part = document.getElementById('live'), links = [...part.querySelectorAll('a[href]')], on = links[links.length >> 1]; window.__was = part.firstElementChild; on.focus(); on.scrollIntoView({block: 'center'}); })(); 1")
+    top = js("scrollY")
+    wait("the overview refreshes itself", "document.getElementById('live').firstElementChild !== window.__was", 14)
+    time.sleep(0.3)
+    print(f"  the overview, scrolled to {top}, stands at {js('scrollY')} after its refresh")
+    if not top or js("scrollY") != top:
+        flag("overview", f"a refresh moved the page from {top} to {js('scrollY')} with the keyboard on a link")
+    call("Emulation.clearDeviceMetricsOverride")
     for language in ("en", "ja", "tr"):
         language_menu_closes(language)
         for scheme in ("light", "dark"):

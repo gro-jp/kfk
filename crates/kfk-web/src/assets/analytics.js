@@ -30,7 +30,7 @@
     if (table.tFoot) tip.append(line(table.tFoot.rows[0].cells[0], table.tFoot.rows[0].cells[1]));
     at = { plot: plot.id, column: row.dataset.at };
     mark.style.setProperty('--i', i);
-    plot.prepend(mark);
+    plot.querySelector('.ch-open').after(mark);   // (on the tint of the last column, which would cover it, and under the rest)
     plot.append(tip);
     // beside the column, on the side where there is room; above the plot where neither side has any
     var wide = plot.clientWidth, x = (i + .5) / rows.length * wide, w = tip.offsetWidth, off = 12 + wide / rows.length / 2;
@@ -51,10 +51,30 @@
   part.addEventListener('pointermove', point);
   part.addEventListener('pointerleave', function (e) { if (e.pointerType === 'mouse') hide(); });
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape') hide(); });
+  // a finger that came down to scroll the page asked for nothing
+  part.addEventListener('pointercancel', hide);
+  // The page scrolls under a mouse that rests: the browser says what is under it now, but not that it moved. (Only to
+  // take the box away: shown from here, it would be back at the next refresh after Escape.)
+  part.addEventListener('pointerover', function (e) {
+    var plot = e.target.closest('.ch-plot');
+    if (at && (!plot || plot.id !== at.plot)) hide();
+  });
+  // the box is placed in the width that its plot had
+  window.addEventListener('resize', hide);
+
+  // An open table that was scrolled sideways stays where it was read, over a refresh.
+  var places = {};
+  document.body.addEventListener('htmx:beforeSwap', function (e) {
+    if (e.detail.target !== part) return;
+    places = {};
+    part.querySelectorAll('.tablewrap[id]').forEach(function (box) { if (box.scrollLeft) places[box.id] = box.scrollLeft; });
+  });
 
   // A refresh puts new charts in the place of the old ones: the box is shown again where it was, with what is true now.
   document.body.addEventListener('htmx:afterSwap', function (e) {
-    if (e.detail.target !== part || !at) return;
+    if (e.detail.target !== part) return;
+    Object.keys(places).forEach(function (id) { var box = document.getElementById(id); if (box) box.scrollLeft = places[id]; });
+    if (!at) return;
     var plot = document.getElementById(at.plot), rows = plot ? rowsOf(plot) : [], column = at.column;
     var i = rows.findIndex(function (row) { return row.dataset.at === column; });
     if (i < 0) hide(); else show(plot, rows, i);

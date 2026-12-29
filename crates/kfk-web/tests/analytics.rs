@@ -82,7 +82,11 @@ async fn the_strip_says_how_the_fleet_stands_and_what_tmux_does_not_tell_is_a_qu
     for needle in [">2 of 3 nodes up</a>", ">1 of 8 agents at work</a>", "href=\"/board#lane-stuck\"", "href=\"/board#lane-needs\"", ">1 of 1 accounts at a limit</a>"] {
         assert!(up.contains(needle), "the strip lacks {needle:?}");
     }
-    assert!(up.contains("At work now: 1."));
+    assert!(up.contains("Not over yet: 1."));
+    // an agent that has ended, whose check says "not yet", is not at work, and its tokens are still to come
+    w.s.c.execute("update runs set pending_since=started where status='running'", []).unwrap();
+    let waits = get(&app(&w.s, Fake::default()), "/part/analytics").await;
+    assert!(waits.contains(">0 of 8 agents at work</a>") && waits.contains("Not over yet: 1."));
     // the account that is off is not counted; the other is at a limit while one of its windows is full
     w.s.c.execute("update accounts set windows='{}' where slot=1", []).unwrap();
     assert!(get(&app(&w.s, Fake { unseen: true, ..Fake::default() }), "/part/analytics").await.contains(">? of 3 nodes up</a>"));
@@ -103,9 +107,10 @@ async fn an_empty_home_says_so_and_draws_nothing() {
     let a = alone(&s, "a", None);
     ran(&s, a, "limit", None, "opus", now() - 40.0 * 86400.0, 5);
     let page = get(&app(&s, Fake::default()), "/analytics?days=7").await;
-    assert_eq!(page.matches("Nothing was recorded in this period.").count(), 5);
+    assert_eq!(page.matches("None in this period.").count(), 5);
     assert_eq!(page.matches("No value yet: no task has passed in a column that is over.").count(), 1);
     assert_eq!((note(&page, "tasks passed"), note(&page, "per passed task")), ("Before: 0 · Agent runs: 0", "Before: – · – counting agents only"));
+    assert!(!page.contains("idle hours") && !page.contains("Reviews took") && !page.contains("The column that is still filling has"), "what explains numbers that are not there");
 }
 
 #[tokio::test]
@@ -127,20 +132,23 @@ async fn the_numbers_of_a_period_stand_beside_those_of_the_one_before() {
     s.session_progress("sid-o1", "/p", 1, "", &[((noon(2) / 3600.0) as i64, [8_000, 0, 0, 0], 1)]).unwrap();
     let app = app(&s, Fake::default());
     let page = get(&app, "/analytics?days=7").await;
-    assert_eq!(note(&page, "tasks passed"), "Before: 1 · Agent runs: 4 · Reviews that passed, not counted here: 1");
+    assert_eq!(note(&page, "tasks passed"), "Before: 1 · Agent runs: 4 · Reviews that passed, not among these tasks: 1");
     assert_eq!(note(&page, "weighted tokens"), "Before: 1k · Agents: 12k · Nodes: 8k");
     assert_eq!(note(&page, "per passed task"), "Before: 1k · 12k counting agents only");
     assert_eq!(note(&page, "passed at the first try"), "Before: 100% · First tries judged: 1 · Passed: 0");
     assert_eq!(note(&page, "coordination share"), "Before: 0% · of all tokens went to cos and orchestrators");
-    for needle in ["Reviews took 17% of what the agents used.", "Of those set aside, 1 are reviews that asked for changes.", "“Before” is the same stretch of time one period earlier.", "<span>After more tries <b>1</b></span>", "<span>At the first try <b>0</b></span>"] {
+    for needle in ["Reviews took 17% of what the agents used.", "Reviews that asked for changes, among those set aside: 1.", "“Before” is the same stretch of time one period earlier.", "<span>After more tries <b>1</b></span>", "<span>At the first try <b>0</b></span>"] {
         assert!(page.contains(needle), "the page lacks {needle:?}");
     }
-    assert!(!page.contains("The record begins on") && !page.contains("At work now"));
+    assert!(!page.contains("The record begins on") && !page.contains("Not over yet"));
     // by model, the most used first; a name that is not on record is said to be unknown, and a long one is whole
     let models = page.split("<table class=\"rank\"").nth(1).unwrap();
     let order: Vec<&str> = models.split("<th scope=\"row\">").skip(1).map(|r| r.split('<').next().unwrap()).collect();
     assert_eq!(order, ["opus", "a-model-with-a-very-long-name-20261225", "unknown"]);
     assert!(models.contains("style=\"width:100.00%\"") && models.contains("style=\"width:60.00%\"") && models.contains("style=\"width:40.00%\""));
+    // (a share that would be written as 0% is not worth its sentence)
+    s.c.execute("update runs set in_tok=20 where task=?1", [review]).unwrap();
+    assert!(!get(&app, "/analytics?days=7").await.contains("Reviews took"));
     // The record does not reach back far enough for a month: its columns begin with it, and there is no "before".
     let page = get(&app, "/analytics?days=30").await;
     assert!(page.contains(&format!("The record begins on {}, so there are no columns before it.", kfk_util::stamp(noon(15) - 600.0, "%Y-%m-%d"))) && !page.contains("Before: "));

@@ -71,6 +71,8 @@ section.chart > h2 { margin: 0 0 .5rem; font-size: 1rem; }
 
 .ch-values { margin-top: .7rem; font-size: var(--sm); }
 .ch-values summary { color: var(--muted); font-weight: 600; }
+/* (the table scrolls in its own box: a date is not broken to spare it that) */
+.ch-values tbody th { white-space: nowrap; }
 .ch-values .tablewrap { margin-top: .4rem; box-shadow: none; }
 .ch-values thead th[class]::before { content: ""; display: inline-block; width: .6rem; height: .6rem; margin-inline-end: .4rem; border-radius: .15rem; background: var(--c); }
 .chart td.num, .chart thead th + th { text-align: end; }
@@ -93,4 +95,6 @@ section.chart > h2 { margin: 0 0 .5rem; font-size: 1rem; }
 @media (forced-colors: active) {
   .ch-cols i, .ch-legend i, .ch-tip i, .ch-dot, .rank i, .ch-limit, .ch-values thead th[class]::before { forced-color-adjust: none; }
   .ch-cols i, .rank i, .ch-legend i { outline: 1px solid CanvasText; outline-offset: -1px; }
+  .ch-at { outline: 1px solid Highlight; outline-offset: -1px; }
+  .ch-line .ch-at { forced-color-adjust: none; background: Highlight; outline: 0; }
 }

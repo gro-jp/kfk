@@ -151,8 +151,8 @@ the tokens by role, a column for each day](docs/images/analytics.png)
 
 </details>
 
-The pictures come from the demo data that the browser checks use, with example accounts; `tests/screenshots.sh`
-takes them again.
+The pictures come from the demo data that the browser checks use, with example accounts, and for the analytics page
+ten weeks of made-up work; `tests/screenshots.sh` takes them again.
 
 You do not need cos to use the engine. A single task can be run directly:
 
