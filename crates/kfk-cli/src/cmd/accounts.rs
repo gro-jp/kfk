@@ -6,6 +6,11 @@ use kfk_token::{enter, holds_token, kind_of, label_ok, no_label, token_of, KEY};
 use kfk_usage::{fmt, util, LOGIN};
 use kfk_util::{ago, now, parse_slots, table, until};
 use std::collections::HashMap;
+use std::time::Duration;
+
+/// How long an account has to answer the small call that says whether its token works. It is twice what the call on a
+/// model gets: this one starts with everything Claude Code loads, and for the saved login also what its settings add.
+pub const PING: Duration = Duration::from_secs(60);
 
 pub fn list(c: &Ctx) -> Result<i32> {
     let (mut seats, mut live): (HashMap<i64, Vec<String>>, HashMap<i64, i64>) = (HashMap::new(), HashMap::new());
@@ -113,13 +118,13 @@ pub fn check(c: &Ctx, slots: Option<String>, model: Option<String>) -> Result<i3
         let (rc, said) = match tok {
             Err(why) => (2, format!("not asked: {why}")),
             Ok(tok) => {
-                let (rc, o) = kfk_engine::ping(tok.as_ref());
+                let (rc, o, why) = kfk_engine::ping(tok.as_ref(), PING);
                 c.s.record_windows(slot, &o.wins, "haiku")?;
                 (rc, match rc {
                     0 => "ok".to_string(),
                     1 => kfk_usage::refused(slot, &o.refusal()),
                     _ if o.auth => format!("call failed ({} ({}))", o.not_the_token(), o.said()),
-                    _ => "call failed (not an auth error)".to_string(),
+                    _ => format!("call failed ({why})"),
                 })
             }
         };

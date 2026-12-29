@@ -200,13 +200,13 @@ pub fn auth(c: &Ctx, slots: Option<String>, paste: bool, log: Option<String>, la
     let Some(given) = Token::of(&tok).filter(|_| shape_ok(&tok)) else {
         bail!("that is not a whole setup-token ({} characters, expected {LEN}); nothing stored.{retry}", tok.len());
     };
-    let (rc, o) = kfk_engine::ping(Some(&given));
+    let (rc, o, failed) = kfk_engine::ping(Some(&given), super::accounts::PING);
     if rc == 1 {
         let why = Some(o.refusal()).filter(|what| what.starts_with(kfk_usage::NOT_ALLOWED)).map(|what| format!(" ({what})")).unwrap_or_default();
         bail!("the server rejected this token{why}; nothing stored.{retry}");
     }
     if rc == 2 {
-        let why = if o.auth { format!("did not try this token: {} ({})", o.not_the_token(), o.said()) } else { "failed for a reason other than auth (offline?)".to_string() };
+        let why = if o.auth { format!("did not try this token: {} ({})", o.not_the_token(), o.said()) } else { format!("failed for a reason that is not the token's ({failed})") };
         println!("kfk: note - the verification call {why}; storing anyway");
     }
     let label = match label {

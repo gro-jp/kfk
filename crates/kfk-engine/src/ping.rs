@@ -4,27 +4,29 @@ use kfk_usage::Said;
 use std::sync::atomic::{AtomicI32, AtomicUsize, Ordering};
 use std::sync::Mutex;
 
-/// one small call on an account, in a throwaway config dir: (0 ok | 1 auth rejected | 2 other, what it printed)
-pub fn ping(tok: Option<&Token>) -> (i32, Parsed) {
-    let d = std::env::temp_dir().join(format!("kfk-check-{}", uuid::Uuid::new_v4()));
-    let _ = fs::create_dir_all(&d);
+/// One small call on an account, in a throwaway config dir: 0 ok | 1 auth rejected | 2 other, what it printed, and
+/// for 2 why, in one line (empty where that is a refusal of something else than the token: `Parsed::not_the_token`).
+/// It gets `limit` to answer, and is stopped then with everything it started, as `probe` is.
+pub fn ping(tok: Option<&Token>, limit: Duration) -> (i32, Parsed, String) {
+    let d = own_dir();
     let extra: Vec<(&str, String)> = if tok.is_some() { vec![("CLAUDE_CONFIG_DIR", d.to_string_lossy().into_owned())] } else { vec![] };
-    let out = Command::new(claude_bin())
-        .args(["-p", "Reply with the single word OK.", "--model", "haiku", "--output-format", "stream-json", "--verbose"])
-        .current_dir(&d)
-        .env_clear()
-        .envs(clean_env(tok, &extra))
-        .stdin(Stdio::null())
-        .output();
+    let args = ["-p", "Reply with the single word OK.", "--model", "haiku", "--output-format", "stream-json", "--verbose"];
+    let got = call(&d, &args, clean_env(tok, &extra), Instant::now() + limit);
     let _ = fs::remove_dir_all(&d);
-    match out {
-        Ok(o) => {
-            let p = stream::parse(&format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr)));
-            let rc = if o.status.success() && p.result && !p.error { 0 } else if p.refused(tok.is_some()) { 1 } else { 2 };
-            (rc, p)
-        }
-        Err(_) => (2, Parsed::default()),
+    let (rc, text) = match got {
+        Ok((Some(rc), text)) => (rc, text),
+        Ok((None, _)) => return (2, Parsed::default(), format!("no answer in {}s", limit.as_secs())),
+        Err(why) => return (2, Parsed::default(), why),
+    };
+    let p = stream::parse(&text);
+    if rc == 0 && p.result && !p.error {
+        return (0, p, String::new());
     }
+    if p.refused(tok.is_some()) {
+        return (1, p, String::new());
+    }
+    let why = if p.auth { String::new() } else { answer(rc, &text, now(), tok.is_some()).why };
+    (2, p, why)
 }
 
 /// What an account said when it was asked with one small request on a model (`probe`).

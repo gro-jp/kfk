@@ -586,6 +586,11 @@ Code's own and name what to do ("Please run /login"). kfk cannot sign that login
 or add an account of your own with `kfk auth`. "Fix external API key" means the key that an `apiKeyHelper` in your
 settings gives, which `/login` does not change.
 
+**`kfk check`: "slot N: call failed (...)"**
+The small call did not get as far as a verdict on the token. In the brackets is what Claude Code said first, or `no answer
+in 60s`: then it was stopped. Is the network up? Does `claude -p hello` answer in a terminal? `kfk auth` makes the same call
+before it stores a token, and where the call fails it says so and stores the token all the same.
+
 **`kfk rm`: "the token of slot N may still be kept"**
 The account is out of the pool, and the Keychain did not delete its entry: it is locked, as a rule. The token in it works
 until it expires. Unlock the Keychain (`security unlock-keychain`) and take the entry away with the command that kfk
