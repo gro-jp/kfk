@@ -1,7 +1,9 @@
 //! the pages, as functions from a view model to HTML
 mod accounts;
 mod agents;
+mod analytics;
 mod board;
+mod chart;
 mod goals;
 mod grid;
 mod history;
@@ -21,7 +23,9 @@ mod tune;
 
 pub use accounts::*;
 pub use agents::*;
+pub use analytics::*;
 pub use board::*;
+pub use chart::*;
 pub use goals::*;
 pub use grid::*;
 pub use history::*;

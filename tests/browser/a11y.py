@@ -124,8 +124,10 @@ CONTRAST = r"""((focus = false, scope = null) => {
     const name = e.getAttribute('aria-label') || e.textContent.trim() || e.id || e.tagName;
     if (boundary < 3) out.push(boundary.toFixed(2) + ':1 control boundary "' + name.slice(0, 45) + '"');
   }
-  for (const fill of [...root.querySelectorAll('.meter > .bar, .bars > .hbar')].filter(visible)) {
-    const amount = ratio(backdrop(fill), backdrop(fill.parentElement));
+  for (const fill of [...root.querySelectorAll('.meter > .bar, .bars > .hbar, .ch-cols i, .ch-dot, .ch-legend i, .rank i')].filter(visible)) {
+    // (the last column of a chart lies on a tint, which is no parent of it)
+    const plot = fill.closest('.ch-plot'), last = plot && plot.querySelector('.ch-open'), open = last && fill.getBoundingClientRect().left >= last.getBoundingClientRect().left;
+    const amount = ratio(backdrop(fill), backdrop(open ? last : fill.parentElement));
     if (amount < 3) out.push(amount.toFixed(2) + ':1 meter fill against track: ' + (fill.parentElement.getAttribute('aria-label') || fill.className));
   }
   const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
@@ -644,6 +646,14 @@ def check_page(path, name, language, scheme):
     key("Enter", "Enter", 13)
     if js("document.activeElement.id") != "main":
         flag(name, "activating the skip link did not focus main")
+    if path.startswith("/analytics"):
+        # the tables of the charts, each opened (on the page anew, for the walk begins where the keyboard is)
+        goto(path + ("&" if "?" in path else "?") + "lang=" + language)
+        js("document.querySelectorAll('.ch-values').forEach(d => { d.open = true; }); 1")
+        for finding in js(STRUCTURE) + js(CONTRAST):
+            flag(name + " tables", finding)
+        ax(name + " tables")
+        keyboard(name + " tables")
     if path == "/terminals":
         # the list and the terminals with the whole window: another layout, and nothing else on the page to reach
         js("document.querySelector('[data-terms-full]').click(); 1")
@@ -664,14 +674,15 @@ try:
     js("document.body.insertAdjacentHTML('beforeend', " + json.dumps('<p id="probe-bad" style="color:#999;background:#fff">probe grey</p><p id="probe-good" style="color:#000;background:#fff">probe black</p>') + "); 1")
     probe = [c for c in js(CONTRAST) if "probe" in c]
     assert len(probe) == 1 and "probe grey" in probe[0] and probe[0].startswith("2.85"), probe
-    js("""document.body.insertAdjacentHTML('beforeend', '<div id="ui-probes" style="background:#fff"><button style="background:#fff;color:#000;border:1px solid #aaa">probe boundary</button><span class="meter" role="meter" aria-label="probe meter" style="background:#fff;border-color:#000"><span class="bar" style="background:#aaa"></span></span></div>'); 1""")
+    js("""document.body.insertAdjacentHTML('beforeend', '<div id="ui-probes" style="background:#fff"><button style="background:#fff;color:#000;border:1px solid #aaa">probe boundary</button><span class="meter" role="meter" aria-label="probe meter" style="background:#fff;border-color:#000"><span class="bar" style="background:#aaa"></span></span><div class="ch-cols"><i class="probe-column" style="display:block;width:9px;height:9px;background:#aaa"></i></div></div>'); 1""")
     probes = js(CONTRAST)
     assert any('control boundary "probe boundary"' in finding for finding in probes), probes
     assert any('meter fill against track: probe meter' in finding for finding in probes), probes
+    assert any('meter fill against track: probe-column' in finding for finding in probes), probes
     js("document.getElementById('ui-probes').remove(); 1")
     js("sessionStorage.setItem('kfk-terminals', JSON.stringify(['cos'])); 1")   # the page of several terminals shows this one
     paths = ["/", "/goals?open=G-1", "/board", "/board?levels=4", "/grid?n=40", "/grid?q=no-such-word-anywhere",
-             "/agents", "/nodes", "/node/cos", "/shell/cos", "/terminals", "/accounts", "/history", "/settings", f"/task/{TICKET}",
+             "/agents", "/nodes", "/node/cos", "/shell/cos", "/terminals", "/accounts", "/analytics", "/analytics?days=1", "/history", "/settings", f"/task/{TICKET}",
              "/run/3", "/session/demo", "/no-such-page"]
     for language in ("en", "ja", "tr"):
         for scheme in ("light", "dark"):

@@ -44,8 +44,8 @@ goes on showing its own number (an earlier kfk's, from before this line: nothing
 ## Pages
 
 The navigation sits on the left on wide screens and above the content on smaller ones. It links to Overview,
-Goals, Board, Grid, Agents, Nodes, Terminals, Accounts, History and Settings. **Pause updates** holds automatic refreshes while you
-read. While they are held, the button reads **Resume updates** in amber, and a notice above the page's title says
+Goals, Board, Grid, Agents, Nodes, Terminals, Accounts, Analytics, History and Settings. **Pause updates** holds
+automatic refreshes while you read. While they are held, the button reads **Resume updates** in amber, and a notice above the page's title says
 so, with its own **Resume updates** button. The setting lasts for the tab, not for a new one. Ticket actions still
 work.
 
@@ -288,6 +288,46 @@ the page says that new work uses the saved login. An account on an API key has n
 its amount, what is set aside for agents at work, for which models it is left alone just now, or why kfk turned it off.
 A key is turned on and off in a terminal only.
 
+### Analytics `/analytics`
+
+How the work goes over time: 24 hours by the hour, 7 or 30 days by the day, 90 days by the week
+(`/analytics?days=30`; 7 without one). The last column is still filling, and is drawn on a tint. The page refreshes
+itself once a minute. At its top stands how things are now: the nodes that are up, the agents at work of the most that
+may be, the milestones that are stuck or wait for you, and the accounts at a limit, each a link to its page.
+
+Under that are five figures, each with its value for the same stretch of time one period earlier ("Before"), and then
+the charts:
+
+- **Tasks passed**, at the first try or after more.
+- **Weighted tokens by role**: agents, orchestrators and cos.
+- **Agent runs by outcome**: passed, failed, ended at a limit, and set aside or cut short, which count neither way.
+- **Agents at work at once**: at most and on average, with `max_agents` as it is now.
+- **Weighted tokens per passed task**, with what cos and the orchestrators used. Not in the view of 24 hours: what an
+  hour used and what passed in that hour have little to do with each other.
+- **Weighted tokens by model**, as a table.
+
+Point at a column, or touch it, and its values stand beside it; Escape takes them away. **Values** under a chart opens
+the same numbers as a table, which needs neither a pointer nor JavaScript.
+
+What is counted, and how:
+
+- *An agent run counts when it ends*, with all its tokens, because only then is it known how it went. A node's tokens
+  count in the hour they were used. Overview, History and `kfk report` count a run by when it began, so their figures
+  for the same days differ a little.
+- *A task counts once, when it passes its check for the first time.* A review that passed is no passed task here; in
+  Overview, History and `kfk report` it is one. On a fleet with many reviews that difference is large.
+- *The first try* of a task is the first run of it that its check judged. One that ended at a limit or was cut short
+  does not use it up.
+- *Weighted tokens* are those of the rest of kfk: input is the unit, cache writes count 1.25, cache reads 0.1 and
+  output 5.
+- Days begin at midnight on the clock of the machine that kfk runs on.
+- A period that reaches back before the first thing on record begins with that, and has no "Before".
+
+What the page cannot show, because it is not on record: how full the accounts' usage windows were in the past (each
+reading replaces the one before; [Accounts](#accounts-accounts) has the current one), and which `max_agents` applied
+earlier. kfk counts all the tokens of an agent since v0.0.12; runs of an earlier one show fewer than they used, so the
+upgrade can look like a step upwards.
+
 ### History `/history`
 
 Numbers for the last 1, 7, 30 or 365 days (`/history?days=7`): node spend, agent runs by class and model with
@@ -425,7 +465,8 @@ outlives Claude Code's own clean-up.
   keyboard focus indicators. Tables have captions and scoped headers. On small screens, wide data tables
   scroll inside the page.
 - Each state has a word and an icon. Meters expose their values, and node spend has an hourly breakdown that
-  can be opened by keyboard.
+  can be opened by keyboard. Each chart of the Analytics page has its values in a table under it, and the parts of a
+  chart differ for color-blind readers too.
 - Light and dark colors follow the system. Live updates are announced politely, and only what you need to hear
   (see [Pages](#pages)). With reduced motion, nothing moves: no transitions, no pulse, no ticking counts. A change
   is still tinted for about two seconds, without fading in or out. The only thing that moves by itself, the pulse

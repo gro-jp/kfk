@@ -1,7 +1,9 @@
 use anyhow::{bail, Result};
 use chrono::TimeZone;
 
+mod calendar;
 mod dir;
+pub use calendar::*;
 pub use dir::*;
 
 pub fn now() -> f64 {

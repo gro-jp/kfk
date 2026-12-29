@@ -1,0 +1,96 @@
+/* The Analytics page: its charts. One colour has one meaning on the whole page: who used the tokens (agents in the blue
+   that says "at work" everywhere in kfk), how an attempt ended, and a grey for what is neither. They are steps of their
+   own, for the state colours of app.css are made for words: as areas, their green and red are one colour to about one
+   man in twelve. Any two of a chart can touch (a part that is nought is not drawn), so every pair was measured, on the
+   panel and on the tint of the column that is still filling. */
+:root {
+  --c-agents: #175b91; --c-orch: #a076cc; --c-cos: #b5561c;
+  --c-pass: #2b9877; --c-later: #0e6936; --c-fail: #971a38; --c-limit: #b26d18; --c-aside: #686275; --c-plain: var(--off);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --c-agents: #2583b5; --c-orch: #a685f4; --c-cos: #bc6e31;
+    --c-pass: #1eb98c; --c-later: #158e2b; --c-fail: #d84e50; --c-limit: #c89310; --c-aside: #7c7f92;
+  }
+}
+.c-agents { --c: var(--c-agents); } .c-orch { --c: var(--c-orch); } .c-cos { --c: var(--c-cos); }
+.c-pass, .c-first { --c: var(--c-pass); } .c-later { --c: var(--c-later); } .c-fail { --c: var(--c-fail); } .c-limit { --c: var(--c-limit); } .c-aside { --c: var(--c-aside); } .c-plain { --c: var(--c-plain); }
+
+#live > .seg { margin: .4rem 0 .2rem; }
+.stats + .hint { margin-bottom: 1.2rem; }
+/* Two beside each other at most; one that is left over takes the row. */
+.charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, max(28rem, (100% - 1rem) / 2)), 1fr)); gap: 1rem; margin-bottom: 1rem; }
+.charts > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+.chart { min-width: 0; margin: 0; padding: 1rem 1.1rem; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); }
+section.chart > h2 { margin: 0 0 .5rem; font-size: 1rem; }
+.chart .hint { margin: .5rem 0 0; font-size: var(--xs); }
+.ch-legend { display: flex; flex-wrap: wrap; gap: .2rem 1rem; margin: 0; padding: 0; list-style: none; font-size: var(--xs); }
+.ch-legend li { display: inline-flex; align-items: center; gap: .35rem; }
+.ch-legend i { flex: none; width: .75rem; height: .75rem; border-radius: .2rem; background: var(--c); }
+.ch-legend b { font-variant-numeric: tabular-nums; }
+.ch-line .ch-legend i { width: 1rem; height: 3px; }
+
+/* The values stand to the left of the plot in a column as wide as the longest, the times under it. The room above the
+   plot is for the name of a limit at its very top, that on the right for half of the last time (their size is this
+   box's: 1em here is 1em of a label). */
+.ch-body { display: grid; grid-template-columns: max-content minmax(0, 1fr); column-gap: .6em; margin: 1.8em 1em 0 0; font-size: var(--xs); color: var(--muted); font-variant-numeric: tabular-nums; }
+/* The steps are alike, so the browser spreads the values and the lines by itself: each is as high as nothing, and the
+   first and the last lie on the edges. */
+.ch-y, .ch-rules { display: flex; flex-direction: column-reverse; justify-content: space-between; }
+.ch-y span { display: block; height: 0; line-height: 0; text-align: end; white-space: nowrap; }
+.ch-plot { position: relative; height: 11rem; touch-action: pan-y pinch-zoom; }
+.ch-rules { position: absolute; inset: 0; }
+.ch-rules i { height: 0; border-top: 1px solid var(--line); }
+.ch-rules i:first-child { border-color: var(--control); }
+/* the column that is not over yet, on a tint of its own */
+.ch-open { position: absolute; inset-block: 0; left: calc((var(--n) - 1) / var(--n) * 100%); width: calc(100% / var(--n)); background: var(--subtle); }
+.ch-cols { position: relative; display: flex; height: 100%; }
+.ch-cols > div { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column-reverse; align-items: center; }
+/* The gap between two parts is cut from the foot of the upper one, so that a column stays as high as it is. A part that
+   is not nought is seen, however small. */
+.ch-cols i { flex: none; width: clamp(1px, 100% - 2px, 1.5rem); min-height: 3px; padding-bottom: 2px; background: var(--c) content-box; }
+.ch-cols i:first-child { min-height: 1px; padding-bottom: 0; }
+.ch-cols i:last-child { border-radius: 4px 4px 0 0; }
+.ch-lines { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.ch-lines path { fill: none; stroke: var(--c); stroke-width: 2px; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.ch-dot { position: absolute; left: calc((var(--i) + .5) / var(--n) * 100%); width: 8px; height: 8px; margin: 0 0 -4px -4px; border-radius: 50%; background: var(--c); box-shadow: 0 0 0 2px var(--panel); }
+.ch-limit { position: absolute; inset-inline: 0; height: 1.5px; margin-bottom: -.75px; background: repeating-linear-gradient(to right, var(--muted) 0 6px, transparent 6px 10px); }
+.ch-limit span { position: absolute; right: 0; bottom: .3em; max-width: 100%; padding-inline: .3em; background: var(--panel); line-height: 1.25; text-align: end; }
+
+/* How many times have room is asked in the size of their own letters (em), so larger letters bring fewer of them, not
+   times that run into each other. The longest is 4.4em (12月24日); each is given 5.5em. The numbers are `chart::FITS`. */
+.ch-x { grid-column: 2; position: relative; height: 1.9em; container: ch-x / inline-size; }
+.ch-x span { position: absolute; top: .5em; left: calc((var(--i) + .5) / var(--n) * 100%); transform: translateX(-50%); display: none; line-height: 1.4; white-space: nowrap; }
+.ch-x .fit-1 { display: block; }
+@container ch-x (min-width: 11em) { .ch-x .fit-2 { display: block; } }
+@container ch-x (min-width: 16.5em) { .ch-x .fit-3 { display: block; } }
+@container ch-x (min-width: 22em) { .ch-x .fit-4 { display: block; } }
+@container ch-x (min-width: 33em) { .ch-x .fit-6 { display: block; } }
+@container ch-x (min-width: 44em) { .ch-x .fit-8 { display: block; } }
+@container ch-x (min-width: 66em) { .ch-x .fit-12 { display: block; } }
+
+.ch-values { margin-top: .7rem; font-size: var(--sm); }
+.ch-values summary { color: var(--muted); font-weight: 600; }
+.ch-values .tablewrap { margin-top: .4rem; box-shadow: none; }
+.ch-values thead th[class]::before { content: ""; display: inline-block; width: .6rem; height: .6rem; margin-inline-end: .4rem; border-radius: .15rem; background: var(--c); }
+.chart td.num, .chart thead th + th { text-align: end; }
+.chart > .tablewrap { box-shadow: none; }
+.rank i { display: block; height: .5rem; min-width: 2px; margin-top: .3rem; border-radius: 0 4px 4px 0; background: var(--off); }
+.rank tbody th { width: 60%; overflow-wrap: anywhere; }
+
+/* What the script adds: the column that is asked about (behind it, or on a line chart a hairline through it), and the
+   box beside it. The pointer goes through the box, which covers other columns. */
+.ch-at { position: absolute; inset-block: 0; left: calc((var(--i) + .5) / var(--n) * 100%); width: calc(100% / var(--n)); transform: translateX(-50%); background: var(--subtle); box-shadow: inset 0 0 0 1px var(--control); }
+.ch-line .ch-at { width: 1px; background: var(--control); box-shadow: none; }
+.ch-tip { position: absolute; z-index: 4; top: 0; width: max-content; max-width: min(18rem, 100%); padding: .45rem .65rem; border: 1px solid var(--control); border-radius: var(--radius-sm); background: var(--panel); color: var(--ink); box-shadow: var(--elevated); pointer-events: none; }
+.ch-tip.over { top: auto; bottom: calc(100% + .4rem); }
+.ch-tip p { display: flex; align-items: baseline; gap: .45rem; margin: 0; }
+.ch-tip p:first-child, .ch-tip span { color: var(--muted); }
+.ch-tip i { flex: none; align-self: center; width: .8rem; height: 3px; border-radius: 2px; background: var(--c, transparent); }
+
+/* Forced colours paint every box in the colour of the page, and a chart would be gone. The marks keep theirs, each with
+   an edge; which is which is also said in the table. */
+@media (forced-colors: active) {
+  .ch-cols i, .ch-legend i, .ch-tip i, .ch-dot, .rank i, .ch-limit, .ch-values thead th[class]::before { forced-color-adjust: none; }
+  .ch-cols i, .rank i, .ch-legend i { outline: 1px solid CanvasText; outline-offset: -1px; }
+}

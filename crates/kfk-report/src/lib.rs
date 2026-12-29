@@ -1,8 +1,10 @@
 //! delivery and token numbers over a period: what passed, what it cost, and how much of it was coordination
 mod brief;
 mod contexts;
+mod trend;
 pub use brief::*;
 pub use contexts::*;
+pub use trend::*;
 
 use anyhow::Result;
 use kfk_store::{Spend, Store, TaskFilter};
