@@ -38,12 +38,19 @@ impl Lang {
 struct Context {
     language: Lang,
     query: BTreeMap<String, String>,
+    narrow: bool,
 }
 
 tokio::task_local! { static CURRENT: Context; }
 
 pub fn lang() -> Lang {
     CURRENT.try_with(|ctx| ctx.language).unwrap_or_default()
+}
+
+/// Whether the reader made the navigation rail as narrow as its icons (the page script keeps that in a cookie): the
+/// server draws a page so from the start, or it would jump from wide to narrow each time one is opened.
+pub fn narrow_rail() -> bool {
+    CURRENT.try_with(|ctx| ctx.narrow).unwrap_or_default()
 }
 
 pub(crate) fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> tokio::task::JoinHandle<T> {
@@ -80,8 +87,9 @@ pub(crate) async fn negotiate(req: Request, next: Next) -> Response {
     let hx = header_text(headers, "hx-request") == "true";
     let fragment = hx.then(|| Lang::parse(header_text(headers, "x-kfk-language"))).flatten();
     let cookie = header_text(headers, "cookie").split(';').find_map(|pair| pair.trim().strip_prefix("kfk_lang=").and_then(Lang::parse));
+    let narrow = header_text(headers, "cookie").split(';').any(|pair| pair.trim() == "kfk_rail=narrow");
     let language = explicit.or(fragment).or(cookie).or_else(|| preferred(header_text(headers, "accept-language"))).unwrap_or_default();
-    let mut response = CURRENT.scope(Context { language, query }, next.run(req)).await;
+    let mut response = CURRENT.scope(Context { language, query, narrow }, next.run(req)).await;
     let headers = response.headers_mut();
     headers.insert(header::CONTENT_LANGUAGE, HeaderValue::from_static(language.code()));
     headers.append(header::VARY, HeaderValue::from_static("Accept-Language, Cookie, X-Kfk-Language"));

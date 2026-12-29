@@ -185,8 +185,9 @@ FOCUSABLE = "[...document.querySelectorAll('a[href], button, summary, input:not(
 def key(name, code, vk, shift=False, ctrl=False):
     modifiers = (8 if shift else 0) | (2 if ctrl else 0)
     extra = {"text": "\r"} if name == "Enter" else {}
-    call("Input.dispatchKeyEvent", type="keyDown", key=name, code=code, windowsVirtualKeyCode=vk, nativeVirtualKeyCode=vk, modifiers=modifiers, **extra)
-    call("Input.dispatchKeyEvent", type="keyUp", key=name, code=code, windowsVirtualKeyCode=vk, nativeVirtualKeyCode=vk, modifiers=modifiers)
+    # (without a native key code: with one, headless Chrome on macOS hides its window at Escape, and draws no more)
+    call("Input.dispatchKeyEvent", type="keyDown", key=name, code=code, windowsVirtualKeyCode=vk, modifiers=modifiers, **extra)
+    call("Input.dispatchKeyEvent", type="keyUp", key=name, code=code, windowsVirtualKeyCode=vk, modifiers=modifiers)
 
 def keyboard(page, limit=45):
     """Tab through the page: every stop is visible, shows where the focus is, and comes in the order of the page."""
@@ -402,6 +403,31 @@ def paused_view(language, scheme):
     for finding in js(STRUCTURE) + contrast_in(".paused-note") + contrast_in("header .preferences"):
         flag(name, finding)
     js("sessionStorage.removeItem('kfk-pause-updates'); 1")
+    media("light")
+
+
+def narrow_rail(language, scheme):
+    """the pages with the side bar as narrow as its icons: everything in it still has a name, and the word that
+    stands beside an icon while the keyboard is on it can be read"""
+    media(scheme)
+    goto("/?lang=" + language)
+    js("document.cookie = 'kfk_rail=narrow; Path=/'; 1")
+    try:
+        for path in ("/", "/goals?open=G-1", "/terminals"):
+            name = f"{path} narrow side bar {language} {scheme}"
+            print("== " + name)
+            goto(path)
+            if js("document.querySelector('header.top').getBoundingClientRect().width") > 80:
+                flag(name, "the side bar is not narrow")
+            js("document.querySelector('.rail-toggle').focus(); 1")
+            key("Tab", "Tab", 9, shift=True); key("Tab", "Tab", 9)   # (the ring, and the word, are the keyboard's)
+            if js("document.querySelector('.rail-toggle > span').getBoundingClientRect().width") < 40:
+                flag(name, "the word of the icon that the keyboard is on is not shown")
+            for finding in contrast_in("header.top"):
+                flag(name, finding)
+            check_page(path, name, language, scheme)
+    finally:
+        js("document.cookie = 'kfk_rail=wide; Path=/'; 1")
     media("light")
 
 
@@ -685,6 +711,7 @@ try:
         language_menu_closes(language)
         for scheme in ("light", "dark"):
             paused_view(language, scheme)
+            narrow_rail(language, scheme)
     grid_under_its_headings("en", "light")
     grid_under_its_headings("tr", "dark")
     # what follows changes the data home under the pages: it comes last

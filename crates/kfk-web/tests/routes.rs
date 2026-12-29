@@ -212,7 +212,7 @@ async fn every_page_can_be_read_without_seeing_it() {
         // which kfk serves the page: once at the foot of the navigation and once at the foot of the page, of which a
         // screen shows one
         assert_eq!(page.matches(release).count(), 2, "{path}: the release, {release}");
-        assert!(page.contains(&format!("</details>{release}</div></header>")) && page.contains(&format!("{release}</footer>")), "{path}: where the release stands");
+        assert!(page.contains(&format!("<span>Collapse side bar</span></button>{release}</div></header>")) && page.contains(&format!("{release}</footer>")), "{path}: where the release stands");
         let drawer = page.split_once("<dialog ").unwrap().1.split('>').next().unwrap();
         for attr in ["id=\"drawer\"", "aria-modal=\"true\"", "role=\"dialog\"", "aria-label=\"Ticket detail\""] {
             assert!(drawer.contains(attr), "{path}: the drawer lacks {attr}");
@@ -631,6 +631,26 @@ async fn the_language_follows_the_request_through_pages_fragments_and_actions() 
     assert!(body.contains("Bu adreste bu istek yöntemi kullanılamaz.") && !body.contains("<html"));
 }
 
+#[tokio::test]
+async fn a_side_bar_that_was_made_narrow_is_narrow_from_the_start_on_every_page_and_says_so_in_the_pages_language() {
+    let w = world();
+    let app = App { kh: w.s.kh.clone(), probe: Arc::new(Fake::default()), local: true };
+    let (narrow, wide) = ([("cookie", "kfk_lang=ja; kfk_rail=narrow")], [("cookie", "kfk_lang=ja; kfk_rail=wide")]);
+    for path in ["/", "/terminals", "/shell/o1", "/task/T-2", "/no-such-page"] {
+        let page = get_with(&app, path, &narrow).await.1;
+        assert!(page.contains("<html lang=\"ja\" class=\"rail-narrow\">") && page.contains("#icon-widen") && page.contains("<span>サイドバーを広げる</span>"), "{path}");
+        // the words of the navigation stay in the page: a screen reader still reads them, and they show beside an icon
+        assert!(page.contains("<span>概要</span>") && page.contains("<span>設定</span>"), "{path}");
+        let page = get_with(&app, path, &wide).await.1;
+        assert!(page.contains("<html lang=\"ja\">") && page.contains("#icon-narrow") && page.contains("<span>サイドバーを折りたたむ</span>"), "{path}");
+    }
+    // any other word in the cookie, or none, is a wide one; and a part of a page has no side bar to draw
+    for cookie in ["kfk_rail=", "kfk_rail=narrower", "my_kfk_rail=narrow", "other=1"] {
+        assert!(!get_with(&app, "/", &[("cookie", cookie)]).await.1.contains("rail-narrow"), "{cookie}");
+    }
+    assert!(!get_with(&app, "/part/overview", &narrow).await.1.contains("rail-narrow"));
+}
+
 /// What a reader sees or hears of a page: its text, and the attributes that a screen reader says or that hand
 /// words to the page script. Scripts, styles and preformatted blocks (transcripts, briefs, terminal lines) are
 /// data or code, and are left out.
@@ -642,8 +662,8 @@ fn said(html: &str) -> String {
             html.replace_range(at..end, " ");
         }
     }
-    const SPOKEN: [&str; 25] = ["aria-label", "title", "placeholder", "alt", "aria-valuetext", "data-pause", "data-play", "data-name", "data-named", "data-needs", "data-answered", "data-stuck", "data-done", "data-copied", "data-copy",
-        "data-failed", "data-connected", "data-connecting", "data-disconnected", "data-refused", "data-unreachable", "data-input", "data-screen", "data-too-fast", "data-count"];
+    const SPOKEN: [&str; 27] = ["aria-label", "title", "placeholder", "alt", "aria-valuetext", "data-pause", "data-play", "data-name", "data-named", "data-needs", "data-answered", "data-stuck", "data-done", "data-copied", "data-copy",
+        "data-failed", "data-connected", "data-connecting", "data-disconnected", "data-refused", "data-unreachable", "data-input", "data-screen", "data-too-fast", "data-count", "data-collapse", "data-expand"];
     let mut out = String::new();
     let mut rest = html.as_str();
     while let Some((text, after)) = rest.split_once('<') {

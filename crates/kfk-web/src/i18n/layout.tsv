@@ -27,6 +27,8 @@ Not here	ページを表示できません	Sayfa açılamadı
 Not found	見つかりませんでした	Bulunamadı
 Something failed	エラーが発生しました	Bir hata oluştu
 Back to the overview	概要に戻る	Genel bakışa dön
+Collapse side bar	サイドバーを折りたたむ	Kenar çubuğunu daralt
+Expand side bar	サイドバーを広げる	Kenar çubuğunu genişlet
 Pause updates	自動更新を一時停止	Güncellemeleri duraklat
 Resume updates	自動更新を再開	Güncellemeleri sürdür
 Updates are paused in this tab. What you see may be out of date.	このタブでは自動更新を一時停止しています。表示が最新でない場合があります。	Bu sekmede güncellemeler duraklatıldı. Gördükleriniz güncel olmayabilir.

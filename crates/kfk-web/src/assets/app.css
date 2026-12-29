@@ -61,11 +61,12 @@ header.top { --focus: var(--mint); display: grid; grid-template-columns: 1fr aut
 .top nav a[aria-current] { color: var(--rail-ink); background: var(--rail-on); box-shadow: inset 0 -3px var(--mint); }
 .top nav a[aria-current] .icon { color: var(--mint); }
 .preferences { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: .45rem; min-width: 0; }
-.refresh-toggle { display: inline-flex; align-items: center; gap: .45rem; padding: .35rem .55rem; border: 1px solid var(--control); border-radius: var(--radius-sm); background: var(--panel); color: var(--ink); font-size: var(--xs); font-weight: 600; min-height: 2rem; cursor: pointer; }
-.preferences .refresh-toggle { color: var(--rail-ink); border-color: #789187; background: transparent; }
-.refresh-toggle { text-align: start; }
+.refresh-toggle, .rail-toggle { display: inline-flex; align-items: center; gap: .45rem; padding: .35rem .55rem; border: 1px solid var(--control); border-radius: var(--radius-sm); background: var(--panel); color: var(--ink); font-size: var(--xs); font-weight: 600; min-height: 2rem; cursor: pointer; }
+.preferences :is(.refresh-toggle, .rail-toggle) { color: var(--rail-ink); border-color: #789187; background: transparent; }
+.refresh-toggle, .rail-toggle { text-align: start; }
+.rail-toggle { display: none; }
 .refresh-toggle:hover { border-color: var(--link); background: var(--subtle); }
-.preferences .refresh-toggle:hover { border-color: #789187; background: var(--rail-on); }
+.preferences :is(.refresh-toggle, .rail-toggle):hover { border-color: #789187; background: var(--rail-on); }
 html.updates-paused .refresh-toggle, html.updates-paused .preferences .refresh-toggle { color: var(--warn); background: var(--warn-bg); border-color: var(--warn); }
 html.updates-paused .refresh-toggle:hover { background: color-mix(in srgb, var(--warn) 10%, var(--warn-bg)); }
 .paused-note { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .75rem; width: fit-content; max-width: 100%; margin: 0 0 1rem; padding: .4rem .5rem .4rem .8rem;
@@ -103,12 +104,33 @@ footer code { padding: .1rem .35rem; background: var(--subtle); border-radius: .
   .top nav a { gap: .8rem; min-height: 2.65rem; padding-inline: .9rem; }
   .top nav a[aria-current] { box-shadow: inset 3px 0 var(--mint); }
   .preferences { display: grid; justify-content: stretch; }
-  .preferences .refresh-toggle { justify-content: flex-start; }
+  .preferences :is(.refresh-toggle, .rail-toggle) { justify-content: flex-start; }
   .languages { justify-self: stretch; }
   .languages summary { width: 100%; }
   .languages ul { bottom: calc(100% + .4rem); width: 100%; }
   .preferences .release { display: block; padding: .15rem .6rem 0; }
   footer .release { display: none; }
+  .rail-toggle { display: inline-flex; }
+  /* Made as narrow as its icons, by the button at its foot. The words are out of sight and not gone: a screen reader
+     reads them, and each stands beside its icon while the pointer or the keyboard is on it. They are fixed, for the
+     rail scrolls in a low window and would cut off what stands out of it; the page script says at what height. */
+  html.rail-narrow { --rail-size: 4.25rem; }
+  .rail-narrow header.top { padding-inline: .5rem; overflow-x: hidden; }
+  /* (the widest that a page gets grows by what the rail gives up, or a large screen would only have wider margins) */
+  .rail-narrow :is(main, footer) { width: min(100%, 108rem); }
+  .rail-narrow .brand { margin: 0; grid-template-columns: auto; justify-self: center; }
+  .rail-narrow header.top :is(nav a, .preferences button, summary) { justify-content: center; padding-inline: 0; }
+  .rail-narrow header.top :is(.brand > :not(.brand-mark), nav a > span, .preferences button > span, summary > span) { position: fixed; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; white-space: nowrap; }
+  .rail-narrow header.top:not(.hush) :is(nav a, .preferences button, .languages:not([open]) summary):is(:hover, :focus-visible) > span { top: calc(var(--at) - 1.1rem); left: calc(var(--rail-size) - .3rem); width: max-content; height: 2.2rem; padding: 0 .75rem; clip-path: none;
+    border: 1px solid #789187; border-radius: var(--radius-sm); background: var(--rail); color: var(--rail-ink); font-size: var(--sm); line-height: calc(2.2rem - 2px); box-shadow: var(--elevated); overflow: visible; }
+  /* (what lies between an icon and its word belongs to the word: the pointer can go over to it without losing it) */
+  .rail-narrow header.top :is(nav a, .preferences button, summary) > span::before { content: ""; position: absolute; inset: 0 100% 0 auto; width: .6rem; }
+  .rail-narrow header.top :is(nav a, .preferences button, summary) .icon { width: 1.3rem; height: 1.3rem; }
+  /* (a control that moves under a press would take its fixed words with it, to another place) */
+  .rail-narrow header.top :is(button, summary):active { transform: none; }
+  .rail-narrow .languages summary svg:last-child { display: none; }
+  .rail-narrow .languages ul { position: fixed; inset: auto auto 1rem calc(var(--rail-size) + .4rem); width: auto; margin: 0; }
+  .rail-narrow .preferences .release { padding-inline: 0; text-align: center; font-size: .68rem; overflow-wrap: anywhere; }
 }
 @media (max-width: 44rem) {
   .brand-sub { display: none; }
