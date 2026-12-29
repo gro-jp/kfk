@@ -3,6 +3,12 @@
 Versions are `v<0-99>.<0-99>.<0-99>`, counting up by one with every release. Newest first. The release job writes
 this file, from what the pull requests say under [`changes/`](changes/README.md).
 
+## v0.0.68 (2026-12-29)
+
+- **`kfk rm` says when the token of the account may still be in the Keychain.** Where the Keychain did not delete the entry,
+  because it is locked for one, kfk said `slot 2 removed` and nothing else, and the token worked on until it expired. It now
+  names the command that takes it away, and ends with status 1. `kfk notify off` says the same of the webhook.
+
 ## v0.0.67 (2026-12-29)
 
 - **Sessions are told to send one message where they sent several.** A message wakes the session that gets it, and that one
