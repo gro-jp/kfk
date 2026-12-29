@@ -49,6 +49,11 @@ read. While they are held, the button reads **Resume updates** in amber, and a n
 so, with its own **Resume updates** button. The setting lasts for the tab, not for a new one. Ticket actions still
 work.
 
+On a wide screen, **Collapse side bar** at the foot of the navigation makes it as narrow as its icons, and the page
+takes the room: useful on the board and with several terminals. The word of an icon shows beside it while the pointer
+or the keyboard is on it (Escape hides it). **Expand side bar** brings the words back. The browser keeps the choice,
+in a cookie, for every page and for later visits.
+
 The icon of the tab is kfk's mark, the drawing that stands beside the name in the navigation. Both are one file,
 [`docs/images/kfk.svg`](images/kfk.svg). A page names it at an address that carries the release
 (`/assets/kfk.svg?v=0.1.4`), so a browser that kept the icon asks for it again after an upgrade. A browser that

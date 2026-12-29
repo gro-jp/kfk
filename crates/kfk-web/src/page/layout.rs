@@ -1,6 +1,6 @@
 //! The frame, navigation and shared controls around every page.
 use super::{icon, icons::symbols, MARK, MARK_AT};
-use crate::i18n::{lang, msg, switch_url, tr};
+use crate::i18n::{lang, msg, narrow_rail, switch_url, tr};
 use maud::{html, Markup, PreEscaped, DOCTYPE};
 
 pub const NAV: [(&str, &str); 10] = [
@@ -26,6 +26,16 @@ fn languages() -> Markup {
     }
 }
 
+/// The button that makes the rail of a wide window as narrow as its icons, and as wide as its words again. The page
+/// script shows it, since it does the work, and says on it what a press would do.
+fn rail_toggle() -> Markup {
+    let (collapse, expand) = (tr("Collapse side bar"), tr("Expand side bar"));
+    let (mark, words) = if narrow_rail() { ("widen", expand) } else { ("narrow", collapse) };
+    html! {
+        button.rail-toggle type="button" data-collapse=(collapse) data-expand=(expand) hidden { (icon(mark)) span { (words) } }
+    }
+}
+
 /// Which kfk serves these pages. It stands twice in a page and is seen once: at the foot of the navigation where
 /// that is a rail, at the foot of the page where it is not.
 fn release() -> Markup {
@@ -36,7 +46,7 @@ fn release() -> Markup {
 pub fn layout(title: &str, here: &str, body: Markup) -> Markup {
     html! {
         (DOCTYPE)
-        html lang=(lang().code()) {
+        html lang=(lang().code()) class=[narrow_rail().then_some("rail-narrow")] {
             head {
                 meta charset="utf-8";
                 meta name="viewport" content="width=device-width, initial-scale=1";
@@ -54,7 +64,7 @@ pub fn layout(title: &str, here: &str, body: Markup) -> Markup {
                     a.brand href="/" { span.brand-mark aria-hidden="true" { (PreEscaped(MARK.trim_end())) } span { "kfk" } span.brand-sub { "kun fayakoon" } }
                     nav aria-label=(tr("Main")) {
                         ul { @for (href, name) in NAV { li { a href=(href) aria-current=[(href == here).then_some("page")] {
-                            (icon(&name.to_ascii_lowercase())) (tr(name))
+                            (icon(&name.to_ascii_lowercase())) span { (tr(name)) }
                         } } } }
                     }
                     div.preferences {
@@ -62,6 +72,7 @@ pub fn layout(title: &str, here: &str, body: Markup) -> Markup {
                             (icon("paused")) span { (tr("Pause updates")) }
                         }
                         (languages())
+                        (rail_toggle())
                         (release())
                     }
                 }

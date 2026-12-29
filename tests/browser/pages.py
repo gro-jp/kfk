@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """kfk's pages in Chrome, used as a person uses them, on a small data home with tickets at every level and in every
-lane (seed-demo.sh): the goals tree, the drawer, pause and resume, the board, the grid, a ticket's own page, what
-the pages do when actions are turned off, and the fields of the Settings page.
+lane (seed-demo.sh): the goals tree, the drawer, pause and resume, the board, the grid, the side bar collapsed and
+wide again, a ticket's own page, what the pages do when actions are turned off, and the fields of the Settings page.
 pages.py <base url> <out dir>     (needs KFK_BIN and KFK_HOME)"""
 import json, os, subprocess, sys, time
 sys.argv = sys.argv[:3]
@@ -206,6 +206,80 @@ try:
     check("agents: the two attempts at work", js("document.querySelectorAll('main tbody tr').length") == 2)
     nav = js("[...document.querySelectorAll('header nav a')].map(a => a.textContent)")
     check("navigation: a page for each view", nav == ["Overview", "Goals", "Board", "Grid", "Agents", "Nodes", "Terminals", "Accounts", "History", "Settings"])
+
+    # ---- the side bar, as narrow as its icons
+    def rail():
+        """how wide the side bar is, where the page beside it begins, and the words that stand out of it"""
+        return js("""(() => { const bar = document.querySelector('header.top').getBoundingClientRect();
+            const words = [...document.querySelectorAll('header.top :is(a, button, summary) > span')].filter(e => { const r = e.getBoundingClientRect(); return r.right > bar.right + 8 && r.height > 20 && getComputedStyle(e).clipPath === 'none' && document.elementFromPoint(r.right - 6, r.top + r.height / 2) === e; });
+            return {wide: Math.round(bar.width), page: Math.round(document.getElementById('main').getBoundingClientRect().left), words: words.map(e => e.textContent)}; })()""")
+    def hover(selector):
+        x, y = js(f"(() => {{ const r = document.querySelector({json.dumps(selector)}).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }})()")
+        call("Input.dispatchMouseEvent", type="mouseMoved", x=x, y=y)
+    def key(name, vk):
+        # (without a native key code: with one, headless Chrome on macOS hides its window at Escape, and draws no more)
+        for kind in ("keyDown", "keyUp"):
+            call("Input.dispatchKeyEvent", type=kind, key=name, code=name, windowsVirtualKeyCode=vk)
+    goto("/terminals")
+    was, room = rail(), js("document.querySelector('.terms-grid').clientWidth")
+    click(".rail-toggle")
+    now = rail()
+    check(f"side bar: its button makes it as narrow as its icons, and the page takes the room ({was}, then {now})", was["wide"] == 196 and now["wide"] == 68 and was["page"] - now["page"] == 128 and js("document.querySelector('.terms-grid').clientWidth") == room + 128)
+    cookie = [c for c in call("Network.getCookies")["cookies"] if c["name"] == "kfk_rail"]
+    check("side bar: the browser keeps that for every page and for months", len(cookie) == 1 and cookie[0]["value"] == "narrow" and cookie[0]["path"] == "/" and cookie[0]["expires"] > time.time() + 180 * 86400)
+    check("side bar: the button then says that it makes it wide again, beside it while the pointer is there", now["words"] == ["Expand side bar"])
+    goto("/history")
+    check("side bar: the next page has it narrow before any script runs", js("fetch('/history').then(r => r.text()).then(t => t.includes('class=\"rail-narrow\"'))") and rail()["wide"] == 68)
+    hover("header nav a[href='/goals']")
+    check("side bar: the word of an icon stands beside it while the pointer is on it, and no other does", rail()["words"] == ["Goals"])
+    key("Escape", 27)
+    call("Input.dispatchMouseEvent", type="mouseMoved", x=34, y=js("document.querySelector(\"header nav a[href='/goals']\").getBoundingClientRect().top + 5"))
+    check("side bar: Escape takes the word away, also while the pointer moves on the same icon", rail()["words"] == [])
+    hover("header nav a[href='/board']")
+    check("side bar: and the next icon shows its own again", rail()["words"] == ["Board"])
+    hover("main h1")
+    js("document.activeElement.blur(); 1")
+    key("Tab", 9); key("Tab", 9); key("Tab", 9)
+    check("side bar: the keyboard shows the word too", js("document.activeElement.getAttribute('href')") == "/" and rail()["words"] == ["Overview"])
+    click(".languages summary")
+    menu = js("(() => { const u = document.querySelector('.languages ul').getBoundingClientRect(), links = [...document.querySelectorAll('.languages li a')]; return {whole: u.left >= 68 && u.top >= 0 && u.bottom <= innerHeight, seen: links.every(a => { const r = a.getBoundingClientRect(); return document.elementFromPoint(r.left + 4, r.top + r.height / 2) === a && document.elementFromPoint(r.right - 4, r.top + r.height / 2) === a; })}; })()")
+    check(f"side bar: the language menu opens beside it, whole {menu}", menu == {"whole": True, "seen": True} and rail()["words"] == [])
+    key("Escape", 27)
+    shot("8b-narrow-side-bar")
+    # what is made narrow is the side bar and nothing else that is built like it (the tree of the goals was, once)
+    goto("/goals")
+    titles = js("[...document.querySelectorAll('#live summary .t-title')].map(e => { const r = e.getBoundingClientRect(); return r.width > 40 && document.elementFromPoint(r.left + 5, r.top + 8) === e; })")
+    check(f"side bar: the goals, and what is open under them, keep their titles beside it ({titles})", len(titles) >= 2 and all(titles))
+    # on a large screen, where a page has reached its greatest width, it takes the room too
+    call("Emulation.setDeviceMetricsOverride", width=1920, height=1000, deviceScaleFactor=1, mobile=False)
+    large = []
+    for state in ("narrow", "wide"):
+        js(f"document.documentElement.classList.toggle('rail-narrow', {json.dumps(state == 'narrow')}); 1")
+        large.append(js("document.getElementById('main').getBoundingClientRect().width"))
+    js("document.documentElement.classList.add('rail-narrow'); 1")
+    check(f"side bar: on a large screen the page takes the room as well ({large})", large == [1728, 1600])
+    # a low window, in which the side bar scrolls: the word goes with its icon, whichever way it is scrolled
+    call("Emulation.setDeviceMetricsOverride", width=1500, height=420, deviceScaleFactor=1, mobile=False)
+    for selector, first, then in (("header nav a[href='/settings']", 9999, -12), ("header nav a[href='/goals']", 0, 12)):
+        js(f"document.querySelector('header.top').scrollTop = {first}; 1")
+        hover(selector)
+        # (a little further, so that the pointer stays on the icon)
+        at = js(f"(() => {{ const bar = document.querySelector('header.top'); bar.scrollTop += {then}; return bar.scrollTop; }})()")
+        wait(f"the word stands beside its icon ({selector}, scrolled to {at})", f"(() => {{ const a = document.querySelector({json.dumps(selector)}), b = a.getBoundingClientRect(), w = a.querySelector('span').getBoundingClientRect(); return {at} > 0 && w.width > 30 && Math.abs(b.top + b.height / 2 - w.top - w.height / 2) < 2; }})()", 4)
+    check("side bar: scrolled in a low window, the word goes with its icon", True)
+    call("Emulation.clearDeviceMetricsOverride")
+    # a page the browser kept: it was left narrow, the bar was made wide on another page, and the reader goes back
+    js("document.cookie = 'kfk_rail=wide; Path=/'; window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted: true})); 1")
+    check("side bar: a page that is shown again after Back has it as it is now", rail()["wide"] == 196)
+    click(".rail-toggle"); click(".rail-toggle")
+    check("side bar: pressed again it is as wide as its words, which stand in it, and so is the next page", rail()["wide"] == 196 and js("document.querySelector('.rail-toggle').innerText") == "Collapse side bar" and js("fetch('/').then(r => r.text()).then(t => !t.includes('rail-narrow'))"))
+    # in a window without a side bar the cookie changes nothing, and there is no button for it
+    click(".rail-toggle")
+    call("Emulation.setDeviceMetricsOverride", width=1200, height=900, deviceScaleFactor=1, mobile=False)
+    check("side bar: a window with the navigation on top shows its words, and no button", js("!document.querySelector('.rail-toggle').checkVisibility() && [...document.querySelectorAll('header nav a > span')].every(e => e.getBoundingClientRect().width > 20) && document.querySelector('header.top').getBoundingClientRect().width === document.documentElement.clientWidth"))
+    call("Emulation.clearDeviceMetricsOverride")
+    click(".rail-toggle")
+
     goto("/task/T-4")
     check("ticket page: the same buttons, and test cases on the page", js("!!document.querySelector('button[hx-post=\"/item/T-4/pause?to=page\"]')") and js("document.body.innerText.includes('Locked account shows the unlock link')"))
     click("button[hx-post='/item/T-4/pause?to=page']")

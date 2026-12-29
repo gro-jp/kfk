@@ -76,12 +76,13 @@ real account.
      session, the not-found page): the accessibility tree (a name for everything that can be operated), headings,
      tables, duplicate ids, text contrast in the light and the dark scheme; the language menu; the keyboard through
      the page, the tree and the drawer, with nothing covering what has the focus; that a narrow window does not
-     scroll sideways, and that the tables it lays out as blocks are still tables to a screen reader; and that a part
-     which refreshes itself leaves the keyboard where it was.
+     scroll sideways, and that the tables it lays out as blocks are still tables to a screen reader; three pages
+     again with the side bar collapsed; and that a part which refreshes itself leaves the keyboard where it was.
      It checks its own contrast check first. At the end it changes the data home under the pages: what moves, with
      and without reduced motion, and what a live update announces, and when.
-   - `pages`: the goals tree, the drawer, pause and resume, the board, the grid, a ticket's page and the fields
-     of the Settings page, on a small data home with tickets at every level and in every lane.
+   - `pages`: the goals tree, the drawer, pause and resume, the board, the grid, the side bar collapsed and wide
+     again, a ticket's page and the fields of the Settings page, on a small data home with tickets at every level
+     and in every lane.
    - `terminals`: the size a node's terminal asks for in a large window, in one that is dragged and in a small one,
      and who gets the mouse wheel. No node runs: the check stands in for the web view's end of the connection. Then
      the page of several terminals, with windows of a tmux server of its own for nodes: what is picked, laid out,

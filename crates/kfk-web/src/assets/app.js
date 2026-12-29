@@ -43,6 +43,45 @@
     if (resume) liveToggle.focus();
   });
 
+  // ---- The rail of a wide window is as wide as its words, or as narrow as its icons. That is kept in a cookie, for
+  // the server draws by it: the next page has its width from the start.
+  var rail = document.querySelector('header.top'), railToggle = rail.querySelector('.rail-toggle');
+  function showRail(narrow) {
+    document.documentElement.classList.toggle('rail-narrow', narrow);
+    railToggle.querySelector('span').textContent = narrow ? railToggle.dataset.expand : railToggle.dataset.collapse;
+    railToggle.querySelector('use').setAttribute('href', narrow ? '#icon-widen' : '#icon-narrow');
+  }
+  function keepRail(narrow) { document.cookie = 'kfk_rail=' + (narrow ? 'narrow' : 'wide') + '; Path=/; Max-Age=31536000; SameSite=Lax'; }
+  // (written again with every page: Safari forgets after a week what a script wrote into a cookie, whatever its age)
+  if (document.documentElement.classList.contains('rail-narrow')) keepRail(true);
+  railToggle.hidden = false;
+  railToggle.addEventListener('click', function () {
+    var narrow = !document.documentElement.classList.contains('rail-narrow');
+    keepRail(narrow);
+    showRail(narrow);
+    beside();
+  });
+  // a page that the browser kept, and shows again when its reader goes back, is as it was left: the rail is not
+  window.addEventListener('pageshow', function (e) { if (e.persisted) showRail(/(^|; )kfk_rail=narrow(;|$)/.test(document.cookie)); });
+  // The word beside an icon stands at the icon's height, wherever the rail was scrolled to in a low window. It lies
+  // over a little of the page: Escape takes it away, until the pointer or the keyboard comes to another icon.
+  function beside() {
+    rail.querySelectorAll(':is(a, button, summary):is(:hover, :focus-visible)').forEach(function (el) {
+      var box = el.getBoundingClientRect();
+      el.style.setProperty('--at', box.top + box.height / 2 + 'px');
+    });
+  }
+  function control(el) { return el && el.closest('a, button, summary'); }
+  rail.addEventListener('scroll', beside);
+  window.addEventListener('resize', beside);
+  ['mouseover', 'focusin'].forEach(function (name) {
+    rail.addEventListener(name, function (e) {
+      if (control(e.target) !== control(e.relatedTarget)) rail.classList.remove('hush');
+      beside();
+    });
+  });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') rail.classList.add('hush'); });
+
   // ---- a click with Command, Control, Shift or Option held belongs to the browser (a new tab, a new window, a
   // download): it must not reach the handler that would turn it into a request for the drawer
   document.addEventListener('click', function (e) {
