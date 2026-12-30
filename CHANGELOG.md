@@ -3,6 +3,12 @@
 Versions are `v<0-99>.<0-99>.<0-99>`, counting up by one with every release. Newest first. The release job writes
 this file, from what the pull requests say under [`changes/`](changes/README.md).
 
+## v0.0.72 (2026-12-30)
+
+- **The board says when a milestone waits only to be closed.** A milestone whose tasks were all done stood in Queued,
+  "waiting for a free agent or a dependency", though no agent was to come for it. Its card and its page now say that
+  all the work under it is done and that it waits to be closed; a goal whose milestones are all done says the same.
+
 ## v0.0.71 (2026-12-29)
 
 - **The web view has an Analytics page.** It shows how the work goes over 24 hours, 7, 30 or 90 days: the tasks that passed,
