@@ -336,7 +336,8 @@ What is counted, and how:
 - *The accounts' limits* are what the accounts said themselves whenever kfk heard of them: from the status line of a
   node, from an agent once it has ended (the last it was told), from an account that was asked. kfk asks none of them
   more often for this. While no node is up it asks none by itself, so hours in which only agents ran can be missing or
-  too low. It keeps, for each hour, the highest and the last reading.
+  too low. It keeps the highest and the last reading of each whole hour of UTC; in a zone that is a
+  part of an hour off, the hour around midnight counts for the new day here.
 - *An account counts from its first reading of a limit on*; one that has said nothing of that limit is left out. In an
   hour without a reading the last one holds until the limit begins anew; from then on an account that is on counts as
   unused until it says otherwise, and one that is off or was removed counts no longer. Whether an account is on goes by

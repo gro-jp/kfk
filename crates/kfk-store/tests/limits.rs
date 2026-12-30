@@ -86,6 +86,23 @@ fn what_goes_on_the_record_of_an_account_is_kept_with_its_hour() {
     assert_eq!((kept(&s, "seven_day_overage@fable").len(), kept(&s, "seven_day_overage@opus").len()), (1, 1));
 }
 
+/// Only an answer that an account gave just now lowers what is kept of a window that still runs.
+#[test]
+fn what_an_agent_or_a_node_says_does_not_lower_a_limit_and_an_answer_does() {
+    let s = Store::temp();
+    s.put_account(1, "a@b", "").unwrap();
+    let said = wins(&[("seven_day", win(0.0, kfk_util::now() + WEEK))]);
+    let with = |util: f64| said.iter().map(|(name, w)| (name.clone(), Win { util: Some(util), ..w.clone() })).collect::<Wins>();
+    let newest = || kept(&s, "seven_day").last().unwrap().last;
+    s.record_windows(1, &with(50.0), "opus").unwrap();
+    s.record_windows(1, &with(20.0), "opus").unwrap();
+    assert_eq!(newest(), 50.0);
+    s.record_probe(1, "opus", Said::Ok, &with(40.0)).unwrap();
+    assert_eq!(newest(), 40.0);
+    s.record_answer(1, &with(30.0), "opus").unwrap();
+    assert_eq!(newest(), 30.0);
+}
+
 /// What was read of an account says nothing of the one that takes its slot, and nothing of a slot that is empty.
 #[test]
 fn a_new_sign_in_and_a_removal_end_what_was_known() {
@@ -99,12 +116,17 @@ fn a_new_sign_in_and_a_removal_end_what_was_known() {
     let over = now - 100.0 * 3600.0;
     s.note_limits(1, &wins(&[("seven_day", win(90.0, over + 60.0))]), "opus", over, false).unwrap();
     s.note_limits(1, &wins(&[("five_hour", Win { util: None, reset: None, status: Some("rejected".into()) })]), "opus", now, false).unwrap();
+    // (and one of long ago: it held for five hours after its own, not until now)
+    let named_no_end = |at: f64| s.note_limits(1, &wins(&[("five_hour", Win { util: Some(100.0), reset: None, status: None })]), "opus", at, false).unwrap();
+    named_no_end(over);
     s.put_account(1, "c@d", "").unwrap();
     s.del_account(2).unwrap();
     let ends: Vec<(i64, bool)> = kept(&s, "seven_day").iter().map(|h| (h.slot, h.resets.unwrap() <= kfk_util::now())).collect();
     assert_eq!(ends, [(-2, true), (1, true), (1, true), (3, false)]);
     assert_eq!(kept(&s, "seven_day")[1].resets, Some(over + 60.0), "what was over stays as it was");
-    assert!(kept(&s, "five_hour")[0].resets.unwrap() <= kfk_util::now());
+    let five = kept(&s, "five_hour");
+    assert_eq!(five[0].resets, Some((hour(over) + 6) as f64 * 3600.0));
+    assert!((now..=kfk_util::now()).contains(&five[1].resets.unwrap()));
     // each account that is removed has a number of its own, with all its limits
     s.del_account(1).unwrap();
     assert_eq!((kept(&s, "seven_day")[0].slot, kept(&s, "five_hour")[0].slot), (-3, -3));

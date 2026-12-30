@@ -90,6 +90,14 @@ impl Store {
     /// the place of the one that stands, also when it ends sooner: its owner signs it in again without kfk, so that
     /// nothing takes the hour of a refused sign-in off there.
     pub fn record_windows(&self, slot: i64, wins: &Wins, model: &str) -> Result<()> {
+        self.fold(slot, wins, model, false)
+    }
+    /// The same for what an account answered just now (`kfk check`): it stands also where it is lower than what is kept
+    /// of the hours before (`note_limits`).
+    pub fn record_answer(&self, slot: i64, wins: &Wins, model: &str) -> Result<()> {
+        self.fold(slot, wins, model, true)
+    }
+    fn fold(&self, slot: i64, wins: &Wins, model: &str, asked: bool) -> Result<()> {
         if wins.is_empty() {
             return Ok(());
         }
@@ -102,7 +110,7 @@ impl Store {
             }
             usage::merge(&mut w, wins, model);
             self.c.execute("update accounts set windows=?1, asof=?2 where slot=?3", params![serde_json::to_string(&w)?, now(), slot])?;
-            self.note_limits(slot, wins, model, now(), false)
+            self.note_limits(slot, wins, model, now(), asked)
         })
     }
     /// What an account said when it was asked with one small request on `model` (`kfk_engine::probe`), in one

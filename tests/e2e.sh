@@ -304,6 +304,7 @@ $K config project_dir "$REPO" >/dev/null
 ok "a goal, a milestone and a task are labelled by kind" '[ "$($K task add "ship it" --kind goal)" = G-1 ] && [ "$($K task add "milestone one" --parent G-1 --owner o1 --spec s --dod d --check true)" = M-1 ] && [ "$($K task add "easy" --parent M-1 --class mech --spec "write good" --dod "out.txt is good" --check "grep -q good out.txt")" = T-1 ]'
 $K task add "FLAKY one" --parent M-1 --spec FLAKY --dod "out.txt is good" --check 'grep -q good out.txt' --dep T-1 >/dev/null
 $K task add "no check" --parent M-1 --spec x --dod y >/dev/null
+sqlite3 "$KFK_HOME/kfk.db" "delete from limits"   # (what the accounts said when kfk up asked them: from here on it is the agents)
 ok "exec refuses a task without a check" '! $K exec M-1 2>/dev/null'
 $K task cancel T-3 >/dev/null
 ok "an agent is not run on a milestone" '! $K run M-1 2>/dev/null'
@@ -322,7 +323,7 @@ ok "a label is accepted however it is typed" '$K task show t2 | grep -q "^T-2 " 
 ok "worktree branch exists" 'git -C "$T/repo" rev-parse -q --verify kfk/T1 >/dev/null'
 ok "task done runs the check" '$K task done M-1 --result "branch x" | grep -q "check passed"'
 ok "report counts three runs" '$K report | grep -q "tasks passed: 2 (1 of them at the first try) in 3 agent runs"'
-ok "how full the limit of an account was, as an agent was told, is kept with its hour" '[ "$(sqlite3 "$KFK_HOME/kfk.db" "select slot, win, high, last, resets from limits order by hour limit 1")" = "-1|seven_day|20.0|20.0|1999999999.0" ]'
+ok "how full the limits of the accounts were, as the agents were told, is kept with the hour" '[ "$(sqlite3 "$KFK_HOME/kfk.db" "select distinct win, high, last, resets from limits")" = "seven_day|20.0|20.0|1999999999.0" ]'
 ok "report says how the sessions of the nodes went, and how many agent runs were compacted" '$K report > "$T/report.out" && grep -qE "^node +sessions +compacted in a turn +between turns +starts with +reads before its first step$" "$T/report.out" && awk "/^node +sessions /{seen=1; next} seen && /^cos +[0-9]+ +0 +0 /{found=1} END{exit !found}" "$T/report.out" && grep -qx "agent runs that were compacted: 0 of 3 (0 compactions)" "$T/report.out"'
 
 # a task split into sub tasks: agents run the parts, each on a branch of its own; the task is closed by hand

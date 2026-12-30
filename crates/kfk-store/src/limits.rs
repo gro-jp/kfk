@@ -41,9 +41,15 @@ impl Store {
         }
         Ok(())
     }
-    /// The account of a slot is another one from now on: what was read of it holds no longer.
+    /// The account of a slot is another one from now on: what was read of it holds no longer. (A reading that named no
+    /// end held for as long as such a limit lasts, as `kfk_report::limits` takes it: one of long ago does not hold until
+    /// now.)
     pub(crate) fn limits_end(&self, slot: i64) -> Result<()> {
-        self.c.execute("update limits set resets=?2 where slot=?1 and coalesce(resets,?2+1)>?2", params![slot, kfk_util::now()])?;
+        self.c.execute(
+            "update limits set resets=min(?2, coalesce(resets, (hour+1)*3600.0 + iif(win like 'five_hour%', 5, 7*24)*3600.0))
+             where slot=?1 and coalesce(resets,?2+1)>?2",
+            params![slot, kfk_util::now()],
+        )?;
         Ok(())
     }
     /// The account of a slot was removed. What was read of it holds no longer, and goes under a number of its own: the

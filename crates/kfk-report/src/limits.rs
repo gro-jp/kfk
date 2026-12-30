@@ -27,6 +27,7 @@ pub struct Used {
 pub fn limits(s: &Store, win: &str, starts: &[f64], now: f64) -> Result<(Vec<Option<Used>>, Option<Used>)> {
     let on = in_use(s)?;
     let (first, last) = ((starts[0] / 3600.0) as i64, (now / 3600.0) as i64);
+    // (`Store::limits_end` goes by the same)
     let lasts = if win.starts_with("five_hour") { 5.0 } else { 7.0 * 24.0 } * 3600.0;
     let mut by_slot: BTreeMap<i64, Vec<LimitHour>> = BTreeMap::new();
     for hour in s.limit_hours(win, first)? {
