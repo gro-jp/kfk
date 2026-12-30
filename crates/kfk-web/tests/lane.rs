@@ -51,6 +51,17 @@ fn a_held_ticket_stands_in_paused_until_it_is_finished() {
 }
 
 #[test]
+fn a_ticket_waits_to_be_closed_once_everything_directly_under_it_is_done_and_nothing_holds_it_up() {
+    assert!(waits_to_be_closed(Lane::Queued, 3, 3));
+    assert!(!waits_to_be_closed(Lane::Queued, 2, 3)); // something is left to do
+    assert!(!waits_to_be_closed(Lane::Queued, 0, 0)); // a task that has nothing under it waits for an agent
+    // paused, blocked itself, with an agent still on something beneath it, or closed: its lane says what holds
+    for l in [Lane::Paused, Lane::Stuck, Lane::NeedsYou, Lane::InFlight, Lane::Done, Lane::Dropped, Lane::Planned] {
+        assert!(!waits_to_be_closed(l, 3, 3), "{l:?}");
+    }
+}
+
+#[test]
 fn every_lane_has_words_and_a_mark() {
     let all = [Lane::NeedsYou, Lane::Stuck, Lane::InFlight, Lane::Paused, Lane::Queued, Lane::Planned, Lane::Done, Lane::Dropped];
     for (i, l) in all.iter().enumerate() {

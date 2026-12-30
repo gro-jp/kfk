@@ -54,7 +54,7 @@ impl Lane {
             Lane::Stuck => "failed or blocked; an orchestrator or cos has to act",
             Lane::InFlight => "agents are working on it now",
             Lane::Paused => "held by you until you resume it",
-            Lane::Queued => "waiting for a free agent or a dependency",
+            Lane::Queued => "waiting for a free agent, for a dependency, or to be closed",
             Lane::Planned => "a goal or milestone not yet cut into tasks",
             Lane::Done => "its check passed",
             Lane::Dropped => "cancelled",
@@ -91,6 +91,13 @@ pub fn live(below: &[Task]) -> Vec<&Task> {
         shut.insert(k.id);
     }
     below.iter().filter(|k| k.status == "running" || (!gone.contains(&k.id) && (k.status == "done" || !shut.contains(&k.id)))).collect()
+}
+
+/// Whether a ticket waits for nothing but to be closed: all that is directly under it is done (`done` of `total`, the
+/// dropped ones aside), and its lane says that nothing beneath it is at work and nothing holds it up. No agent is to
+/// come for it: an orchestrator closes its milestone when that one's own check passes, and cos closes the goal.
+pub fn waits_to_be_closed(lane: Lane, done: usize, total: usize) -> bool {
+    lane == Lane::Queued && total > 0 && done == total
 }
 
 /// The lane of a ticket; one that holds others takes the most urgent lane among itself and what counts beneath it
