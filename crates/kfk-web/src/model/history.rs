@@ -22,5 +22,5 @@ pub fn history(s: &Store, days: f64, page: Option<usize>) -> Result<History> {
     let t = now();
     let paging = paging(s.events_count()? as usize, EVENTS_PER_PAGE, Some(page.unwrap_or(1)));
     let events = s.events_page(paging.from as i64, EVENTS_PER_PAGE as i64)?.into_iter().map(|(ts, task, actor, kind, text)| (ts, task.and_then(|t| s.task(t).ok()).map(|t| t.label), actor, kind, text)).collect();
-    Ok(History { days, summary: kfk_report::summarise(s, t - 86400.0 * days, t)?, events, paging })
+    Ok(History { days, summary: kfk_report::summarise(s, kfk_report::begins(days, t), t)?, events, paging })
 }

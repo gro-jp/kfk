@@ -1,9 +1,11 @@
 //! delivery and token numbers over a period: what passed, what it cost, and how much of it was coordination
 mod brief;
 mod contexts;
+mod period;
 mod trend;
 pub use brief::*;
 pub use contexts::*;
+pub use period::*;
 pub use trend::*;
 
 use anyhow::Result;
@@ -61,11 +63,8 @@ pub struct Reviews {
 #[derive(Default, Debug, Clone, serde::Serialize)]
 pub struct Summary {
     pub since: f64,
-    pub runs: i64,
-    pub passed: i64,
-    pub first_try: i64,
-    pub agents: i64,
-    pub nodes: i64,
+    /// what passed and what it took, counted as for the Analytics page (`Column`)
+    pub whole: Column,
     /// what the agent runs cost by Claude Code's estimate, in dollars at list price; and the part of it on API keys
     pub cost: f64,
     pub cost_key: f64,
@@ -80,27 +79,6 @@ pub struct Summary {
     pub compacted_runs: i64,
     pub run_compactions: i64,
     pub reviews: Reviews,
-    /// how many agents were at work at once, on average and at the most (`at_once`), by the attempts that began in
-    /// the period; the time an attempt waited for something outside is not an agent's
-    pub at_once: f64,
-    pub at_most: i64,
-}
-
-impl Summary {
-    pub fn total(&self) -> i64 {
-        self.agents + self.nodes
-    }
-    /// weighted tokens per passed task, counting the nodes; None when nothing passed
-    pub fn per_pass(&self) -> Option<i64> {
-        (self.passed > 0).then(|| self.total() / self.passed)
-    }
-    pub fn per_pass_agents(&self) -> Option<i64> {
-        (self.passed > 0).then(|| self.agents / self.passed)
-    }
-    /// the share of all weighted tokens spent by cos and the orchestrators, in percent
-    pub fn coordination(&self) -> i64 {
-        100 * self.nodes / self.total().max(1)
-    }
 }
 
 /// How many were at work at once between `since` and `now`, by when each began and ended: on average, and at the
@@ -118,9 +96,10 @@ pub fn at_once(spans: &[(f64, f64)], since: f64, now: f64) -> (f64, i64) {
     (within.iter().map(|(a, b)| b - a).sum::<f64>() / (now - since).max(1.0), most)
 }
 
+/// The numbers of the time from `since` (`begins`) to `now`, and what is under them. An attempt counts, with all it
+/// used, where it ended.
 pub fn summarise(s: &Store, since: f64, now: f64) -> Result<Summary> {
-    let runs = s.runs_since(since)?;
-    let (at_once, at_most) = at_once(&runs.iter().map(|r| (r.started, r.pending_since.or(r.ended).unwrap_or(now))).collect::<Vec<_>>(), since, now);
+    let runs = s.runs_ended(since, now)?;
     let mut agg: BTreeMap<(String, String), Rung> = BTreeMap::new();
     // (of each task that ran: its class, and what it reviews where it is a review)
     let mut classes: BTreeMap<i64, (String, Option<i64>)> = BTreeMap::new();
@@ -157,7 +136,8 @@ pub fn summarise(s: &Store, since: f64, now: f64) -> Result<Summary> {
             reviews.most = Some((label, had));
         }
     }
-    let spend = s.spend_since(since)?;
+    // (the whole hours that begin in the period, as in `whole`: one that began before it is not of it)
+    let spend = s.spend_since((since / 3600.0).ceil() * 3600.0)?;
     let mut milestones = vec![];
     for t in s.tasks(&TaskFilter { kind: Some("milestone".into()), limit: 500, ..Default::default() })?.into_iter().filter(|t| t.updated > since) {
         let below = s.descendants(t.id)?;
@@ -170,11 +150,7 @@ pub fn summarise(s: &Store, since: f64, now: f64) -> Result<Summary> {
     }
     Ok(Summary {
         since,
-        runs: runs.len() as i64,
-        passed: agg.values().map(|a| a.pass).sum(),
-        first_try: runs.iter().filter(|r| r.status == "pass" && r.attempt == 1).count() as i64,
-        agents: agg.values().map(|a| a.weighted).sum(),
-        nodes: spend.iter().map(|x| x.weighted()).sum(),
+        whole: column(s, since, now)?,
         cost: runs.iter().map(|r| r.cost).sum(),
         cost_key: runs.iter().filter(|r| r.on_key()).map(|r| r.cost).sum(),
         on_key: runs.iter().filter(|r| r.on_key()).count() as i64,
@@ -185,7 +161,5 @@ pub fn summarise(s: &Store, since: f64, now: f64) -> Result<Summary> {
         compacted_runs: runs.iter().filter(|r| r.compactions > 0).count() as i64,
         run_compactions: runs.iter().map(|r| r.compactions).sum(),
         reviews,
-        at_once,
-        at_most,
     })
 }

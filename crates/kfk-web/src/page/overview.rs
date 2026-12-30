@@ -2,7 +2,7 @@
 use super::parts::*;
 use crate::lane::Lane;
 use crate::model::{NodeRow, Overview};
-use kfk_report::Summary;
+use kfk_report::Column;
 use crate::i18n::{msg, number, percent, tr};
 use super::icon;
 use maud::{html, Markup};
@@ -86,14 +86,14 @@ pub fn nodes_table<'a>(nodes: impl Iterator<Item = &'a NodeRow>) -> Markup {
     }
 }
 
-pub fn numbers(r: &Summary) -> Markup {
+pub fn numbers(r: &Column) -> Markup {
     let per = |x: Option<i64>| x.map(qty).unwrap_or_else(|| "–".into());
-    let (passed, per_pass, share) = (number(r.passed), per(r.per_pass()), percent(r.coordination() as f64, 0));
+    let (passed, per_pass, share) = (number(r.tasks), per(r.per_pass()), r.coordination().map_or("–".into(), |x| percent(x, 0)));
     html! {
         div.stats {
-            (stat(tr("tasks passed"), &passed, html! { (passed) }, &msg("First try: {first} · Agent runs: {runs}", &[("first", &number(r.first_try)), ("runs", &number(r.runs))])))
+            (stat(tr("tasks passed"), &passed, html! { (passed) }, &msg("First try: {first} · Agent runs: {runs}", &[("first", &number(r.first)), ("runs", &number(r.runs()))])))
             // the card shows the total in short (55k): it is marked as changed when that changes, not on every token
-            (stat(tr("weighted tokens"), &qty(r.total()), tok(r.total()), &msg("Agents: {agents} · Nodes: {nodes}", &[("agents", &qty(r.agents)), ("nodes", &qty(r.nodes))])))
+            (stat(tr("weighted tokens"), &qty(r.total()), tok(r.total()), &msg("Agents: {agents} · Nodes: {nodes}", &[("agents", &qty(r.agents)), ("nodes", &qty(r.nodes()))])))
             (stat(tr("per passed task"), &per_pass, html! { (per_pass) }, &msg("{tokens} counting agents only", &[("tokens", &per(r.per_pass_agents()))])))
             (stat(tr("coordination share"), &share, html! { (share) }, tr("of all tokens went to cos and orchestrators")))
         }

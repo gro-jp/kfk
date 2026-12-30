@@ -46,7 +46,7 @@ fn gate_caps_agents_and_needs_headroom() {
     s.record_windows(0, &win(99.0), "opus").unwrap();
     assert_eq!(s.begin_run(a, me(), 1, "opus", "high", &[]).unwrap(), Gate::NoAccount);
     assert_eq!(s.runs_of(a).unwrap().len(), 1);
-    assert_eq!(s.runs_since(0.0).unwrap().len(), 1);
+    assert_eq!(s.runs_ended(0.0, kfk_util::now() + 1.0).unwrap().len(), 1);
     assert!(s.running().unwrap().is_empty());
     s.c.execute_batch("drop table runs").unwrap(); // a failing statement inside the gate rolls back and reports
     assert!(s.begin_run(a, me(), 1, "opus", "high", &[]).is_err());

@@ -3,7 +3,7 @@ use super::tree::{board, forest};
 use crate::lane::{lane, live, Lane};
 use crate::probe::Probe;
 use anyhow::Result;
-use kfk_report::Summary;
+use kfk_report::Column;
 use kfk_store::{Run, Seat, Store, Task};
 use kfk_usage::{util, LOGIN};
 use kfk_util::now;
@@ -73,7 +73,8 @@ pub struct Overview {
     /// how many goals and milestones stand in each lane of the board, left to right
     pub lanes: Vec<(Lane, usize)>,
     pub needs: Vec<Need>,
-    pub day: Summary,
+    /// the last 24 hours, as Analytics shows them
+    pub day: Column,
     pub now: f64,
 }
 
@@ -142,5 +143,5 @@ pub fn overview(s: &Store, p: &dyn Probe) -> Result<Overview> {
         needs.push(Need { who: i.task.label.clone(), what: if ask.is_empty() { i.task.title.clone() } else { ask }, href: format!("/task/{}", i.task.label) });
     }
     let lanes = board(&f, 2).into_iter().map(|(l, v)| (l, v.len())).collect();
-    Ok(Overview { fleet_up: p.fleet_up(s), diwan: p.diwan(s), project: s.cfg("project_dir"), home: s.kh.clone(), nodes, agents: agents(s)?, max_agents: s.cfgi("max_agents"), lanes, needs, day: kfk_report::summarise(s, t - 86400.0, t)?, now: t })
+    Ok(Overview { fleet_up: p.fleet_up(s), diwan: p.diwan(s), project: s.cfg("project_dir"), home: s.kh.clone(), nodes, agents: agents(s)?, max_agents: s.cfgi("max_agents"), lanes, needs, day: kfk_report::column(s, kfk_report::begins(1.0, t), t)?, now: t })
 }

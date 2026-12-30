@@ -2,7 +2,7 @@
 use crate::ctx::{ran_on, Ctx};
 use anyhow::Result;
 use kfk_usage::{util, LOGIN};
-use kfk_util::{ago, ktok, now, table, weighted};
+use kfk_util::{ago, ktok, now, table};
 
 /// how many of the tickets each owner has, the one with the most first: "o5 12, o2 3, - 1"
 pub fn by_owner<'a>(tickets: impl Iterator<Item = &'a kfk_store::Task>) -> String {
@@ -87,12 +87,9 @@ pub fn status(c: &Ctx, json: bool) -> Result<i32> {
     if !st.miles.is_empty() {
         println!("{}\n{}", st.line(), st.todo_line());
     }
-    let day = c.s.runs_since(now() - 86400.0)?;
-    let nodes: i64 = c.s.spend_since(now() - 86400.0)?.iter().map(|x| x.weighted()).sum();
-    if !day.is_empty() || nodes > 0 {
-        let w: i64 = day.iter().map(|r| weighted(r.in_tok, r.cw_tok, r.cr_tok, r.out_tok)).sum();
-        let pass = day.iter().filter(|r| r.status == "pass").count();
-        println!("last 24h: {} agent runs, {pass} passed | weighted tokens: agents {}, nodes {}{}", day.len(), ktok(w), ktok(nodes), if pass > 0 { format!(" | {} per passed task, all in", ktok((w + nodes) / pass as i64)) } else { String::new() });
+    let day = kfk_report::column(&c.s, kfk_report::begins(1.0, now()), now())?;
+    if day.runs() > 0 || day.nodes() > 0 {
+        println!("last 24h: {} tasks passed in {} agent runs | weighted tokens: agents {}, nodes {}{}", day.tasks, day.runs(), ktok(day.agents), ktok(day.nodes()), day.per_pass().map(|x| format!(" | {} per passed task, all in", ktok(x))).unwrap_or_default());
     }
     Ok(0)
 }

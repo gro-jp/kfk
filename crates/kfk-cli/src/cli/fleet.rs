@@ -142,11 +142,12 @@ pub struct StatusArgs {
 ///
 /// Tasks passed and agent runs, weighted tokens for agents and for nodes,
 /// tokens per passed task and the coordination share; then a table per
-/// node, per class and model, and per milestone.
+/// node, per class and model, and per milestone. An agent run counts when
+/// it ends, a task once, and a review is no task: as in the web view.
 #[cfg_attr(test, derive(Debug, PartialEq))]
 #[derive(Args)]
 #[command(verbatim_doc_comment)]
 pub struct ReportArgs {
-    /// days back from now; 0.5 is twelve hours
+    /// days back, today included; 0.5 is twelve hours
     #[arg(short, long, default_value_t = 1.0)] pub days: f64,
 }

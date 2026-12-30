@@ -43,7 +43,7 @@ fn small_pieces_say_what_they_mean() {
     // The day's weighted tokens: the card says 55k and keeps the exact count in its tooltip. A turn that adds a token
     // leaves what it shows, and so what a live update compares, as it was.
     let tokens = |nodes: i64| {
-        let h = kfk_web::page::numbers(&kfk_report::Summary { agents: 50_000, nodes, ..Default::default() }).into_string();
+        let h = kfk_web::page::numbers(&kfk_report::Column { agents: 50_000, cos: nodes, ..Default::default() }).into_string();
         let value = h.split("data-watch=\"weighted tokens\" data-value=\"").nth(1).unwrap().split('"').next().unwrap().to_string();
         (value, h.contains(&format!("{} weighted tokens", kfk_web::i18n::number(50_000 + nodes))))
     };

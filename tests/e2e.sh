@@ -321,7 +321,7 @@ ok "agents ran on pool accounts, not the login" '[ "$($K task show T-1 --json | 
 ok "a label is accepted however it is typed" '$K task show t2 | grep -q "^T-2 " && $K task show 2 | grep -q "^T-2 " && $K task ls --kind milestone | grep -q "^M-1 "'
 ok "worktree branch exists" 'git -C "$T/repo" rev-parse -q --verify kfk/T1 >/dev/null'
 ok "task done runs the check" '$K task done M-1 --result "branch x" | grep -q "check passed"'
-ok "report counts three runs" '$K report | grep -q "tasks passed: 2 (1 on the first attempt) of 3 agent runs"'
+ok "report counts three runs" '$K report | grep -q "tasks passed: 2 (1 of them at the first try) in 3 agent runs"'
 ok "report says how the sessions of the nodes went, and how many agent runs were compacted" '$K report > "$T/report.out" && grep -qE "^node +sessions +compacted in a turn +between turns +starts with +reads before its first step$" "$T/report.out" && awk "/^node +sessions /{seen=1; next} seen && /^cos +[0-9]+ +0 +0 /{found=1} END{exit !found}" "$T/report.out" && grep -qx "agent runs that were compacted: 0 of 3 (0 compactions)" "$T/report.out"'
 
 # a task split into sub tasks: agents run the parts, each on a branch of its own; the task is closed by hand

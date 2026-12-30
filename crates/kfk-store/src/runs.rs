@@ -11,8 +11,9 @@ impl Store {
     pub fn runs_of(&self, task: i64) -> Result<Vec<Run>> {
         self.list("select * from runs where task=?1 order by id", [task], rows::run)
     }
-    pub fn runs_since(&self, since: f64) -> Result<Vec<Run>> {
-        self.list("select * from runs where started>?1 order by id", [since], rows::run)
+    /// the attempts that ended from `since` on and before `until`
+    pub fn runs_ended(&self, since: f64, until: f64) -> Result<Vec<Run>> {
+        self.list("select * from runs where ended>=?1 and ended<?2 order by id", [since, until], rows::run)
     }
     /// The check failed: the attempt ends as failed. Its runner lived through an attempt, so the deaths counted
     /// against the task are forgotten (three in a row set it aside; a verdict in between starts the count again).
