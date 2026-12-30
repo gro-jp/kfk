@@ -470,6 +470,26 @@ async fn goals_board_grid_agents_and_nodes_each_have_a_page() {
 }
 
 #[tokio::test]
+async fn a_milestone_whose_tasks_are_all_done_says_that_it_waits_to_be_closed() {
+    let w = world();
+    let app = App { kh: w.s.kh.clone(), probe: Arc::new(Fake::default()), local: true };
+    let (queued, child) = { let all = w.s.all_tasks().unwrap(); let id = |title: &str| all.iter().find(|t| t.title == title).unwrap().id; (id("milestone queued"), id("waiting child")) };
+    let (says, page) = ("all the work under it is done; it waits to be closed", format!("/task/{}", w.label(queued)));
+    // a task is left to do: it waits for an agent, and nothing says otherwise
+    assert!(!get(&app, "/part/board?levels=2").await.1.contains(says) && !get(&app, &page).await.1.contains(says));
+    w.s.set_status(child, "done", None).unwrap();
+    let b = get(&app, "/part/board?levels=2").await.1;
+    let card = &b[b.find(&format!("data-watch=\"{}\"", w.label(queued))).unwrap()..];
+    assert!(card[..card.find("</li>").unwrap()].contains(says) && b.matches(says).count() == 1); // on its card, and on no other
+    assert!(b.contains("waiting for a free agent, for a dependency, or to be closed")); // what the lane means
+    assert!(get(&app, &page).await.1.contains(says) && get(&app, &format!("/part/item/{}", w.label(queued))).await.1.contains(says));
+    let ja = get_with(&app, "/part/board?levels=2", &[("accept-language", "ja")]).await.1;
+    assert!(ja.contains("配下の作業はすべて完了し、クローズを待っています") && !ja.contains(says));
+    w.s.set_status(queued, "done", None).unwrap();
+    assert!(!get(&app, "/part/board?levels=2").await.1.contains(says) && !get(&app, &page).await.1.contains(says));
+}
+
+#[tokio::test]
 async fn a_click_on_a_ticket_shows_it_in_the_drawer_with_its_buttons() {
     let w = world();
     let app = App { kh: w.s.kh.clone(), probe: Arc::new(Fake::default()), local: true };

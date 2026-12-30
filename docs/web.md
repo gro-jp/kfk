@@ -100,12 +100,16 @@ Every ticket of the levels you choose, as a card in the lane where it stands. Th
 | Lane | Meaning |
 | --- | --- |
 | Planned | A goal or milestone not yet cut into tasks |
-| Queued | Waiting for a free agent or a dependency |
+| Queued | Waiting for a free agent, for a dependency, or to be closed |
 | In flight | Agents are working on it now |
 | Paused | Held by you until you resume it |
 | Stuck | Failed or blocked; an orchestrator or cos has to act |
 | Needs you | Waiting for a decision only you can make |
 | Done | Its check passed |
+
+A milestone whose tasks are all done stays in Queued until it is closed, and so does a goal whose milestones are all
+done. Its card and its page then say so: "all the work under it is done; it waits to be closed". No agent is to come
+for it: its orchestrator closes a milestone when the milestone's own check passes, and cos closes the goal.
 
 Above the board you choose how deep it goes: **Goals**, **+ Milestones** (the default), **+ Tasks**, **+ Sub
 tasks** (`/board?levels=1` to `4`). A task that stands alone, with no milestone above it, is on the board as soon

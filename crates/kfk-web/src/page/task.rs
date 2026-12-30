@@ -45,6 +45,7 @@ pub(super) fn status(v: &TaskView) -> Markup {
     html! {
         p.strip data-watch=(t.label) data-lane=(v.card.lane.slug()) data-value=(format!("{}:{}:{}", t.updated, v.card.lane.slug(), t.status)) {
             (lane_badge(v.card.lane)) " · "
+            @if crate::lane::waits_to_be_closed(v.card.lane, v.card.done, v.card.total) { span { (to_close()) } " · " }
             span.muted { (msg("Status: {status}", &[("status", tr(&t.status))])) } " · "
             span { (with_markup("Updated {when}", "{when}", when(Some(t.updated)))) }
         }

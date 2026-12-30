@@ -1,6 +1,6 @@
 //! the board: every ticket of the chosen levels in the lane where it stands
 use super::parts::*;
-use crate::lane::Lane;
+use crate::lane::{waits_to_be_closed, Lane};
 use crate::i18n::{msg, number, tr};
 use crate::model::Item;
 use maud::{html, Markup};
@@ -24,6 +24,7 @@ pub fn card(i: &Item) -> Markup {
             @if i.total > 0 { div.progress { span.nowrap { (progress(i.done, i.total)) } @if i.running > 0 { " " span.nowrap { "· " (running(i.running)) } } } }
             @if i.lane == Lane::Stuck || i.asks { @if !t.result.is_empty() { p.card-why { (t.result) } } }
             @if i.lane == Lane::Paused && !t.paused { p.card-held { (tr("held by a paused ticket above it")) } }
+            @if waits_to_be_closed(i.lane, i.done, i.total) { p.card-held { (to_close()) } }
         }
     }
 }

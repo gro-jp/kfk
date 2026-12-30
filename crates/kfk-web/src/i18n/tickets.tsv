@@ -10,7 +10,7 @@ waiting for a decision only you can make	あなたの判断を待っています
 failed or blocked; an orchestrator or cos has to act	失敗またはブロックのため、オーケストレーターか cos の対応が必要です	Başarısız oldu veya engellendi. Orkestratörün ya da cos'un müdahalesi gerekiyor.
 agents are working on it now	エージェントが作業中です	Ajanlar üzerinde çalışıyor
 held by you until you resume it	再開するまで作業を停止します	Siz devam ettirene kadar bekler
-waiting for a free agent or a dependency	エージェントの空き、または依存する作業の完了を待っています	Boş bir ajanı veya bağımlı olduğu işin bitmesini bekliyor
+waiting for a free agent, for a dependency, or to be closed	エージェントの空き、依存する作業の完了、またはクローズを待っています	Boş bir ajanı, bağımlı olduğu işin bitmesini veya kapatılmayı bekliyor
 a goal or milestone not yet cut into tasks	まだタスクに分けていない目標やマイルストーンです	Henüz görevlere ayrılmamış hedef veya kilometre taşı
 its check passed	チェックに合格しました	Denetim başarılı
 cancelled	取り消し	iptal edildi
@@ -160,6 +160,7 @@ Show what is under {label} ({count})	{label}の配下を表示（{count}件）	{
 Levels shown	表示する階層	Gösterilen düzeyler
 Nothing on the board yet. Give cos a goal.	ボードは空です。cos に目標を伝えてください。	Pano boş. cos'a bir hedef verin.
 held by a paused ticket above it	上位のチケットが一時停止中	üst kayıt duraklatıldığı için bekliyor
+all the work under it is done; it waits to be closed	配下の作業はすべて完了し、クローズを待っています	altındaki tüm işler bitti, kapatılmayı bekliyor
 {count} more in the grid	残り{count}件をグリッドで見る	Kalan {count} kaydı tabloda göster
 in {parent}	親 {parent}	Üst kayıt {parent}
 No ticket yet. Give cos a goal.	まだチケットがありません。cos に目標を伝えてください。	Henüz kayıt yok. cos'a bir hedef verin.

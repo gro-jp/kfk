@@ -11,6 +11,11 @@ pub fn lane_badge(l: Lane) -> Markup {
     html! { span.badge.{"lane-" (l.slug())} title=(tr(l.hint())) { (icon(l.slug())) " " (tr(l.label())) } }
 }
 
+/// what the card and the page of a ticket say when it `waits_to_be_closed`
+pub fn to_close() -> &'static str {
+    tr("all the work under it is done; it waits to be closed")
+}
+
 /// a state word (up, pass, fail, running, …) with a mark, so colour is never the only signal
 pub fn state_badge(state: &str) -> Markup {
     let (class, mark) = match state {
