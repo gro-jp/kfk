@@ -81,7 +81,7 @@ impl Store {
             let gone = self.c.execute("delete from accounts where slot=?1 and slot>=0", [slot])? == 1;
             if gone {
                 self.c.execute("update seats set pinned=0 where slot=?1", [slot])?;
-                self.limits_end(slot)?;
+                self.limits_leave(slot)?;
             }
             Ok(gone)
         })
@@ -102,7 +102,7 @@ impl Store {
             }
             usage::merge(&mut w, wins, model);
             self.c.execute("update accounts set windows=?1, asof=?2 where slot=?3", params![serde_json::to_string(&w)?, now(), slot])?;
-            self.note_limits(slot, wins, model, now())
+            self.note_limits(slot, wins, model, now(), false)
         })
     }
     /// What an account said when it was asked with one small request on `model` (`kfk_engine::probe`), in one
@@ -128,7 +128,7 @@ impl Store {
                 usage::merge(&mut w, wins, model);
                 util = usage::util(&w, model, at).0;
                 self.c.execute("update accounts set windows=?1, asof=?2 where slot=?3", params![serde_json::to_string(&w)?, at, slot])?;
-                self.note_limits(slot, wins, model, at)?;
+                self.note_limits(slot, wins, model, at, true)?;
             }
             let mut p = usage::probes(&probed.unwrap_or_default());
             p.insert(fam.to_string(), Probed { at, state, util });

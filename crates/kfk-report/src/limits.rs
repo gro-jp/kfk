@@ -18,11 +18,16 @@ pub struct Used {
 /// of them together. `None`: nothing is known of any account.
 ///
 /// An account counts from its first reading on, hour by hour. In an hour it was read in, by the highest reading; in one
-/// without, by the last there was, until the limit begins anew. From then on it has used nothing of it that kfk knows
-/// of: 0, where the account is one that kfk may use now. One that is off or gone counts no longer.
+/// without, by the last there was, until the limit begins anew (or as long as such a limit lasts, where the account did
+/// not say when that is). From then on it has used nothing of it that kfk knows of: 0, where the account is one that
+/// kfk uses now, and one that is off or gone counts no longer. That it is on is asked as of now, for the past too.
+///
+/// An hour stands in the column in which it ends, so that the one under way is in the last: in a time zone that is a
+/// part of an hour off, a day begins in the middle of one.
 pub fn limits(s: &Store, win: &str, starts: &[f64], now: f64) -> Result<(Vec<Option<Used>>, Option<Used>)> {
     let on = in_use(s)?;
-    let (first, last) = ((starts[0] / 3600.0).ceil() as i64, (now / 3600.0) as i64);
+    let (first, last) = ((starts[0] / 3600.0) as i64, (now / 3600.0) as i64);
+    let lasts = if win.starts_with("five_hour") { 5.0 } else { 7.0 * 24.0 } * 3600.0;
     let mut by_slot: BTreeMap<i64, Vec<LimitHour>> = BTreeMap::new();
     for hour in s.limit_hours(win, first)? {
         by_slot.entry(hour.slot).or_default().push(hour);
@@ -31,9 +36,9 @@ pub fn limits(s: &Store, win: &str, starts: &[f64], now: f64) -> Result<(Vec<Opt
     for (slot, read) in by_slot {
         for hour in first.max(read[0].hour)..=last {
             let at = &read[read.partition_point(|r| r.hour <= hour) - 1];
-            let holds = at.resets.is_none_or(|end| end > hour as f64 * 3600.0);
+            let holds = at.resets.unwrap_or((at.hour + 1) as f64 * 3600.0 + lasts) > hour as f64 * 3600.0;
             let used = if at.hour == hour { Some(at.high) } else if holds { Some(at.last) } else { on.contains(&slot).then_some(0.0) };
-            let column = starts.partition_point(|start| *start <= hour as f64 * 3600.0) - 1;
+            let column = starts.partition_point(|start| *start < (hour + 1) as f64 * 3600.0) - 1;
             used.into_iter().for_each(|used| columns[column].add(used));
         }
     }
@@ -41,10 +46,10 @@ pub fn limits(s: &Store, win: &str, starts: &[f64], now: f64) -> Result<(Vec<Opt
     Ok((columns.iter().map(Sum::used).collect(), whole.used()))
 }
 
-/// the accounts that kfk may use now: those of the pool that are on, and the saved login where the pool is empty
+/// the accounts that kfk uses now: those of the pool that are on, and the saved login where none of them is
 fn in_use(s: &Store) -> Result<Vec<i64>> {
-    let pool = s.pool()?;
-    Ok(if pool.is_empty() { vec![LOGIN] } else { pool.iter().filter(|a| !a.off).map(|a| a.slot).collect() })
+    let on: Vec<i64> = s.pool()?.iter().filter(|a| !a.off).map(|a| a.slot).collect();
+    Ok(if on.is_empty() { vec![LOGIN] } else { on })
 }
 
 /// hours of accounts, as they are added up

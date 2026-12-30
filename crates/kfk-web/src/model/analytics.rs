@@ -77,11 +77,13 @@ fn standing(s: &Store, p: &dyn Probe) -> Result<Now> {
 fn used(s: &Store, key: &'static str, title: &'static str, win: &str, starts: &[f64], now: f64) -> Result<Chart> {
     let (columns, whole) = kfk_report::limits(s, win, starts, now)?;
     let line = |key, name, of: fn(&Used) -> f64| Series { key, name, whole: Unit::Percent.exact(whole.as_ref().map(of)), values: columns.iter().map(|c| c.as_ref().map(of)).collect() };
-    let stops = msg("kfk gives an account no new agent from {limit} on.", &[("limit", &percent(s.cfgi("agent_max_util") as f64, 0))]);
+    // (the saved login, which is used where no account of the pool is on, is not held back)
+    let stops = s.pool()?.iter().any(|a| !a.off).then(|| msg("kfk gives an account no new agent from {limit} on.", &[("limit", &percent(s.cfgi("agent_max_util") as f64, 0))]));
+    let counts = whole.map(|_| tr("An account counts from its first reading on, idle hours included.").to_string());
     Ok(Chart {
         key,
         title,
-        says: if whole.is_some() { vec![tr("The average is over every hour and every account that kfk may use.").into(), stops] } else { vec![] },
+        says: counts.into_iter().chain(stops.filter(|_| whole.is_some())).collect(),
         form: Form::Lines,
         unit: Unit::Percent,
         series: vec![line("limit", "Fullest account", |u| u.most), line("plain", "All accounts, on average", |u| u.average)],

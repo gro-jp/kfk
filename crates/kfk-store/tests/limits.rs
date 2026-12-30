@@ -22,16 +22,35 @@ fn an_hour_keeps_the_highest_and_the_last_reading_of_each_limit() {
     let s = Store::temp();
     s.put_account(1, "a@b", "").unwrap();
     let (at, end) = (1_000_000.0 * 3600.0, 1_000_100.0 * 3600.0);
-    for (minute, util) in [(1.0, 40.0), (20.0, 90.0), (50.0, 3.0)] {
-        s.note_limits(1, &wins(&[("five_hour", win(util, end)), ("seven_day", win(60.0, end + WEEK))]), "opus", at + minute * 60.0).unwrap();
+    // (the 5-hour limit began anew before the third of them)
+    for (minute, util, ends) in [(1.0, 40.0, at + 1800.0), (20.0, 90.0, at + 1800.0), (50.0, 3.0, end)] {
+        s.note_limits(1, &wins(&[("five_hour", win(util, ends)), ("seven_day", win(60.0, end + WEEK))]), "opus", at + minute * 60.0, false).unwrap();
     }
-    s.note_limits(1, &wins(&[("five_hour", win(7.0, end))]), "opus", at + 3600.0).unwrap();
+    s.note_limits(1, &wins(&[("five_hour", win(7.0, end))]), "opus", at + 3600.0, false).unwrap();
     let line = |hour, high, last| LimitHour { slot: 1, hour, high, last, resets: Some(end) };
     assert_eq!(kept(&s, "five_hour"), [line(1_000_000, 90.0, 3.0), line(1_000_001, 7.0, 7.0)]);
     assert_eq!(kept(&s, "seven_day").len(), 1);
     // from an hour on, with the last one before it: by that is known how full the account was until it says so again
-    assert_eq!(s.limit_hours("five_hour", 1_000_001).unwrap().len(), 2);
+    assert_eq!(s.limit_hours("five_hour", 1_000_001).unwrap(), [line(1_000_000, 90.0, 3.0), line(1_000_001, 7.0, 7.0)]);
     assert_eq!(s.limit_hours("five_hour", 1_000_002).unwrap(), [line(1_000_001, 7.0, 7.0)]);
+}
+
+/// An agent's last reading is written when the agent has ended, and an idle node says again and again what it was told
+/// last. Within one window use only grows, so the lower of two readings is the older one, unless the account was asked.
+#[test]
+fn an_older_reading_does_not_lower_what_is_kept_of_the_same_window() {
+    let s = Store::temp();
+    s.put_account(1, "a@b", "").unwrap();
+    let (at, end) = (1_000_000.0 * 3600.0, 1_000_100.0 * 3600.0);
+    let note = |hours: f64, util: f64, end: f64, asked: bool| s.note_limits(1, &wins(&[("seven_day", win(util, end))]), "opus", at + hours * 3600.0, asked).unwrap();
+    note(0.8, 70.0, end, false);
+    note(0.9, 40.0, end + 1.0, false); // (the same window: its end is said to the second, and not always the same)
+    note(1.1, 40.0, end, false);
+    note(2.1, 45.0, end, true); // (the use was set back before its time)
+    note(3.1, 50.0, end, false);
+    note(4.1, 2.0, end + WEEK, false);
+    let read: Vec<(f64, f64)> = kept(&s, "seven_day").iter().map(|h| (h.high, h.last)).collect();
+    assert_eq!(read, [(70.0, 70.0), (70.0, 70.0), (45.0, 45.0), (50.0, 50.0), (2.0, 2.0)]);
 }
 
 #[test]
@@ -42,7 +61,7 @@ fn a_limit_that_refused_is_full_and_what_says_nothing_of_one_is_not_kept() {
     let refused = Win { util: Some(98.0), reset: None, status: Some("rejected".into()) };
     let silent = Win { util: None, reset: Some(at + 60.0), status: Some("allowed".into()) };
     let over = win(80.0, at - 1.0); // (this one has begun anew since it was read)
-    s.note_limits(1, &wins(&[("seven_day", refused), ("five_hour", silent), ("seven_day_opus", over), ("blocked", win(100.0, at + 60.0))]), "opus", at).unwrap();
+    s.note_limits(1, &wins(&[("seven_day", refused), ("five_hour", silent), ("seven_day_opus", over), ("blocked", win(100.0, at + 60.0))]), "opus", at, false).unwrap();
     assert_eq!(kept(&s, "seven_day"), [LimitHour { slot: 1, hour: 1_000_000, high: 100.0, last: 100.0, resets: None }]);
     assert_eq!(s.c.query_row("select count(*) from limits", [], |r| r.get::<_, i64>(0)).unwrap(), 1);
 }
@@ -76,8 +95,19 @@ fn a_new_sign_in_and_a_removal_end_what_was_known() {
         s.put_account(slot, "a@b", "").unwrap();
         s.record_windows(slot, &wins(&[("seven_day", win(80.0, now + WEEK))]), "opus").unwrap();
     }
+    // of slot 1 also a window that was over long before, and a refusal that named no end
+    let over = now - 100.0 * 3600.0;
+    s.note_limits(1, &wins(&[("seven_day", win(90.0, over + 60.0))]), "opus", over, false).unwrap();
+    s.note_limits(1, &wins(&[("five_hour", Win { util: None, reset: None, status: Some("rejected".into()) })]), "opus", now, false).unwrap();
     s.put_account(1, "c@d", "").unwrap();
     s.del_account(2).unwrap();
-    let ends: Vec<bool> = kept(&s, "seven_day").iter().map(|h| h.resets.unwrap() <= kfk_util::now()).collect();
-    assert_eq!(ends, [true, true, false]);
+    let ends: Vec<(i64, bool)> = kept(&s, "seven_day").iter().map(|h| (h.slot, h.resets.unwrap() <= kfk_util::now())).collect();
+    assert_eq!(ends, [(-2, true), (1, true), (1, true), (3, false)]);
+    assert_eq!(kept(&s, "seven_day")[1].resets, Some(over + 60.0), "what was over stays as it was");
+    assert!(kept(&s, "five_hour")[0].resets.unwrap() <= kfk_util::now());
+    // each account that is removed has a number of its own, with all its limits
+    s.del_account(1).unwrap();
+    assert_eq!((kept(&s, "seven_day")[0].slot, kept(&s, "five_hour")[0].slot), (-3, -3));
+    s.put_account(2, "e@f", "").unwrap();
+    assert!(kept(&s, "seven_day").iter().all(|h| h.slot != 2), "the next account in the slot has said nothing yet");
 }

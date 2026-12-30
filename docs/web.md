@@ -334,11 +334,15 @@ What is counted, and how:
 - *Weighted tokens* are those of the rest of kfk: input is the unit, cache writes count 1.25, cache reads 0.1 and
   output 5.
 - *The accounts' limits* are what the accounts said themselves whenever kfk heard of them: from the status line of a
-  node, from an agent, from an account that was asked. kfk asks none of them more often for this. It keeps, for each
-  hour, the highest and the last reading. In an hour without one the last reading holds until the limit begins anew;
-  from then on an account that is on counts as unused until it says otherwise. One that is off or was removed counts no
-  longer from there. The two charts show the limits that bind every model; those of one model family are kept too
-  (table `limits`, see [Architecture](architecture.md#the-store)) and are not drawn.
+  node, from an agent once it has ended (the last it was told), from an account that was asked. kfk asks none of them
+  more often for this. While no node is up it asks none by itself, so hours in which only agents ran can be missing or
+  too low. It keeps, for each hour, the highest and the last reading.
+- *An account counts from its first reading of a limit on*; one that has said nothing of that limit is left out. In an
+  hour without a reading the last one holds until the limit begins anew; from then on an account that is on counts as
+  unused until it says otherwise, and one that is off or was removed counts no longer. Whether an account is on goes by
+  how it stands now, for the past too: turning one on or off changes the average of hours in which nothing was read of
+  it. The two charts show the limits that bind every model; those of one model family are kept too (table `limits`, see
+  [Architecture](architecture.md#the-store)) and are not drawn.
 - A period that reaches back before the first thing on record begins with that. "Before" is there only where the record
   covers the whole stretch one period earlier too: for 7 days, once it is about two weeks old.
 

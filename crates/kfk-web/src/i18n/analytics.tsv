@@ -40,6 +40,6 @@ Weekly limits used	週間上限の使用率	Haftalık sınırların kullanımı
 5-hour limits used	5時間上限の使用率	5 saatlik sınırların kullanımı
 Fullest account	使用率が最も高いアカウント	En dolu hesap
 All accounts, on average	全アカウントの平均	Tüm hesapların ortalaması
-The average is over every hour and every account that kfk may use.	平均は、kfkが使用できる全アカウントの全時間を対象としています。	Ortalama, kfk'nin kullanabildiği tüm hesapların her saatini kapsar.
+An account counts from its first reading on, idle hours included.	各アカウントは最初の記録から数え、稼働していない時間も含みます。	Her hesap, boş geçen saatler dahil, ilk kaydından itibaren sayılır.
 kfk gives an account no new agent from {limit} on.	使用率が{limit}に達したアカウントには、新しいエージェントを割り当てません。	kfk, kullanımı {limit} düzeyine ulaşan hesaba yeni ajan vermez.
 Nothing is known of this period. kfk has kept these figures only since it shows them.	この期間の記録はありません。この数値は、このグラフが追加されてから記録しています。	Bu döneme ait kayıt yok. kfk bu değerleri ancak bu grafik eklendiğinden beri saklıyor.
