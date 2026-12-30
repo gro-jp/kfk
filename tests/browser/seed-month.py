@@ -30,6 +30,16 @@ with sqlite3.connect(sys.argv[1], timeout=20) as db:
                    (ticket, attempt, model, status, start, start + took, rc, *(int(n * size) for n in (2_000, 60_000, 700_000, 9_000))))
     for seat, role, model in NODES:
         db.execute("insert into sessions(sid,seat,role,slot,model,effort,started) values(?,?,?,1,?,'high',?)", (f"past-{seat}", seat, role, model, now - DAYS * 86400))
+    # how full the limits of the three example accounts were (by a generator of its own: the work stays as it was)
+    more = random.Random(6)
+    for slot, share in enumerate((.95, .7, .4)):
+        five = week = 0
+        for hour in range(DAYS * 24, -1, -1):
+            five, week = five * (hour % 5 != slot), week * (hour % 168 != 50 * slot)
+            used = busy(now - hour * 3600) * share * more.uniform(.5, 1.5)
+            five, week = min(100, five + 24 * used), min(100, week + 1.9 * used)
+            for win, util, left in ("five_hour", five, (hour - slot) % 5), ("seven_day", week, (hour - 50 * slot) % 168):
+                db.execute("insert or replace into limits(slot,win,hour,high,last,resets) values(?,?,?,?,?,?)", (slot, win, int(now // 3600) - hour, util, util, now + (left - hour) * 3600))
     for hour in range(DAYS * 24, 0, -1):
         start = now - hour * 3600
         much = busy(start)

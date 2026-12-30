@@ -8,7 +8,7 @@ use crate::i18n::{msg, number, percent, tr};
 use crate::lane::Lane;
 use crate::probe::Probe;
 use anyhow::Result;
-use kfk_report::{Column, Trend};
+use kfk_report::{Column, Trend, Used};
 use kfk_store::Store;
 use kfk_util::now;
 
@@ -47,11 +47,12 @@ pub fn analytics(s: &Store, p: &dyn Probe, days: Option<&String>) -> Result<Anal
     let days = days.and_then(|d| d.parse().ok()).filter(|d| PERIODS.contains(d)).unwrap_or(USUAL);
     let (t, fleet) = (now(), standing(s, p)?);
     let (time, back) = period(days, t);
-    let shown = kfk_report::trend(s, time.starts, back, t)?.map(|trend| {
-        let charts = charts(&trend, days, &fleet);
-        Shown { time: Time { step: time.step, starts: trend.starts.clone() }, trend, charts }
-    });
-    Ok(Analytics { days, now: fleet, shown })
+    let Some(trend) = kfk_report::trend(s, time.starts, back, t)? else { return Ok(Analytics { days, now: fleet, shown: None }) };
+    let mut charts = charts(&trend, days, &fleet);
+    charts.push(used(s, "week", "Weekly limits used", "seven_day", &trend.starts, t)?);
+    charts.push(used(s, "hours", "5-hour limits used", "five_hour", &trend.starts, t)?);
+    let shown = Shown { time: Time { step: time.step, starts: trend.starts.clone() }, trend, charts };
+    Ok(Analytics { days, now: fleet, shown: Some(shown) })
 }
 
 fn standing(s: &Store, p: &dyn Probe) -> Result<Now> {
@@ -69,6 +70,24 @@ fn standing(s: &Store, p: &dyn Probe) -> Result<Now> {
         needs: count(Lane::NeedsYou),
         accounts: on.len(),
         full: on.iter().filter(|a| a.windows.iter().any(|w| w.full)).count(),
+    })
+}
+
+/// how much of one usage limit was used: by the fullest account, and by all of them on average
+fn used(s: &Store, key: &'static str, title: &'static str, win: &str, starts: &[f64], now: f64) -> Result<Chart> {
+    let (columns, whole) = kfk_report::limits(s, win, starts, now)?;
+    let line = |key, name, of: fn(&Used) -> f64| Series { key, name, whole: Unit::Percent.exact(whole.as_ref().map(of)), values: columns.iter().map(|c| c.as_ref().map(of)).collect() };
+    let stops = msg("kfk gives an account no new agent from {limit} on.", &[("limit", &percent(s.cfgi("agent_max_util") as f64, 0))]);
+    Ok(Chart {
+        key,
+        title,
+        says: if whole.is_some() { vec![tr("The average is over every hour and every account that kfk may use.").into(), stops] } else { vec![] },
+        form: Form::Lines,
+        unit: Unit::Percent,
+        series: vec![line("limit", "Fullest account", |u| u.most), line("plain", "All accounts, on average", |u| u.average)],
+        limit: None,
+        beside: None,
+        empty: "Nothing is known of this period. kfk has kept these figures only since it shows them.",
     })
 }
 

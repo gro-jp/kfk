@@ -33,6 +33,8 @@ create table if not exists landings(task integer not null, repo text not null, t
 create table if not exists starts(task integer not null, repo text not null, branch text not null, sha text not null,
   at real, primary key(task, repo, branch));
 create index if not exists tasks_parent on tasks(parent, status);
+create table if not exists limits(slot integer not null, win text not null, hour integer not null, high real not null,
+  last real not null, resets real, primary key(win, slot, hour)) without rowid;
 create index if not exists runs_task on runs(task);
 ";
 

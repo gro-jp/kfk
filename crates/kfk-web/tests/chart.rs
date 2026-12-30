@@ -162,6 +162,19 @@ fn lines_have_their_limit_in_the_plot_and_in_the_foot_of_the_table() {
 }
 
 #[test]
+fn a_share_is_drawn_against_the_whole_and_nought_is_a_reading() {
+    let used = |values: &[Option<f64>]| Chart { form: Form::Lines, unit: Unit::Percent, empty: "Nothing is known of this period. kfk has kept these figures only since it shows them.", ..stacked(vec![series("limit", "Fullest account", values)]) };
+    let html = chart(&used(&[None, Some(12.4), Some(0.0)]), &days(3)).into_string();
+    let axis: Vec<&str> = html.split("<div class=\"ch-y\" aria-hidden=\"true\">").nth(1).unwrap().split("</div>").next().unwrap().split("<span>").skip(1).map(|s| s.split('<').next().unwrap()).collect();
+    assert_eq!(axis, ["0%", "20%", "40%", "60%", "80%", "100%"]);
+    assert!(html.contains("<td class=\"num\">–</td>") && html.contains("<td class=\"num\">12%</td>") && html.contains("<td class=\"num\">0%</td>") && html.contains("bottom:0.00%"));
+    // an account that has used nothing is known to have used nothing
+    assert!(chart(&used(&[Some(0.0), Some(0.0)]), &days(2)).into_string().contains("ch-body"));
+    let none = chart(&used(&[None, None]), &days(2)).into_string();
+    assert!(none.contains("<p class=\"empty\">Nothing is known of this period.") && !none.contains("ch-body") && !none.contains("<table"));
+}
+
+#[test]
 fn nothing_recorded_is_said_and_not_drawn() {
     let html = chart(&Chart { says: vec!["Not over yet: 1.".into()], ..stacked(vec![series("pass", "Pass", &[Some(0.0), Some(0.0)])]) }, &days(2)).into_string();
     assert!(html.contains("<p class=\"empty\">None in this period.</p>") && html.contains("<p class=\"hint\">Not over yet: 1.</p>") && !html.contains("ch-body") && !html.contains("<table"));

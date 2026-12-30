@@ -4,23 +4,22 @@
 //! browser drops the rule.
 use super::parts::empty;
 use crate::chart::{dots, fits, path, Chart, Form, Scale, Time};
-use crate::i18n::format::short;
 use crate::i18n::{msg, number, tr};
 use maud::{html, Markup};
 
 pub fn chart(c: &Chart, t: &Time) -> Markup {
-    let (key, n, peak) = (c.key, t.starts.len(), c.peak());
+    let (key, n, peak, bare) = (c.key, t.starts.len(), c.peak(), c.bare());
     let scale = c.unit.scale(c.limit.map_or(peak, |limit| peak.max(limit)));
     html! {
         section.chart.ch-line[c.form == Form::Lines] aria-labelledby=(format!("h-{key}")) {
             h2 #{"h-" (key)} { (tr(c.title)) }
-            @if peak <= 0.0 { (empty(tr(c.empty))) }
+            @if bare { (empty(tr(c.empty))) }
             @else {
                 @if c.series.len() > 1 {
                     ul.ch-legend { @for s in &c.series { li.{"c-" (s.key)} { i aria-hidden="true" {} span { (tr(s.name)) " " b { (s.whole) } } } } }
                 }
                 div.ch-body style=(format!("--n:{n}")) {
-                    div.ch-y aria-hidden="true" { @for v in scale.ticks() { span { (short(v, scale.top())) } } }
+                    div.ch-y aria-hidden="true" { @for v in scale.ticks() { span { (c.unit.tick(v, scale.top())) } } }
                     div.ch-plot #{"plot-" (key)} {
                         // (each lies on the one before it: the tint of the open column under the lines of the scale)
                         i.ch-open aria-hidden="true" {}
@@ -39,7 +38,7 @@ pub fn chart(c: &Chart, t: &Time) -> Markup {
             }
             // (also where nothing is drawn: that something is not over yet is why)
             @if !c.says.is_empty() { p.hint { (c.says.join(" ")) } }
-            @if peak > 0.0 {
+            @if !bare {
                 details.ch-values #{"values-" (key)} {
                     summary #{"sum-" (key)} { (msg("Values: {chart}", &[("chart", tr(c.title))])) }
                     div.tablewrap #{"rows-" (key)} role="region" aria-labelledby=(format!("sum-{key}")) tabindex="0" { (values(c, t)) }

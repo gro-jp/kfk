@@ -311,6 +311,8 @@ the charts:
 - **Agents at work at once**: at most and on average, with `max_agents` as it is now.
 - **Weighted tokens per passed task**, with what cos and the orchestrators used. Not in the view of 24 hours: what an
   hour used and what passed in that hour have little to do with each other.
+- **Weekly limits used** and **5-hour limits used**: how much of its usage limit the fullest account had used, at the
+  most, and all accounts on average. They begin with the release that brought them (v0.0.75).
 - **Weighted tokens by model**, as a table.
 
 Point at a column, or touch it, and its values stand beside it; Escape takes them away. **Values** under a chart opens
@@ -331,6 +333,12 @@ What is counted, and how:
   does not use it up.
 - *Weighted tokens* are those of the rest of kfk: input is the unit, cache writes count 1.25, cache reads 0.1 and
   output 5.
+- *The accounts' limits* are what the accounts said themselves whenever kfk heard of them: from the status line of a
+  node, from an agent, from an account that was asked. kfk asks none of them more often for this. It keeps, for each
+  hour, the highest and the last reading. In an hour without one the last reading holds until the limit begins anew;
+  from then on an account that is on counts as unused until it says otherwise. One that is off or was removed counts no
+  longer from there. The two charts show the limits that bind every model; those of one model family are kept too
+  (table `limits`, see [Architecture](architecture.md#the-store)) and are not drawn.
 - A period that reaches back before the first thing on record begins with that. "Before" is there only where the record
   covers the whole stretch one period earlier too: for 7 days, once it is about two weeks old.
 
@@ -338,10 +346,9 @@ Overview, History, `kfk report` and `kfk status` count in the same way, over the
 of them is the same in both, but for what ended in between. Their tables of agent runs by class and model count every
 run that ended, reviews and repeats among them, so what passed there can be more than the tasks that did.
 
-What the page cannot show, because it is not on record: how full the accounts' usage windows were in the past (each
-reading replaces the one before; [Accounts](#accounts-accounts) has the current one), which `max_agents` applied earlier
-(only a change made on the Settings page is an event under [History](#history-history)), and what an agent on a
-subscription had used when kfk or the machine went down under it.
+What the page cannot show, because it is not on record: how full the accounts' limits were before v0.0.75, which
+`max_agents` applied earlier (only a change made on the Settings page is an event under [History](#history-history)),
+and what an agent on a subscription had used when kfk or the machine went down under it.
 
 Two upgrades can look like a change in the work here. Since v0.0.12 kfk counts all the tokens of an agent, and each message
 of a node once: before it, agents show fewer tokens than they used and nodes can show more. Before v0.0.24 no review
