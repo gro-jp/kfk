@@ -119,7 +119,7 @@ pub fn check(c: &Ctx, slots: Option<String>, model: Option<String>) -> Result<i3
             Err(why) => (2, format!("not asked: {why}")),
             Ok(tok) => {
                 let (rc, o, why) = kfk_engine::ping(tok.as_ref(), PING);
-                c.s.record_windows(slot, &o.wins, "haiku")?;
+                c.s.record_answer(slot, &o.wins, "haiku")?;
                 (rc, match rc {
                     0 => "ok".to_string(),
                     1 => kfk_usage::refused(slot, &o.refusal()),

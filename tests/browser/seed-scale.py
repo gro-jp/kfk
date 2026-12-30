@@ -75,6 +75,12 @@ for seat, role, model, busy in [("cos", "cos", "fable", 0.5)] + [(f"o{i}", "orch
         if more.random() < busy:
             hour = int(now // 3600) - back
             out.append(f"insert into spend(sid,hour,in_tok,cw_tok,cr_tok,out_tok,turns) values('scale-{seat}',{hour},{more.randint(500, 9000)},{more.randint(9000, 90000)},{more.randint(100000, 5000000)},{more.randint(1000, 20000)},{more.randint(3, 60)});")
+# how full the limits of two accounts were, but for the first ten days: nothing is known of those
+for slot in 1, 2:
+    for back in range(20 * 24):
+        for win, turn in ("five_hour", 5), ("seven_day", 168):
+            hour, util = int(now // 3600) - back, round(100 * (1 - back % turn / turn) / slot, 1)
+            out.append(f"insert into limits(slot,win,hour,high,last,resets) values({slot},'{win}',{hour},{util},{util},{(hour + back % turn + 1) * 3600});")
 # some of the attempts that failed did so for a reason that is no verdict on the work
 for i, (st, rc) in enumerate([("limit", "null"), ("lost", "null"), ("fail", "75")]):
     out.append(f"update runs set status={q(st)}, check_rc={rc} where status='fail' and id%7={i};")

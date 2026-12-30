@@ -36,3 +36,10 @@ None in this period.	この期間にはありません。	Bu dönemde yok.
 No value yet: no task has passed in a column that is over.	値はまだありません。終了した列に、合格したタスクがありません。	Henüz değer yok: tamamlanan sütunlarda başarılı görev bulunmuyor.
 Nothing is on record yet. Figures appear here once an agent or a node has worked.	まだ記録がありません。エージェントまたはノードが稼働すると、ここに数値が表示されます。	Henüz veri yok. Bir ajan veya düğüm çalıştığında sayılar burada görünür.
 By node, by class and by milestone: History	ノード別・クラス別・マイルストーン別の数値：履歴	Düğüme, sınıfa ve kilometre taşına göre sayılar: Geçmiş
+Weekly limits used	週間上限の使用率	Haftalık sınırların kullanımı
+5-hour limits used	5時間上限の使用率	5 saatlik sınırların kullanımı
+Fullest account	使用率が最も高いアカウント	En dolu hesap
+All accounts, on average	全アカウントの平均	Tüm hesapların ortalaması
+An account counts from its first reading on, idle hours included.	各アカウントは最初の記録から数え、稼働していない時間も含みます。	Her hesap, boş geçen saatler dahil, ilk kaydından itibaren sayılır.
+kfk gives an account no new agent from {limit} on.	使用率が{limit}に達したアカウントには、新しいエージェントを割り当てません。	kfk, kullanımı {limit} düzeyine ulaşan hesaba yeni ajan vermez.
+Nothing is known of this period. kfk has kept these figures only since it shows them.	この期間の記録はありません。この数値は、このグラフが追加されてから記録しています。	Bu döneme ait kayıt yok. kfk bu değerleri ancak bu grafik eklendiğinden beri saklıyor.

@@ -35,6 +35,7 @@ impl Store {
             params![slot, label, minted, kind],
         )?;
         self.c.execute("delete from model_windows where slot=?1", [slot])?;
+        self.limits_end(slot)?;
         self.c.execute("update seats set window=null where slot=?1", [slot])?;
         self.c.execute("update seats set stuck=null", [])?;
         Ok(())
@@ -80,6 +81,7 @@ impl Store {
             let gone = self.c.execute("delete from accounts where slot=?1 and slot>=0", [slot])? == 1;
             if gone {
                 self.c.execute("update seats set pinned=0 where slot=?1", [slot])?;
+                self.limits_leave(slot)?;
             }
             Ok(gone)
         })
@@ -88,21 +90,28 @@ impl Store {
     /// the place of the one that stands, also when it ends sooner: its owner signs it in again without kfk, so that
     /// nothing takes the hour of a refused sign-in off there.
     pub fn record_windows(&self, slot: i64, wins: &Wins, model: &str) -> Result<()> {
+        self.fold(slot, wins, model, false)
+    }
+    /// The same for what an account answered just now (`kfk check`): it stands also where it is lower than what is kept
+    /// of the hours before (`note_limits`).
+    pub fn record_answer(&self, slot: i64, wins: &Wins, model: &str) -> Result<()> {
+        self.fold(slot, wins, model, true)
+    }
+    fn fold(&self, slot: i64, wins: &Wins, model: &str, asked: bool) -> Result<()> {
         if wins.is_empty() {
             return Ok(());
         }
-        self.c.execute_batch("begin immediate")?;
-        let cur: Option<String> = self.c.query_row("select windows from accounts where slot=?1", [slot], |r| r.get(0)).optional()?;
-        if let Some(cur) = cur {
+        self.tx(|| {
+            let cur: Option<String> = self.c.query_row("select windows from accounts where slot=?1", [slot], |r| r.get(0)).optional()?;
+            let Some(cur) = cur else { return Ok(()) };
             let mut w = usage::parse(&cur);
             if slot == usage::LOGIN && wins.contains_key("blocked") {
                 w.remove(&format!("blocked@{}", usage::fam(model)));
             }
             usage::merge(&mut w, wins, model);
             self.c.execute("update accounts set windows=?1, asof=?2 where slot=?3", params![serde_json::to_string(&w)?, now(), slot])?;
-        }
-        self.c.execute_batch("commit")?;
-        Ok(())
+            self.note_limits(slot, wins, model, now(), asked)
+        })
     }
     /// What an account said when it was asked with one small request on `model` (`kfk_engine::probe`), in one
     /// write: when it was asked and what it said, under the model's family.
@@ -127,6 +136,7 @@ impl Store {
                 usage::merge(&mut w, wins, model);
                 util = usage::util(&w, model, at).0;
                 self.c.execute("update accounts set windows=?1, asof=?2 where slot=?3", params![serde_json::to_string(&w)?, at, slot])?;
+                self.note_limits(slot, wins, model, at, true)?;
             }
             let mut p = usage::probes(&probed.unwrap_or_default());
             p.insert(fam.to_string(), Probed { at, state, util });
