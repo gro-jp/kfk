@@ -3,6 +3,13 @@
 Versions are `v<0-99>.<0-99>.<0-99>`, counting up by one with every release. Newest first. The release job writes
 this file, from what the pull requests say under [`changes/`](changes/README.md).
 
+## v0.0.75 (2026-12-30)
+
+- **The Analytics page shows how much of the accounts' usage limits was used over time**: the weekly and the 5-hour
+  limits, each with the fullest account and the average of all accounts. Until now each reading replaced the one before.
+  kfk now keeps the highest and the last reading of each hour, in its own database on your machine. It asks no account
+  more often for it. The two charts begin with this release: nothing is known of the time before.
+
 ## v0.0.74 (2026-12-30)
 
 - **Every page counts the same way.** Overview, History, `kfk report` and `kfk status` now give the figures of the
