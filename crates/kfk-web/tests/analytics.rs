@@ -122,7 +122,7 @@ async fn the_limits_of_the_accounts_are_shown_as_they_were() {
     let a = alone(&s, "a", None);
     ran(&s, a, "pass", Some(0), "opus", now() - 2.0 * 86400.0, 5);
     let page = get(&app(&s, Fake::default()), "/analytics?days=7").await;
-    assert_eq!(page.matches("Nothing is known of this period. kfk has kept these figures only since it shows them.").count(), 2);
+    assert_eq!(page.matches("Nothing is known of this period. kfk has kept these figures only since it shows them.").count(), 1);
     assert!(!page.contains("An account counts from its first reading on") && !page.contains("no new agent from"), "what explains numbers that are not there");
     let win = |util: f64| kfk_usage::Win { util: Some(util), reset: Some(now() + 86400.0), status: None };
     for (slot, util) in [(1, 90.0), (2, 30.0)] {
@@ -134,8 +134,8 @@ async fn the_limits_of_the_accounts_are_shown_as_they_were() {
         let chart = page.split("<section class=\"chart").find(|c| c.contains("id=\"h-week\"")).unwrap();
         assert!(chart.contains("Weekly limits used") && chart.contains("<span>Fullest account <b>90%</b></span>") && chart.contains("<span>All accounts, on average <b>60%</b></span>"), "{days} days: {chart}");
         assert!(chart.contains("An account counts from its first reading on, idle hours included. kfk gives an account no new agent from 91% on."));
-        // (nothing is known of the other limit)
-        assert_eq!(page.matches("Nothing is known of this period.").count(), 1);
+        // no account has named the other limit: there is no chart that would stay empty
+        assert!(!page.contains("5-hour limits used") && !page.contains("Nothing is known of this period."));
     }
     s.note_limits(1, &kfk_usage::Wins::from([("five_hour".to_string(), win(40.0))]), "opus", now(), false).unwrap();
     let page = get(&app(&s, Fake::default()), "/analytics?days=7").await;

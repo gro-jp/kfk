@@ -50,7 +50,10 @@ pub fn analytics(s: &Store, p: &dyn Probe, days: Option<&String>) -> Result<Anal
     let Some(trend) = kfk_report::trend(s, time.starts, back, t)? else { return Ok(Analytics { days, now: fleet, shown: None }) };
     let mut charts = charts(&trend, days, &fleet);
     charts.push(used(s, "week", "Weekly limits used", "seven_day", &trend.starts, t)?);
-    charts.push(used(s, "hours", "5-hour limits used", "five_hour", &trend.starts, t)?);
+    // (an account may have no such limit, and a chart of it would stay empty for good)
+    if s.limit_named("five_hour")? {
+        charts.push(used(s, "hours", "5-hour limits used", "five_hour", &trend.starts, t)?);
+    }
     let shown = Shown { time: Time { step: time.step, starts: trend.starts.clone() }, trend, charts };
     Ok(Analytics { days, now: fleet, shown: Some(shown) })
 }

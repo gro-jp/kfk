@@ -30,6 +30,7 @@ fn an_hour_keeps_the_highest_and_the_last_reading_of_each_limit() {
     let line = |hour, high, last| LimitHour { slot: 1, hour, high, last, resets: Some(end) };
     assert_eq!(kept(&s, "five_hour"), [line(1_000_000, 90.0, 3.0), line(1_000_001, 7.0, 7.0)]);
     assert_eq!(kept(&s, "seven_day").len(), 1);
+    assert_eq!(["five_hour", "seven_day", "seven_day_opus@opus"].map(|win| s.limit_named(win).unwrap()), [true, true, false]);
     // from an hour on, with the last one before it: by that is known how full the account was until it says so again
     assert_eq!(s.limit_hours("five_hour", 1_000_001).unwrap(), [line(1_000_000, 90.0, 3.0), line(1_000_001, 7.0, 7.0)]);
     assert_eq!(s.limit_hours("five_hour", 1_000_002).unwrap(), [line(1_000_001, 7.0, 7.0)]);

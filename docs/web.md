@@ -312,7 +312,8 @@ the charts:
 - **Weighted tokens per passed task**, with what cos and the orchestrators used. Not in the view of 24 hours: what an
   hour used and what passed in that hour have little to do with each other.
 - **Weekly limits used** and **5-hour limits used**: how much of its usage limit the fullest account had used, at the
-  most, and all accounts on average. They begin with the release that brought them (v0.0.75).
+  most, and all accounts on average. They begin with the release that brought them (v0.0.75). The second is there once
+  an account has named a 5-hour limit: one that has none names none.
 - **Weighted tokens by model**, as a table.
 
 Point at a column, or touch it, and its values stand beside it; Escape takes them away. **Values** under a chart opens

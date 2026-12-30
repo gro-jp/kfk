@@ -60,6 +60,10 @@ impl Store {
         self.c.execute("update limits set slot=?2 where slot=?1", params![slot, gone])?;
         Ok(())
     }
+    /// whether any account ever named this limit since they are kept: not every account has every one
+    pub fn limit_named(&self, win: &str) -> Result<bool> {
+        Ok(self.c.query_row("select exists(select 1 from limits where win=?1)", [win], |r| r.get(0))?)
+    }
     /// What is kept of one limit (`seven_day`, `five_hour`) from an hour on, account by account and hour by hour, and
     /// before that the last hour that was kept of each account: how full it was then holds until it says so again.
     pub fn limit_hours(&self, win: &str, from: i64) -> Result<Vec<LimitHour>> {
