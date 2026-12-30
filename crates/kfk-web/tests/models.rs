@@ -39,7 +39,7 @@ fn the_overview_sorts_work_into_lanes_and_lists_what_needs_the_owner() {
     assert_eq!(asked.needs.len(), 3, "cos, the goal and M-5: the goal under which M-5 asks is not listed again");
     w.s.set_status(goal, "cancelled", None).unwrap();
     assert_eq!(o.needs[1].what, "needs owner: which region?");
-    assert!(o.day.nodes > 0);
+    assert!(o.day.nodes() > 0);
     assert_eq!(account_label(&w.s, None), "saved login");
     assert_eq!(account_label(&w.s, Some(9)), "9");
     assert_eq!((account_label_short(-1), account_label_short(4)), ("login".to_string(), "4".to_string()));
@@ -158,7 +158,29 @@ fn history_takes_a_sane_period() {
     assert_eq!(history(&w.s, f64::NAN, None).unwrap().days, 1.0);
     assert_eq!(history(&w.s, 1e9, None).unwrap().days, 3650.0);
     let h = history(&w.s, 1.0, None).unwrap();
-    assert!(h.events.len() > 10 && h.summary.runs == 2);
+    assert!(h.events.len() > 10 && h.summary.whole.runs() == 1); // (the other attempt is at work)
+}
+
+/// The same time is the same numbers, whichever page shows them (but for how many are at work at once on average, which
+/// moves with the clock).
+#[test]
+fn overview_history_and_analytics_say_the_same_of_a_period() {
+    let w = world();
+    let now = kfk_util::now();
+    // (and one just before each period begins, which shows where that is)
+    let before = [1.0, 7.0, 30.0, 90.0].map(|days| (w.kid, kfk_report::begins(days, now) - 1.0));
+    for (task, ended) in [(w.kid, now - 300.0), (w.failed_kid, now - 3.0 * 86400.0), (w.flight, now - 40.0 * 86400.0)].into_iter().chain(before) {
+        w.s.c.execute("insert into runs(task,attempt,slot,model,effort,status,check_rc,started,ended,in_tok) values(?1,1,1,'opus','high','pass',0,?2,?3,100)", (task, ended - 60.0, ended)).unwrap();
+    }
+    let still = |c: &kfk_report::Column| kfk_report::Column { at_once: 0.0, ..c.clone() };
+    let page = |days: u32| still(&analytics(&w.s, &Fake::default(), Some(&days.to_string())).unwrap().shown.unwrap().trend.whole);
+    let day = page(1);
+    assert!(day.tasks > 0 && day.nodes() > 0 && day.agents > 0, "{day:?}");
+    assert_eq!(still(&overview(&w.s, &Fake::default()).unwrap().day), day);
+    assert_eq!([7, 90].map(|days| page(days).tasks), [2, 3]);
+    for days in [1, 7, 30, 90] {
+        assert_eq!(still(&history(&w.s, f64::from(days), None).unwrap().summary.whole), page(days), "{days} days");
+    }
 }
 
 #[test]

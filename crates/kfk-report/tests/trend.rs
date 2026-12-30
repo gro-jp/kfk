@@ -201,25 +201,52 @@ fn nothing_passed_is_no_price_and_nothing_used_is_no_share() {
     assert!(t.models.is_empty(), "a model that used nothing is not among them");
 }
 
-/// What the page says of a period and what `kfk report` says of it differ in three things, which docs/web.md names:
-/// reviews are no tasks, a task passes once, and an attempt counts by when it ended.
+/// `kfk report`, Overview and History say of a period what the Analytics page says of it: a review is no task, a task
+/// passes once, and an attempt counts where it ended.
 #[test]
-fn the_page_and_the_report_differ_only_in_reviews_repeats_and_when_a_run_counts() {
+fn the_report_says_of_a_period_what_the_page_says() {
     let s = Store::temp();
+    assert_eq!(summarise(&s, starts()[0], NOW).unwrap().whole, Column::default());
     let (a, b) = (task(&s, "a"), task(&s, "b"));
-    ran(&s, a, "pass", Some(0), ago(30.0), 100);
-    ran(&s, b, "fail", Some(1), ago(20.0), 50);
-    ran(&s, b, "fail", Some(75), ago(18.0), 50);
+    ran(&s, a, "pass", Some(0), ago(100.0), 100);
+    ran(&s, b, "fail", Some(1), ago(80.0), 50);
+    ran(&s, b, "fail", Some(75), ago(60.0), 50);
+    ran(&s, review(&s, a), "pass", Some(0), ago(45.0), 1);
+    ran(&s, a, "pass", Some(0), ago(30.0), 1); // passed once more
+    ran(&s, b, "lost", None, ago(20.0), 1);
+    ran(&s, b, "pass", Some(0), starts()[0] + 60.0, 1); // began before the period, ended in it
+    ran(&s, task(&s, "c"), "pass", Some(0), starts()[0] - 1.0, 1000); // ended before it
+    ran(&s, b, "running", None, NOW, 0); // at work: how it goes is not known yet
+    s.c.execute("update runs set ended=null where status='running'", []).unwrap();
     node(&s, "cos", "fable", ago(30.0), 700);
-    let same = |s: &Store| {
-        let (r, t) = (summarise(s, starts()[0], NOW).unwrap(), of(s).whole);
-        [(r.passed, t.tasks), (r.runs, t.runs()), (r.agents, t.agents), (r.nodes, t.nodes()), (r.rungs.iter().map(|x| x.fail).sum(), t.fail)]
-    };
-    assert!(same(&s).iter().all(|(report, page)| report == page), "{:?}", same(&s));
-    let r = review(&s, a);
-    ran(&s, r, "pass", Some(0), ago(12.0), 1); // a review
-    ran(&s, a, "pass", Some(0), ago(11.0), 1); // passed once more
-    let over = starts()[0] + 60.0;
-    ran(&s, b, "pass", Some(0), over, 1); // began before the period, ended in it
-    assert_eq!(same(&s)[..2], [(3, 2), (5, 6)]);
+    let (r, t) = (summarise(&s, starts()[0], NOW).unwrap(), of(&s));
+    assert_eq!(r.whole, t.whole);
+    assert_eq!((r.whole.tasks, r.whole.reviews, r.whole.runs(), r.whole.agents, r.whole.nodes()), (2, 1, 7, 204, 700));
+    // the tables under it are of the same attempts and the same hours
+    assert_eq!(r.rungs.iter().map(|g| (g.runs, g.weighted, g.fail)).collect::<Vec<_>>(), [(7, 204, 1)]);
+    assert_eq!(r.spend.iter().map(|x| x.weighted()).sum::<i64>(), 700);
+    // (that hour began a minute before this period does: it is in neither)
+    let later = summarise(&s, ago(29.0), NOW).unwrap();
+    assert!(later.whole.nodes() == 0 && later.spend.is_empty());
+}
+
+/// What the columns of a period are, whoever asks: hours up to a day and for a part of one, days up to a month, and
+/// weeks for more. The last is the one that is under way.
+#[test]
+fn a_period_begins_with_a_whole_hour_day_or_week() {
+    let of = |days: f64| columns(days, NOW);
+    let hours = of(1.0);
+    assert_eq!((hours.0, hours.1.len(), hours.1[0], hours.1[23]), (Step::Hour, 24, 499_977.0 * HOUR, 500_000.0 * HOUR));
+    assert_eq!([0.5, 1.5].map(|d| (of(d).0, of(d).1.len())), [(Step::Hour, 12), (Step::Hour, 36)]);
+    let midnight = |t: f64| kfk_util::stamp(t, "%H:%M") == "00:00";
+    for (days, step, count) in [(2.0, Step::Day, 2), (7.0, Step::Day, 7), (31.0, Step::Day, 31), (32.0, Step::Week, 5), (90.0, Step::Week, 13), (365.0, Step::Week, 53)] {
+        let (s, starts) = of(days);
+        assert_eq!((s, starts.len()), (step, count), "{days}");
+        assert!(starts.iter().all(|t| midnight(*t)) && starts[count - 1] <= NOW, "{days}");
+        assert!(step == Step::Day || starts.iter().all(|t| kfk_util::stamp(*t, "%u") == "1"), "{days}");
+    }
+    // what is no period is the hour under way, and none reaches back further than a hundred years
+    assert_eq!([0.0, -3.0, f64::NAN].map(|d| of(d).1), [(); 3].map(|_| vec![500_000.0 * HOUR]));
+    assert_eq!(of(f64::INFINITY).1.len(), 5215);
+    assert_eq!([1.0, 7.0].map(|d| begins(d, NOW)), [1.0, 7.0].map(|d| of(d).1[0]));
 }

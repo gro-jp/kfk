@@ -1,15 +1,15 @@
 //! the numbers of a period along time: a column for each hour, day or week of it, their sum, and the same stretch of
 //! time one period earlier
 //!
-//! `summarise` counts an attempt by when it began. Here it counts by when it ended: only then is it known how it went,
-//! and a column that is over does not change any more.
+//! An attempt counts by when it ended: only then is it known how it went, and a column that is over does not change any
+//! more.
 use crate::at_once;
 use anyhow::Result;
 use kfk_store::{PastHour, PastRun, Store, SET_ASIDE};
 use std::collections::BTreeMap;
 
 /// what was used and what came of it in one stretch of time
-#[derive(Default, Clone, Debug, PartialEq)]
+#[derive(Default, Clone, Debug, PartialEq, serde::Serialize)]
 pub struct Column {
     /// weighted tokens
     pub agents: i64,
@@ -146,8 +146,7 @@ pub fn trend(s: &Store, mut starts: Vec<f64>, back: f64, now: f64) -> Result<Opt
     let starts = starts.split_off(empty);
     let since = before.map_or(starts[0], |(from, _)| from);
     let (runs, hours) = (s.past_runs(since)?, s.past_hours(since)?);
-    let longest = Longest { timeout_s: s.cfgi("timeout_s"), check_s: s.cfgi("check_timeout_s") };
-    let spans: Vec<(f64, f64)> = runs.iter().map(|r| (r.started, longest.left(r, now))).collect();
+    let spans = spans(s, &runs, now);
     let edges: Vec<f64> = starts.iter().copied().chain([now]).collect();
     Ok(Some(Trend {
         begins,
@@ -158,6 +157,18 @@ pub fn trend(s: &Store, mut starts: Vec<f64>, back: f64, now: f64) -> Result<Opt
         models: by_model(&runs, &hours, starts[0], now),
         starts,
     }))
+}
+
+/// All of the time from `since` to `now` in one column: the headline of `trend`, for who needs no columns.
+pub fn column(s: &Store, since: f64, now: f64) -> Result<Column> {
+    let (runs, hours) = (s.past_runs(since)?, s.past_hours(since)?);
+    Ok(tally(&runs, &hours, &spans(s, &runs, now), &[since, now], s.record_begins()?.unwrap_or(since)).remove(0))
+}
+
+/// from when until when each attempt held a place among the agents
+fn spans(s: &Store, runs: &[PastRun], now: f64) -> Vec<(f64, f64)> {
+    let longest = Longest { timeout_s: s.cfgi("timeout_s"), check_s: s.cfgi("check_timeout_s") };
+    runs.iter().map(|r| (r.started, longest.left(r, now))).collect()
 }
 
 /// The hours of the nodes as they stood at `to`: an hour is on record as one number, and of the one that `to` lies in

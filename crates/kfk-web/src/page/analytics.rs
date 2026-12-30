@@ -67,7 +67,7 @@ fn counted(t: &Trend) -> Vec<String> {
     if t.before.is_some() {
         says.push(tr("“Before” is the same stretch of time one period earlier.").into());
     }
-    says.push(tr("An agent run counts when it ends. Overview and History count it by when it began, and count a review that passed as a task.").into());
+    says.push(tr("An agent run counts when it ends. A review that passed is not a task.").into());
     says
 }
 

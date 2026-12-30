@@ -3,7 +3,7 @@ Analytics	分析	Analiz
 From {from} until now. The last column is still filling.	{from}から現在までの集計です。最後の列は途中までの値です。	{from} ile şu an arası. Son sütun henüz tamamlanmadı.
 The record begins on {date}, so there are no columns before it.	記録は{date}に始まるため、それより前の列はありません。	Veriler {date} tarihinde başlıyor; öncesine ait sütun yok.
 “Before” is the same stretch of time one period earlier.	「前の期間」は、1期間分さかのぼった同じ長さの期間です。	“Önceki dönem”, bir dönem öncesindeki aynı uzunluktaki zaman aralığıdır.
-An agent run counts when it ends. Overview and History count it by when it began, and count a review that passed as a task.	エージェント実行は終了した時点で数えます。「概要」と「履歴」は開始した時点で数え、合格したレビューもタスクに含めます。	Bir ajan çalıştırması bittiği ana göre sayılır. Genel bakış ve Geçmiş ise başladığı ana göre sayar ve başarılı incelemeleri de görev sayar.
+An agent run counts when it ends. A review that passed is not a task.	エージェント実行は終了した時点で数えます。合格したレビューはタスクに含めません。	Bir ajan çalıştırması bittiği ana göre sayılır. Başarılı bir inceleme görev sayılmaz.
 Before: {value}	前の期間：{value}	Önceki dönem: {value}
 Agent runs: {runs}	エージェント実行 {runs}回	Ajan çalıştırmaları: {runs}
 Reviews that passed, not among these tasks: {count}	合格したレビュー {count}件（タスク数には含みません）	Görev sayısına katılmayan başarılı incelemeler: {count}

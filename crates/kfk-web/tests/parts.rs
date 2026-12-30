@@ -43,11 +43,14 @@ fn small_pieces_say_what_they_mean() {
     // The day's weighted tokens: the card says 55k and keeps the exact count in its tooltip. A turn that adds a token
     // leaves what it shows, and so what a live update compares, as it was.
     let tokens = |nodes: i64| {
-        let h = kfk_web::page::numbers(&kfk_report::Summary { agents: 50_000, nodes, ..Default::default() }).into_string();
+        let h = kfk_web::page::numbers(&kfk_report::Column { agents: 50_000, cos: nodes, ..Default::default() }).into_string();
         let value = h.split("data-watch=\"weighted tokens\" data-value=\"").nth(1).unwrap().split('"').next().unwrap().to_string();
         (value, h.contains(&format!("{} weighted tokens", kfk_web::i18n::number(50_000 + nodes))))
     };
     assert_eq!((tokens(5_000), tokens(5_001)), (("55k".to_string(), true), ("55k".to_string(), true)));
+    // of three runs that passed, one was a review and one a task that had passed before: one task passed
+    let h = kfk_web::page::numbers(&kfk_report::Column { pass: 3, tasks: 1, reviews: 1, ..Default::default() }).into_string();
+    assert!(h.contains("data-watch=\"tasks passed\" data-value=\"1\"") && h.contains("Agent runs: 3"), "{h}");
     // the lanes as one bar: as wide as each lane's count, the empty ones left out, hidden from screen readers
     let bar = kfk_web::page::lane_bar(&[(Lane::Planned, 2), (Lane::Done, 0), (Lane::Stuck, 1)]).into_string();
     assert!(bar.starts_with("<div class=\"lanebar\" aria-hidden=\"true\">") && bar.contains("<span class=\"lb-planned\" style=\"flex-grow:2\">") && bar.contains("lb-stuck\" style=\"flex-grow:1\"") && bar.contains("#icon-stuck") && !bar.contains("lb-done"), "{bar}");

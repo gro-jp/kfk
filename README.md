@@ -366,7 +366,8 @@ of its owner's own accounts. In the 24 hours to 12:17 UTC on 2026-12-26, with co
   a session with a hand-off before it is full ([Sessions](docs/sessions.md)).
 
 That is one fleet on one day, on the versions up to v0.0.34, and no benchmark: the tasks, the models and the
-accounts decide such numbers, and `kfk report` gives yours. Known gaps:
+accounts decide such numbers, and `kfk report` gives yours. (It counted a review that passed as a task then, and no
+longer does.) Known gaps:
 
 - **macOS only.** The token vault is the Keychain.
 - **The web interface acts little beyond its terminals.** Each node has a live terminal in the browser, alone or

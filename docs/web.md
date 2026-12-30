@@ -74,7 +74,8 @@ updates** stops it, together with the refreshes.
   orchestrator's to mend or to ask about.
 - **Goals and milestones.** A bar shows each lane's share, in the lane's colour, and under it the count of each
   lane; the counts lead to the board.
-- **Last 24 hours.** Tasks passed, weighted tokens, tokens per passed task, and the coordination share.
+- **Last 24 hours.** Tasks passed, weighted tokens, tokens per passed task, and the coordination share: the figures of
+  the 24 hours of [Analytics](#analytics-analytics).
 
 ### Goals `/goals`
 
@@ -333,23 +334,23 @@ What is counted, and how:
 - A period that reaches back before the first thing on record begins with that. "Before" is there only where the record
   covers the whole stretch one period earlier too: for 7 days, once it is about two weeks old.
 
-So the figures are not those of Overview, History and `kfk report` for the same number of days. Those go back that many
-times 24 hours from now, and count a run by when it began. They count a review that passed as a task, and a task that
-was opened again each time it passes; and their first try is attempt number 1, which begins again when a task is opened
-again. On a fleet with many reviews the difference is large.
+Overview, History, `kfk report` and `kfk status` count in the same way, over the same time: a figure that stands in two
+of them is the same in both, but for what ended in between. Their tables of agent runs by class and model count every
+run that ended, reviews and repeats among them, so what passed there can be more than the tasks that did.
 
 What the page cannot show, because it is not on record: how full the accounts' usage windows were in the past (each
 reading replaces the one before; [Accounts](#accounts-accounts) has the current one), which `max_agents` applied earlier
 (only a change made on the Settings page is an event under [History](#history-history)), and what an agent on a
 subscription had used when kfk or the machine went down under it.
 
-Two upgrades can look like a change in the work. Since v0.0.12 kfk counts all the tokens of an agent, and each message
+Two upgrades can look like a change in the work here. Since v0.0.12 kfk counts all the tokens of an agent, and each message
 of a node once: before it, agents show fewer tokens than they used and nodes can show more. Before v0.0.24 no review
 named its ticket, so each that passed counts as a task.
 
 ### History `/history`
 
-Numbers for the last 1, 7, 30, 90 or 365 days (`/history?days=7`): node spend, agent runs by class and model with
+Numbers for the last 1, 7, 30, 90 or 365 days (`/history?days=7`), counted as on [Analytics](#analytics-analytics)
+(365 days are 53 weeks, this one among them): node spend, agent runs by class and model with
 pass rates, the milestones touched, and the event log (starts, stops, rotations, swaps, notes, results, and the
 number settings that were changed on the Settings page).
 

@@ -18,7 +18,7 @@ pub fn history_page(h: &History) -> Markup {
                 }
             }
         }
-        (numbers(r))
+        (numbers(&r.whole))
         @if !r.spend.is_empty() {
             section aria-labelledby="h-nspend" { h2 #h-nspend { (tr("Node spend")) }
                 div.tablewrap role="region" aria-labelledby="h-nspend" tabindex="0" {

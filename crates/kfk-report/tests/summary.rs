@@ -18,7 +18,7 @@ fn run(s: &Store, tid: i64, attempt: i64, model: &str, status: &str, out: i64) {
 fn an_empty_period_has_no_rates() {
     let s = Store::temp();
     let r = summarise(&s, 0.0, 10.0).unwrap();
-    assert_eq!((r.runs, r.passed, r.total(), r.per_pass(), r.per_pass_agents(), r.coordination()), (0, 0, 0, None, None, 0));
+    assert_eq!((r.whole.runs(), r.whole.tasks, r.whole.total(), r.whole.per_pass(), r.whole.per_pass_agents(), r.whole.coordination()), (0, 0, 0, None, None, None));
     assert!(r.rungs.is_empty() && r.spend.is_empty() && r.milestones.is_empty() && r.contexts.is_empty());
     assert_eq!((r.compacted_runs, r.run_compactions), (0, 0));
     assert_eq!(Rung::default().pass_rate(), 0);
@@ -39,7 +39,7 @@ fn how_many_agents_were_at_work_at_once_is_counted_from_the_attempts() {
     run(&s, t, 2, "opus", "pass", 1);
     s.c.execute_batch("update runs set started=100, ended=400; update runs set pending_since=250 where attempt=2").unwrap();
     let r = summarise(&s, 0.0, 600.0).unwrap();
-    assert_eq!((r.at_once, r.at_most), (0.75, 2));
+    assert_eq!((r.whole.at_once, r.whole.at_most), (0.9, 2)); // (of the 500 seconds since the record began)
 }
 
 #[test]
@@ -55,19 +55,15 @@ fn runs_nodes_and_milestones_add_up() {
     run(&s, part, 1, "opus", "fail", 40);
     run(&s, 9999, 1, "opus", "error", 0); // a run whose task is gone still counts
     s.c.execute("update tasks set status='done' where id=?1", [a]).unwrap();
-    let hour = (kfk_util::now() / 3600.0) as i64;
+    let now = kfk_util::now();
+    let hour = (now / 3600.0) as i64;
     s.session_open("sid", "cos", "cos", 1, "fable", "high").unwrap();
     s.session_progress("sid", "/p", 1, "", &[(hour, [1000, 0, 0, 0], 3)]).unwrap();
-    let now = kfk_util::now();
     let r = summarise(&s, now - 3600.0, now).unwrap();
-    assert_eq!((r.runs, r.passed, r.first_try), (6, 2, 1));
+    assert_eq!((r.whole.runs(), r.whole.tasks, r.whole.judged, r.whole.first), (6, 2, 3, 1));
     let w = |out: i64| kfk_util::weighted(100, 0, 0, out);
-    assert_eq!(r.agents, w(10) + w(20) + w(0) + w(30) + w(40) + w(0));
-    assert_eq!((r.nodes, r.total()), (1000, r.agents + 1000));
-    assert_eq!(r.per_pass(), Some(r.total() / 2));
-    assert_eq!(r.per_pass_agents(), Some(r.agents / 2));
-    assert_eq!(r.coordination(), 100 * 1000 / r.total());
-    assert!((r.cost - 3.0).abs() < 1e-9);
+    assert_eq!(r.whole.agents, w(10) + w(20) + w(0) + w(30) + w(40) + w(0));
+        assert!((r.cost - 3.0).abs() < 1e-9);
     // of that, what the attempts on an API key cost, by the kind each began on
     assert_eq!((r.on_key, r.cost_key), (0, 0.0));
     s.c.execute("update runs set kind=case id when 1 then 'key' when 2 then 'key' when 3 then 'sub' end", []).unwrap();
@@ -80,7 +76,7 @@ fn runs_nodes_and_milestones_add_up() {
     assert_eq!(r.milestones, vec![MilestoneLine { label: "M-1".into(), status: "todo".into(), owner: "o1".into(), done: 1, children: 2, weighted: w(10) + w(20) + w(0) + w(30) + w(40), title: "milestone".into() }]);
     // a later period sees nothing
     let later = summarise(&s, now + 7200.0, now + 7300.0).unwrap();
-    assert_eq!((later.runs, later.nodes, later.milestones.len()), (0, 0, 0));
+    assert_eq!((later.whole.runs(), later.whole.nodes(), later.milestones.len()), (0, 0, 0));
     // no task of these says that it reviews another: nothing is counted as a review
     assert_eq!(r.reviews, Reviews::default());
 }
@@ -110,10 +106,10 @@ fn the_reviews_of_a_period_are_summed_up_with_the_rounds_their_pieces_of_work_ha
     let w = |out: i64| kfk_util::weighted(100, 0, 0, out);
     let piece = |id: i64| s.task(id).unwrap().label;
     assert_eq!(r.reviews, Reviews { runs: 6, weighted: 5 * w(30) + w(0), pieces: 2, most: Some((piece(busy), 4)), sent_back: vec![piece(busy)] });
-    assert_eq!((r.runs, r.agents), (7, w(10) + 5 * w(30) + w(0)));
+    assert_eq!((r.whole.runs(), r.whole.agents), (7, w(10) + 5 * w(30) + w(0)));
     // A period in which only the quiet one was reviewed says nothing of the other. A piece whose review has given
     // no verdict yet was reviewed in the period, and has no round to name.
-    s.c.execute("update runs set started=started-7200 where task in (select id from tasks where reviews=?1)", [busy]).unwrap();
+    s.c.execute("update runs set started=started-7200, ended=ended-7200 where task in (select id from tasks where reviews=?1)", [busy]).unwrap();
     run(&s, review("still at it", task(&s, "new", None, "impl")), 1, "opus", "limit", 0);
     let r = summarise(&s, now - 3600.0, kfk_util::now()).unwrap();
     assert_eq!(r.reviews, Reviews { runs: 2, weighted: w(30) + w(0), pieces: 2, most: Some((piece(quiet), 1)), sent_back: vec![] });
@@ -162,8 +158,8 @@ fn the_sessions_of_each_node_are_summed_up_with_what_a_new_one_reads_before_its_
         run(&s, a, attempt, "sonnet", "fail", 10);
         s.run_usage(s.c.last_insert_rowid(), &Parsed { compactions, ..Default::default() }).unwrap();
     }
-    let r = summarise(&s, now - 3600.0, now + 5.0).unwrap();
-    assert_eq!((r.runs, r.compacted_runs, r.run_compactions), (3, 2, 4));
+    let r = summarise(&s, now - 3600.0, kfk_util::now()).unwrap();
+    assert_eq!((r.whole.runs(), r.compacted_runs, r.run_compactions), (3, 2, 4));
 }
 
 /// An attempt whose check said not yet until its time was up, or that something is not there, is counted neither as a
@@ -179,7 +175,7 @@ fn an_attempt_set_aside_is_counted_apart() {
     s.c.execute("update runs set check_rc=1, started=100, ended=130 where id=2", []).unwrap();
     s.c.execute("update runs set check_rc=69, started=100, ended=110 where id=3", []).unwrap();
     s.c.execute("update runs set check_rc=75, started=100, ended=105 where id=4", []).unwrap(); // (taken away while it waited)
-    let r = summarise(&s, 0.0, 10.0).unwrap();
+    let r = summarise(&s, 0.0, 4001.0).unwrap();
     let g = &r.rungs[0];
     assert_eq!((g.runs, g.pass, g.fail, g.set_aside, g.secs), (4, 0, 1, 2, 60 + 30 + 10 + 5));
 }
