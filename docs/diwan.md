@@ -184,7 +184,7 @@ is closed: a fleet that closes a hundred tasks a day leaves a hundred worktrees 
 and built in it. `kfk tidy` removes them, and with the setting `tidy` on diwan starts one a day:
 
 ```sh
-kfk tidy               # how many worktrees are due, and why the others stay; removes nothing
+kfk tidy               # how many worktrees are due, which of them hold work, and why the others stay; removes nothing
 kfk tidy --yes         # asks git to remove what is due, and says each one by name
 kfk config tidy on     # diwan starts a tidy once a day; its log is <data home>/log/tidy.log
 ```
@@ -196,11 +196,17 @@ The rules, which call no model:
   still open reads it (a task added with `--reviews`). Every worktree a task has had is the task's (`T12`,
   `T12-2`). What is under `wt` by another name is nobody's to remove here, and stays.
 - Git removes it: `git worktree remove`, never forced, and never `git worktree prune`. Git refuses a worktree with
-  changes to what it tracks, with files that it neither knows nor ignores, with submodules, or that is locked.
+  changes to what it tracks, with files that it neither knows nor ignores (also where a repository is set not to
+  show those: `status.showUntrackedFiles`), with submodules that are checked out, or that is locked.
   kfk also keeps a worktree whose HEAD is on no branch at a commit that is on none either (git would remove it,
   and what was committed there would be lost), and one that is not whole. Each of these stays, and the tidy says
   why, by name. (A HEAD on no branch at a commit that some branch or tag holds, as a task leaves it that looked at
-  another one's work, keeps nothing.)
+  another one's work, keeps nothing.) `kfk tidy` without `--yes` names them too, but for those that only
+  git refuses as it is asked (locked, with submodules).
+- **To free one that holds what was not committed**, look at it with `git -C <data home>/wt/T12 status -unormal`, then
+  commit what is worth keeping to the task's branch, or remove it: the next tidy takes the worktree. The tidy says
+  how many files are changed and new, and counts a new directory as one. A commit that is on no branch is kept by
+  giving it one: `git -C <data home>/wt/T12 branch <a name>`.
 - **What goes with a worktree** is what git ignores in it: what was installed and built there. Nothing that was
   committed goes: the task's branch (`kfk/T12`) stays, and a task that is opened again gets its worktree back from
   its branch at its next attempt.

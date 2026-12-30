@@ -67,7 +67,7 @@ Examples:
   kfk notify          # whether notices are on, and the last ones
   kfk notify off";
 
-/// remove the worktrees of closed tasks; without --yes, say which
+/// remove the worktrees of closed tasks; without --yes, say what is due
 ///
 /// A task works in a git worktree of its own under the data home (wt/T12),
 /// and kfk leaves it there when the task is closed. kfk tidy says how many
@@ -78,7 +78,7 @@ Examples:
 ///
 /// Git refuses a worktree with changes or files that were not committed,
 /// and kfk keeps one at a commit that is on no branch: those stay, and are
-/// named.
+/// named, with and without --yes.
 /// What git ignores in a worktree (what was installed and built there) goes
 /// with it. The task's branch stays, so nothing that was committed goes,
 /// and a task that is opened again gets its worktree back from its branch.
@@ -97,7 +97,7 @@ pub struct TidyArgs {
 
 const EX_TIDY: &str = "\
 Examples:
-  kfk tidy               # how many worktrees are due, and why the others stay
+  kfk tidy               # what is due, what of it holds work, why others stay
   kfk tidy --yes         # remove what is due
   kfk config tidy on     # diwan does it once a day";
 

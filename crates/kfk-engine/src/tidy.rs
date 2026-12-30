@@ -5,6 +5,7 @@
 use crate::prelude::*;
 use std::collections::HashMap;
 use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// one directory under `<data home>/wt`, by what the store says of it
 #[derive(Debug, Clone, PartialEq)]
@@ -59,6 +60,56 @@ pub fn trees(s: &Store, t: f64, after_days: f64) -> Result<Vec<Tree>> {
     names.into_iter().map(tree).collect()
 }
 
+/// Said to git wherever it is to see what a worktree holds, whatever the repository is set to. One can be set not to
+/// show new files, and then git does not see them before it removes a worktree either: they would be gone without a
+/// word. And one can have a process watch each worktree that is looked at (`core.fsmonitor`): the look would leave a
+/// process behind for every one of them.
+const SEE: [&str; 4] = ["-c", "status.showUntrackedFiles=normal", "-c", "core.fsmonitor=false"];
+
+/// what is said of a worktree that holds work nobody committed, before how much of it there is
+pub const HOLDS: &str = "it holds changes or files that were not committed";
+
+/// how many worktrees are looked at at once: git reads all that is in one, and there can be a hundred
+const LOOKS: usize = 4;
+
+/// The repository a worktree is of, where nothing shows that it has to stay; else why it stays, though it is due:
+/// it is not whole, its commit is on no branch, or it holds what was not committed (a new directory counts as one new
+/// file). Nothing is changed by the look. (That a worktree is locked, or has submodules, is not seen here: git says
+/// so when it is asked to remove it.)
+fn look(kh: &str, name: &str) -> std::result::Result<String, String> {
+    let wt = format!("{kh}/wt/{name}");
+    if let Some(NotWhole(why)) = not_whole(&wt) {
+        return Err(why);
+    }
+    let Some(repo) = git_says(&wt, &["rev-parse", "--path-format=absolute", "--git-common-dir"]) else {
+        return Err("git could not say which repository it is of".to_string());
+    };
+    let held = ["for-each-ref", "--contains", "HEAD", "--count=1", "--format=%(refname)", "refs/heads", "refs/remotes", "refs/tags"];
+    if git_says(&wt, &["symbolic-ref", "-q", "HEAD"]).is_none() && git_says(&wt, &held).is_none() {
+        return Err(format!("its HEAD is on no branch, and neither is the commit it is at: what was committed there would be lost (git -C {wt} branch <a name> keeps it)"));
+    }
+    let status = [&["--no-optional-locks"], &SEE[..], &["status", "--porcelain"]].concat();
+    let Ok((Some(0), open, _)) = git_ran("git", &wt, &status) else {
+        return Err(format!("git could not say what it holds (git -C {wt} status says why)"));
+    };
+    let (all, new) = (open.lines().count(), open.lines().filter(|l| l.starts_with("??")).count());
+    if all > 0 { Err(format!("{HOLDS} ({} changed, {new} new)", all - new)) } else { Ok(repo) }
+}
+
+/// Of the worktrees that are due, by name, those that stay until somebody sees to them, each with why (`look`).
+/// Nothing is removed. One that has gone since `all` was read is not among them.
+pub fn held_back(kh: &str, all: &[Tree]) -> Vec<(String, String)> {
+    let due: Vec<&Tree> = all.iter().filter(|x| x.stays.is_none()).collect();
+    let next = AtomicUsize::new(0);
+    let looks = || std::iter::from_fn(|| due.get(next.fetch_add(1, Ordering::Relaxed))).filter_map(|x| look(kh, &x.name).err().map(|why| (x.name.clone(), why))).filter(|(name, _)| Path::new(&format!("{kh}/wt/{name}")).exists()).collect::<Vec<_>>();
+    let mut held: Vec<(String, String)> = std::thread::scope(|s| {
+        let at_work: Vec<_> = (0..LOOKS).map(|_| s.spawn(looks)).collect();
+        at_work.into_iter().flat_map(|l| l.join().expect("a look at a worktree does not panic")).collect()
+    });
+    held.sort();
+    held
+}
+
 /// What became of a worktree that was due: none where it is gone, else why it stays.
 ///
 /// Git removes it (`git worktree remove`, never forced), and refuses one with changes to what it tracks, with
@@ -66,25 +117,19 @@ pub fn trees(s: &Store, t: f64, after_days: f64) -> Result<Vec<Tree>> {
 /// the worktree: what was installed and built. Git would also remove a worktree whose HEAD is on no branch. That
 /// loses nothing where the commit it is at is on a branch or under a tag all the same (a task that looked at
 /// another one's work). Where it is on none, what was committed there would be lost: that one stays, and so does
-/// one that is not whole.
+/// one that is not whole (`look`).
 pub fn remove(s: &Store, name: &str) -> Option<String> {
-    let wt = format!("{}/wt/{name}", s.kh);
-    if let Some(NotWhole(why)) = not_whole(&wt) {
-        return Some(why);
-    }
-    let Some(repo) = git_says(&wt, &["rev-parse", "--path-format=absolute", "--git-common-dir"]) else {
-        return Some("git could not say which repository it is of".to_string());
+    let repo = match look(&s.kh, name) {
+        Ok(repo) => repo,
+        Err(why) => return Some(why),
     };
-    let held = ["for-each-ref", "--contains", "HEAD", "--count=1", "--format=%(refname)", "refs/heads", "refs/remotes", "refs/tags"];
-    if git_says(&wt, &["symbolic-ref", "-q", "HEAD"]).is_none() && git_says(&wt, &held).is_none() {
-        return Some("its HEAD is on no branch, and neither is the commit it is at: what was committed there would be lost".to_string());
-    }
-    let (ok, said) = git(&repo, &["worktree", "remove", &wt]);
+    let wt = format!("{}/wt/{name}", s.kh);
+    let (ok, said) = git(&repo, &[&SEE[..], &["worktree", "remove", &wt]].concat());
     if ok && !Path::new(&wt).exists() {
         return None;
     }
-    // (git's own words name the way to force it, which is not kfk's to advise)
-    Some(if said.contains("modified or untracked files") { "it holds changes or files that were not committed".to_string() } else { format!("git did not remove it: {}", why(&said)) })
+    // (git's own words name the way to force it, which is not kfk's to advise; it says these of what came after the look)
+    Some(if said.contains("modified or untracked files") { HOLDS.to_string() } else { format!("git did not remove it: {}", why(&said)) })
 }
 
 /// what a tidy did

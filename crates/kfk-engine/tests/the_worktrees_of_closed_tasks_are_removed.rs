@@ -112,15 +112,18 @@ fn git_removes_it_and_keeps_what_holds_work_that_was_not_committed() {
     assert_eq!(remove(&s, &clean.slug()), None);
     assert_eq!(remove(&s, &built.slug()), None);
     assert!(!Path::new(&clean_at).exists() && !Path::new(&built_at).exists());
-    assert_eq!(remove(&s, &untracked.slug()).as_deref(), Some("it holds changes or files that were not committed"));
-    assert_eq!(remove(&s, &changed.slug()).as_deref(), Some("it holds changes or files that were not committed"));
-    assert_eq!(remove(&s, &detached.slug()).as_deref(), Some("its HEAD is on no branch, and neither is the commit it is at: what was committed there would be lost"));
+    assert_eq!(remove(&s, &untracked.slug()).as_deref(), Some("it holds changes or files that were not committed (0 changed, 1 new)"));
+    assert_eq!(remove(&s, &changed.slug()).as_deref(), Some("it holds changes or files that were not committed (1 changed, 0 new)"));
+    assert_eq!(remove(&s, &detached.slug()).as_deref(), Some(format!("its HEAD is on no branch, and neither is the commit it is at: what was committed there would be lost (git -C {detached_at} branch <a name> keeps it)").as_str()));
+    // (and the command that is named does that: the worktree is then free to go)
+    assert!(git(&detached_at, &["branch", "kept"]).0);
+    assert_eq!((remove(&s, &detached.slug()), has_branch(&r, "kept").unwrap()), (None, true));
     assert_eq!((remove(&s, &looking.slug()), Path::new(&looking_at).exists()), (None, false));
     assert_eq!(remove(&s, &locked.slug()).as_deref(), Some("git did not remove it: fatal: cannot remove a locked working tree;"));
     assert!(remove(&s, &half.slug()).unwrap().starts_with(&format!("{half_at} is not a whole worktree: of its administrative files")));
     assert_eq!(remove(&s, &lost.slug()).as_deref(), Some("git could not say which repository it is of"));
     assert_eq!(remove(&s, "T404").unwrap(), format!("{}/wt/T404 is not a worktree that git has made: there is no `.git` in it that names one", s.kh));
-    for at in [&untracked_at, &changed_at, &detached_at, &locked_at, &half_at, &lost_at] {
+    for at in [&untracked_at, &changed_at, &locked_at, &half_at, &lost_at] {
         assert!(Path::new(at).is_dir(), "{at}");
     }
     assert_eq!(fs::read_to_string(format!("{untracked_at}/notes.txt")).unwrap(), "not committed");
@@ -131,6 +134,81 @@ fn git_removes_it_and_keeps_what_holds_work_that_was_not_committed() {
     assert_eq!(fs::read_to_string(format!("{clean_at}/work.txt")).unwrap(), "clean");
     // (and git has no record left of the one that went: the task's place is free for the new one)
     assert!(!Path::new(&format!("{r}/.git/worktrees/{}", built.slug())).exists());
+}
+
+#[test]
+fn a_new_file_keeps_a_worktree_whatever_git_is_set_to_show() {
+    let _g = env_lock();
+    let s = Store::temp();
+    let r = repo(&s);
+    let (hidden, at) = closed_with_work(&s, &r, "hidden", "done");
+    // In a repository that is set so, git does not look for new files, not even before it removes a worktree.
+    assert!(git(&r, &["config", "status.showUntrackedFiles", "no"]).0);
+    fs::write(format!("{at}/notes.txt"), "not committed").unwrap();
+    assert_eq!(remove(&s, &hidden.slug()).as_deref(), Some("it holds changes or files that were not committed (0 changed, 1 new)"));
+    assert_eq!(fs::read_to_string(format!("{at}/notes.txt")).unwrap(), "not committed");
+    fs::remove_file(format!("{at}/notes.txt")).unwrap();
+    // Nor one that comes after kfk has looked, a moment before git removes the worktree: git looks for it too.
+    git_is(&s, &_g.1, &format!("*worktree\\ remove*) echo late > {at}/late.txt;;"));
+    let refused = remove(&s, &hidden.slug());
+    std::env::set_var("PATH", &_g.1);
+    assert_eq!((refused.as_deref(), fs::read_to_string(format!("{at}/late.txt")).unwrap().as_str()), (Some(HOLDS), "late\n"));
+    fs::remove_file(format!("{at}/late.txt")).unwrap();
+    assert_eq!((remove(&s, &hidden.slug()), Path::new(&at).exists()), (None, false));
+}
+
+#[test]
+fn a_look_at_a_worktree_sees_what_a_repositorys_own_watcher_leaves_out() {
+    let _g = env_lock();
+    let s = Store::temp();
+    let r = repo(&s);
+    let (watched, at) = closed_with_work(&s, &r, "watched", "done");
+    // a watcher that says, of every worktree it is asked about, that nothing has changed there
+    let hook = format!("{}/watcher", s.kh);
+    fs::write(&hook, format!("#!/bin/sh\necho asked >> {}/asked\nprintf 'token\\0'\n", s.kh)).unwrap();
+    fs::set_permissions(&hook, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    assert!(git(&r, &["config", "core.fsmonitor", &hook]).0);
+    fs::write(format!("{at}/work.txt"), "changed since").unwrap();
+    assert_eq!(remove(&s, &watched.slug()).as_deref(), Some("it holds changes or files that were not committed (1 changed, 0 new)"));
+    assert!(!Path::new(&format!("{}/asked", s.kh)).exists(), "the watcher is not started for a look");
+}
+
+#[test]
+fn what_stays_although_it_is_due_is_known_before_git_is_asked_to_remove_anything() {
+    let _g = env_lock();
+    let s = Store::temp();
+    let r = repo(&s);
+    let made = |title: &str, status: &str| closed_with_work(&s, &r, title, status);
+    let (_, clean_at) = made("clean", "done");
+    let (both, both_at) = made("both", "cancelled");
+    let (half, half_at) = made("half", "done");
+    let (_, open_at) = made("open", "blocked");
+    let (damaged, damaged_at) = made("damaged", "done");
+    // (more of them than are looked at at once)
+    let many: Vec<(Task, String)> = (0..4).map(|n| made(&format!("one of many {n}"), "done")).collect();
+    fs::write(format!("{both_at}/work.txt"), "changed since").unwrap();
+    for at in many.iter().map(|m| &m.1).chain([&both_at, &open_at]) {
+        fs::write(format!("{at}/notes.txt"), "not committed").unwrap();
+    }
+    unfinish(&half_at);
+    fs::write(format!("{}/index", admin(&damaged_at)), "no index").unwrap();
+    let late = |days: f64| trees(&s, now() + 4.0 * DAY, days).unwrap();
+    // by name, each with why; not the one that is clean, and not the one of a task that is open
+    let held = held_back(&s.kh, &late(3.0));
+    assert_eq!(held.len(), 7);
+    assert_eq!(held[0], (both.slug(), "it holds changes or files that were not committed (1 changed, 1 new)".to_string()));
+    assert!(held[1].0 == half.slug() && held[1].1.starts_with(&format!("{half_at} is not a whole worktree")));
+    assert_eq!(held[2], (damaged.slug(), format!("git could not say what it holds (git -C {damaged_at} status says why)")));
+    for ((task, _), (name, why)) in many.iter().zip(&held[3..]) {
+        assert_eq!((&task.slug(), why.as_str()), (name, "it holds changes or files that were not committed (0 changed, 1 new)"));
+    }
+    // and nothing was removed for it; what is not due yet is not looked at
+    assert!([&clean_at, &both_at, &half_at, &open_at].iter().all(|at| Path::new(at).is_dir()));
+    assert_eq!(held_back(&s.kh, &late(5.0)), []);
+    // Nor is one said to stay that went after all of them were read: a tidy may be at work.
+    let before = late(3.0);
+    fs::remove_dir_all(&half_at).unwrap();
+    assert_eq!(held_back(&s.kh, &before).iter().map(|h| h.0.clone()).collect::<Vec<_>>(), held.iter().map(|h| h.0.clone()).filter(|name| *name != half.slug()).collect::<Vec<_>>());
 }
 
 #[test]
@@ -167,9 +245,9 @@ fn a_tidy_removes_what_is_due_says_what_it_did_and_is_alone_on_its_data_home() {
         lines.push(line);
     })
     .unwrap();
-    assert_eq!(lines, [format!("3 of 5 worktrees under {}/wt are due: their tasks were closed 3 days ago or longer", s.kh), format!("{} removed", clean.slug()), format!("{} stays: it holds changes or files that were not committed", dirty.slug())]);
+    assert_eq!(lines, [format!("3 of 5 worktrees under {}/wt are due: their tasks were closed 3 days ago or longer", s.kh), format!("{} removed", clean.slug()), format!("{} stays: it holds changes or files that were not committed (0 changed, 1 new)", dirty.slug())]);
     assert_eq!(done.removed, [clean.slug()]);
-    assert_eq!(done.refused, [(dirty.slug(), "it holds changes or files that were not committed".to_string())]);
+    assert_eq!(done.refused, [(dirty.slug(), "it holds changes or files that were not committed (0 changed, 1 new)".to_string())]);
     assert_eq!(done.kept, [("its task is blocked".to_string(), 2), ("its task is todo".to_string(), 1)]);
     assert_eq!(done.summary(), "removed 1 worktree(s) of closed tasks; 4 stay, 1 of them due and not removed: they hold what was not committed, or git would not");
     assert!(!Path::new(&clean_at).exists() && [&dirty_at, &open_at, &other_at, &reopened_at].iter().all(|at| Path::new(at).is_dir()));
