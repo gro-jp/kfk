@@ -5,19 +5,21 @@ use kfk_util::{ago, ktok, now, stamp, table};
 
 pub fn report(c: &Ctx, days: f64) -> Result<i32> {
     let t = now();
-    let r = kfk_report::summarise(&c.s, kfk_report::begins(days, t), t)?;
+    let (step, starts) = kfk_report::columns(days, t);
+    let span = if step == kfk_report::Step::Week { format!("{} weeks with this one, from Monday", starts.len()) } else { format!("{days} days") };
+    let r = kfk_report::summarise(&c.s, starts[0], t)?;
     let w = &r.whole;
     let per = |x: Option<i64>| x.map(ktok).unwrap_or_else(|| "-".into());
-    println!("since {} ({days} days). Weighted = input-token equivalents (cache write 1.25x, cache read 0.1x, output 5x).\n", stamp(r.since, "%F %H:%M"));
+    println!("since {} ({span}). Weighted = input-token equivalents (cache write 1.25x, cache read 0.1x, output 5x).\n", stamp(r.since, "%F %H:%M"));
     println!("tasks passed: {} ({} of them at the first try) in {} agent runs | weighted tokens: agents {}, nodes (cos and orchestrators) {}, total {}", w.tasks, w.first, w.runs(), ktok(w.agents), ktok(w.nodes()), ktok(w.total()));
     println!("per passed task: {} all in ({} agents only) | coordination share {} | agent cost as the CLI reports it (API-equivalent) ${:.2}", per(w.per_pass()), per(w.per_pass_agents()), w.coordination().map_or("-".into(), |x| format!("{x:.0}%")), r.cost);
     if r.on_key > 0 {
-        println!("on an API key: {} of the agent runs, ${:.2} by Claude Code's estimate at list price (what a run at work or cut short has used may be missing from it); what is billed for them stands in the Claude Console", r.on_key, r.cost_key);
+        println!("on an API key: {} of the agent runs, ${:.2} by Claude Code's estimate at list price (a run at work is not in it yet, and what one that was cut short has used may be missing); what is billed for them stands in the Claude Console", r.on_key, r.cost_key);
     }
     println!("agents at work at once: {:.1} on average and {} at the most, of {} allowed (max_agents)", w.at_once, w.at_most, c.s.cfgi("max_agents"));
     if r.reviews.runs > 0 {
         let v = &r.reviews;
-        println!("reviews (tasks added with --reviews): {} runs, {} ({}% of what the agents spent), of {} piece(s) of work{}{}", v.runs, ktok(v.weighted), 100 * v.weighted / w.agents.max(1), v.pieces,
+        println!("reviews (tasks added with --reviews): {} runs, {} ({} of what the agents spent), of {} piece(s) of work{}{}", v.runs, ktok(v.weighted), w.review_share().map_or("-".into(), |x| format!("{x:.0}%")), v.pieces,
                  v.most.as_ref().map(|(piece, n)| format!(" | most rounds: {piece} ({n})")).unwrap_or_default(),
                  if v.sent_back.is_empty() { String::new() } else { format!(" | changes asked {} times or more: {}", kfk_store::ROUNDS, v.sent_back.join(", ")) });
     }

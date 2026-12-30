@@ -166,8 +166,10 @@ fn history_takes_a_sane_period() {
 #[test]
 fn overview_history_and_analytics_say_the_same_of_a_period() {
     let w = world();
-    for (task, ago) in [(w.kid, 300.0), (w.failed_kid, 3.0 * 86400.0), (w.flight, 40.0 * 86400.0)] {
-        let ended = kfk_util::now() - ago;
+    let now = kfk_util::now();
+    // (and one just before each period begins, which shows where that is)
+    let before = [1.0, 7.0, 30.0, 90.0].map(|days| (w.kid, kfk_report::begins(days, now) - 1.0));
+    for (task, ended) in [(w.kid, now - 300.0), (w.failed_kid, now - 3.0 * 86400.0), (w.flight, now - 40.0 * 86400.0)].into_iter().chain(before) {
         w.s.c.execute("insert into runs(task,attempt,slot,model,effort,status,check_rc,started,ended,in_tok) values(?1,1,1,'opus','high','pass',0,?2,?3,100)", (task, ended - 60.0, ended)).unwrap();
     }
     let still = |c: &kfk_report::Column| kfk_report::Column { at_once: 0.0, ..c.clone() };

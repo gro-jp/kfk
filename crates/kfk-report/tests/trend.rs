@@ -225,6 +225,9 @@ fn the_report_says_of_a_period_what_the_page_says() {
     // the tables under it are of the same attempts and the same hours
     assert_eq!(r.rungs.iter().map(|g| (g.runs, g.weighted, g.fail)).collect::<Vec<_>>(), [(7, 204, 1)]);
     assert_eq!(r.spend.iter().map(|x| x.weighted()).sum::<i64>(), 700);
+    // (that hour began a minute before this period does: it is in neither)
+    let later = summarise(&s, ago(29.0), NOW).unwrap();
+    assert!(later.whole.nodes() == 0 && later.spend.is_empty());
 }
 
 /// What the columns of a period are, whoever asks: hours up to a day and for a part of one, days up to a month, and

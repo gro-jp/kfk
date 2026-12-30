@@ -55,10 +55,10 @@ fn runs_nodes_and_milestones_add_up() {
     run(&s, part, 1, "opus", "fail", 40);
     run(&s, 9999, 1, "opus", "error", 0); // a run whose task is gone still counts
     s.c.execute("update tasks set status='done' where id=?1", [a]).unwrap();
-    let hour = (kfk_util::now() / 3600.0) as i64;
+    let now = kfk_util::now();
+    let hour = (now / 3600.0) as i64;
     s.session_open("sid", "cos", "cos", 1, "fable", "high").unwrap();
     s.session_progress("sid", "/p", 1, "", &[(hour, [1000, 0, 0, 0], 3)]).unwrap();
-    let now = kfk_util::now();
     let r = summarise(&s, now - 3600.0, now).unwrap();
     assert_eq!((r.whole.runs(), r.whole.tasks, r.whole.judged, r.whole.first), (6, 2, 3, 1));
     let w = |out: i64| kfk_util::weighted(100, 0, 0, out);
@@ -158,7 +158,7 @@ fn the_sessions_of_each_node_are_summed_up_with_what_a_new_one_reads_before_its_
         run(&s, a, attempt, "sonnet", "fail", 10);
         s.run_usage(s.c.last_insert_rowid(), &Parsed { compactions, ..Default::default() }).unwrap();
     }
-    let r = summarise(&s, now - 3600.0, now + 5.0).unwrap();
+    let r = summarise(&s, now - 3600.0, kfk_util::now()).unwrap();
     assert_eq!((r.whole.runs(), r.compacted_runs, r.run_compactions), (3, 2, 4));
 }
 

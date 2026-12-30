@@ -148,6 +148,10 @@ pub struct StatusArgs {
 #[derive(Args)]
 #[command(verbatim_doc_comment)]
 pub struct ReportArgs {
-    /// days back, today included; 0.5 is twelve hours
-    #[arg(short, long, default_value_t = 1.0)] pub days: f64,
+    /// how many days back; 0.5 is twelve hours
+    ///
+    /// 1 is the hour under way and the 23 before it, 7 are today and
+    /// the six days before it. More than 31 go by whole weeks from
+    /// Monday, and this week is the last of them.
+    #[arg(short, long, default_value_t = 1.0, verbatim_doc_comment)] pub days: f64,
 }
